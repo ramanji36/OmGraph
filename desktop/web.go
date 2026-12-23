@@ -22,7 +22,7 @@ import (
 const (
 	maxRooms   = 500
 	maxRoom    = 4 << 20
-	maxMisses  = 30 // wrong codes per address per minute
+	maxMisses  = 12 // wrong codes per address per minute
 	maxNewRoom = 5  // new graphs per address per hour
 	idleRoom   = 10 * time.Minute
 )
@@ -37,7 +37,7 @@ type webSrv struct {
 }
 
 func codeOK(c string) bool {
-	if len(c) != 8 {
+	if len(c) < 6 || len(c) > 16 {
 		return false
 	}
 	for _, r := range c {

@@ -253,7 +253,7 @@ const Engine=(function(){
       if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(ok,()=>fallback(txt,ok));else fallback(txt,ok);};
     function fallback(t,ok){const ta=document.createElement("textarea");ta.value=t;ta.style.position="fixed";ta.style.opacity="0";document.body.appendChild(ta);ta.select();try{document.execCommand("copy");ok();}catch(e){}ta.remove();}
     document.addEventListener("keydown",e=>{const tg=e.target&&e.target.tagName;if(tg==="TEXTAREA"||tg==="INPUT")return;
-      if(e.key==="Escape")setBig(false);else if(e.key==="ArrowRight"){e.preventDefault();show(idx+1);schedule();}else if(e.key==="ArrowLeft"){e.preventDefault();show(idx-1);schedule();}
+      if(e.key==="Escape"){if(parent!==window&&!$("wrap").classList.contains("big"))parent.postMessage({type:"om-close"},"*");setBig(false);}else if(e.key==="ArrowRight"){e.preventDefault();show(idx+1);schedule();}else if(e.key==="ArrowLeft"){e.preventDefault();show(idx-1);schedule();}
       else if(e.key===" "&&tg!=="BUTTON"){e.preventDefault();$("play").click();}});
     show(0,true);
   }

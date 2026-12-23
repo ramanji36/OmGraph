@@ -283,7 +283,7 @@ PATCHES = [
     # a try-it run replaces the frames of its scene: measure again
     ("T.scenes[T.tryIndex].frames=fr;", "T.scenes[T.tryIndex].frames=fr;fitScene=-1;"),
     ('$("speed").oninput=', '$("big").onclick=()=>setBig(!$("wrap").classList.contains("big"));phone.addEventListener("change",()=>fit(frames[idx]._s,true));\n    $("speed").oninput='),
-    ('if(e.key==="ArrowRight")', 'if(e.key==="Escape")setBig(false);else if(e.key==="ArrowRight")'),
+    ('if(e.key==="ArrowRight")', 'if(e.key==="Escape"){if(parent!==window&&!$("wrap").classList.contains("big"))parent.postMessage({type:"om-close"},"*");setBig(false);}else if(e.key==="ArrowRight")'),
 ]
 
 

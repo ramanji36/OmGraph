@@ -74,7 +74,7 @@ func newApp(dir string) (*App, error) {
 	b, _ := os.ReadFile(filepath.Join(dir, "pairing.json"))
 	json.Unmarshal(b, &p)
 	a.old = p.Old
-	if len(p.Code) == 8 {
+	if codeOK(p.Code) {
 		a.code, a.aead = p.Code, deriveKey(p.Code)
 	} else if err := a.setCode(newCode()); err != nil {
 		return nil, err
@@ -138,12 +138,23 @@ func (a *App) uiHandler() http.Handler {
 		json.NewEncoder(w).Encode(v)
 	}))
 	m.HandleFunc("POST /api/newcode", api(func(w http.ResponseWriter, r *http.Request) {
+		next := newCode()
+		if c := r.Header.Get("X-Code"); c != "" { // a code typed by the owner
+			if next = cleanCode(c); !codeOK(next) {
+				http.Error(w, "code", 400)
+				return
+			}
+			if next == a.getCode() {
+				w.Write([]byte("{}"))
+				return
+			}
+		}
 		if cloudURL != "" {
 			a.mu.Lock()
 			a.old = append(a.old, a.code)
 			a.mu.Unlock()
 		}
-		if a.setCode(newCode()) != nil {
+		if a.setCode(next) != nil {
 			http.Error(w, "save", 500)
 			return
 		}
