@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quicksort: why random pivots give O(n log n) expected · CP Atlas</title>
+<meta name="description" content="Two values are compared only if one of them is the first pivot chosen from the values between them, which happens with probability 2/(gap+1); summing over pairs gives 2n ln n.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;quicksort&quot;,&quot;randomised algorithms&quot;,&quot;linearity of expectation&quot;,&quot;3-way partition&quot;,&quot;harmonic numbers&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Quicksort: why random pivots give O(n log n) expected
+// @blurb Two values are compared only if one of them is the first pivot chosen from the values between them, which happens with probability 2/(gap+1); summing over pairs gives 2n ln n.
+// @tags quicksort, randomised algorithms, linearity of expectation, 3-way partition, harmonic numbers
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+mt19937 rng(chrono::steady_clock::now().time_since_epoch().count());
+long long comps = 0;                                // three-way comparisons with a pivot
+
+// Sorts a[l..r) with uniformly random pivots and a 3-way partition.
+void quicksort(vector<int>& a, int l, int r) {
+    while (r - l > 1) {
+        swap(a[l], a[l + rng() % (r - l)]);         // random pivot, parked at a[l]
+        int p = a[l], lt = l, i = l + 1, gt = r;    // a[l,lt) < p, a[lt,i) == p, a[gt,r) > p
+        while (i < gt) {
+            comps++;                                // each other value meets p exactly once
+            if (a[i] < p) swap(a[lt++], a[i++]);
+            else if (a[i] > p) swap(a[i], a[--gt]);
+            else i++;
+        }
+        // recurse into the smaller side, loop on the larger: stack depth <= log2 n
+        if (lt - l < r - gt) { quicksort(a, l, lt); l = gt; }
+        else { quicksort(a, gt, r); r = lt; }
+    }
+}
+
+int main() {
+    int n; cin >> n;
+    vector<int> a(n);
+    for (auto& x : a) cin >> x;
+    quicksort(a, 0, n);
+    for (int i = 0; i < n; i++) cout << a[i] << " \\n"[i == n - 1];
+    if (n == 0) cout << "\\n";
+    cout << comps << "\\n";                          // expected 2(n+1)H_n - 4n for distinct keys
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void quicksort("), loop: L("while (r - l > 1)"), pivot: L("swap(a[l], a[l + rng()"), init: L("int p = a[l], lt = l"), cmp: L("comps++;"),
+  less: L("if (a[i] < p) swap(a[lt++], a[i++]);"), greater: L("else if (a[i] > p) swap(a[i], a[--gt]);"), eq: L("else i++;"),
+  small: L("if (lt - l < r - gt)"), big: L("else { quicksort(a, gt, r); r = lt; }"), call: L("quicksort(a, 0, n);"), out: L("cout << comps")
+};
+
+function mulberry(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0); }; }
+const harm = n => { let h = 0; for (let k = 1; k <= n; k++) h += 1 / k; return h; };
+const expC = n => n < 2 ? 0 : 2 * (n + 1) * harm(n) - 4 * n;
+const fracLab = d => (d + 1) % 2 === 0 ? (2 / (d + 1) === 1 ? "1" : "1/" + ((d + 1) / 2)) : "2/" + (d + 1);
+
+/* ---------- layout ---------- */
+function geom(n, tri) {
+  const W = Math.min(52, 640 / Math.max(1, n)), x0 = 400 - n * W / 2, y = tri ? 92 : 200;
+  const CW = 27, CH = 22, TX = 400 - (n - 1) * CW / 2 + CW / 2, TY = 232;
+  return { W, x0, y, cx: i => x0 + i * W + W / 2, cw: W - 6, tri, CW, CH, tx: j => TX + (j - 2) * CW, ty: i => TY + (i - 1) * CH };
+}
+function draw(G, S) {
+  const els = [];
+  S.pend.forEach((p, q) => els.push({ t: "box", id: "pd" + q, x: G.x0 + p[0] * G.W + 2, y: G.y - 27, w: Math.max(4, (p[1] - p[0]) * G.W - 4), h: 54, s: "idle", dash: true }));
+  if (S.range) { const [l, r] = S.range; els.push({ t: "box", id: "rng", x: G.x0 + l * G.W + 1, y: G.y - 30, w: Math.max(4, (r - l) * G.W - 2), h: 60, s: "cur", label: `range [${l}, ${r})` }); }
+  S.a.forEach((v, p) => els.push({ t: "cell", id: "v" + S.uid[p], x: G.cx(p), y: G.y, w: G.cw, h: 40, label: String(v), s: S.col[S.uid[p]] || "idle", sub: String(p) }));
+  if (S.ptr) {
+    const P = S.ptr, base = G.y + 44;
+    [["lt", P.lt, 0, "active"], ["i", P.i, 16, "cur"], ["gt", P.gt, 32, "acc"]].forEach(([nm, at, dy, s]) =>
+      els.push({ t: "text", id: "pt" + nm, x: G.x0 + at * G.W + (nm === "i" ? G.W / 2 : 0), y: base + dy, label: nm === "i" ? "i" : "| " + nm, s, mono: true, size: 13, anchor: nm === "i" ? "middle" : "start" }));
+  }
+  if (G.tri) {
+    const n = S.a.length;
+    for (let j = 2; j <= n; j++) els.push({ t: "text", id: "tc" + j, x: G.tx(j), y: G.ty(1) - 20, label: "z" + j, s: "idle", size: 12 });
+    for (let i = 1; i < n; i++) els.push({ t: "text", id: "tr" + i, x: G.tx(i + 1) - 24, y: G.ty(i), label: "z" + i, s: "idle", size: 12, anchor: "end" });
+    for (let i = 1; i < n; i++) for (let j = i + 1; j <= n; j++)
+      els.push({ t: "cell", id: "pr" + i + "_" + j, x: G.tx(j), y: G.ty(i), w: G.CW - 4, h: G.CH - 4, label: "", s: S.pair[i + "_" + j] || "idle" });
+    els.push({ t: "text", id: "tl1", x: 20, y: 300, anchor: "start", label: "pair (z_i, z_j), i < j:", s: "plain", size: 13 });
+    els.push({ t: "text", id: "tl2", x: 20, y: 322, anchor: "start", label: "green  compared once", s: "done", size: 13 });
+    els.push({ t: "text", id: "tl3", x: 20, y: 344, anchor: "start", label: "red  split by a pivot between", s: "bad", size: 13 });
+    els.push({ t: "text", id: "tl4", x: 20, y: 366, anchor: "start", label: "gray  not decided yet", s: "idle", size: 13 });
+  }
+  if (S.pivot != null) els.push({ t: "badge", id: "piv", x: G.tri ? 700 : 400, y: G.tri ? 232 : 330, label: "pivot p = " + S.pivot, s: "hi" });
+  els.push({ t: "counter", id: "cmp", x: 784, y: G.tri ? 272 : 372, anchor: "end", size: 15, prefix: "comparisons: ", value: S.comps, s: "active" });
+  if (S.showExp) els.push({ t: "text", id: "exp", x: 784, y: G.tri ? 296 : 396, anchor: "end", size: 13, label: `E[comparisons] for n = ${S.a.length}: ${expC(S.a.length).toFixed(2)}`, s: "idle" });
+  return els;
+}
+
+/* Recorder: runs the real quicksort (seeded pivots) and snapshots every step */
+function Recorder(vals, opt = {}) {
+  const n = vals.length, distinct = new Set(vals).size === n, tri = !!opt.tri && distinct && n >= 2 && n <= 10;
+  const G = geom(n, tri);
+  const rank = {}; vals.slice().sort((x, y) => x - y).forEach((v, i) => rank[v] = i + 1);
+  const S = { a: vals.slice(), uid: vals.map((_, i) => i), col: {}, range: null, pend: [], ptr: null, pivot: null, comps: 0, pair: {}, showExp: distinct && n >= 2 };
+  const frames = [], quiet = !!opt.quiet;
+  const snap = (say, line, more, hold) => { const f = { say, line, els: draw(G, S).concat(more || []) }; if (hold) f.hold = hold; frames.push(f); };
+  const sw = (i, j) => { [S.a[i], S.a[j]] = [S.a[j], S.a[i]]; [S.uid[i], S.uid[j]] = [S.uid[j], S.uid[i]]; };
+  const key = (x, y) => { const i = Math.min(rank[x], rank[y]), j = Math.max(rank[x], rank[y]); return i + "_" + j; };
+  const rnd = mulberry(opt.seed || 1);
+  function finalize(l, r) { for (let p = l; p < r; p++) S.col[S.uid[p]] = "done"; }
+  function qs(l, r) {
+    while (r - l > 1) {
+      S.range = [l, r]; S.ptr = null; S.pivot = null;
+      for (let p = l; p < r; p++) S.col[S.uid[p]] = "idle";
+      const idx = l + rnd() % (r - l);
+      sw(l, idx); const p = S.a[l]; S.pivot = p; S.col[S.uid[l]] = "hi";
+      let lt = l, i = l + 1, gt = r; S.ptr = { lt, i, gt };
+      let split = 0;
+      if (tri) {
+        // every pair strictly inside this range that straddles p is now split for good
+        const inR = S.a.slice(l, r);
+        inR.forEach(x => inR.forEach(y => { if (x < p && p < y) { S.pair[key(x, y)] = "bad"; split++; } }));
+      }
+      snap(`Random index ${idx} in <code>[${l}, ${r})</code>: pivot <b>${p}</b> is parked at a[${l}].` + (tri ? (split ? ` It separates ${split} pair${split > 1 ? "s" : ""} (one value below p, one above): red, they will never meet.` : " No value of the range lies on both sides of it, so no pair is split.") : ""), LN.pivot,
+        [{ t: "dot", id: "rd", path: [[G.cx(idx), G.y - 60], [G.cx(idx), G.y - 22]] }]);
+      while (i < gt) {
+        const v = S.a[i]; S.comps++; let line, msg;
+        if (tri) S.pair[key(v, p)] = "done";
+        if (v < p) { S.col[S.uid[i]] = "active"; sw(lt, i); lt++; i++; line = LN.less; msg = `Compare ${v} with ${p}: smaller, swap it into the left block.`; }
+        else if (v > p) { S.col[S.uid[i]] = "acc"; gt--; sw(i, gt); line = LN.greater; msg = `Compare ${v} with ${p}: larger, swap it to the right end.`; }
+        else { S.col[S.uid[i]] = "hi"; i++; line = LN.eq; msg = `Compare ${v} with ${p}: equal, it joins the pivot block.`; }
+        S.ptr = { lt, i, gt };
+        if (!quiet) snap(msg + (tri ? ` Pair (z${rank[v] < rank[p] ? rank[v] : rank[p]}, z${rank[v] < rank[p] ? rank[p] : rank[v]}) turns green.` : ""), line, null, 1000);
+      }
+      finalize(lt, gt); S.ptr = null;
+      const small = lt - l < r - gt;
+      const parts = `the left block <code>[${l}, ${lt})</code> and the right block <code>[${gt}, ${r})</code>`;
+      const what = lt === l && gt === r ? "Both blocks are empty." : lt === l ? "The left block is empty: loop on the right block." : gt === r ? "The right block is empty: loop on the left block." : null;
+      if (quiet) snap(`Pivot ${p} met the other ${r - l - 1} values once each. Its block [${lt}, ${gt}) is final (green).`, LN.cmp);
+      if (small) {
+        S.pend.push([gt, r]);
+        snap(what ? `Pivot block is final (green). ${what}` : `Pivot block is final (green). Of ${parts}, recurse into the shorter one (left); the longer one waits (dashed) for the loop.`, LN.small);
+        qs(l, lt); S.pend.pop(); l = gt;
+      } else {
+        S.pend.push([l, lt]);
+        snap(what ? `Pivot block is final (green). ${what}` : `Pivot block is final (green). Of ${parts}, ${lt - l === r - gt ? 'both have the same size, so the code (strict <) recurses into the right one; the left one waits (dashed) for the loop.' : 'recurse into the shorter one (right); the longer one waits (dashed) for the loop.'}`, LN.big);
+        qs(gt, r); S.pend.pop(); r = lt;
+      }
+    }
+    if (r - l === 1) finalize(l, r);
+  }
+  return { G, S, frames, snap, run() { qs(0, n); S.range = null; S.pivot = null; S.ptr = null; } };
+}
+
+/* ---------- scenes ---------- */
+const A = [6, 3, 9, 1, 7, 4, 8, 2, 5];
+
+/* scene 1 */
+const G1 = geom(A.length, false);
+const row = (vals, st, y, extra) => H.arr("v", vals, { x: 400 - vals.length * 52 / 2 + 3, y: y || 200, w: 46, gap: 6, states: st, subs: true }).concat(extra || []);
+const s1 = [
+  { say: "Quicksort: pick a pivot, split the rest into smaller and larger, sort both sides.", els: row(A, []) },
+  { say: "With a <b>uniformly random</b> pivot, how many comparisons does it make on average, for the <b>worst</b> input? Answer: about <b>2n ln n</b>.", els: row(A, A.map(v => v === 5 ? "hi" : v < 5 ? "active" : "acc"), 200, [{ t: "text", id: "q", x: 400, y: 320, size: 18, label: "E[comparisons] = ?   for every input order", s: "cur" }]) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const srt = [1, 2, 3, 4, 5, 6, 7, 8, 9]; let c = 0;
+  for (let k = 0; k < 5; k++) {
+    c += 8 - k;
+    s2.push({ say: k === 0 ? "A fixed rule (pivot = first element) on already sorted input: the pivot is the minimum, so one side is empty…" : `…and the other side has ${8 - k} values left, compared again (${8 - k} comparisons this round).`, hold: 950,
+      els: row(srt, srt.map((_, i) => i < k ? "done" : i === k ? "hi" : "acc"), 200, [
+        { t: "box", id: "rng", x: 400 - 9 * 26 + k * 52 + 1, y: 170, w: (9 - k) * 52 - 2, h: 60, s: "cur", label: `range [${k}, 9)` },
+        { t: "counter", id: "c2", x: 400, y: 320, size: 24, prefix: "comparisons: ", value: c, s: "active" }]) });
+  }
+  s2.push({ say: "(n−1) + (n−2) + … = n(n−1)/2. For n = 10<sup>6</sup>: 5·10<sup>11</sup>. Sorted, reversed and all-equal arrays are standard tests, and anti-quicksort generators target any fixed rule, so this is not rare.",
+    els: row(srt, srt.map(() => "bad"), 200, [{ t: "counter", id: "c2", x: 400, y: 320, size: 24, prefix: "comparisons ≈ ", from: c, value: 499999500000, dur: 1500, s: "bad" }, { t: "badge", id: "b2", x: 400, y: 370, label: "fixed pivot: Θ(n²) on bad inputs", s: "bad" }]) });
+  s2.push({ say: "A random pivot removes \"bad inputs\": the randomness is in the algorithm. But the recursion tree is now random, so how do we count?",
+    els: row(srt, [], 200, [{ t: "badge", id: "b2", x: 400, y: 330, label: "random pivot: expected cost over the coin flips, any input", s: "cur" }]) });
+}
+
+/* scene 3: key idea, pair by pair */
+const s3 = [];
+{
+  const n = 8, Y = 110, X = v => 400 + (v - 4.5) * 64;
+  const zrow = (st, extra) => { const els = []; (extra && extra.pre || []).forEach(e => els.push(e)); for (let v = 1; v <= n; v++) els.push({ t: "cell", id: "z" + v, x: X(v), y: Y, w: 52, h: 40, label: "z" + v, s: st(v) }); (extra && extra.post || []).forEach(e => els.push(e)); return els; };
+  const band = s => ({ t: "box", id: "band", x: X(2) - 30, y: Y - 28, w: X(6) - X(2) + 60, h: 56, s, label: "the 5 values z2 … z6" });
+  s3.push({ say: "Rename the values by sorted rank: z1 &lt; z2 &lt; … &lt; zn. Count comparisons <b>pair by pair</b>. Take the pair <b>z2, z6</b>.", els: zrow(v => v === 2 || v === 6 ? "cur" : "idle") });
+  s3.push({ say: "Every comparison is between a pivot and another value. A pivot <b>outside</b> z2…z6 (say z8) sends the whole block to the same side: still undecided.",
+    els: zrow(v => v === 8 ? "hi" : v >= 2 && v <= 6 ? "active" : "idle", { pre: [band("active")], post: [{ t: "dot", id: "dd", path: [[X(8), Y - 90], [X(8), Y - 22]] }, { t: "text", id: "t3", x: 400, y: 210, label: "pivot outside the block: z2 … z6 stay together", s: "active", size: 15 }] }) });
+  s3.push({ say: "If the <b>first</b> pivot chosen inside the block is an inner value like z4, then z2 goes left and z6 goes right. They are <b>never</b> compared.",
+    els: zrow(v => v === 4 ? "hi" : v === 2 || v === 6 ? "bad" : v >= 2 && v <= 6 ? "active" : "idle", { pre: [band("bad")], post: [{ t: "dot", id: "dd", path: [[X(4), Y - 90], [X(4), Y - 22]] }, { t: "edge", id: "sp1", x1: X(4), y1: Y + 26, x2: X(2), y2: Y + 80, s: "bad", dir: true }, { t: "edge", id: "sp2", x1: X(4), y1: Y + 26, x2: X(6), y2: Y + 80, s: "bad", dir: true }, { t: "text", id: "t3", x: 400, y: 210, label: "split: z2 and z6 never meet", s: "bad", size: 15 }] }) });
+  s3.push({ say: "If the first pivot inside the block is <b>z2 or z6 itself</b>, the other one is compared with it during that partition.",
+    els: zrow(v => v === 2 ? "hi" : v === 6 ? "done" : v >= 2 && v <= 6 ? "active" : "idle", { pre: [band("done")], post: [{ t: "dot", id: "dd", path: [[X(2), Y - 90], [X(2), Y - 22]] }, { t: "edge", id: "cmp", x1: X(2), y1: Y + 22, x2: X(6), y2: Y + 22, bend: 45, s: "done" }, { t: "text", id: "t3", x: 400, y: 210, label: "compared exactly once", s: "done", size: 15 }] }) });
+  s3.push({ say: "Until then all 5 values sit in one range and each is an equally likely pivot. So <b>P[z2, z6 compared] = 2/5</b>; in general <b>2/(j − i + 1)</b>.",
+    els: zrow(v => v === 2 || v === 6 ? "done" : v > 2 && v < 6 ? "bad" : "idle", { pre: [band("cur")], post: [{ t: "badge", id: "pb", x: 400, y: 210, label: "P[z_i and z_j compared] = 2 / (j − i + 1)", s: "cur" }] }) });
+  // the triangle of probabilities
+  const CW = 54, CH = 34, TX = j => 400 + (j - 5) * CW, TY = i => 190 + (i - 1) * CH * 0.95;
+  const tri = (hl, extra) => { const els = []; for (let i = 1; i < n; i++) for (let j = i + 1; j <= n; j++) { const d = j - i; els.push({ t: "cell", id: "pp" + i + "_" + j, x: TX(j), y: TY(i), w: CW - 6, h: CH - 6, label: fracLab(d), s: hl(d) }); }
+    for (let j = 2; j <= n; j++) els.push({ t: "text", id: "ph" + j, x: TX(j), y: TY(1) - 30, label: "z" + j, s: "idle", size: 12 });
+    for (let i = 1; i < n; i++) els.push({ t: "text", id: "pv" + i, x: TX(i + 1) - 40, y: TY(i), label: "z" + i, s: "idle", size: 12, anchor: "end" });
+    return els.concat(extra || []); };
+  const shade = d => d === 1 ? "done" : d === 2 ? "cur" : d <= 4 ? "active" : "acc";
+  s3.push({ say: "One cell per pair (z<sub>i</sub>, z<sub>j</sub>) holding its probability. Neighbours (j = i + 1) are always compared; far-apart pairs rarely are.",
+    els: zrow(() => "idle").concat(tri(shade)) });
+  s3.push({ say: `Linearity of expectation: E[comparisons] = sum of all cells. Diagonal d holds n − d cells of 2/(d+1), a harmonic sum: <b>2(n+1)H<sub>n</sub> − 4n ≈ 2n ln n</b>.`,
+    els: zrow(() => "idle").concat(tri(shade, [{ t: "counter", id: "sum", x: 700, y: 420, size: 18, prefix: "sum = ", from: 0, value: expC(n), fixed: 2, s: "done", dur: 1400 }, { t: "badge", id: "fb", x: 300, y: 420, label: "Σ 2/(j−i+1) = 2(n+1)H_n − 4n", s: "cur" }])) });
+}
+
+/* scene 4 */
+const s4 = [];
+{
+  const R = Recorder(A, { tri: true, seed: 48 });
+  R.snap("Run on 9 distinct values. Bottom: one cell per pair of sorted ranks z1 … z9, filled in as the run decides each pair.", LN.head);
+  R.run();
+  R.snap(`Sorted. ${R.S.comps} comparisons: exactly the green cells, each pair at most once. The average over all pivot choices is ${expC(A.length).toFixed(2)}.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Each pair is compared at most once.</b> Every comparison involves the current pivot, and after its partition the pivot is in its final place, outside every later range. So C = Σ<sub>i&lt;j</sub> X<sub>ij</sub> with X<sub>ij</sub> ∈ {0, 1}.",
+    "<b>z<sub>i</sub>, z<sub>j</sub> share a range until a pivot from {z<sub>i</sub>, …, z<sub>j</sub>} is drawn.</b> A pivot below z<sub>i</sub> or above z<sub>j</sub> sends the whole set to the same side.",
+    "<b>That first pivot is uniform over the j − i + 1 values.</b> At that moment the range contains all of them and every element of the range is equally likely. They are compared iff it is z<sub>i</sub> or z<sub>j</sub>: P = 2/(j − i + 1).",
+    "<b>Sum.</b> E[C] = Σ<sub>d=1</sub><sup>n−1</sup> (n − d)·2/(d + 1) = 2(n + 1)H<sub>n</sub> − 4n ≤ 2n ln n ≈ 1.39 n log<sub>2</sub> n, for every input order."
+  ];
+  const fin = s4[s4.length - 1].els;
+  s5.push({ say: "Claim 1: in the finished run every pair cell is green (compared once) or red (never compared). No cell is compared twice.", extra: H.claims(claims, 0), els: fin });
+  s5.push({ say: "Claim 2: a pivot outside the block keeps the block together.", extra: H.claims(claims, 1), els: s3[1].els });
+  s5.push({ say: "Claim 3: the first pivot inside decides, and only the two endpoints lead to a comparison.", extra: H.claims(claims, 2), els: s3[3].els });
+  s5.push({ say: "Claim 4: add up the probabilities; linearity needs no independence between pairs.", extra: H.claims(claims, 3), els: s3[s3.length - 1].els });
+  s5.push({ say: "So the expected number of comparisons is 2n ln n + O(n), and the bound does not depend on the input.", extra: H.claims(claims, 4), els: s3[s3.length - 1].els });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  const n = 16;
+  const bars = (k, s) => { const els = []; for (let d = 1; d < n; d++) { const v = (n - d) * 2 / (d + 1); els.push({ t: "box", id: "db" + d, x: 60 + (d - 1) * 44, y: 330 - (d <= k ? v * 16 : 0), w: 34, h: d <= k ? v * 16 : 0, s: d <= k ? s : "idle" }); els.push({ t: "text", id: "dl" + d, x: 77 + (d - 1) * 44, y: 346, label: String(d), s: "idle", size: 12 }); } els.push({ t: "text", id: "dx", x: 400, y: 370, label: "gap d = j − i   (bar = expected comparisons between pairs at gap d, n = 16)", s: "idle", size: 13 }); return els; };
+  s6.push({ say: "Group pairs by their gap d: diagonal d contributes (n − d)·2/(d + 1). Small gaps dominate; the tail is harmonic.", els: bars(3, "active").concat([{ t: "counter", id: "c6", x: 620, y: 80, size: 20, prefix: "sum so far: ", value: [1, 2, 3].reduce((s, d) => s + (n - d) * 2 / (d + 1), 0), fixed: 1, s: "cur" }]) });
+  s6.push({ say: "All diagonals: about 2n·(H<sub>n</sub> − 2). Each value is compared with about 2 ln n pivots on average: its expected depth in the random recursion tree.", els: bars(15, "done").concat([{ t: "counter", id: "c6", x: 620, y: 80, size: 20, prefix: "sum: ", value: expC(n), fixed: 1, s: "done" }]) });
+  s6.push({ say: "For n = 10<sup>6</sup>: about 2.5·10<sup>7</sup> comparisons expected, against 5·10<sup>11</sup> for the quadratic worst case.", els: bars(15, "done").concat([{ t: "counter", id: "c6", x: 620, y: 80, size: 20, prefix: "n = 10⁶: ", from: expC(n), value: expC(1000000), s: "done", dur: 1400 }]) });
+  s6.push({ say: "Bounds. The worst case still exists but needs unlucky coins every round: the recursion depth is O(log n) with high probability. Recursing into the smaller side keeps the stack ≤ log<sub>2</sub> n always.",
+    els: bars(15, "done").concat([{ t: "badge", id: "b1", x: 600, y: 60, label: "expected: 2n ln n + O(n)", s: "done" }, { t: "badge", id: "b2", x: 600, y: 95, label: "worst case: Θ(n²), probability tiny", s: "bad" }, { t: "badge", id: "b3", x: 600, y: 130, label: "stack: ≤ log₂ n frames", s: "cur" }]) });
+}
+
+/* scene 7 */
+const s7 = [];
+{
+  const B = [5, 2, 8, 5, 1, 9, 5, 3];
+  const R = Recorder(B, { seed: 3 });
+  R.snap("Code view with duplicates: three 5s. The 3-way partition puts all of them into the pivot block at once.", LN.head);
+  R.run();
+  R.snap(`Sorted in ${R.S.comps} comparisons. Equal keys never recurse again, so even an all-equal array costs n − 1.`, LN.out);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Predictable pivots.</b> First, middle or median-of-3 pivots are broken by anti-quicksort tests. Use <code>mt19937</code> seeded from the clock; <code>rand()</code> tops out at 32767 on some judges.",
+  "<b>2-way partition with duplicates.</b> Lomuto puts every equal key on one side: all-equal input becomes Θ(n²) even with random pivots. Use the 3-way split.",
+  "<b>Stack overflow.</b> Recursing into both sides can go n deep. Recurse into the smaller side and loop on the larger: depth ≤ log<sub>2</sub> n."
+];
+const trig = [
+  "You write your own sort or partition (custom order, k-way split, sorting in place on a special structure); otherwise <code>std::sort</code> (introsort) is the safe default",
+  "An expectation over a random order: split the cost into pair indicators and ask \"which one is picked first among this set?\" (random BST depth, treaps, random deletion games)",
+  "You need the same bound for selection: the identical argument gives quickselect O(n) expected"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Use this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>numbers | seed</code>, up to 12 integers; the seed (any integer) picks the random pivots. With ≤ 10 distinct values the pair triangle is drawn too.",
+  value: "4 9 2 7 1 8 3 6 5 | 11",
+  tests: ["1", "3 3 3 3 3 3 | 2", "12 11 10 9 8 7 6 5 4 3 2 1 | 7", "1 2 3 4 5 6 7 8 9 10 | 99", "-5 0 5"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 12) throw new Error("Use at most 12 numbers so the row fits on screen.");
+    let seed = 1;
+    if (parts[1] !== undefined && parts[1] !== "") { seed = Number(parts[1]); if (!Number.isInteger(seed) || seed < 0 || seed > 1e9) throw new Error("The seed must be a whole number from 0 to 10^9."); }
+    const R = Recorder(a, { tri: true, seed });
+    R.snap(`Your ${a.length} values, pivots drawn with seed ${seed}.`, LN.head);
+    R.run();
+    const ok = R.S.a.every((v, i) => i === 0 || R.S.a[i - 1] <= v);
+    R.snap(`${ok ? "Sorted" : "NOT sorted (bug!)"} with ${R.S.comps} comparisons.` + (R.S.showExp ? ` Expected for ${a.length} distinct values: ${expC(a.length).toFixed(2)}. Try other seeds.` : ""), LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Sort an Array", url: "https://leetcode.com/problems/sort-an-array/", judge: "LeetCode", level: "easy", note: "the tests include sorted and all-equal arrays: a fixed pivot times out" },
+  { name: "Sort Colors", url: "https://leetcode.com/problems/sort-colors/", judge: "LeetCode", level: "easy", note: "exactly the 3-way partition, one pass" },
+  { name: "Distinct Numbers", url: "https://cses.fi/problemset/task/1621", judge: "CSES", level: "easy", note: "sort then count; good test for your own quicksort at n = 2·10<sup>5</sup> (and unordered_set gets hacked by anti-hash tests)" },
+  { name: "Game on Tree (280C)", url: "https://codeforces.com/problemset/problem/280/C", judge: "Codeforces", level: "medium", note: "same argument: node v is picked iff it is first among its depth(v) ancestors, so E = Σ 1/depth" }
+];
+const s10 = [{ say: "Practice. The last one uses the exact \"first chosen among a set\" argument from scene 3.", extra: H.practice(practice), els: s3[s3.length - 1].els }];
+
+const TOPIC = {
+  title: "Quicksort: expected O(n log n)",
+  subtitle: "Count comparisons pair by pair: z_i and z_j meet only if one of them is the first pivot drawn from z_i … z_j, which has probability 2/(j − i + 1). Summing gives 2n ln n for every input.",
+  code: CODE,
+  tryIt,
+  legend: [["hi", "pivot / equal to it"], ["active", "smaller than p"], ["acc", "larger than p"], ["cur", "current"], ["done", "final place / compared"], ["bad", "split apart"], ["idle", "waiting"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

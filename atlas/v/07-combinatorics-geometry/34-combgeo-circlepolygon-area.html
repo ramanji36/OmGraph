@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Circle and polygon intersection area · CP Atlas</title>
+<meta name="description" content="Fan the polygon from the circle's centre: each edge contributes the signed area of circle ∩ triangle(centre, a, b), which is a sector, a triangle, a sector; the parts outside the polygon cancel by sign.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;circle&quot;,&quot;polygon&quot;,&quot;area&quot;,&quot;signed area&quot;,&quot;sector&quot;,&quot;shoelace&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Circle and polygon intersection area
+// @blurb Fan the polygon from the circle's centre: each edge contributes the signed area of circle ∩ triangle(centre, a, b), which is a sector, a triangle, a sector; the parts outside the polygon cancel by sign.
+// @tags geometry, circle, polygon, area, signed area, sector, shoelace
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct P { double x, y; };
+P operator+(P a, P b) { return {a.x + b.x, a.y + b.y}; }
+P operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }
+P operator*(P a, double t) { return {a.x * t, a.y * t}; }
+double dot(P a, P b) { return a.x * b.x + a.y * b.y; }
+double cross(P a, P b) { return a.x * b.y - a.y * b.x; }
+
+// signed area of the sector of radius r between rays to u and v (centre at origin)
+double sector(P u, P v, double r) { return 0.5 * r * r * atan2(cross(u, v), dot(u, v)); }
+
+// signed area of (circle of radius r at origin) intersected with triangle (origin, a, b)
+double triCircle(P a, P b, double r) {
+    P d = b - a;
+    double A = dot(d, d), B = dot(a, d), C = dot(a, a) - r * r;
+    if (A < 1e-18) return 0;                         // degenerate edge
+    double disc = B * B - A * C;                     // line a + t d meets the circle?
+    if (disc <= 0) return sector(a, b, r);           // no: both outside, line misses
+    double s = sqrt(disc);
+    double t1 = max(0.0, (-B - s) / A);              // chord inside the circle: t in [t1, t2]
+    double t2 = min(1.0, (-B + s) / A);
+    if (t1 >= t2) return sector(a, b, r);            // chord misses the segment: pure sector
+    P p1 = a + d * t1, p2 = a + d * t2;              // clipped part of the edge
+    return sector(a, p1, r) + 0.5 * cross(p1, p2) + sector(p2, b, r);  // arc + triangle + arc
+}
+
+// area of circle (c, r) intersected with a simple polygon (any orientation)
+double circlePolygon(P c, double r, const vector<P>& poly) {
+    double res = 0;
+    int n = poly.size();
+    for (int i = 0; i < n; i++)                      // fan from the centre, edge by edge
+        res += triCircle(poly[i] - c, poly[(i + 1) % n] - c, r);
+    return fabs(res);                                // signs cancel outside the polygon
+}
+
+int main() {
+    int n; P c; double r;
+    cin >> n >> c.x >> c.y >> r;
+    vector<P> poly(n);
+    for (auto& p : poly) cin >> p.x >> p.y;
+    printf("%.6f\\n", circlePolygon(c, r, poly));
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  sec: L("double sector(P u"), tri: L("double triCircle("), deg: L("// degenerate edge"), disc: L("// line a + t d meets"),
+  miss: L("// no: both outside, line misses"), t1: L("// chord inside the circle"), t2: L("double t2 = min"),
+  noch: L("// chord misses the segment"), clip: L("// clipped part of the edge"), sum: L("// arc + triangle + arc"),
+  fan: L("// fan from the centre"), abs: L("// signs cancel outside"), main: L('printf("%.6f')
+};
+
+/* ---------- the algorithm, same as the C++ ---------- */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]], dot = (a, b) => a[0] * b[0] + a[1] * b[1], cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const sector = (u, v, r) => 0.5 * r * r * Math.atan2(cross(u, v), dot(u, v));
+function triCircle(a, b, r) {           // returns the value plus the pieces used, for drawing
+  const d = sub(b, a), A = dot(d, d), B = dot(a, d), C = dot(a, a) - r * r;
+  const ia = Math.hypot(a[0], a[1]) <= r, ib = Math.hypot(b[0], b[1]) <= r;
+  const kind = ia && ib ? "both inside" : ia ? "a inside, b outside" : ib ? "a outside, b inside" : null;
+  if (A < 1e-18) return { v: 0, kind: "degenerate", t1: 0, t2: 0 };
+  const disc = B * B - A * C;
+  if (disc <= 0) { const v = sector(a, b, r); return { v, kind: "both outside, line misses", t1: null, t2: null, s1: v, tr: 0, s2: 0 }; }
+  const s = Math.sqrt(disc), t1 = Math.max(0, (-B - s) / A), t2 = Math.min(1, (-B + s) / A);
+  if (t1 >= t2) { const v = sector(a, b, r); return { v, kind: "both outside, chord misses the edge", t1: null, t2: null, s1: v, tr: 0, s2: 0 }; }
+  const p1 = [a[0] + d[0] * t1, a[1] + d[1] * t1], p2 = [a[0] + d[0] * t2, a[1] + d[1] * t2];
+  const s1 = sector(a, p1, r), tr = 0.5 * cross(p1, p2), s2 = sector(p2, b, r);
+  return { v: s1 + tr + s2, kind: kind || "both outside, chord crosses", t1, t2, p1, p2, s1, tr, s2 };
+}
+function circlePolygon(c, r, poly) {
+  let res = 0; const parts = [];
+  for (let i = 0; i < poly.length; i++) { const T = triCircle(sub(poly[i], c), sub(poly[(i + 1) % poly.length], c), r); parts.push(T); res += T.v; }
+  return { area: Math.abs(res), signed: res, parts };
+}
+
+/* ---------- drawing ---------- */
+const PI2 = 2 * Math.PI;
+function fit(pts, box = [24, 24, 500, 426]) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const S = Math.min(60, (box[2] - box[0]) / Math.max(1e-9, x1 - x0), (box[3] - box[1]) / Math.max(1e-9, y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - S * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, P: p => [cx + p[0] * S, cy - p[1] * S] };
+}
+const ring = (G, c, r, K = 72) => Array.from({ length: K }, (_, k) => G.P([c[0] + r * Math.cos(PI2 * k / K), c[1] + r * Math.sin(PI2 * k / K)]));
+/* circle ∩ triangle(c, a, b) = every point of edge ab pulled radially onto the disk: a 42-point outline (constant count, so it morphs) */
+function piecePts(G, c, r, a, b, T) {
+  const ts = []; for (let k = 0; k <= 37; k++) ts.push(k / 37);
+  ts.push(T && T.t1 != null ? T.t1 : 0.31, T && T.t2 != null ? T.t2 : 0.69); ts.sort((x, y) => x - y);
+  const out = [G.P(c)];
+  ts.forEach(t => { const q = [a[0] + (b[0] - a[0]) * t - c[0], a[1] + (b[1] - a[1]) * t - c[1]], L = Math.hypot(q[0], q[1]), f = L > r ? r / L : 1; out.push(G.P([c[0] + q[0] * f, c[1] + q[1] * f])); });
+  return out;
+}
+const f2 = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2);
+const short = k => ({ "both inside": "in, in", "a inside, b outside": "in, out", "a outside, b inside": "out, in", "both outside, chord crosses": "out, chord", "both outside, line misses": "out, misses", "both outside, chord misses the edge": "out, misses", "degenerate": "point" })[k];
+
+function Recorder(c, r, poly) {
+  const all = poly.concat([[c[0] - r, c[1] - r], [c[0] + r, c[1] + r]]), G = fit(all), frames = [], res = circlePolygon(c, r, poly), n = poly.length;
+  const st = { cur: -1, kept: {}, fan: false, panel: true, total: 0, line: {} };
+  function draw(more) {
+    const els = [];
+    els.push({ t: "poly", id: "poly", pts: poly.map(G.P), s: "idle", filled: true });
+    els.push({ t: "poly", id: "circ", pts: ring(G, c, r), s: "acc", dash: true });
+    for (const k in st.kept) { const i = +k, T = res.parts[i]; els.push({ t: "poly", id: "pc" + i, pts: piecePts(G, c, r, poly[i], poly[(i + 1) % n], T), s: T.v >= 0 ? "done" : "bad", filled: true }); }
+    if (st.fan) poly.forEach((v, i) => { const A = G.P(c), B = G.P(v); els.push({ t: "edge", id: "fan" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], s: "idle", w: 1 }); });
+    if (st.cur >= 0) {
+      const i = st.cur, a = poly[i], b = poly[(i + 1) % n], T = res.parts[i];
+      els.push({ t: "poly", id: "tri", pts: [G.P(c), G.P(a), G.P(b)], s: "active", dash: true });
+      if (st.piece) els.push({ t: "poly", id: "piece", pts: piecePts(G, c, r, a, b, T), s: T.v >= 0 ? "done" : "bad", filled: true });
+      const A = G.P(a), B = G.P(b);
+      els.push({ t: "edge", id: "ed", x1: A[0], y1: A[1], x2: B[0], y2: B[1], s: "cur", w: 3.5, dir: true });
+      if (st.piece && T.p1) { [T.p1, T.p2].forEach((p, k) => { const q = G.P([p[0] + c[0], p[1] + c[1]]); els.push({ t: "node", id: "cp" + k, x: q[0], y: q[1], r: 4.5, label: "", s: "hi" }); }); }
+    }
+    poly.forEach((v, i) => { const [x, y] = G.P(v); els.push({ t: "node", id: "v" + i, x, y, r: 5, label: "", s: st.cur === i || st.cur === (i - 1 + n) % n && st.cur >= 0 ? "cur" : "idle", sub: "v" + i, subPos: "top" }); });
+    { const [x, y] = G.P(c); els.push({ t: "node", id: "O", x, y, r: 5, label: "", s: "acc", sub: "c", subPos: "top" }); }
+    if (st.panel) {
+      const rows = Math.min(n, 12), dy = Math.min(26, 300 / rows);
+      els.push({ t: "text", id: "hd", x: 540, y: 32, label: "edge   case          piece", size: 13, anchor: "start", s: "plain", mono: true });
+      for (let i = 0; i < rows; i++) {
+        const T = res.parts[i], seen = st.line[i];
+        els.push({ t: "text", id: "row" + i, x: 540, y: 58 + i * dy, size: 13, anchor: "start", mono: true,
+          label: `e${i}`.padEnd(7) + (seen ? short(T.kind).padEnd(14) + f2(T.v) : "…"), s: st.cur === i ? "cur" : seen ? (T.v >= 0 ? "done" : "bad") : "idle" });
+      }
+      els.push({ t: "counter", id: "tot", x: 540, y: 74 + rows * dy, size: 17, prefix: "running sum = ", value: st.total, fixed: 3, anchor: "start", s: "active" });
+    }
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  return {
+    G, res, frames, snap, st, draw,
+    run(verbose = true) {
+      snap(`Centre c, radius ${r}, polygon with ${n} vertices. Walk the edges in order; each one adds the signed area of circle ∩ triangle(c, v<sub>i</sub>, v<sub>i+1</sub>).`, LN.fan);
+      for (let i = 0; i < n; i++) {
+        const T = res.parts[i], a = poly[i], b = poly[(i + 1) % n];
+        st.cur = i; st.piece = false; st.line[i] = true;
+        const lines = T.kind.includes("misses") ? (T.t1 === null && T.kind.includes("line") ? LN.miss : LN.noch) : [LN.t1, LN.t2, LN.clip, LN.sum];
+        if (verbose) snap(`Edge e${i}: v${i} → v${(i + 1) % n}. Case: <b>${T.kind}</b>. Its triangle with c is ${cross(sub(a, c), sub(b, c)) >= 0 ? "counterclockwise (+)" : "clockwise (−)"}.`, [LN.disc]);
+        st.piece = true;
+        let say;
+        if (T.kind === "degenerate") say = `e${i} has length 0: contributes nothing.`;
+        else if (T.kind.includes("misses")) say = `The edge never enters the disk, so every ray from c to it is cut at the circle: the piece is a pure <b>sector</b>, ½r²·Δθ = ${f2(T.v)}.`;
+        else if (T.kind === "both inside") say = `Both ends inside: t1 = 0, t2 = 1, the sectors vanish and the piece is the whole triangle, ½·cross = ${f2(T.v)}.`;
+        else say = `Chord on the edge: t ∈ [${T.t1.toFixed(2)}, ${T.t2.toFixed(2)}] (pink points). Piece = sector ${f2(T.s1)} + triangle ${f2(T.tr)} + sector ${f2(T.s2)} = <b>${f2(T.v)}</b>.`;
+        st.total += T.v;
+        snap(say, lines, verbose ? [] : []);
+        st.kept[i] = true;
+      }
+      st.cur = -1;
+      snap(`Sum of the ${n} signed pieces = ${res.signed.toFixed(3)}. Green and red overlaps cancel exactly outside the polygon; the absolute value is the area: <b>${res.area.toFixed(3)}</b>.`, LN.abs);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const C0 = [0, 0], R0 = 3;
+const POLY = [[-4, -2], [4, -2], [2, 0], [4, 3], [1, 2], [-1, 1], [0, 4], [-5, 1]];
+const REC0 = Recorder(C0, R0, POLY), G0 = REC0.G, RES0 = REC0.res;
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(C0, R0, POLY); R.st.panel = false;
+  R.snap("A simple polygon (any shape, convex or not) and a circle with centre c and radius r.", null);
+  R.snap(`Find the area of their intersection, exactly, in O(n). Here it is <b>${RES0.area.toFixed(3)}</b>.`, null, [{ t: "text", id: "ans", x: 650, y: 60, label: "area = " + RES0.area.toFixed(3), s: "done", size: 18 }]);
+  R.frames.forEach(f => s1.push(f));
+}
+
+/* scene 2: naive sampling */
+const s2 = [];
+{
+  const R = Recorder(C0, R0, POLY); R.st.panel = false;
+  let seed = 7; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const inPoly = (x, y) => { let c = false; for (let i = 0; i < POLY.length; i++) { const [a, b] = POLY[i], [e, f] = POLY[(i + 1) % POLY.length]; if ((b > y) !== (f > y) && x < a + (y - b) * (e - a) / (f - b)) c = !c; } return c; };
+  const dots = []; let hit = 0;
+  const batches = [40, 80, 160];
+  let made = 0;
+  batches.forEach((m, k) => {
+    while (made < m) { const x = -3 + 6 * rnd(), y = -3 + 6 * rnd(); const ins = x * x + y * y <= 9 && inPoly(x, y); if (ins) hit++; const q = G0.P([x, y]); dots.push({ t: "node", id: "sm" + made, x: q[0], y: q[1], r: 2.6, label: "", s: ins ? "done" : (x * x + y * y <= 9 ? "bad" : "idle") }); made++; }
+    const est = hit / made * 36;
+    s2.push({ say: k === 0 ? "Naive: throw random points into the bounding square, count those inside both shapes." : `${made} samples: estimate ${est.toFixed(2)} (true ${RES0.area.toFixed(3)}).`, hold: 1000,
+      els: R.draw().concat(dots.slice(), [{ t: "counter", id: "cnt", x: 660, y: 80, size: 20, prefix: "samples: ", value: made, s: "active" }, { t: "text", id: "est", x: 660, y: 120, size: 16, label: "estimate " + est.toFixed(2), s: "active" }]) });
+  });
+  s2.push({ say: "The error shrinks like 1/√N: 10<sup>−6</sup> precision needs about 10<sup>12</sup> samples per query. A fine grid or numeric integration is just as hopeless at that precision. We want an exact formula.",
+    els: R.draw().concat(dots, [{ t: "counter", id: "cnt", x: 660, y: 80, size: 20, prefix: "samples ≈ ", from: 160, value: 1000000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 660, y: 130, label: "error ~ 1/√N", s: "bad" }, { t: "badge", id: "b2", x: 660, y: 170, label: "goal: exact, O(n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(C0, R0, POLY); R.st.panel = false; R.st.fan = true;
+  const tris = sign => POLY.map((v, i) => { const w = POLY[(i + 1) % POLY.length], cr = cross(sub(v, C0), sub(w, C0)); return { t: "poly", id: "ft" + i, pts: [G0.P(C0), G0.P(v), G0.P(w)], s: cr >= 0 ? "done" : "bad", filled: true }; });
+  R.snap("Recall the shoelace formula: the polygon's area is the sum of signed triangles (c, v<sub>i</sub>, v<sub>i+1</sub>) from <b>any</b> point c. Draw the fan from the circle's centre.", LN.fan);
+  R.snap("Counterclockwise triangles (green) add, clockwise ones (red) subtract. Where they overlap outside the polygon, + and − cancel: every point is covered (winding number) once inside, zero times outside.", LN.fan, tris());
+  R.st.fan = false;
+  POLY.forEach((_, i) => R.st.kept[i] = true);
+  R.snap("The same cancellation works after cutting everything with the disk. So: <b>area(circle ∩ polygon) = | Σ signed area(circle ∩ triangle(c, v<sub>i</sub>, v<sub>i+1</sub>)) |</b>. One edge at a time, no clipping of polygons.", LN.fan);
+  R.st.kept = {}; R.st.cur = 0; R.st.piece = true;
+  const T = RES0.parts[0], a = POLY[0], b = POLY[1], path = piecePts(G0, C0, R0, a, b, T).slice(1);
+  R.snap(`One piece: shoot a ray from c to every point of the edge, and stop it at the circle. The inner part of the edge stays a <b>triangle</b>, the parts beyond the circle become <b>sectors</b>. Here: sector ${f2(T.s1)} + triangle ${f2(T.tr)} + sector ${f2(T.s2)}.`, LN.sum,
+    [{ t: "dot", id: "dot", path, dur: 2200 }]);
+  R.frames.forEach(f => s3.push(f));
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(C0, R0, POLY); R.run(true); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Signed fan = indicator of the polygon.</b> A point x lies in triangle (c, a, b) iff the ray from c through x hits edge ab beyond x. Summing ±1 over edges counts signed crossings of the ray beyond x: the winding number, 1 inside a simple polygon, 0 outside. Integrate over the disk.",
+    "<b>Disk ∩ triangle is the radially clipped edge.</b> A triangle point is t·q (q on the edge, 0 ≤ t ≤ 1) and is in the disk iff t|q| ≤ r. Solving |a + t·d| = r (a quadratic) gives the chord [t1, t2]; inside it the edge survives (triangle ½·cross(p1, p2)), outside it the rays stop on the circle (sectors ½r²·Δθ).",
+    "<b>Clamping t1, t2 to [0, 1] covers every case.</b> Both inside: [0, 1], only the triangle. In→out or out→in: one end clamped. Both outside: two crossings, or none (disc ≤ 0, or empty chord) giving a pure sector.",
+    "<b>Signs come out right.</b> atan2(cross, dot) is the signed angle in (−π, π), with the sign of cross(a, b): each piece inherits its triangle's orientation, so cancellation works. abs() at the end allows clockwise input."
+  ];
+  const R = Recorder(C0, R0, POLY); R.st.panel = false; R.st.fan = true;
+  const neg = RES0.parts.findIndex(T => T.v < 0);
+  POLY.forEach((_, i) => R.st.kept[i] = true);
+  R.snap("Claim 1: overlapping + and − pieces cancel outside; the net cover is exactly the polygon.", null);
+  R.st.kept = {}; R.st.fan = false; R.st.cur = 0; R.st.piece = true;
+  R.snap("Claim 2: the piece is the edge pulled onto the disk along rays from c.", LN.sum);
+  const ins = RES0.parts.findIndex(T => T.kind === "both inside"), io = RES0.parts.findIndex(T => T.kind.startsWith("a inside")), mi = RES0.parts.findIndex(T => T.kind.includes("misses"));
+  R.st.cur = io >= 0 ? io : 0; R.snap("Claim 3: one end inside: one clamp, triangle + one sector.", LN.t2);
+  if (ins >= 0) { R.st.cur = ins; R.snap("Both ends inside: t1 = 0, t2 = 1, sectors of angle 0.", LN.t1); }
+  if (mi >= 0) { R.st.cur = mi; R.snap("Edge far away: pure sector.", LN.miss); }
+  R.st.cur = neg >= 0 ? neg : 0;
+  R.snap(`Claim 4: edge e${R.st.cur} turns clockwise around c, so its piece is negative (${f2(RES0.parts[R.st.cur].v)}).`, LN.sec);
+  R.st.cur = -1; POLY.forEach((_, i) => R.st.kept[i] = true);
+  R.snap(`All four hold: |Σ pieces| = ${RES0.area.toFixed(3)} is the exact area.`, LN.abs);
+  const ks = [0, 1, 2].concat(ins >= 0 ? [2] : [], mi >= 0 ? [2] : [], [3, 4]);
+  R.frames.forEach((f, k) => s5.push({ ...f, extra: H.claims(claims, ks[k]) }));
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(C0, R0, POLY); R.run(false); const fin = R.frames[R.frames.length - 1].els;
+  s6.push({ say: "Each edge costs one quadratic, at most two atan2 and one cross product: constant work.", els: fin.concat([{ t: "counter", id: "c1", x: 660, y: 400, size: 18, prefix: "edges processed: ", from: 0, value: POLY.length, s: "cur" }]) });
+  s6.push({ say: "So O(n) time and O(1) extra memory per query, exact up to floating point. With q circles against one polygon it is O(n·q).",
+    els: fin.filter(e => !/^row|^hd|^tot/.test(e.id)).concat([{ t: "badge", id: "b1", x: 660, y: 120, label: "time O(n)", s: "done" }, { t: "badge", id: "b2", x: 660, y: 160, label: "memory O(1)", s: "done" }, { t: "badge", id: "b3", x: 660, y: 200, label: "vs sampling ~1/√N", s: "bad" }]) });
+}
+
+/* scene 7: code synced on a triangle */
+const s7 = [];
+{
+  const P2 = [[-3, -1], [2, -1], [1, 1]], R = Recorder([0, 0], 2, P2);
+  R.run(true); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Dropping the sign.</b> Taking |piece| per edge, or skipping clockwise edges, breaks the cancellation for non-convex polygons and for a centre outside. Keep signs; abs once at the end.",
+  "<b>Angles via acos.</b> acos(dot / |u||v|) has no sign and is inaccurate near 0 and π. Use atan2(cross, dot) for the signed sector angle.",
+  "<b>Degenerate input.</b> Translate so the centre is the origin first. Zero-length edges (A = 0) divide by zero; tangent lines give disc = 0: treat them as a miss. A vertex at the centre is fine (atan2(0, 0) = 0)."
+];
+const trig = [
+  "\"Area of a disk inside a polygon\" or \"fraction of the region a sprinkler / lamp / radar covers\". Often inside a binary search on r.",
+  "Circle against a convex region you build first: convex hull, half-plane intersection, a clipped polygon.",
+  "Siblings: two circles → lens formula; many circles → union of circles (Green's theorem on arcs); polygon ∩ polygon → clipping."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for the signed fan when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+function segCross(p, q, r2, s) {
+  const o = (a, b, c) => Math.sign(cross(sub(b, a), sub(c, a)));
+  return o(p, q, r2) * o(p, q, s) < 0 && o(r2, s, p) * o(r2, s, q) < 0;
+}
+const tryIt = {
+  hint: "Format: <code>cx cy r | x y, x y, ...</code>: circle centre and radius, then the polygon's vertices in order (either direction). Up to 12 vertices, integers between -20 and 20, radius between 0.5 and 20. The polygon must be simple.",
+  value: "1 0 3 | -3 -3, 5 -2, 2 1, 4 4, -1 2, 0 0, -4 1",
+  tests: ["0 0 1 | -1 -1, 1 -1, 1 1, -1 1", "0 0 5 | 1 1, 2 1, 1 2", "10 10 2 | 0 0, 3 0, 0 3", "0 0 2 | 0 0, 4 0, 4 4, 0 4", "0 0 3 | -2 2, 2 2, 2 -2, -2 -2"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Use the format: cx cy r | x y, x y, ...");
+    const h = parts[0].trim().split(/\s+/).map(Number);
+    if (h.length !== 3 || !Number.isInteger(h[0]) || !Number.isInteger(h[1]) || Math.abs(h[0]) > 20 || Math.abs(h[1]) > 20) throw new Error("The circle needs an integer centre between -20 and 20 and a radius.");
+    if (!Number.isFinite(h[2]) || h[2] < 0.5 || h[2] > 20) throw new Error("The radius must be between 0.5 and 20.");
+    const P = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => {
+      const v = s.split(/\s+/).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 20)) throw new Error(`"${s}" must be two integers between -20 and 20.`);
+      return v;
+    });
+    if (P.length < 3) throw new Error("A polygon needs at least 3 vertices.");
+    if (P.length > 12) throw new Error("Use at most 12 vertices so the table fits.");
+    const n = P.length;
+    for (let i = 0; i < n; i++) if (P[i][0] === P[(i + 1) % n][0] && P[i][1] === P[(i + 1) % n][1]) throw new Error("Two consecutive vertices are equal.");
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (segCross(P[i], P[(i + 1) % n], P[j], P[(j + 1) % n])) throw new Error(`Edges ${i} and ${j} cross: the polygon must be simple.`);
+    const R = Recorder([h[0], h[1]], h[2], P); R.run(n <= 8); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Intersection of a Circle and a Polygon (CGL_7_H)", url: "https://onlinejudge.u-aizu.ac.jp/courses/library/4/CGL/7/CGL_7_H", judge: "AOJ", level: "easy", note: "exactly this routine" },
+  { name: "A Triangle and a Circle (POJ 2986)", url: "http://poj.org/problem?id=2986", judge: "POJ", level: "easy", note: "one triangle" },
+  { name: "Telescope (POJ 3675)", url: "http://poj.org/problem?id=3675", judge: "POJ", level: "medium", note: "circle centred at the origin, polygon around it" },
+  { name: "Harry Potter and J.K.Rowling (HDU 3982)", url: "https://acm.hdu.edu.cn/showproblem.php?pid=3982", judge: "HDU", level: "hard", note: "half-plane intersection first, then circle ∩ polygon" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: (() => { const R = Recorder(C0, R0, POLY); POLY.forEach((_, i) => R.st.kept[i] = true); R.st.panel = false; return R.draw(); })() }];
+
+const TOPIC = {
+  title: "Circle and polygon intersection area",
+  subtitle: "Fan the polygon from the circle's centre. Each edge adds the signed area of circle ∩ triangle(centre, a, b): a sector, a triangle, a sector. Pieces outside the polygon cancel by sign, so the sum is the exact area in O(n).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current edge"], ["active", "its triangle with the centre"], ["done", "+ piece (counterclockwise)"], ["bad", "− piece (clockwise)"], ["hi", "chord ends"], ["acc", "circle"], ["idle", "polygon"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

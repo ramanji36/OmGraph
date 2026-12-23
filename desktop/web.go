@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,12 +21,14 @@ import (
 // Disk may be wiped on free hosting; every device keeps a full copy and offers it again.
 const (
 	maxRooms   = 500
-	maxRoom    = 8 << 20
+	maxRoom    = 4 << 20
 	maxMisses  = 30 // wrong codes per address per minute
 	maxNewRoom = 5  // new graphs per address per hour
+	idleRoom   = 10 * time.Minute
 )
 
 type webSrv struct {
+	owner  string // the only code this server accepts
 	mu     sync.Mutex
 	dir    string
 	rooms  map[string]*Store
@@ -50,12 +54,69 @@ func roomID(code string) string {
 }
 
 func clientIP(r *http.Request) string {
-	// The host's proxy appends the real address last.
-	p := strings.Split(r.Header.Get("X-Forwarded-For"), ",")
-	if ip := strings.TrimSpace(p[len(p)-1]); ip != "" {
-		return ip
+	first, _, _ := strings.Cut(r.Header.Get("X-Forwarded-For"), ",")
+	for _, ip := range []string{r.Header.Get("CF-Connecting-IP"), r.Header.Get("True-Client-IP"), first} {
+		if ip = strings.TrimSpace(ip); ip != "" {
+			return ip
+		}
 	}
-	return strings.Split(r.RemoteAddr, ":")[0]
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// gone is the marker that stops a forgotten code from ever being used again.
+func (s *webSrv) gone(id string) string { return filepath.Join(s.dir, "gone", id) }
+
+func (s *webSrv) forget(code, ip string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.misses[ip] >= maxMisses {
+		return 429
+	}
+	if !codeOK(code) {
+		s.misses[ip]++
+		return 403
+	}
+	id := roomID(code)
+	if exists(s.gone(id)) {
+		return 200
+	}
+	dir := filepath.Join(s.dir, id)
+	if !exists(dir) {
+		if s.fresh[ip] >= maxNewRoom {
+			return 429
+		}
+		s.fresh[ip]++
+	}
+	if os.MkdirAll(filepath.Dir(s.gone(id)), 0o700) != nil || os.WriteFile(s.gone(id), nil, 0o600) != nil {
+		return 500
+	}
+	if st := s.rooms[id]; st != nil {
+		st.mu.Lock() // let a running save finish first
+		defer st.mu.Unlock()
+		delete(s.rooms, id)
+	}
+	if os.RemoveAll(dir) != nil {
+		return 500
+	}
+	return 200
+}
+
+// evict frees the memory of rooms nobody used lately; their files stay.
+func (s *webSrv) evict(now time.Time) {
+	for id, st := range s.rooms {
+		if now.Sub(st.used) > idleRoom {
+			delete(s.rooms, id)
+		}
+	}
 }
 
 func (s *webSrv) room(code, ip string, create bool) (*Store, int) {
@@ -69,11 +130,15 @@ func (s *webSrv) room(code, ip string, create bool) (*Store, int) {
 		return nil, 403
 	}
 	id := roomID(code)
+	if exists(s.gone(id)) {
+		return nil, 403
+	}
 	if st := s.rooms[id]; st != nil {
+		st.used = time.Now()
 		return st, 200
 	}
 	dir := filepath.Join(s.dir, id)
-	if _, err := os.Stat(dir); err != nil {
+	if !exists(dir) {
 		if !create {
 			s.misses[ip]++
 			return nil, 403
@@ -81,7 +146,12 @@ func (s *webSrv) room(code, ip string, create bool) (*Store, int) {
 		if s.fresh[ip] >= maxNewRoom {
 			return nil, 429
 		}
-		if n, _ := os.ReadDir(s.dir); len(n) >= maxRooms {
+		n, _ := os.ReadDir(s.dir)
+		rooms := len(n)
+		if exists(filepath.Join(s.dir, "gone")) {
+			rooms--
+		}
+		if rooms >= maxRooms {
 			return nil, 507
 		}
 		s.fresh[ip]++
@@ -93,6 +163,7 @@ func (s *webSrv) room(code, ip string, create bool) (*Store, int) {
 	if err != nil {
 		return nil, 500
 	}
+	st.limit, st.used = maxRoom, time.Now()
 	s.rooms[id] = st
 	return st, 200
 }
@@ -122,6 +193,7 @@ func (s *webSrv) handler(site string) http.Handler {
 	}
 	html("/{$}", home)
 	html("/app", page)
+	m.Handle("GET /atlas/", atlasFiles())
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "ok") })
 	for name, typ := range map[string]string{"OmGraph.exe": "application/vnd.microsoft.portable-executable", "OmGraph.apk": "application/vnd.android.package-archive"} {
 		m.HandleFunc("GET /download/"+name, func(w http.ResponseWriter, r *http.Request) {
@@ -130,21 +202,36 @@ func (s *webSrv) handler(site string) http.Handler {
 			http.ServeFile(w, r, filepath.Join(site, "download", name))
 		})
 	}
-	m.HandleFunc("POST /api/sync", func(w http.ResponseWriter, r *http.Request) {
+	busy := make(chan struct{}, 3) // bodies held in memory at once
+	exchange := func(w http.ResponseWriter, r *http.Request, st *Store) ([]byte, int) {
+		select {
+		case busy <- struct{}{}:
+			defer func() { <-busy }()
+		case <-r.Context().Done():
+			return nil, 503
+		}
 		b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxRoom))
 		var q Req
 		if err != nil || json.Unmarshal(b, &q) != nil {
-			http.Error(w, "bad", 400)
-			return
+			return nil, 400
 		}
+		out, err := st.Exchange(q)
+		if errors.Is(err, errFull) {
+			return nil, 413
+		} else if err != nil {
+			return nil, 500
+		}
+		return out, 200
+	}
+	m.HandleFunc("POST /api/sync", func(w http.ResponseWriter, r *http.Request) {
 		st, code := s.room(r.Header.Get("X-K"), clientIP(r), r.URL.Query().Get("create") == "1")
 		if code != 200 {
 			http.Error(w, "code", code)
 			return
 		}
-		out, err := st.Exchange(q)
-		if err != nil {
-			http.Error(w, "save", 500)
+		out, code := exchange(w, r, st)
+		if code != 200 {
+			http.Error(w, http.StatusText(code), code)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
@@ -152,18 +239,11 @@ func (s *webSrv) handler(site string) http.Handler {
 		w.Write(out)
 	})
 	m.HandleFunc("POST /api/forget", func(w http.ResponseWriter, r *http.Request) {
-		code := r.Header.Get("X-K")
-		if _, st := s.room(code, clientIP(r), false); st != 200 {
-			http.Error(w, "code", st)
-			return
+		if code := s.forget(r.Header.Get("X-K"), clientIP(r)); code != 200 {
+			http.Error(w, "code", code)
 		}
-		id := roomID(code)
-		s.mu.Lock()
-		delete(s.rooms, id)
-		os.RemoveAll(filepath.Join(s.dir, id))
-		s.mu.Unlock()
 	})
-	return m
+	return s.gate(m)
 }
 
 func runWeb(port string) {
@@ -178,12 +258,13 @@ func runWeb(port string) {
 	if site == "" {
 		site = "site"
 	}
-	s := &webSrv{dir: dir, rooms: map[string]*Store{}, misses: map[string]int{}, fresh: map[string]int{}}
+	s := &webSrv{owner: cleanCode(os.Getenv("OMGRAPH_CODE")), dir: dir, rooms: map[string]*Store{}, misses: map[string]int{}, fresh: map[string]int{}}
 	go func() {
 		for i := 1; ; i++ {
 			time.Sleep(time.Minute)
 			s.mu.Lock()
 			s.misses = map[string]int{}
+			s.evict(time.Now())
 			if i%60 == 0 {
 				s.fresh = map[string]int{}
 			}

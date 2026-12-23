@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wavelet tree (k-th smallest and counting in a range) · CP Atlas</title>
+<meta name="description" content="Stable-partition the array by the middle value at every level and store one prefix count per position, so any subarray maps to a subarray of a child with two lookups and a value query walks one root-to-leaf path.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;wavelet tree&quot;,&quot;k-th smallest&quot;,&quot;range counting&quot;,&quot;order statistics&quot;,&quot;stable partition&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Wavelet tree (k-th smallest and counting in a range)
+// @blurb Stable-partition the array by the middle value at every level and store one prefix count per position, so any subarray maps to a subarray of a child with two lookups and a value query walks one root-to-leaf path.
+// @tags wavelet tree, k-th smallest, range counting, order statistics, stable partition
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Wavelet tree over compressed values 0..m-1. Positions are 0-based, ranges half-open [l, r).
+struct WaveletTree {
+    struct Node { int lo, hi, L = -1, R = -1; vector<int> b; };  // b[i] = # of first i that go left
+    vector<Node> t;
+    WaveletTree(vector<int> a, int m) { build(a, 0, m - 1); }
+    int build(vector<int>& a, int lo, int hi) {
+        int v = t.size(); t.push_back({lo, hi});
+        int mid = (lo + hi) / 2;
+        vector<int> b(a.size() + 1, 0);
+        for (size_t i = 0; i < a.size(); i++) b[i + 1] = b[i] + (a[i] <= mid);  // 1 = goes left
+        if (lo < hi) {
+            vector<int> left, right;                 // stable partition by value <= mid
+            for (int x : a) (x <= mid ? left : right).push_back(x);
+            int l = build(left, lo, mid), r = build(right, mid + 1, hi);
+            t[v].L = l; t[v].R = r;
+        }
+        t[v].b = move(b);
+        return v;
+    }
+    int kth(int l, int r, int k) {               // k-th smallest (1-based) of a[l..r)
+        int v = 0;
+        while (t[v].lo < t[v].hi) {
+            const vector<int>& b = t[v].b;
+            int inLeft = b[r] - b[l];                // how many of a[l..r) go left
+            if (k <= inLeft) { l = b[l]; r = b[r]; v = t[v].L; }          // answer is in the low half
+            else { k -= inLeft; l -= b[l]; r -= b[r]; v = t[v].R; }       // skip the low half
+        }
+        return t[v].lo;
+    }
+    int countLE(int l, int r, int x) {           // # of a[l..r) with value <= x
+        int v = 0, res = 0;
+        while (l < r && x >= t[v].lo) {
+            if (t[v].hi <= x) return res + (r - l);  // whole node is <= x
+            const vector<int>& b = t[v].b;
+            int mid = (t[v].lo + t[v].hi) / 2;
+            if (x <= mid) { l = b[l]; r = b[r]; v = t[v].L; }
+            else { res += b[r] - b[l]; l -= b[l]; r -= b[r]; v = t[v].R; } // all left ones count
+        }
+        return res;
+    }
+};
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int n, q; cin >> n >> q;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    vector<long long> vals(a);                   // coordinate compression
+    sort(vals.begin(), vals.end());
+    vals.erase(unique(vals.begin(), vals.end()), vals.end());
+    vector<int> c(n);
+    for (int i = 0; i < n; i++) c[i] = lower_bound(vals.begin(), vals.end(), a[i]) - vals.begin();
+    WaveletTree wt(c, vals.size());
+    while (q--) {
+        int type, l, r; long long k; cin >> type >> l >> r >> k;   // 1-based, inclusive
+        if (type == 1) cout << vals[wt.kth(l - 1, r, k)] << "\\n";
+        else {
+            int x = upper_bound(vals.begin(), vals.end(), k) - vals.begin() - 1;  // largest rank <= k
+            cout << (x < 0 ? 0 : wt.countLE(l - 1, r, x)) << "\\n";
+        }
+    }
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  build: L_("int build(vector<int>& a"), bcount: L_("b[i + 1] = b[i] + (a[i] <= mid)"), part: L_("for (int x : a) (x <= mid ? left : right)"), rec: L_("int l = build(left, lo, mid)"),
+  kHead: L_("int kth(int l, int r, int k)"), kIn: L_("int inLeft = b[r] - b[l];"), kL: L_("if (k <= inLeft) { l = b[l]; r = b[r]; v = t[v].L; }"), kR: L_("else { k -= inLeft; l -= b[l]; r -= b[r]; v = t[v].R; }"), kRet: L_("return t[v].lo;"),
+  cHead: L_("int countLE(int l, int r, int x)"), cLoop: L_("while (l < r && x >= t[v].lo)"), cAll: L_("if (t[v].hi <= x) return res + (r - l);"), cL: L_("if (x <= mid) { l = b[l]; r = b[r]; v = t[v].L; }"), cR: L_("else { res += b[r] - b[l];"), cRet: L_("    return res;"),
+  comp: L_("// coordinate compression"), q1: L_("if (type == 1) cout << vals[wt.kth(l - 1, r, k)]")
+};
+
+/* ---------- the real wavelet tree (same as the C++), plus layout ---------- */
+function Wavelet(a) {
+  const vals = [...new Set(a)].sort((x, y) => x - y), m = vals.length;
+  const rank = v => vals.indexOf(v);
+  const c = a.map(rank), T = [];
+  function build(items, lo, hi, d, start) {          // items: original positions, in node order
+    const v = T.length, mid = (lo + hi) >> 1;
+    const node = { v, lo, hi, mid, d, start, items, L: -1, R: -1, b: [0] };
+    T.push(node);
+    items.forEach(p => node.b.push(node.b[node.b.length - 1] + (c[p] <= mid ? 1 : 0)));
+    if (lo < hi) {
+      const left = items.filter(p => c[p] <= mid), right = items.filter(p => c[p] > mid);
+      node.L = build(left, lo, mid, d + 1, start);
+      node.R = build(right, mid + 1, hi, d + 1, start + left.length);
+    }
+    return v;
+  }
+  build(a.map((_, i) => i), 0, m - 1, 0, 0);
+  const depth = Math.max(...T.map(t => t.d));
+  // geometry: sorted slot j, plus a gap at every node boundary of the row
+  const n = a.length, cw = Math.min(48, 560 / n), cellW = cw - 6;
+  const rowsN = depth + 1, dy = Math.min(95, 330 / Math.max(1, depth)), rowY = d => 64 + d * dy;
+  const X = {}; // key "d_p" -> x
+  for (let d = 0; d <= depth; d++) {
+    const nodes = T.filter(t => t.d === d).sort((p, q) => p.start - q.start);
+    const G = Math.min(18, (740 - n * cw) / Math.max(1, nodes.length - 1));
+    const tmp = []; nodes.forEach((t, k) => t.items.forEach((p, i) => tmp.push([p, (t.start + i) * cw + k * G])));
+    const lo = Math.min(...tmp.map(z => z[1])), hi = Math.max(...tmp.map(z => z[1]));
+    tmp.forEach(([p, x]) => X[d + "_" + p] = 400 - (hi - lo) / 2 + (x - lo));
+  }
+  const W = { a, vals, c, T, depth, n, cw, cellW, rowY, dy, X, m };
+  W.xOf = (t, i) => X[t.d + "_" + t.items[i]];
+  W.lab = t => t.lo === t.hi ? String(vals[t.lo]) : vals[t.lo] + ".." + vals[t.hi];
+  return W;
+}
+
+/* state -> elements. st: rows (depths shown), dir (colour by direction), drop (row shown at parent positions),
+   q: {v: [l, r]} query ranges per node, bNode, bHi: [l, r], ns: cell overrides, eq */
+function draw(W, st, more) {
+  const els = [];
+  const shown = t => t.d < st.rows || (st.drop && t.d === st.rows);
+  W.T.forEach(t => {
+    if (!shown(t)) return;
+    const dropping = st.drop && t.d === st.rows;
+    if (!dropping) {
+      const x0 = W.xOf(t, 0) - W.cellW / 2 - 5, x1 = W.xOf(t, t.items.length - 1) + W.cellW / 2 + 5, y = W.rowY(t.d);
+      els.push({ t: "box", id: "bx" + t.v, x: x0, y: y - 22, w: x1 - x0, h: 44, s: st.nodeS && st.nodeS[t.v] || "idle", dash: true, label: W.lab(t) });
+    }
+  });
+  W.T.forEach(t => { if (shown(t) && st.q && st.q[t.v]) { const [l, r] = st.q[t.v]; if (l < r) { const y = W.rowY(t.d);
+    const x0 = W.xOf(t, l) - W.cellW / 2 - 3, x1 = W.xOf(t, r - 1) + W.cellW / 2 + 3; els.push({ t: "box", id: "q" + t.v, x: x0, y: y - 20, w: x1 - x0, h: 40, s: "cur" }); } } });
+  W.T.forEach(t => {
+    if (!shown(t)) return;
+    const dropping = st.drop && t.d === st.rows, par = dropping ? W.T.find(u => u.L === t.v || u.R === t.v) : null;
+    t.items.forEach((p, i) => {
+      let x = W.xOf(t, i), y = W.rowY(t.d);
+      if (dropping) { const j = par.items.indexOf(p); x = W.xOf(par, j); y = W.rowY(par.d); }
+      const leaf = t.lo === t.hi, goesL = W.c[p] <= t.mid;
+      let s = "idle";
+      if (st.dir && t.d < st.rows && (st.mark == null || t.d <= st.mark)) s = leaf ? "done" : goesL ? "acc" : "active";
+      if (dropping) s = W.c[p] <= par.mid ? "acc" : "active";
+      if (st.q && !(t.v in st.q)) s = "idle";
+      if (st.q && t.v in st.q && !leaf) { const [l, r] = st.q[t.v]; s = i >= l && i < r ? (goesL ? "acc" : "active") : "idle"; }
+      if (st.q && t.v in st.q && leaf) { const [l, r] = st.q[t.v]; s = i >= l && i < r ? "done" : "idle"; }
+      if (st.ns && st.ns[t.v + "_" + i]) s = st.ns[t.v + "_" + i];
+      els.push({ t: "cell", id: "c" + t.d + "_" + p, x, y, w: W.cellW, h: 34, label: String(W.a[p]), s });
+    });
+  });
+  if (st.bNode != null) {
+    const t = W.T[st.bNode], y = W.rowY(t.d) + 36;
+    els.push({ t: "text", id: "bname", x: W.xOf(t, 0) - W.cellW / 2 - 8, y, anchor: "end", size: 12, label: "b:", s: "acc" });
+    t.b.forEach((bv, i) => {
+      const x = i === 0 ? W.xOf(t, 0) - W.cellW / 2 : i === t.items.length ? W.xOf(t, i - 1) + W.cellW / 2 : (W.xOf(t, i - 1) + W.xOf(t, i)) / 2;
+      const hot = st.bHi && st.bHi.includes(i);
+      els.push({ t: "text", id: "bv" + i, x, y, size: hot ? 14 : 12, bold: hot, label: String(bv), s: hot ? "cur" : "idle" });
+    });
+  }
+  if (st.eq) els.push({ t: "text", id: "eq", x: 400, y: 440, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+const ord = k => k + (["th", "st", "nd", "rd"][(k % 100 >= 11 && k % 100 <= 13) || k % 10 > 3 ? 0 : k % 10]);
+function Recorder(a) {
+  const W = Wavelet(a), frames = [];
+  const st = { rows: W.depth + 1, dir: true };
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(W, H.clone(st), more) });
+  const qCenter = (t, l, r) => [(W.xOf(t, l) + W.xOf(t, r - 1)) / 2, W.rowY(t.d)];
+  const R = {
+    W, st, frames, snap,
+    build() {
+      st.q = null; st.bNode = null; st.eq = null;
+      st.rows = 1; st.dir = false;
+      snap(`Build: the root holds the whole array, values ${W.lab(W.T[0])}.`, LN.build);
+      for (let d = 0; d < W.depth; d++) {
+        const nodes = W.T.filter(t => t.d === d && t.lo < t.hi);
+        st.dir = true; st.drop = false; st.mark = d;
+        snap(d === 0 ? `Mark every element: value ≤ ${W.vals[W.T[0].mid]} (the middle value) goes left, purple; larger goes right, amber.`
+          : `Level ${d}: each node splits at its own middle value (${nodes.map(t => W.lab(t) + " at ≤ " + W.vals[t.mid]).join(", ")}).`, LN.bcount);
+        st.drop = true;
+        snap("", LN.part);
+        frames[frames.length - 1].say = "Stable partition: purple elements slide into the left child, amber into the right child, <b>each keeping its original order</b>.";
+        frames[frames.length - 1].hold = 600;
+        st.drop = false; st.rows = d + 2; if (d + 1 === W.depth) st.mark = null;
+        snap(d + 1 === W.depth ? "The bottom row is the sorted array: every leaf holds copies of one value." : `Level ${d + 1} is built. Recurse.`, LN.rec);
+      }
+      st.rows = W.depth + 1; st.mark = null;
+    },
+    kth(l, r, k) {                                   // half-open [l, r), k 1-based
+      st.q = {}; st.dir = true; st.bNode = null; let v = 0; const k0 = k, L0 = l, R0 = r;
+      st.eq = `kth(a[${L0 + 1}..${R0}], k = ${k0})`;
+      st.q[0] = [l, r];
+      snap(`Query: the ${ord(k0)} smallest of a[${L0 + 1}..${R0}] (1-based) = node positions [${l}, ${r}) of the root.`, LN.kHead);
+      while (W.T[v].lo < W.T[v].hi) {
+        const t = W.T[v], b = t.b, inLeft = b[r] - b[l];
+        st.bNode = v; st.bHi = [l, r];
+        snap(`In node ${W.lab(t)}: inLeft = b[${r}] − b[${l}] = ${b[r]} − ${b[l]} = <b>${inLeft}</b> of the ${r - l} elements in range are ≤ ${W.vals[t.mid]}.`, LN.kIn);
+        const from = qCenter(t, l, r);
+        if (k <= inLeft) {
+          const nl = b[l], nr = b[r]; v = t.L; l = nl; r = nr;
+          st.q[v] = [l, r]; st.bNode = null;
+          snap(`k = ${k} ≤ ${inLeft}: the answer is among the small ones. Go left; the range becomes [b[l], b[r]) = [${l}, ${r}).`, LN.kL, [{ t: "dot", id: "dot", path: [from, qCenter(W.T[v], l, r)] }]);
+        } else {
+          const nl = l - b[l], nr = r - b[r]; k -= inLeft; v = t.R; l = nl; r = nr;
+          st.q[v] = [l, r]; st.bNode = null;
+          snap(`k > ${inLeft}: skip all ${inLeft} small ones, k becomes <b>${k}</b>. Go right; the range becomes [l − b[l], r − b[r]) = [${l}, ${r}).`, LN.kR, [{ t: "dot", id: "dot", path: [from, qCenter(W.T[v], l, r)] }]);
+        }
+      }
+      const ans = W.vals[W.T[v].lo]; st.eq = `kth(a[${L0 + 1}..${R0}], k = ${k0}) = ${ans}`; st.eqS = "done";
+      snap(`Reached a leaf: every element here is <b>${ans}</b>, so that is the answer. One node per level, O(1) work each.`, LN.kRet);
+      st.eqS = null; return ans;
+    },
+    countLE(l, r, xv) {                               // xv = original value
+      st.q = {}; st.dir = true; st.bNode = null; let v = 0, res = 0; const L0 = l, R0 = r;
+      let x = -1; W.vals.forEach((vv, i) => { if (vv <= xv) x = i; });
+      st.eq = `count of a[${L0 + 1}..${R0}] ≤ ${xv}: 0`; st.q[0] = [l, r];
+      snap(`Query: how many of a[${L0 + 1}..${R0}] are ≤ <b>${xv}</b>? Walk down towards ${xv}'s leaf and add whole left parts on the way.`, LN.cHead);
+      if (x < 0) { st.eqS = "done"; snap(`${xv} is smaller than every value: the answer is 0.`, LN.cLoop); st.eqS = null; return 0; }
+      while (l < r && x >= W.T[v].lo) {
+        const t = W.T[v];
+        if (t.hi <= x) { res += r - l; st.eq = `count of a[${L0 + 1}..${R0}] ≤ ${xv}: ${res}`; st.eqS = "done";
+          snap(`Every value in node ${W.lab(t)} is ≤ ${xv}: add all ${r - l} in range. Total <b>${res}</b>.`, LN.cAll); st.eqS = null; return res; }
+        const b = t.b; st.bNode = v; st.bHi = [l, r]; const from = qCenter(t, l, r);
+        if (x <= t.mid) {
+          const nl = b[l], nr = b[r]; v = t.L; l = nl; r = nr; st.q[v] = [l, r]; st.bNode = null;
+          snap(`${xv} ≤ ${W.vals[t.mid]}: no amber (bigger) element can count. Go left with [${l}, ${r}).`, LN.cL, l < r ? [{ t: "dot", id: "dot", path: [from, qCenter(W.T[v], l, r)] }] : []);
+        } else {
+          res += b[r] - b[l]; const nl = l - b[l], nr = r - b[r]; v = t.R; l = nl; r = nr; st.q[v] = [l, r]; st.bNode = null;
+          st.eq = `count of a[${L0 + 1}..${R0}] ≤ ${xv}: ${res}`;
+          snap(`${xv} &gt; ${W.vals[t.mid]}: all purple elements in range count, b[r] − b[l] = ${b[st.bHi[1]] - b[st.bHi[0]]}. Total ${res}. Go right with [${l}, ${r}).`, LN.cR, l < r ? [{ t: "dot", id: "dot", path: [from, qCenter(W.T[v], l, r)] }] : []);
+        }
+      }
+      st.eqS = "done";
+      snap(l >= r ? `The range became empty: nothing more can count. Answer <b>${res}</b>.` : `Every value in this node is &gt; ${xv}. Answer <b>${res}</b>.`, LN.cRet);
+      st.eqS = null; return res;
+    },
+    clear() { st.q = null; st.bNode = null; st.bHi = null; st.eq = null; st.eqS = null; st.ns = null; st.nodeS = null; st.mark = null; st.dir = true; st.rows = W.depth + 1; st.drop = false; }
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const A = [5, 2, 7, 1, 4, 2, 6, 3];
+const full = (o = {}, more) => { const R = Recorder(A); Object.assign(R.st, o); return draw(R.W, R.st, more); };
+
+/* scene 1 */
+const s1 = [];
+{
+  const els = H.arr("a", A, { x: 400 - (A.length * 54) / 2, y: 180, w: 48, h: 40, gap: 6, subs: A.map((_, i) => "a[" + (i + 1) + "]") });
+  s1.push({ say: "A <b>static</b> array and many online queries about the values inside a subarray.", els });
+  s1.push({ say: "<b>k-th smallest of a[l..r]</b> (so also the median), and <b>how many of a[l..r] are ≤ x</b> (so also: how many lie in [x, y]). Each in O(log n).",
+    els: els.map((e, i) => i >= 1 && i <= 6 ? { ...e, s: "cur" } : e).concat([{ t: "box", id: "rg", x: 400 - (A.length * 54) / 2 + 54 - 3, y: 155, w: 6 * 54, h: 50, s: "cur", label: "a[2..7]" },
+      { t: "text", id: "qq", x: 400, y: 300, size: 18, mono: true, label: "3rd smallest of a[2..7] = ?     # of a[3..8] that are ≤ 5 = ?", s: "cur" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const x0 = 400 - (A.length * 54) / 2, seg = A.slice(1, 7), srt = seg.slice().sort((p, q) => p - q);
+  for (let k = 1; k <= seg.length; k++) {
+    const els = H.arr("a", A, { x: x0, y: 120, w: 48, h: 40, gap: 6, states: A.map((_, i) => i >= 1 && i <= k ? "done" : "idle") });
+    els.push({ t: "text", id: "tl", x: x0, y: 205, anchor: "start", size: 13, label: "copy, then sort / nth_element", s: "active" });
+    srt.slice(0, k).forEach((v, i) => els.push({ t: "cell", id: "s" + i, x: x0 + 54 + i * 54 + 24, y: 240, w: 48, h: 40, label: String(v), s: "active" }));
+    els.push({ t: "counter", id: "ops", x: 400, y: 330, size: 26, prefix: "elements touched: ", value: k, s: "active" });
+    s2.push({ say: k === 1 ? "The direct way copies the subarray and selects the k-th element: nth_element is O(len)." : `Copying a[${k + 1}]… each query pays for its whole length.`, hold: 800, els });
+  }
+  s2.push({ say: "Worst case every query spans the whole array: n = q = 2·10<sup>5</sup> gives <b>4·10<sup>10</sup></b> steps. Sorting the whole array once does not help either: it forgets which positions are in [l, r].",
+    els: H.arr("a", A, { x: x0, y: 120, w: 48, h: 40, gap: 6, s: "bad" }).concat([{ t: "counter", id: "ops", x: 400, y: 330, size: 26, prefix: "≈ ", from: 6, value: 40000000000, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 380, label: "O(n) per query", s: "bad" }]) });
+  s2.push({ say: "We need a structure that is sorted by <b>value</b> and still remembers <b>positions</b>. A merge sort tree does it in O(log² n) per count query; the wavelet tree gets O(log n) and handles k-th directly.",
+    els: H.arr("a", A, { x: x0, y: 120, w: 48, h: 40, gap: 6 }).concat([{ t: "badge", id: "bo", x: 400, y: 380, label: "goal: O(log n) per query", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(A), W = R.W, root = W.T[0];
+  s3.push({ say: `Split by <b>value</b>, not position: elements ≤ ${W.vals[root.mid]} (middle of the values ${W.lab(root)}) go left (purple), the rest go right (amber).`, els: draw(W, { rows: 1, dir: true }) });
+  s3.push({ say: "Partition <b>stably</b>: each side keeps the original left-to-right order.", hold: 600, els: draw(W, { rows: 1, dir: true, drop: true }) });
+  s3.push({ say: "Now the left child holds exactly the small values in array order, the right child the big ones.", els: draw(W, { rows: 2, dir: true }) });
+  s3.push({ say: "Store one number per position: <b>b[i] = how many of the first i elements went left</b>. That is all a node keeps (plus its children).", els: draw(W, { rows: 2, dir: true, bNode: 0, bHi: [] }) });
+  const l = 1, r = 7, L = root.L, Rr = root.R, bl = root.b[l], br = root.b[r];
+  const q = { 0: [l, r], [L]: [bl, br], [Rr]: [l - bl, r - br] };
+  const c0 = [(W.xOf(root, l) + W.xOf(root, r - 1)) / 2, W.rowY(0)], cl = [(W.xOf(W.T[L], bl) + W.xOf(W.T[L], br - 1)) / 2, W.rowY(1)], cr = [(W.xOf(W.T[Rr], l - bl) + W.xOf(W.T[Rr], r - br - 1)) / 2, W.rowY(1)];
+  s3.push({ say: `<b>The trick:</b> take the range [${l}, ${r}) of the root. Its purple elements are <b>consecutive</b> in the left child: positions [b[${l}], b[${r}]) = [${bl}, ${br}).`,
+    els: draw(W, { rows: 2, dir: true, bNode: 0, bHi: [l, r], q: { 0: [l, r], [L]: [bl, br] } }, [{ t: "dot", id: "dot", path: [c0, cl] }]) });
+  s3.push({ say: `Its amber elements are consecutive in the right child too: [${l} − ${bl}, ${r} − ${br}) = [${l - bl}, ${r - br}). <b>A subarray maps to a subarray</b> with two lookups.`,
+    els: draw(W, { rows: 2, dir: true, bNode: 0, bHi: [l, r], q }, [{ t: "dot", id: "dot2", path: [c0, cr] }]) });
+  s3.push({ say: `And the counts decide k-th smallest: ${br - bl} elements of the range are ≤ ${W.vals[root.mid]}. If k ≤ ${br - bl} the answer is on the left, otherwise it is the (k − ${br - bl})-th on the right. Recurse: one path, log m levels.`,
+    els: draw(W, { rows: W.depth + 1, dir: true, q }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.build();
+  R.kth(1, 7, 3);
+  R.clear(); R.countLE(2, 8, 5);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Node content.</b> A node with value range [lo, hi] holds exactly the elements whose value is in [lo, hi], in their original order. True at the root; a stable partition by ≤ mid passes it to both children.",
+    "<b>Ranges map to ranges.</b> Let positions [l, r) of a node be given. The left child lists the node's left-goers in order, and b[l] of them come before position l, so the left-goers of [l, r) are exactly left-child positions [b[l], b[r]). The right-goers are [l − b[l], r − b[r]).",
+    "<b>k-th is correct.</b> In the range, inLeft values are ≤ mid and all others are &gt; mid. So the k-th smallest is the k-th of the left part if k ≤ inLeft, else the (k − inLeft)-th of the right part. Induct down to a leaf, which holds a single value.",
+    "<b>countLE is correct.</b> If hi ≤ x, everything counts. If x ≤ mid, no right-goer can count. Otherwise every left-goer counts (they are ≤ mid &lt; x) and only the right part is undecided."
+  ];
+  const R = Recorder(A), W = R.W;
+  const nodeS = {}; W.T.filter(t => t.d === 1).forEach(t => nodeS[t.v] = "cur");
+  s5.push({ say: "Claim 1: left child of the root = the values 1..4 in the order they appear in a (5, 2, 7, 1, 4, 2, 6, 3 → 2, 1, 4, 2, 3).", extra: H.claims(claims, 0), els: draw(W, { rows: W.depth + 1, dir: true, nodeS }) });
+  const root = W.T[0], q = { 0: [1, 7], [root.L]: [root.b[1], root.b[7]], [root.R]: [1 - root.b[1], 7 - root.b[7]] };
+  s5.push({ say: "Claim 2: the cyan range of the root splits into exactly one cyan block in each child; the b values at its two ends give the block borders.", extra: H.claims(claims, 1), els: draw(W, { rows: W.depth + 1, dir: true, q, bNode: 0, bHi: [1, 7] }) });
+  const K = Recorder(A); K.kth(1, 7, 3); const kf = K.frames[K.frames.length - 1].els;
+  s5.push({ say: "Claim 3: the k-th query only ever follows the half that must contain the answer, and k is shifted by exactly the number of smaller values skipped.", extra: H.claims(claims, 2), els: kf });
+  const C = Recorder(A); C.countLE(2, 8, 5); const cf = C.frames[C.frames.length - 1].els;
+  s5.push({ say: "Claim 4: counting adds whole purple blocks it passes on the right turns, and stops when the range is empty or fully ≤ x.", extra: H.claims(claims, 3), els: cf });
+  s5.push({ say: "So both queries return exact answers after one root-to-leaf walk.", extra: H.claims(claims, 4), els: draw(W, { rows: W.depth + 1, dir: true }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A), W = R.W;
+  const lv = []; for (let d = 0; d <= W.depth; d++) lv.push({ t: "badge", id: "lv" + d, x: 760, y: W.rowY(d), label: "n", s: "active" });
+  s6.push({ say: `Height = ⌈log₂ m⌉ = ${W.depth} for m = ${W.m} distinct values. Every level stores at most n prefix counts in total (each element sits in at most one node per level).`,
+    els: draw(W, { rows: W.depth + 1, dir: true }, lv.concat([{ t: "counter", id: "c6", x: 640, y: 440, size: 18, prefix: "stored counts ≈ ", from: 0, value: W.T.reduce((z, t) => z + t.items.length, 0), s: "cur" }])) });
+  s6.push({ say: "For n = 2·10<sup>5</sup> distinct values: 18 levels × 2·10<sup>5</sup> ints ≈ 3.6·10<sup>6</sup> ints ≈ 14 MB. A query does two b lookups per level: about 36 reads.",
+    els: draw(W, { rows: W.depth + 1, dir: true }, lv.concat([{ t: "counter", id: "c6", x: 640, y: 440, size: 18, prefix: "stored counts ≈ ", from: W.T.reduce((z, t) => z + t.items.length, 0), value: 3600000, s: "done" }])) });
+  s6.push({ say: "Final bounds. With bit vectors + popcount rank instead of int arrays, memory drops to n log m bits (that is the wavelet matrix used in libraries).",
+    els: [{ t: "badge", id: "b1", x: 400, y: 150, label: "build O(n log m)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 195, label: "kth / countLE O(log m)", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 240, label: "count in [x, y] = countLE(y) − countLE(x − 1)", s: "done" }, { t: "badge", id: "b4", x: 400, y: 285, label: "memory O(n log m) ints", s: "cur" }] });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([4, 1, 3, 1, 2, 4]);
+  R.snap("Small array 4 1 3 1 2 4. Follow the code of <code>kth</code> and then <code>countLE</code>.", LN.q1);
+  R.kth(0, 5, 4);
+  R.clear(); R.countLE(1, 6, 3);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Half-open ranges.</b> With [l, r) the maps are [b[l], b[r]) and [l − b[l], r − b[r]). Inclusive bounds make you write b[l − 1] everywhere and the right child is off by one.",
+  "<b>Compress values</b> (or use floor division). Building over raw values with (lo + hi) / 2 truncates towards zero for negatives: lo = −2, hi = −1 gives mid = −1 and the recursion never ends.",
+  "<b>Static only, memory heavy.</b> n log m ints per tree; reuse one buffer for the partition and avoid copying vectors per node at n = 10<sup>6</sup>. Point updates need another structure."
+];
+const trig = [
+  "\"k-th smallest / median of a[l..r]\" online, static array, many queries",
+  "\"How many a_i with l ≤ i ≤ r have x ≤ a_i ≤ y\" (2D dominance counting) or \"smallest value ≥ x in a[l..r]\"",
+  "Same jobs as a persistent segment tree: wavelet uses less memory; a merge sort tree is simpler but O(log² n); offline BIT + sorting if queries can wait"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a wavelet tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r k</code> (1-based, inclusive; up to 12 integers between −999 and 999). Add <code>| x</code> to also count how many of a[l..r] are ≤ x.",
+  value: "8 3 5 3 9 1 6 2 | 2 7 4 | 5",
+  tests: ["7 | 1 1 1", "1 2 3 4 5 6 7 8 9 10 11 12 | 1 12 6 | 6", "5 5 5 5 | 2 4 3 | 4", "-3 10 -7 0 2 | 1 5 1 | -1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 12) throw new Error("Use at most 12 numbers so every level fits on screen.");
+    const q = (parts[1] || "").split(/\s+/).filter(Boolean).map(Number);
+    if (q.length !== 3 || q.some(x => !Number.isInteger(x)) || q[0] < 1 || q[1] > a.length || q[0] > q[1]) throw new Error(`Give "l r k" with 1 <= l <= r <= ${a.length}.`);
+    if (q[2] < 1 || q[2] > q[1] - q[0] + 1) throw new Error(`k must be between 1 and r - l + 1 = ${q[1] - q[0] + 1}.`);
+    const R = Recorder(a);
+    R.build();
+    R.kth(q[0] - 1, q[1], q[2]);
+    if (parts[2]) {
+      const x = Number(parts[2]);
+      if (!Number.isInteger(x) || Math.abs(x) > 999) throw new Error("x must be an integer between -999 and 999.");
+      R.clear(); R.countLE(q[0] - 1, q[1], x);
+    }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Range Kth Smallest", url: "https://judge.yosupo.jp/problem/range_kth_smallest", judge: "Library Checker", level: "easy", note: "exactly kth()" },
+  { name: "MKTHNUM - K-th Number", url: "https://www.spoj.com/problems/MKTHNUM/", judge: "SPOJ", level: "easy" },
+  { name: "KQUERY - K-query", url: "https://www.spoj.com/problems/KQUERY/", judge: "SPOJ", level: "medium", note: "count > k = len − countLE(k)" },
+  { name: "Destiny (840D)", url: "https://codeforces.com/problemset/problem/840/D", judge: "Codeforces", level: "hard", note: "walk down only into halves that can still hold a frequent value" }
+];
+const s10 = [{ say: "Practice, easy to hard. Destiny uses the same walk with a pruning rule instead of k.", extra: H.practice(practice), els: full() }];
+
+const TOPIC = {
+  title: "Wavelet tree: k-th smallest and counting in a subarray",
+  subtitle: "Split the values in half at every level with a stable partition and keep prefix counts b. A subarray of a node maps to a subarray of each child with two lookups, so value questions about a[l..r] walk one root-to-leaf path.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "goes left (value ≤ mid)"], ["active", "goes right"], ["cur", "query range"], ["done", "leaf / answer"], ["idle", "outside the range"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

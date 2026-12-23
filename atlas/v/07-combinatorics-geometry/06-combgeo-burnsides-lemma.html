@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Burnside's lemma (rotating necklaces) · CP Atlas</title>
+<meta name="description" content="Number of necklaces = average number of colourings each rotation leaves unchanged; rotation by r fixes exactly k^gcd(r, n) of them.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;burnside&quot;,&quot;group action&quot;,&quot;necklaces&quot;,&quot;orbit counting&quot;,&quot;gcd&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Burnside's lemma (rotating necklaces)
+// @blurb Number of necklaces = average number of colourings each rotation leaves unchanged; rotation by r fixes exactly k^gcd(r, n) of them.
+// @tags burnside, group action, necklaces, orbit counting, gcd
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1e9 + 7;
+
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    while (e) { if (e & 1) r = r * b % MOD; b = b * b % MOD; e >>= 1; }
+    return r;
+}
+
+int main() {
+    long long n, k; cin >> n >> k;          // n beads, k colours, up to rotation
+    long long total = 0;                     // sum over the group of |Fix(g)|
+    for (long long r = 0; r < n; r++) {      // g = rotate by r positions
+        long long c = gcd(r, n);             // bead i -> i + r splits into gcd(r, n) cycles
+        long long fix = power(k, c);         // fixed colouring = one colour per cycle
+        total = (total + fix) % MOD;
+    }
+    long long orbits = total * power(n, MOD - 2) % MOD;   // Burnside: divide by |G| = n
+    cout << orbits << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = { loop: L("for (long long r = 0"), gcd: L("long long c = gcd"), fix: L("long long fix = power"), tot: L("total = (total + fix)"), orb: L("long long orbits"), out: L("cout << orbits") };
+const P6 = ["cur", "active", "done", "acc", "hi", "bad"];
+const gcd = (a, b) => { while (b) [a, b] = [b, a % b]; return a; };
+const MODB = 1000000007n;
+const mpow = (b, e) => { let r = 1n; b %= MODB; while (e > 0n) { if (e & 1n) r = r * b % MODB; b = b * b % MODB; e >>= 1n; } return r; };
+
+/* ---------- necklace geometry ---------- */
+const NK = { cx: 245, cy: 245, R: 150 };
+const bead = (n, i, o = NK) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [o.cx + o.R * Math.cos(a), o.cy + o.R * Math.sin(a)]; };
+
+/* a necklace showing a colouring (labels 0/1, colour 0 purple, colour 1 amber) */
+function colourNecklace(str, shift = 0, o = NK, pre = "b") {
+  const n = str.length, els = [];
+  for (let i = 0; i < n; i++) { const [x, y] = bead(n, (i + shift) % n, o); els.push({ t: "node", id: pre + i, x, y, r: o.r || 20, label: str[i], s: str[i] === "1" ? "active" : "acc" }); }
+  return els;
+}
+
+/* run picture: beads coloured by cycle of i -> i + r, arrows, table of fixed counts */
+function draw(st) {
+  const n = st.n, els = [], rowH = Math.min(32, 300 / n), y0 = 82;
+  els.push({ t: "text", id: "ttl", x: NK.cx, y: 32, size: 16, label: st.title || "", s: "cur" });
+  if (st.r > 0) for (let i = 0; i < n; i++) {
+    const [x1, y1] = bead(n, i), [x2, y2] = bead(n, (i + st.r) % n);
+    els.push({ t: "edge", id: "a" + i, x1, y1, x2, y2, r1: 20, r2: 22, dir: true, bend: 16, s: P6[st.cyc[i] % 6] });
+  }
+  for (let i = 0; i < n; i++) { const [x, y] = bead(n, i); els.push({ t: "node", id: "b" + i, x, y, r: 19, label: String(i), s: st.cyc ? P6[st.cyc[i] % 6] : "idle" }); }
+  els.push({ t: "text", id: "h1", x: 520, y: 52, size: 13, label: "rotation", s: "idle" });
+  els.push({ t: "text", id: "h2", x: 615, y: 52, size: 13, label: "cycles", s: "idle" });
+  els.push({ t: "text", id: "h3", x: 712, y: 52, size: 13, label: "fixed = k^c", s: "idle" });
+  for (let r = 0; r < n; r++) {
+    const y = y0 + r * rowH, done = st.fix[r] != null, s = st.rowS && st.rowS[r] || (r === st.r && !st.final ? "cur" : done ? "done" : "ghost");
+    els.push({ t: "text", id: "tr" + r, x: 520, y, size: rowH < 26 ? 12 : 14, label: "r = " + r, s: done ? "plain" : "idle" });
+    els.push({ t: "cell", id: "tc" + r, x: 615, y, w: 56, h: rowH - 4, label: done ? String(st.cyc0[r]) : "", s });
+    els.push({ t: "cell", id: "tf" + r, x: 712, y, w: 92, h: rowH - 4, label: done ? String(st.fix[r]) : "", s });
+  }
+  const yT = y0 + n * rowH + 14;
+  els.push({ t: "counter", id: "sum", x: 650, y: Math.min(yT + 8, 405), size: 20, prefix: "Σ |Fix(g)| = ", value: st.total, from: st.from, s: st.final ? "done" : "active" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+function Recorder(n, k) {
+  const frames = [], st = { n, r: 0, fix: {}, cyc0: {}, total: 0, from: 0, cyc: null };
+  const snap = (say, line, extra) => frames.push({ say, line, els: draw({ ...st, fix: { ...st.fix }, cyc0: { ...st.cyc0 }, extra }) });
+  return {
+    frames, snap, st,
+    step(r) {                               // one iteration of the C++ loop, with the cycles made visible
+      const cyc = Array(n).fill(-1); let c = 0;
+      for (let i = 0; i < n; i++) if (cyc[i] < 0) { for (let x = i; cyc[x] < 0; x = (x + r) % n) cyc[x] = c; c++; }
+      const g = gcd(r, n); if (g !== c) throw new Error("cycle count mismatch");
+      const fix = Math.pow(k, g);
+      st.r = r; st.cyc = cyc; st.cyc0[r] = g; st.fix[r] = fix; st.from = st.total; st.total += fix;
+      const path = []; { let x = 0; do { path.push(bead(n, x)); x = (x + r) % n; } while (x !== 0); path.push(bead(n, 0)); }
+      st.title = r === 0 ? `identity: ${n} cycles of length 1` : `rotate by ${r}: ${g} cycle${g > 1 ? "s" : ""} of length ${n / g}`;
+      const say = r === 0
+        ? `<code>r = 0</code> is the identity: every bead is its own cycle, so all <code>k<sup>n</sup> = ${k}<sup>${n}</sup> = ${fix}</code> colourings are fixed.`
+        : `Rotation by ${r} sends bead i to i + ${r}. Following the arrows splits the beads into <code>gcd(${r}, ${n}) = ${g}</code> cycle${g > 1 ? "s" : ""}. A fixed colouring is constant on each cycle: <code>${k}<sup>${g}</sup> = ${fix}</code>.`;
+      snap(say, [LN.gcd, LN.fix, LN.tot], path.length > 2 ? [{ t: "dot", id: "dot", path, s: "cur", dur: 400 * path.length }] : []);
+    },
+    run() {
+      for (let r = 0; r < n; r++) this.step(r);
+      st.final = true; st.from = st.total; st.cyc = null; st.r = -1; st.title = `${st.total} / ${n} = ${st.total / n} necklaces`;
+      const exact = BigInt(st.total) / BigInt(n);
+      snap(`Burnside: <b>${st.total} / ${n} = ${st.total / n}</b> distinct necklaces. The division is exact because each orbit contributes exactly n fixed pairs.`, [LN.orb, LN.out],
+        [{ t: "text", id: "cpp", x: 400, y: 440, size: 13, label: `the C++ prints ${exact} mod (1e9+7) = ${(exact % MODB)}`, s: "idle", mono: true }]);
+      return st.total / n;
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const S0 = "110100";
+const s1 = [
+  { say: "A necklace has <b>n</b> beads on a circle, each painted one of <b>k</b> colours (here n = 6, k = 2).", els: colourNecklace(S0) },
+  { say: "Rotating the circle does not change the necklace: these two colourings are the <b>same</b> object. Watch the beads slide one step.", els: colourNecklace(S0, 1).concat([{ t: "badge", id: "same", x: 600, y: 245, label: "same necklace", s: "done" }]) },
+  { say: "Task: count colourings <b>up to rotation</b>, for n and k up to 10<sup>6</sup>, modulo 10<sup>9</sup>+7.", els: colourNecklace(S0, 2).concat([{ t: "badge", id: "same", x: 600, y: 245, label: "count distinct necklaces", s: "cur" }]) }
+];
+
+/* ---------- scene 2 ---------- */
+function allStrings(n) { const a = []; for (let m = 0; m < 1 << n; m++) a.push(m.toString(2).padStart(n, "0")); return a; }
+const canon = s => { let b = s; for (let r = 1; r < s.length; r++) { const t = s.slice(r) + s.slice(0, r); if (t < b) b = t; } return b; };
+const s2 = [];
+{
+  const A = allStrings(6), x0 = 400 - (8 * 62 - 6) / 2;
+  const grid = (sf, upto) => A.map((s, i) => ({ t: "cell", id: "g" + i, x: x0 + (i % 8) * 62 + 28, y: 62 + Math.floor(i / 8) * 30, w: 56, h: 25, label: s, s: i < upto ? sf(s) : "ghost" }));
+  s2.push({ say: "Brute force: list all <code>k<sup>n</sup></code> colourings…", hold: 1200, els: grid(() => "idle", 64).concat([{ t: "counter", id: "c", x: 400, y: 330, size: 24, prefix: "colourings: ", from: 0, value: 64, s: "active" }]) });
+  s2.push({ say: "…and keep one per class, e.g. the lexicographically smallest rotation. That costs <code>O(n · k<sup>n</sup>)</code>: impossible already for n = 40.",
+    els: grid(s => canon(s) === s ? "done" : "idle", 64).concat([{ t: "counter", id: "c", x: 400, y: 330, size: 24, prefix: "distinct necklaces: ", from: 64, value: 14, s: "done" }, { t: "badge", id: "b", x: 400, y: 375, label: "brute force: O(n · k^n)", s: "bad" }]) });
+  s2.push({ say: "Why not just <code>k<sup>n</sup> / n</code>? Because classes have different sizes: <code>000000</code> is alone, <code>010101</code> has 2 rotations, <code>001001</code> has 3.",
+    els: grid(s => canon(s) === s ? "done" : "idle", 64).concat([{ t: "counter", id: "c", x: 400, y: 330, size: 24, prefix: "distinct necklaces: ", value: 14, s: "done" }, { t: "badge", id: "b", x: 400, y: 375, label: "64 / 6 = 10.67, not 14", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 412, label: "need: count orbits of unequal size", s: "cur" }]) });
+}
+
+/* ---------- scene 3: the double count ---------- */
+const ORB = [["000000"], ["010101", "101010"], ["001001", "010010", "100100"], ["000001", "000010", "000100", "001000", "010000", "100000"]];
+const rowYs = [78, 166, 254, 342];
+function orbits(o = {}) {
+  const els = [];
+  ORB.forEach((orb, r) => {
+    const y = rowYs[r], st = 6 / orb.length;
+    els.push({ t: "text", id: "ol" + r, x: 20, y: y - 6, anchor: "start", size: 14, label: `|orbit| = ${orb.length}`, s: o.rowHi === r ? "cur" : "plain" });
+    if (o.dots) els.push({ t: "text", id: "os" + r, x: 20, y: y + 14, anchor: "start", size: 13, label: `|Stab| = ${st}`, s: "done" });
+    orb.forEach((s, j) => {
+      const x = 180 + j * 82;
+      els.push({ t: "cell", id: "oc" + r + "_" + j, x, y, w: 74, h: 32, label: s, s: o.rowHi === r ? "cur" : "acc" });
+      if (o.dots) for (let d = 0; d < st; d++) els.push({ t: "node", id: "od" + r + "_" + j + "_" + d, x: x - (st - 1) * 6 + d * 12, y: y + 30, r: 4.5, label: "", s: "done" });
+    });
+    if (o.dots) els.push({ t: "counter", id: "op" + r, x: 740, y: y + 5, size: 18, prefix: "pairs = ", value: 6, from: 0, s: "done" });
+  });
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const s3 = [
+  { say: "Group the colourings by orbit (one orbit = one necklace). Four of the 14 orbits are shown; their sizes are 1, 2, 3 and 6.", els: orbits() },
+  { say: "Under each colouring put one dot per rotation that <b>fixes</b> it. <code>010101</code> is fixed by rotations 0, 2, 4. Big orbits have few fixers: <b>|orbit| · |Stab| = |G| = 6</b>.", els: orbits({ dots: true }) },
+  { say: "So <b>every orbit holds exactly |G| dots</b>, whatever its size. Counting all dots and dividing by |G| counts orbits. Now count the same dots column-wise, <b>per rotation</b>:",
+    els: orbits({ dots: true, extra: [{ t: "badge", id: "bf", x: 400, y: 425, label: "#orbits = (1/|G|) · Σ over g of |Fix(g)|", s: "cur" }] }) },
+  (() => { const R = Recorder(6, 2); R.step(2); const f = R.frames[0];
+    return { say: "Rotation by 2 splits the beads into cycles <code>0→2→4</code> and <code>1→3→5</code>. A colouring it fixes must be constant along each cycle: <code>2<sup>2</sup> = 4</code> of them. In general <b>k<sup>gcd(r, n)</sup></b>.", els: f.els.filter(e => !/^t[rcf]\d|^h\d|^sum$/.test(e.id)).concat([{ t: "badge", id: "bf", x: 600, y: 245, label: "|Fix(rotate r)| = k^gcd(r, n)", s: "cur" }]) }; })()
+];
+
+/* ---------- scene 4 ---------- */
+const s4 = [];
+{
+  const R = Recorder(6, 2);
+  R.snap("n = 6 beads, k = 2 colours. Loop over the 6 rotations and add up how many colourings each one fixes.", LN.loop);
+  R.run(); R.frames.forEach(f => s4.push(f));
+}
+
+/* ---------- scene 5 ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Orbit–stabiliser.</b> g·x = h·x iff g<sup>−1</sup>h ∈ Stab(x), so the orbit of x is in bijection with the cosets of Stab(x): |orbit(x)| · |Stab(x)| = |G|.",
+    "<b>Count pairs by colouring.</b> P = {(g, x) : g·x = x}. Then |P| = Σ<sub>x</sub> |Stab(x)| = Σ<sub>orbits O</sub> Σ<sub>x∈O</sub> |G|/|O| = |G| · #orbits.",
+    "<b>Count pairs by rotation.</b> The same set gives |P| = Σ<sub>g</sub> |Fix(g)|. Equate: #orbits = (1/|G|) Σ<sub>g</sub> |Fix(g)|.",
+    "<b>Fixed points of a rotation.</b> x is fixed by r iff x<sub>i</sub> = x<sub>i+r</sub> for all i, i.e. constant on the cycles of i → i + r. The cycle of 0 is the multiples of gcd(r, n), length n/gcd, so there are gcd(r, n) cycles and k<sup>gcd(r,n)</sup> fixed colourings."
+  ];
+  s5.push({ say: "Claim 1: the orbit of <code>001001</code> has 3 colourings; its stabiliser {0, 3} has 2 rotations; 3 · 2 = 6.", extra: H.claims(claims, 0), els: orbits({ dots: true, rowHi: 2 }) });
+  s5.push({ say: "Claim 2: summing dots orbit by orbit gives 6 per orbit.", extra: H.claims(claims, 1), els: orbits({ dots: true, extra: [{ t: "badge", id: "bf", x: 400, y: 425, label: "|P| = 6 · #orbits", s: "done" }] }) });
+  const fin = s4[s4.length - 1].els;
+  s5.push({ say: "Claim 3: summing the same dots rotation by rotation is the table: 64 + 2 + 4 + 8 + 4 + 2 = 84 = 6 · 14.", extra: H.claims(claims, 2), els: fin.concat([{ t: "box", id: "tb", x: 575, y: 64, w: 210, h: 6 * 32 + 4, s: "cur", dash: true }]) });
+  const R = Recorder(6, 2); R.step(4);
+  s5.push({ say: "Claim 4: rotation by 4 visits 0, 4, 2, 0: the multiples of gcd(4, 6) = 2. Two cycles, 2<sup>2</sup> fixed colourings.", extra: H.claims(claims, 3), els: R.frames[0].els });
+  s5.push({ say: "All four hold: necklaces = <b>(1/n) Σ<sub>r=0</sub><sup>n−1</sup> k<sup>gcd(r, n)</sup></b>.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* ---------- scene 6 ---------- */
+const s6 = [];
+{
+  const fin = s4[s4.length - 1].els.filter(e => e.id !== "cpp");
+  s6.push({ say: "The loop does n iterations, each a gcd and a fast power: <b>O(n log n)</b>. Fine for n = 10<sup>6</sup>.", els: fin.concat([{ t: "counter", id: "it", x: 245, y: 440, size: 18, prefix: "iterations = ", from: 0, value: 6, s: "cur" }]) });
+  const R = Recorder(6, 2); R.run(); const st = R.st; const DS = { 1: "acc", 2: "active", 3: "hi", 6: "done" };
+  const rowS = {}; for (let r = 0; r < 6; r++) rowS[r] = DS[gcd(r, 6)];
+  const els = draw({ ...st, final: true, rowS, title: "group rotations by d = gcd(r, n)" }).filter(e => e.id !== "cpp");
+  s6.push({ say: "Rows with the same gcd d get the same value. Exactly <code>φ(n/d)</code> rotations have gcd d: here d = 1 → {1, 5}, d = 2 → {2, 4}, d = 3 → {3}, d = 6 → {0}.", els: els.concat([{ t: "counter", id: "it", x: 245, y: 440, size: 18, prefix: "distinct terms = ", from: 6, value: 4, s: "cur" }]) });
+  s6.push({ say: "So necklaces = <code>(1/n) Σ<sub>d | n</sub> φ(n/d) k<sup>d</sup></code>: only the divisors of n, which handles n up to 10<sup>9</sup>.",
+    els: els.concat([{ t: "badge", id: "x1", x: 650, y: 350, label: "rotation loop: O(n log n)", s: "done" }, { t: "badge", id: "x2", x: 650, y: 388, label: "divisor form: O(√n + d(n) log n)", s: "done" }]) });
+}
+
+/* ---------- scene 7 ---------- */
+const s7 = [];
+{
+  const R = Recorder(4, 3);
+  R.snap("n = 4, k = 3: walk the C++ loop line by line.", LN.loop);
+  R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>Never k<sup>n</sup> / n.</b> Orbits have unequal sizes; only the average over the group is right. The sum is always divisible by n.",
+  "<b>Division mod p.</b> Multiply by the inverse of |G| (p prime, |G| not a multiple of p). Reduce k mod p before powering.",
+  "<b>Right group.</b> If flipping is allowed (bracelets) the group has 2n elements: add the n reflections, see Pólya. Missing a symmetry gives too many classes."
+];
+const trig = [
+  "\"Count distinct … up to rotation / symmetry\": necklaces, grids, cubes, graphs",
+  "\"Two configurations are the same if one can be transformed into the other\" by a set of moves closed under composition",
+  "n up to 10<sup>9</sup> with rotations: sum over divisors with φ"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use Burnside when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9 ---------- */
+const tryIt = {
+  hint: "Format: <code>n k</code> with 1 ≤ n ≤ 12 beads and 1 ≤ k ≤ 9 colours.",
+  value: "8 2",
+  tests: ["1 5", "12 3", "7 9", "5 1"],
+  run(text) {
+    const a = text.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (a.length !== 2 || a.some(x => !Number.isInteger(x))) throw new Error("Give two integers: n k.");
+    const [n, k] = a;
+    if (n < 1 || n > 12) throw new Error("Use 1 ≤ n ≤ 12 so the necklace fits.");
+    if (k < 1 || k > 9) throw new Error("Use 1 ≤ k ≤ 9 so the numbers stay exact.");
+    const R = Recorder(n, k);
+    R.snap(`n = ${n} beads, k = ${k} colours: ${n} rotations to examine.`, LN.loop);
+    R.run(); return R.frames;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Counting Necklaces", url: "https://cses.fi/problemset/task/2209", judge: "CSES", level: "easy", note: "exactly this code" },
+  { name: "Pólya template, n up to 10^9 (Luogu P4980)", url: "https://www.luogu.com.cn/problem/P4980", judge: "Luogu", level: "medium", note: "divisor + φ form" },
+  { name: "Counting Grids", url: "https://cses.fi/problemset/task/2210", judge: "CSES", level: "medium", note: "4 rotations of a square" },
+  { name: "Side Transmutations (1065E)", url: "https://codeforces.com/problemset/problem/1065/E", judge: "Codeforces", level: "hard", note: "group of size 2^m" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: orbits({ dots: true }) }];
+
+const TOPIC = {
+  title: "Burnside's lemma: rotating necklaces",
+  subtitle: "Each orbit contains exactly |G| (symmetry, colouring) fixed pairs, so the number of orbits is the average number of colourings a symmetry fixes. For rotations that average is (1/n) Σ k^gcd(r, n).",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "colour 0 / a cycle"], ["active", "colour 1 / a cycle"], ["done", "fixed / counted"], ["cur", "current"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

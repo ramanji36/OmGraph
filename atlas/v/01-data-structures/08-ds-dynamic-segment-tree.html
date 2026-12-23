@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dynamic segment tree (nodes created on demand) · CP Atlas</title>
+<meta name="description" content="Never allocate the full tree: a node exists only once an update walks through it, a missing child means &quot;all zeros&quot;, so q updates over [0, 10^9] cost O(q log C) nodes.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dynamic segment tree&quot;,&quot;implicit segment tree&quot;,&quot;sparse&quot;,&quot;huge coordinates&quot;,&quot;online&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Dynamic segment tree (nodes created on demand)
+// @blurb Never allocate the full tree: a node exists only once an update walks through it, a missing child means "all zeros", so q updates over [0, 10^9] cost O(q log C) nodes.
+// @tags dynamic segment tree, implicit segment tree, sparse, huge coordinates, online
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Point add / range sum over positions 0..1e9, nodes created only when touched.
+struct DynSeg {
+    struct Node { long long sum = 0; int lc = 0, rc = 0; };  // child 0 = null
+    vector<Node> t{Node{}, Node{}};            // t[0] = null sentinel, t[1] = root
+    long long LO, HI;
+    DynSeg(long long lo, long long hi) : LO(lo), HI(hi) {}
+    int newNode() { t.emplace_back(); return (int)t.size() - 1; }
+    void add(int v, long long l, long long r, long long pos, long long val) {
+        t[v].sum += val;                       // v's segment contains pos
+        if (l == r) return;
+        long long m = l + (r - l) / 2;
+        if (pos <= m) {
+            if (!t[v].lc) { int c = newNode(); t[v].lc = c; }   // create on demand
+            add(t[v].lc, l, m, pos, val);
+        } else {
+            if (!t[v].rc) { int c = newNode(); t[v].rc = c; }   // create on demand
+            add(t[v].rc, m + 1, r, pos, val);
+        }
+    }
+    long long query(int v, long long l, long long r, long long ql, long long qr) {
+        if (!v || qr < l || r < ql) return 0;  // missing node: all zeros
+        if (ql <= l && r <= qr) return t[v].sum;
+        long long m = l + (r - l) / 2;
+        return query(t[v].lc, l, m, ql, qr)
+             + query(t[v].rc, m + 1, r, ql, qr);
+    }
+    void add(long long pos, long long val) { add(1, LO, HI, pos, val); }
+    long long query(long long l, long long r) { return query(1, LO, HI, l, r); }
+};
+
+int main() {
+    int q; cin >> q;
+    DynSeg st(0, 1000000000);
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) { long long p, x; cin >> p >> x; st.add(p, x); }
+        else { long long l, r; cin >> l >> r; cout << st.query(l, r) << "\\n"; }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  aHead: L("void add(int v, long long l"), sum: L("t[v].sum += val;"), leaf: L("if (l == r) return;"),
+  cL: L("if (!t[v].lc) { int c"), rL: L("add(t[v].lc, l, m, pos, val);"), cR: L("if (!t[v].rc) { int c"), rR: L("add(t[v].rc, m + 1, r, pos, val);"),
+  newNode: L("int newNode()"), qHead: L("long long query(int v, long long l"), qNull: L("if (!v || qr < l"), qFull: L("if (ql <= l && r <= qr) return t[v].sum;"),
+  qRec: L("return query(t[v].lc"), init: L("vector<Node> t{Node{}, Node{}};"), main: L("DynSeg st(0, 1000000000);")
+};
+
+/* ---------- the real algorithm, mirrored in JS (pool of nodes, children as indices) ---------- */
+function Sim(LO, HI) {
+  const t = [{ sum: 0, lc: 0, rc: 0 }, { sum: 0, lc: 0, rc: 0 }], hvOf = [0, 1];
+  const newNode = hv => { t.push({ sum: 0, lc: 0, rc: 0 }); hvOf.push(hv); return t.length - 1; };
+  function add(v, l, r, pos, val, hv, hook) {
+    t[v].sum += val;
+    if (l === r) { hook && hook({ v, l, r, hv, leaf: true }); return; }
+    const m = l + Math.floor((r - l) / 2);
+    if (pos <= m) {
+      let made = 0; if (!t[v].lc) { const c = newNode(2 * hv); t[v].lc = c; made = c; }
+      hook && hook({ v, l, r, hv, side: "left", child: t[v].lc, made, m });
+      add(t[v].lc, l, m, pos, val, 2 * hv, hook);
+    } else {
+      let made = 0; if (!t[v].rc) { const c = newNode(2 * hv + 1); t[v].rc = c; made = c; }
+      hook && hook({ v, l, r, hv, side: "right", child: t[v].rc, made, m });
+      add(t[v].rc, m + 1, r, pos, val, 2 * hv + 1, hook);
+    }
+  }
+  function query(v, l, r, ql, qr, hv, hook) {
+    if (!v || qr < l || r < ql) { hook && hook({ kind: v ? "disjoint" : "null", v, l, r, hv }); return 0; }
+    if (ql <= l && r <= qr) { hook && hook({ kind: "full", v, l, r, hv, s: t[v].sum }); return t[v].sum; }
+    hook && hook({ kind: "partial", v, l, r, hv });
+    const m = l + Math.floor((r - l) / 2);
+    return query(t[v].lc, l, m, ql, qr, 2 * hv, hook) + query(t[v].rc, m + 1, r, ql, qr, 2 * hv + 1, hook);
+  }
+  return { t, hvOf, LO, HI,
+    add(pos, val, hook) { add(1, LO, HI, pos, val, 1, hook); },
+    query(l, r, hook) { return query(1, LO, HI, l, r, 1, hook); },
+    nodeAt() { const m = {}; for (let i = 1; i < t.length; i++) m[hvOf[i]] = i; return m; } };
+}
+
+/* ---------- geometry over the drawn domain [0, C-1] ---------- */
+const C = 16;
+const GEO = (() => {
+  const W = 760 / C, cx = i => 20 + (i + 0.5) * W, P = {};
+  (function rec(hv, l, r, d) { P[hv] = { x: (cx(l) + cx(r)) / 2, y: 40 + d * 58, l, r, d }; if (l < r) { const m = (l + r) >> 1; rec(2 * hv, l, m, d + 1); rec(2 * hv + 1, m + 1, r, d + 1); } })(1, 0, C - 1, 0);
+  return { P, cx, W, r: 15, leafY: 40 + 4 * 58 };
+})();
+
+/* state -> element list */
+function draw(S, o) {
+  o = o || {}; const ns = o.ns || {}, es = o.es || {}, ps = o.ps || {}, at = S.nodeAt(), els = [];
+  els.push({ t: "text", id: "hdr", x: 400, y: 12, size: 12, label: "drawn on [0, 15]; the real code uses [0, 10⁹]: 30 levels, same rules", s: "idle" });
+  if (o.range) { const [a, b] = o.range; els.push({ t: "box", id: "rng", x: GEO.cx(a) - GEO.W / 2 + 2, y: GEO.leafY + 31, w: (b - a + 1) * GEO.W - 4, h: 28, s: "cur" }); }
+  for (const hv in GEO.P) if (hv > 1 && at[hv] && at[hv >> 1]) { const p = GEO.P[hv >> 1], c = GEO.P[hv]; els.push({ t: "edge", id: "e" + hv, x1: p.x, y1: p.y, x2: c.x, y2: c.y, r1: GEO.r, r2: GEO.r, s: es[hv] || "idle" }); }
+  for (const hv in GEO.P) {
+    const p = GEO.P[hv], k = at[hv];
+    if (k) els.push({ t: "node", id: "n" + hv, x: p.x, y: p.y, r: GEO.r, label: String(S.t[k].sum), sub: "#" + k, s: ns[hv] || "idle" });
+    else els.push({ t: "node", id: "n" + hv, x: p.x, y: p.y, r: 7, label: "", s: ns[hv] || "ghost" });
+  }
+  for (let i = 0; i < C; i++) els.push({ t: "text", id: "x" + i, x: GEO.cx(i), y: GEO.leafY + 44, size: 12, label: String(i), s: o.xs && o.xs[i] || "idle" });
+  const n = S.t.length, w = Math.min(44, 740 / n - 4), X0 = 400 - n * (w + 4) / 2;
+  els.push({ t: "text", id: "pl", x: X0 - 8, y: 370, size: 12, anchor: "end", label: X0 > 60 ? "pool t[]" : "", s: "idle" });
+  for (let i = 0; i < n; i++) els.push({ t: "cell", id: "pool" + i, x: X0 + i * (w + 4) + w / 2, y: 370, w, h: 30, label: i ? String(S.t[i].sum) : "∅", sub: w >= 26 || i % 2 === 0 ? "#" + i : "", s: ps[i] || (i ? "idle" : "ghost") });
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Recorder ---------- */
+function Recorder() {
+  const S = Sim(0, C - 1), frames = [];
+  const snap = (say, line, o) => frames.push({ say, line, els: draw(S, o) });
+  const dot = (a, b) => [{ t: "dot", id: "dot", path: [[GEO.P[a].x, GEO.P[a].y], [GEO.P[b].x, GEO.P[b].y]] }];
+  const info = txt => [{ t: "text", id: "inf", x: 790, y: 436, anchor: "end", size: 15, label: txt, s: "cur" }];
+  return { S, frames, snap,
+    add(pos, val, detail) {
+      const before = S.t.length, path = [], made = [];
+      const xs = {}; xs[pos] = "cur";
+      if (detail) snap(`<code>add(${pos}, ${val})</code>: walk from the root towards position ${pos}, adding ${val} to every sum on the way.`, LN.aHead, { xs, ns: { 1: "cur" }, ps: { 1: "cur" }, extra: info(`nodes in pool: ${S.t.length - 1}`) });
+      S.add(pos, val, ev => {
+        path.push(ev.hv); if (ev.made) made.push(ev.made);
+        if (!detail) return;
+        const ns = {}, es = {}, ps = {}; path.forEach(h => ns[h] = "done"); ns[ev.hv] = "cur"; ps[ev.v] = "cur";
+        if (ev.leaf) {
+          snap(`Leaf <code>[${ev.l},${ev.l}]</code> (<code>#${ev.v}</code>): sum += ${val} → <b>${S.t[ev.v].sum}</b>. Done.`, [LN.sum, LN.leaf], { ns, ps, xs, extra: info(`nodes in pool: ${S.t.length - 1}`) });
+          return;
+        }
+        const ch = 2 * ev.hv + (ev.side === "left" ? 0 : 1); ns[ch] = ev.made ? "active" : "acc"; es[ch] = "active"; if (ev.made) ps[ev.made] = "active";
+        snap(`<code>#${ev.v}</code> = <code>[${ev.l},${ev.r}]</code>: sum += ${val} → <b>${S.t[ev.v].sum}</b>. ${pos} is in the ${ev.side} half ${ev.side === "left" ? `[${ev.l},${ev.m}]` : `[${ev.m + 1},${ev.r}]`}: ${ev.made ? `that child does not exist yet, so <b>create</b> <code>#${ev.made}</code> (sum 0) and go there.` : `child <code>#${ev.child}</code> already exists, go there.`}`,
+          ev.made ? [LN.sum, ev.side === "left" ? LN.cL : LN.cR] : [LN.sum, ev.side === "left" ? LN.rL : LN.rR], { ns, es, ps, xs, extra: info(`nodes in pool: ${S.t.length - 1}`).concat(dot(ev.hv, ch)) });
+      });
+      const ns = {}; path.forEach(h => ns[h] = made.includes(S.nodeAt()[h]) ? "cur" : "done");
+      const ps = {}; made.forEach(k => ps[k] = "cur");
+      snap(`<code>add(${pos}, ${val})</code> done: ${made.length ? `<b>${made.length}</b> new node${made.length > 1 ? "s" : ""} (cyan)` : "no new nodes"}, ${path.length - made.length} reused. Everything off the path is still unallocated.`,
+        detail ? LN.rL : [LN.sum, LN.cL, LN.cR], { ns, ps, xs, extra: info(`nodes in pool: ${S.t.length - 1}  (+${S.t.length - before})`) });
+    },
+    query(ql, qr) {
+      const ns = {}, es = {}, xs = {}; let ans = 0, visits = 0;
+      for (let i = ql; i <= qr; i++) xs[i] = "cur";
+      const inf = () => info(`answer so far = ${ans}   ·   visits = ${visits}`);
+      snap(`<code>query(${ql}, ${qr})</code>: the usual segment tree split, but a missing child is simply an all-zero segment.`, LN.qHead, { range: [ql, qr], xs, ns: { 1: "cur" }, extra: inf() });
+      const res = S.query(ql, qr, ev => {
+        visits++;
+        const fromDot = ev.hv > 1 ? dot(ev.hv >> 1, ev.hv) : [];
+        if (ev.kind === "null") { ns[ev.hv] = "bad"; snap(`<code>[${ev.l},${ev.r}]</code> was never created (index 0): nothing was ever added there, return <b>0</b> without looking inside.`, LN.qNull, { range: [ql, qr], xs, ns: { ...ns }, es: { ...es }, extra: inf().concat(fromDot) }); return; }
+        if (ev.kind === "disjoint") { ns[ev.hv] = "bad"; snap(`<code>[${ev.l},${ev.r}]</code> misses the query: 0.`, LN.qNull, { range: [ql, qr], xs, ns: { ...ns }, es: { ...es }, extra: inf().concat(fromDot) }); return; }
+        if (ev.kind === "full") { ans += ev.s; ns[ev.hv] = "done"; if (ev.hv > 1) es[ev.hv] = "done"; snap(`<code>[${ev.l},${ev.r}]</code> (<code>#${ev.v}</code>) lies inside: take its sum <b>${ev.s}</b>.`, LN.qFull, { range: [ql, qr], xs, ns: { ...ns }, es: { ...es }, ps: { [ev.v]: "done" }, extra: inf().concat(fromDot) }); return; }
+        ns[ev.hv] = "active"; if (ev.hv > 1) es[ev.hv] = "active";
+        snap(`<code>[${ev.l},${ev.r}]</code> (<code>#${ev.v}</code>) partly overlaps: ask both children.`, LN.qRec, { range: [ql, qr], xs, ns: { ...ns }, es: { ...es }, ps: { [ev.v]: "active" }, extra: inf().concat(fromDot) });
+      });
+      snap(`Sum over positions ${ql}..${qr} = <b>${res}</b>, after ${visits} visits. Missing children cut the walk short instead of costing anything.`, LN.qRec, { range: [ql, qr], xs, ns: { ...ns }, es: { ...es }, extra: inf() });
+      return res;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const OPS = [[3, 5], [12, 2], [5, 4], [13, 1]];
+const QL = 4, QR = 13;                        // 4 + 2 + 1 = 7
+function builtR(k) { const R = Recorder(); OPS.slice(0, k == null ? OPS.length : k).forEach(([p, v]) => R.add(p, v, false)); R.frames.length = 0; return R; }
+
+/* scene 1 */
+const s1 = [
+  { say: "Positions range over <b>[0, 10<sup>9</sup>]</b>, all zero at first.",
+    els: [{ t: "box", id: "line", x: 40, y: 190, w: 720, h: 40, s: "idle", label: "positions 0 … 1 000 000 000, all 0" },
+      { t: "text", id: "t0", x: 40, y: 250, size: 13, anchor: "start", label: "0", s: "idle" }, { t: "text", id: "t1", x: 760, y: 250, size: 13, anchor: "end", label: "10⁹", s: "idle" }] },
+  { say: "Online operations: <b>add x at position p</b>, and <b>sum of positions [l, r]</b>. Queries may depend on earlier answers, so we cannot compress coordinates in advance.",
+    els: [{ t: "box", id: "line", x: 40, y: 190, w: 720, h: 40, s: "idle", label: "positions 0 … 1 000 000 000" },
+      { t: "node", id: "p1", x: 40 + 720 * 0.123, y: 210, r: 9, label: "", s: "cur" }, { t: "node", id: "p2", x: 40 + 720 * 0.77, y: 210, r: 9, label: "", s: "cur" }, { t: "node", id: "p3", x: 40 + 720 * 0.4, y: 210, r: 9, label: "", s: "cur" },
+      { t: "box", id: "qq", x: 40 + 720 * 0.3, y: 180, w: 720 * 0.55, h: 60, s: "active", label: "sum(l, r)" },
+      { t: "text", id: "q", x: 400, y: 320, size: 18, mono: true, label: "add(123456789, 5)   sum(300000000, 850000000)", s: "cur" }] }
+];
+
+/* scene 2: naive */
+const s2 = [
+  { say: "A normal segment tree needs about 4·C slots for C positions.",
+    els: [{ t: "counter", id: "mem", x: 400, y: 170, size: 26, prefix: "slots = 4 · 10⁹ = ", from: 0, value: 4000000000, dur: 1400, s: "active" }] },
+  { say: "At 8 bytes each that is <b>32 GB</b>, before a single query. Yet q = 2·10<sup>5</sup> updates touch only q positions.",
+    els: [{ t: "counter", id: "mem", x: 400, y: 170, size: 26, prefix: "bytes ≈ ", from: 4000000000, value: 32000000000, dur: 1400, s: "bad" }, { t: "badge", id: "k1", x: 400, y: 230, label: "O(C) memory, C = 10⁹: impossible", s: "bad" }] },
+  { say: "Offline we could compress the touched coordinates. Online (or when the next query is decoded from the last answer) we cannot. We need memory proportional to what is touched.",
+    els: [{ t: "badge", id: "k1", x: 400, y: 170, label: "compression needs all queries in advance", s: "active" }, { t: "badge", id: "k2", x: 400, y: 215, label: "goal: O(q log C) memory, online", s: "cur" }] }
+];
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R0 = Recorder();
+  s3.push({ say: "Think of the full tree as <b>implicit</b> (dashed): every segment exists on paper, but no memory is allocated. Only the root <code>#1</code> is real.", els: draw(R0.S, {}) });
+  const R1 = Recorder(); R1.add(3, 5, false); const f1 = R1.frames[R1.frames.length - 1];
+  s3.push({ say: "<code>add(3, 5)</code> walks one root-to-leaf path and <b>creates nodes only along it</b> (4 new). Children are stored as indices into a pool vector.", els: f1.els });
+  const R2 = builtR(); const at = R2.S.nodeAt(), ns = {};
+  s3.push({ say: `After all ${OPS.length} updates: ${R2.S.t.length - 1} real nodes instead of 31 (on [0, 10⁹]: ≤ 31 per update instead of 2·10⁹). A <b>missing child means "nothing here": sum 0</b>.`,
+    els: draw(R2.S, { extra: [{ t: "badge", id: "bdg", x: 650, y: 436, label: `${R2.S.t.length - 1} real / ${2 * C - 1} implicit`, s: "cur" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder();
+  R.snap("Start: the pool holds <code>#0</code> (the null sentinel: sum 0, children 0) and the root <code>#1</code> for the whole range.", LN.init, { ps: { 0: "acc", 1: "cur" }, ns: { 1: "cur" } });
+  OPS.forEach(([p, v], i) => R.add(p, v, i < 2));
+  R.query(QL, QR);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Missing means zero.</b> A node is created exactly when an add walks through it. If a segment's node is missing, no add ever touched a position inside it, so its true sum is 0 and returning 0 is exact.",
+    "<b>Existing sums are exact.</b> add(p, x) passes through exactly the segments containing p, creating the missing ones with sum 0 first, and adds x to each. So sum(node) = sum of its segment, by induction on the operations.",
+    "<b>Queries are the usual decomposition.</b> Same split as a full segment tree; missing subtrees contribute their true value 0. At most 4 visits per level.",
+    "<b>Memory is O(q log C).</b> An add creates at most one node per level: ⌈log₂ C⌉ + 1."
+  ];
+  const R = builtR(); const at = R.S.nodeAt();
+  const ghostNs = {}; for (const hv in GEO.P) if (!at[hv]) ghostNs[hv] = "hi";
+  s5.push({ say: "Claim 1: every dashed position (pink) has never been touched by an update, so its sum really is 0.", extra: H.claims(claims, 0), els: draw(R.S, { ns: ghostNs }) });
+  const Rb = builtR(3); Rb.add(13, 1, false); const fin = Rb.frames[Rb.frames.length - 1].els;
+  s5.push({ say: "Claim 2: <code>add(13, 1)</code> raised every sum on its path by 1, and only those; one new leaf was created.", extra: H.claims(claims, 1), els: fin });
+  const Rq = builtR(); Rq.query(QL, QR); const qf = Rq.frames[Rq.frames.length - 1].els;
+  s5.push({ say: "Claim 3: green nodes plus red (empty) segments tile the query; red contributes 0.", extra: H.claims(claims, 2), els: qf });
+  const Rm = builtR(); const nsm = {}; const atm = Rm.S.nodeAt(); for (const hv in GEO.P) if (atm[hv]) nsm[hv] = "cur";
+  s5.push({ say: "Claim 4: each update created at most 5 nodes here (one per level of a 16-wide domain).", extra: H.claims(claims, 3), els: draw(Rm.S, { ns: nsm }) });
+  s5.push({ say: "So every answer is exact and memory follows the updates, not the coordinate range.", extra: H.claims(claims, 4), els: qf });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(); let total = 0;
+  OPS.forEach(([p, v], i) => {
+    const before = R.S.t.length; R.add(p, v, false); const f = R.frames[R.frames.length - 1]; total = R.S.t.length - 1;
+    s6.push({ say: `add(${p}, ${v}) creates ${R.S.t.length - before} node${R.S.t.length - before === 1 ? "" : "s"}. Shared prefixes of paths are created only once.`, hold: 1200,
+      els: f.els.filter(e => e.id !== "inf").concat([{ t: "counter", id: "c1", x: 790, y: 436, anchor: "end", size: 18, prefix: "real nodes = ", value: total, s: "cur" }]) });
+  });
+  s6.push({ say: "On [0, 10⁹]: each add walks 31 levels. Depths above log₂ q are shared, so 2·10<sup>5</sup> adds create at most about 2.6·10<sup>5</sup> + 13·2·10<sup>5</sup> ≈ 2.9·10<sup>6</sup> nodes.",
+    els: draw(R.S, {}).concat([{ t: "counter", id: "c1", x: 790, y: 436, anchor: "end", size: 18, prefix: "real nodes on [0, 10⁹], q = 2·10⁵: ≤ ", from: total, value: 2900000, s: "done" }]) });
+  s6.push({ say: "Time is the same as a normal segment tree, with log C instead of log n.",
+    els: draw(R.S, {}).concat([{ t: "badge", id: "k1", x: 170, y: 436, label: "add O(log C)", s: "done" }, { t: "badge", id: "k2", x: 400, y: 436, label: "query O(log C)", s: "done" }, { t: "badge", id: "k3", x: 630, y: 436, label: "memory O(q log C)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = builtR(2);
+  R.add(5, 4, true);
+  R.query(2, 6);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Dangling references.</b> emplace_back may reallocate the pool: never hold Node& or t[v] across it. Create the child, store its index, then recurse by index.",
+  "<b>Midpoint and sign.</b> Use long long and l + (r − l) / 2. With negative coordinates, / rounds toward zero: use floor division or shift the range.",
+  "<b>Memory budget.</b> Reserve about q · (log C − log q + 2) nodes. If every query is known in advance, compress offline and use a plain segment tree."
+];
+const trig = [
+  "Coordinates up to 10⁹ or 10¹⁸ with operations online (or decoded with the last answer)",
+  "A segment tree over values (multiset counts, k-th by descent) when values are huge",
+  "Segment tree merging: small trees per vertex, merged up a tree (they must be sparse)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Use a dynamic segment tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>All coordinates known in advance?</b> Compress them and use a plain array segment tree: less memory, faster.","<b>Only point add + prefix count on huge keys?</b> A Fenwick tree over compressed keys, or a pbds tree online.","<b>Range assign on a huge line with few intervals?</b> A std::map of intervals is shorter (see 915E)."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>p x, p x, … | l r</code> with positions 0..15 (the drawn domain). Up to 8 adds, then one sum query.",
+  value: "9 3, 2 7, 10 -1, 15 4 | 3 12",
+  tests: ["0 1 | 0 0", "7 5 | 8 15", "1 1, 1 1, 1 1 | 0 15", "0 1, 15 2, 8 3, 7 4, 4 5, 11 6, 2 7, 13 8 | 1 14"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const ops = (parts[0] || "").split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!ops.length) throw new Error("Give at least one add as \"p x\".");
+    if (ops.length > 8) throw new Error("Use at most 8 adds so every step fits on screen.");
+    for (const o of ops) {
+      if (o.length !== 2 || o.some(x => !Number.isInteger(x))) throw new Error('Each add must be "p x" with integers.');
+      if (o[0] < 0 || o[0] > 15) throw new Error("Positions must be in 0..15.");
+      if (Math.abs(o[1]) > 999) throw new Error("Keep values between -999 and 999.");
+    }
+    const q = (parts[1] || "").split(/\s+/).filter(Boolean).map(Number);
+    if (q.length !== 2 || q.some(x => !Number.isInteger(x)) || q[0] < 0 || q[1] > 15 || q[0] > q[1]) throw new Error('Give a query "l r" with 0 <= l <= r <= 15.');
+    const R = Recorder();
+    R.snap("Only the root exists. Your adds create nodes as they go.", LN.init, { ns: { 1: "cur" }, ps: { 1: "cur" } });
+    ops.forEach(([p, x], i) => R.add(p, x, i < 2));
+    R.query(q[0], q[1]);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Salary Queries", url: "https://cses.fi/problemset/task/1144", judge: "CSES", level: "easy", note: "counts over salary values up to 10⁹" },
+  { name: "Enemy is Weak (61E)", url: "https://codeforces.com/problemset/problem/61/E", judge: "Codeforces", level: "medium", note: "count over values without compressing" },
+  { name: "Physical Education Lessons (915E)", url: "https://codeforces.com/problemset/problem/915/E", judge: "Codeforces", level: "medium", note: "range assign on [1, 10⁹], add lazy tags" },
+  { name: "MEX Queries (817F)", url: "https://codeforces.com/problemset/problem/817/F", judge: "Codeforces", level: "hard", note: "ranges up to 10¹⁸, descend for the first zero" },
+  { name: "Lomsat gelral (600E)", url: "https://codeforces.com/problemset/problem/600/E", judge: "Codeforces", level: "hard", note: "merge sparse segment trees up the tree" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(builtR().S, {}) }];
+
+const TOPIC = {
+  title: "Dynamic segment tree: nodes on demand",
+  subtitle: "Treat the full segment tree over [0, 10^9] as implicit. A node is allocated only when an update walks through it, and a missing child stands for an all-zero segment, so memory is O(q log C) and everything stays online.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current / just created"], ["done", "finished / counted"], ["active", "child being created / partial"], ["bad", "missing or disjoint: 0"], ["idle", "real node"], ["ghost", "implicit, never allocated"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

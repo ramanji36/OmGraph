@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suffix array applications (distinct, repeats, LCS, search) · CP Atlas</title>
+<meta name="description" content="Every substring is a prefix of a suffix; in sorted order equal prefixes sit in one block, so lcp of neighbours answers distinct substrings, longest repeat, longest common substring, and pattern counts.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;suffix array&quot;,&quot;lcp array&quot;,&quot;distinct substrings&quot;,&quot;longest common substring&quot;,&quot;pattern matching&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Suffix array applications (distinct, repeats, LCS, search)
+// @blurb Every substring is a prefix of a suffix; in sorted order equal prefixes sit in one block, so lcp of neighbours answers distinct substrings, longest repeat, longest common substring, and pattern counts.
+// @tags suffix array, lcp array, distinct substrings, longest common substring, pattern matching
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// sa[r] = start of the r-th smallest suffix of s (0-indexed)
+vector<int> suffix_array(const string& s) {
+    int n = s.size();
+    vector<int> sa(n), rk(n), tmp(n), cnt(max(n, 256) + 1);
+    iota(sa.begin(), sa.end(), 0);
+    sort(sa.begin(), sa.end(), [&](int a, int b) { return s[a] < s[b]; });
+    for (int i = 0; i < n; i++) rk[i] = (unsigned char)s[i];    // round 0: rank = first char
+    for (int k = 1; k < n; k <<= 1) {
+        // goal: sort by the pair (rk[i], rk[i + k]), where rk[i + k] = -1 past the end
+        int p = 0;
+        for (int i = n - k; i < n; i++) tmp[p++] = i;            // second key empty: smallest
+        for (int r = 0; r < n; r++)
+            if (sa[r] >= k) tmp[p++] = sa[r] - k;                // old sa already orders rk[i + k]
+        fill(cnt.begin(), cnt.end(), 0);                         // stable counting sort by rk[i]
+        for (int i = 0; i < n; i++) cnt[rk[i]]++;
+        for (int c = 1; c < (int)cnt.size(); c++) cnt[c] += cnt[c - 1];
+        for (int j = n - 1; j >= 0; j--) sa[--cnt[rk[tmp[j]]]] = tmp[j];
+        // re-rank: equal pairs get equal ranks
+        auto second = [&](int i) { return i + k < n ? rk[i + k] : -1; };
+        tmp[sa[0]] = 0;
+        for (int r = 1; r < n; r++) {
+            int a = sa[r - 1], b = sa[r];
+            bool same = rk[a] == rk[b] && second(a) == second(b);
+            tmp[b] = tmp[a] + (same ? 0 : 1);
+        }
+        rk.swap(tmp);
+        if (rk[sa[n - 1]] == n - 1) break;                       // all ranks distinct: done
+    }
+    return sa;
+}
+
+// lcp[r] = longest common prefix of suffixes sa[r - 1] and sa[r]; lcp[0] = 0
+vector<int> kasai(const string& s, const vector<int>& sa) {
+    int n = s.size();
+    vector<int> rank(n), lcp(n, 0);
+    for (int r = 0; r < n; r++) rank[sa[r]] = r;
+    int h = 0;                                       // carried over between suffixes
+    for (int i = 0; i < n; i++) {                    // suffixes in TEXT order, not sorted order
+        if (rank[i] == 0) { h = 0; continue; }       // smallest suffix has no predecessor
+        int j = sa[rank[i] - 1];                     // the suffix just before i in sorted order
+        while (i + h < n && j + h < n && s[i + h] == s[j + h]) h++;   // extend the match
+        lcp[rank[i]] = h;
+        if (h > 0) h--;                              // next suffix keeps at least h - 1
+    }
+    return lcp;
+}
+
+// 1) distinct substrings: every substring is a prefix of exactly one "first" suffix in sorted order
+long long distinct_substrings(int n, const vector<int>& sa, const vector<int>& lcp) {
+    long long total = 0;
+    for (int r = 0; r < n; r++) total += (n - sa[r]) - lcp[r];   // new prefixes of this suffix
+    return total;
+}
+
+// 2) longest repeated substring: a repeat = common prefix of two suffixes, best pair is adjacent
+int longest_repeat(const vector<int>& lcp) {
+    return *max_element(lcp.begin(), lcp.end());
+}
+
+// 3) longest common substring of s and t: glue u = s + '#' + t, look at adjacent pairs
+int longest_common(const string& s, const string& t) {
+    string u = s + '#' + t;                                    // '#' < 'a' and occurs once
+    vector<int> sa = suffix_array(u), lcp = kasai(u, sa);
+    int n = s.size(), best = 0;
+    for (int r = 1; r < (int)u.size(); r++) {
+        bool a = sa[r - 1] < n, b = sa[r] < n;                 // which string each suffix starts in
+        if (a != b) best = max(best, lcp[r]);                  // one from s, one from t
+    }
+    return best;
+}
+
+// 4) pattern search: suffixes starting with p form one contiguous block of sa
+int count_occurrences(const string& s, const vector<int>& sa, const string& p) {
+    int n = s.size(), m = p.size();
+    auto cmp = [&](int i) { return s.compare(i, m, p); };     // <0, 0, >0 vs the first m chars
+    int lo = 0, hi = n;                                        // first suffix with prefix >= p
+    while (lo < hi) { int mid = (lo + hi) / 2; if (cmp(sa[mid]) < 0) lo = mid + 1; else hi = mid; }
+    int L = lo;
+    hi = n;                                                    // first suffix with prefix > p
+    while (lo < hi) { int mid = (lo + hi) / 2; if (cmp(sa[mid]) <= 0) lo = mid + 1; else hi = mid; }
+    return lo - L;                                             // block [L, lo)
+}
+
+int main() {
+    string s, t;
+    int q;
+    cin >> s >> t >> q;
+    int n = s.size();
+    vector<int> sa = suffix_array(s), lcp = kasai(s, sa);
+    cout << distinct_substrings(n, sa, lcp) << "\\n";
+    cout << longest_repeat(lcp) << "\\n";
+    cout << longest_common(s, t) << "\\n";
+    while (q--) {
+        string p;
+        cin >> p;
+        cout << count_occurrences(s, sa, p) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  dist: L("total += (n - sa[r]) - lcp[r]"), rep: L("return *max_element"), glue: L("string u = s + '#' + t"),
+  side: L("bool a = sa[r - 1] < n"), mixed: L("if (a != b) best"), cmp: L("auto cmp = [&]"),
+  lower: L("if (cmp(sa[mid]) < 0) lo = mid + 1"), upper: L("if (cmp(sa[mid]) <= 0) lo = mid + 1"), cnt: L("return lo - L;")
+};
+const sortSA = s => [...Array(s.length).keys()].sort((a, b) => s.slice(a) < s.slice(b) ? -1 : 1);
+function kasai(s, sa) {
+  const n = s.length, rank = [], lcp = Array(n).fill(0); sa.forEach((v, r) => rank[v] = r);
+  let h = 0;
+  for (let i = 0; i < n; i++) {
+    if (rank[i] === 0) { h = 0; continue; }
+    const j = sa[rank[i] - 1];
+    while (i + h < n && j + h < n && s[i + h] === s[j + h]) h++;
+    lcp[rank[i]] = h; if (h > 0) h--;
+  }
+  return lcp;
+}
+
+/* ---------- geometry ---------- */
+function layout(n) {
+  const rowH = Math.min(40, 300 / n), cw = Math.min(30, 300 / n);
+  return { n, rowH, cw, ch: Math.min(28, rowH - 5), y: r => 104 + r * rowH, cx: j => 112 + j * cw + cw / 2, lx: 112 + n * cw + 34, panel: 640 };
+}
+/* st: {s, sa, lcp|null, charS(i,j,r), org:{i:"s"|"t"}, ixS, lcpS, extra, title} */
+function draw(G, st) {
+  const els = [], n = st.s.length;
+  els.push({ t: "text", id: "ttl", x: 26, y: 34, label: st.title || ("s = " + st.s), s: "cur", size: 18, anchor: "start", mono: true });
+  els.push({ t: "text", id: "hR", x: 26, y: 76, label: "r", s: "plain", size: 13 });
+  els.push({ t: "text", id: "hI", x: 56, y: 76, label: "sa", s: "plain", size: 13 });
+  els.push({ t: "text", id: "hS", x: 112, y: 76, label: "suffixes in sorted order", s: "plain", size: 13, anchor: "start" });
+  if (st.lcp) els.push({ t: "text", id: "hL", x: G.lx, y: 76, label: "lcp", s: "plain", size: 13 });
+  st.sa.forEach((i, r) => {
+    const y = G.y(r);
+    els.push({ t: "text", id: "rr" + r, x: 26, y, label: String(r), s: "plain", size: 13, mono: true });
+    els.push({ t: "text", id: "ix" + i, x: 56, y, label: String(i), s: (st.ixS && st.ixS[i]) || "plain", size: 14, mono: true });
+    if (st.org) els.push({ t: "cell", id: "o" + i, x: 88, y, w: 22, h: G.ch - 4, label: st.org[i], s: st.org[i] === "s" ? "cur" : "acc", size: 12 });
+    for (let j = 0; i + j < n; j++) els.push({ t: "cell", id: `c${i}_${j}`, x: G.cx(j), y, w: G.cw - 3, h: G.ch, label: st.s[i + j], s: st.charS ? st.charS(i, j, r) : "idle", size: Math.min(15, G.cw * 0.6) });
+    if (st.lcp) els.push({ t: "cell", id: "l" + r, x: G.lx, y, w: 40, h: G.ch, label: String(st.lcp[r]), s: (st.lcpS && st.lcpS[r]) || "idle", size: 14 });
+  });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* --- the four applications, each runs the real algorithm and records frames --- */
+function runDistinct(s, frames, opt) {
+  opt = opt || {};
+  const n = s.length, G = layout(n), sa = sortSA(s), lcp = kasai(s, sa);
+  let total = 0;
+  const cs = upto => (i, j, r) => r > upto ? "idle" : j < lcp[r] ? "hi" : r === upto ? "active" : "done";
+  const cnt = (v, from) => ({ t: "counter", id: "dC", x: G.panel + 40, y: 140, size: 20, prefix: "distinct = ", value: v, from, s: "done" });
+  frames.push({ say: `Distinct substrings of <code>${s}</code>: go down the sorted rows. Row r brings <code>len - lcp[r]</code> new prefixes; the first <code>lcp[r]</code> (pink) were already counted with the row above.`, line: LN.dist,
+    els: draw(G, { s, sa, lcp, charS: () => "idle", extra: [cnt(0)] }) });
+  sa.forEach((i, r) => {
+    const add = (n - i) - lcp[r]; total += add;
+    if (opt.brief && r > 0 && r < n - 1) return;
+    frames.push({ say: `Row ${r} (suffix ${i}, length ${n - i}): lcp ${lcp[r]}, so <b>+${add}</b> new substring${add === 1 ? "" : "s"}` + (add ? `: <code>${s.slice(i, i + lcp[r] + 1)}</code>${add > 1 ? " … <code>" + s.slice(i) + "</code>" : ""}.` : "."), line: LN.dist, hold: 1300,
+      els: draw(G, { s, sa, lcp, lcpS: { [r]: "cur" }, ixS: { [i]: "cur" }, charS: cs(r), extra: [cnt(total, total - add)] }) });
+  });
+  frames.push({ say: `Total: n(n+1)/2 - Σ lcp = ${n * (n + 1) / 2} - ${lcp.reduce((a, b) => a + b, 0)} = <b>${total}</b> distinct substrings.`, line: LN.dist,
+    els: draw(G, { s, sa, lcp, charS: cs(n), extra: [cnt(total, total), { t: "badge", id: "dB", x: G.panel + 40, y: 185, label: `${n * (n + 1) / 2} - ${lcp.reduce((a, b) => a + b, 0)} = ${total}`, s: "done" }] }) });
+  return total;
+}
+function runRepeat(s, frames) {
+  const n = s.length, G = layout(n), sa = sortSA(s), lcp = kasai(s, sa);
+  const best = Math.max(...lcp), r = lcp.indexOf(best);
+  frames.push({ say: best ? `Longest repeated substring = max lcp = <b>${best}</b>: rows ${r - 1} and ${r} both start with <code>${s.substr(sa[r], best)}</code>, so it occurs at ${sa[r - 1]} and ${sa[r]}.` : "Every lcp is 0: no substring occurs twice.", line: LN.rep,
+    els: draw(G, { s, sa, lcp, lcpS: { [r]: best ? "cur" : "idle" }, charS: (i, j, q) => (q === r || q === r - 1) && j < best ? "active" : "idle", ixS: best ? { [sa[r]]: "cur", [sa[r - 1]]: "cur" } : {},
+      extra: [{ t: "badge", id: "rB", x: G.panel + 40, y: 140, label: best ? `repeat: "${s.substr(sa[r], best)}" (${best})` : "no repeat", s: "active" }] }) });
+  return best;
+}
+function runSearch(s, p, frames, opt) {
+  opt = opt || {};
+  const n = s.length, m = p.length, G = layout(n), sa = sortSA(s);
+  const cmp = i => { const a = s.substr(i, m); return a < p ? -1 : a > p ? 1 : 0; };
+  const mk = (id, lab, r, x, st) => ({ t: "text", id, x, y: Math.min(G.y(r), 440), label: lab, s: st, size: 13, anchor: "start", bold: true });
+  const X0 = 112 + n * G.cw + 14;
+  const pane = (lo, hi, mid, L) => [{ t: "text", id: "pT", x: G.panel + 40, y: 140, label: "p = " + p, s: "hi", size: 18, mono: true },
+    mk("mLo", "◀ lo", lo, X0, "done"), mk("mHi", "◀ hi", hi, X0 + 52, "bad")].concat(mid == null ? [] : [mk("mMid", "◀ mid", mid, X0 + 104, "cur")]).concat(L == null ? [] : [mk("mL", "◀ L", L, X0 + 156, "acc")]);
+  const cs = (mid, res) => (i, j, r) => r === mid && j < m ? (res === 0 ? "done" : "active") : "idle";
+  let lo = 0, hi = n;
+  frames.push({ say: `Count occurrences of <code>${p}</code>. Suffixes that start with it form one block of rows. First binary search: the first row whose first ${m} char${m > 1 ? "s" : ""} ${m > 1 ? "are" : "is"} ≥ <code>${p}</code>.`, line: LN.cmp, els: draw(G, { s, sa, lcp: null, charS: () => "idle", extra: pane(lo, hi) }) });
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1, c = cmp(sa[mid]);
+    frames.push({ say: `mid = ${mid}: <code>${s.substr(sa[mid], m)}</code> ${c < 0 ? "&lt;" : c > 0 ? "&gt;" : "="} <code>${p}</code>, so ${c < 0 ? "the block starts lower: lo = mid + 1" : "the block starts here or above: hi = mid"}.`, line: LN.lower, hold: 1300,
+      els: draw(G, { s, sa, lcp: null, charS: cs(mid, c), extra: pane(lo, hi, mid) }) });
+    if (c < 0) lo = mid + 1; else hi = mid;
+  }
+  const Lb = lo; hi = n;
+  frames.push({ say: `Block starts at row L = ${Lb}. Second search, same lo, hi = n: the first row whose first ${m} char${m > 1 ? "s" : ""} ${m > 1 ? "are" : "is"} &gt; <code>${p}</code>.`, line: LN.upper, els: draw(G, { s, sa, lcp: null, charS: () => "idle", extra: pane(lo, hi, null, Lb) }) });
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1, c = cmp(sa[mid]);
+    if (!opt.brief) frames.push({ say: `mid = ${mid}: <code>${s.substr(sa[mid], m)}</code> ${c < 0 ? "&lt;" : c > 0 ? "&gt;" : "="} <code>${p}</code>, so ${c <= 0 ? "the block goes on past mid: lo = mid + 1" : "the block ended before mid: hi = mid"}.`, line: LN.upper, hold: 1300,
+      els: draw(G, { s, sa, lcp: null, charS: cs(mid, c), extra: pane(lo, hi, mid, Lb) }) });
+    if (c <= 0) lo = mid + 1; else hi = mid;
+  }
+  const cnt = lo - Lb;
+  frames.push({ say: cnt ? `Block = rows [${Lb}, ${lo}): <b>${cnt}</b> occurrence${cnt > 1 ? "s" : ""}, at positions ${sa.slice(Lb, lo).sort((a, b) => a - b).join(", ")}. Each probe compared at most |p| chars: O(|p| log n).` : `Empty block: <code>${p}</code> does not occur.`, line: LN.cnt,
+    els: draw(G, { s, sa, lcp: null, charS: (i, j, r) => r >= Lb && r < lo && j < m ? "done" : "idle", ixS: Object.fromEntries(sa.slice(Lb, lo).map(i => [i, "done"])),
+      extra: pane(lo, lo, null, Lb).filter(e => e.id !== "mHi").concat(cnt ? [{ t: "box", id: "blk", x: 104, y: G.y(Lb) - G.rowH / 2 + 1, w: m * G.cw + 16, h: cnt * G.rowH - 2, s: "done" }] : [],
+        [{ t: "badge", id: "cB", x: G.panel + 40, y: 185, label: `count = ${cnt}`, s: cnt ? "done" : "bad" }]) }) });
+  return cnt;
+}
+function runLCS(s, t, frames, opt) {
+  opt = opt || {};
+  const u = s + "#" + t, n = s.length, N = u.length, G = layout(N), sa = sortSA(u), lcp = kasai(u, sa);
+  const org = {}; for (let i = 0; i < N; i++) org[i] = i < n ? "s" : "t";
+  let best = 0, bestR = -1;
+  const cnt = () => ({ t: "counter", id: "bC", x: G.panel + 40, y: 140, size: 20, prefix: "best = ", value: best, s: "done" });
+  frames.push({ say: `Longest common substring of <code>${s}</code> and <code>${t}</code>: sort the suffixes of <code>${u}</code>. Tag each row by where it starts (s or t). '#' occurs once, so no common prefix can run across it.`, line: LN.glue,
+    els: draw(G, { s: u, title: "u = " + u, sa, lcp, org, charS: (i, j) => u[i + j] === "#" ? "bad" : "idle", extra: [cnt()] }) });
+  for (let r = 1; r < N; r++) {
+    const a = org[sa[r - 1]], b = org[sa[r]];
+    if (a === b) continue;
+    const imp = lcp[r] > best; if (imp) { best = lcp[r]; bestR = r; }
+    if (opt.brief && !imp) continue;
+    frames.push({ say: `Rows ${r - 1} (${a}) and ${r} (${b}) come from different strings: common prefix <b>${lcp[r]}</b>` + (lcp[r] ? ` (<code>${u.substr(sa[r], lcp[r])}</code>)` : "") + (imp ? ", a new best." : "."), line: [LN.side, LN.mixed], hold: 1200,
+      els: draw(G, { s: u, title: "u = " + u, sa, lcp, org, lcpS: { [r]: "cur" }, charS: (i, j, q) => (q === r || q === r - 1) && j < lcp[r] ? "active" : u[i + j] === "#" ? "bad" : "idle", extra: [cnt()] }) });
+  }
+  frames.push({ say: best ? `Longest common substring: <b>${u.substr(sa[bestR], best)}</b> (length ${best}). Same-string neighbours were skipped: their lcp is a repeat inside one string, not a common substring.` : "No common character: the answer is 0.", line: LN.mixed,
+    els: draw(G, { s: u, title: "u = " + u, sa, lcp, org, lcpS: bestR > 0 ? { [bestR]: "done" } : {}, charS: (i, j, q) => (q === bestR || q === bestR - 1) && j < best ? "done" : u[i + j] === "#" ? "bad" : "idle",
+      extra: [cnt(), { t: "badge", id: "lB", x: G.panel + 40, y: 185, label: best ? `LCS = "${u.substr(sa[bestR], best)}"` : "LCS = empty", s: "done" }] }) });
+  return best;
+}
+
+/* ---------- scenes ---------- */
+const S = "banana";
+const G0 = layout(S.length), SA0 = sortSA(S), LCP0 = kasai(S, SA0);
+
+/* scene 1 */
+const qs = ["How many <b>distinct substrings</b>?", "Longest substring that occurs <b>twice</b>?", "Longest <b>common substring</b> of s and t?", "How many times does <b>p</b> occur?"];
+const s1 = [
+  { say: "One string, four classic questions. Each has an O(n²)-or-worse obvious answer.", els: qs.map((q, i) => ({ t: "para", id: "q" + i, x: 40 + (i % 2) * 370, y: 90 + Math.floor(i / 2) * 140, w: 350, h: 110, html: q, s: "cur" })) },
+  { say: "All four fall out of the same two arrays: the suffix array and the LCP array of neighbouring rows.", els: qs.map((q, i) => ({ t: "para", id: "q" + i, x: 40 + (i % 2) * 370, y: 90 + Math.floor(i / 2) * 140, w: 350, h: 110, html: q + "<br>→ sa + lcp", s: "done" })) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = S.length, G = G0, idS = [...Array(n).keys()];
+  let k = 0; const subs = [];
+  for (let i = 0; i < n; i++) for (let l = 1; i + l <= n; l++) subs.push([i, l]);
+  const fr = (upto, say, extra) => ({ say, hold: 900, els: draw(G, { s: S, title: "s = " + S, sa: idS, lcp: null, charS: (i, j) => upto && i === upto[0] && j < upto[1] ? "cur" : "idle", extra }) });
+  const set = new Set();
+  for (const [i, l] of subs.filter((_, q) => q % 4 === 0 || q < 3)) {
+    set.add(S.substr(i, l)); k++;
+    s2.push(fr([i, l], `Enumerate substring <code>${S.substr(i, l)}</code> (start ${i}, length ${l}) and put it in a set…`, [{ t: "counter", id: "c", x: 640, y: 160, size: 20, prefix: "substrings: ", value: subs.indexOf(subs.find(x => x[0] === i && x[1] === l)) + 1, s: "active" }]));
+    if (s2.length >= 5) break;
+  }
+  s2.push({ say: "There are n(n+1)/2 substrings of total length Θ(n³). Even with hashing that is Θ(n²) = 2·10<sup>10</sup> for n = 2·10<sup>5</sup>.",
+    els: draw(G, { s: S, title: "s = " + S, sa: idS, lcp: null, charS: () => "bad", extra: [{ t: "counter", id: "c", x: 640, y: 160, size: 20, prefix: "≈ ", from: 21, value: 20000000000, dur: 1400, s: "bad" }, { t: "badge", id: "b", x: 640, y: 205, label: "O(n²) at best", s: "bad" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const n = S.length;
+  s3.push({ say: "Every substring is a <b>prefix of a suffix</b>. Sort the suffixes: equal prefixes now sit in consecutive rows.",
+    els: draw(G0, { s: S, sa: SA0, lcp: null, charS: () => "idle" }) });
+  s3.push({ say: "Pink = the prefix a row shares with the row above, which is exactly <code>lcp[r]</code>. Those substrings were already seen one row up.",
+    els: draw(G0, { s: S, sa: SA0, lcp: LCP0, lcpS: Object.fromEntries(LCP0.map((v, r) => [r, v ? "hi" : "idle"])), charS: (i, j, r) => j < LCP0[r] ? "hi" : "idle" }) });
+  s3.push({ say: "Green = genuinely new substrings. Count them: Σ (len - lcp) = <b>15</b>. The biggest pink run (<code>ana</code>, 3) is the longest repeat.",
+    els: draw(G0, { s: S, sa: SA0, lcp: LCP0, lcpS: { 2: "cur" }, charS: (i, j, r) => j < LCP0[r] ? "hi" : "done", extra: [{ t: "badge", id: "k1", x: 640, y: 140, label: "distinct = 21 - 6 = 15", s: "done" }, { t: "badge", id: "k2", x: 640, y: 180, label: "longest repeat = max lcp = 3", s: "hi" }] }) });
+  s3.push({ say: "And all rows starting with a pattern, e.g. <code>an</code>, form one contiguous block: binary search finds it. Glue s#t and look at mixed neighbours for common substrings.",
+    els: draw(G0, { s: S, sa: SA0, lcp: LCP0, charS: (i, j, r) => (r === 1 || r === 2) && j < 2 ? "done" : "idle",
+      extra: [{ t: "box", id: "blk", x: 104, y: G0.y(1) - G0.rowH / 2 + 1, w: 2 * G0.cw + 16, h: 2 * G0.rowH - 2, s: "done" }, { t: "badge", id: "k1", x: 640, y: 140, label: "block of \"an\" = rows [1, 3)", s: "done" }, { t: "badge", id: "k2", x: 640, y: 180, label: "LCS: glue s#t, mixed neighbours", s: "acc" }] }) });
+}
+
+/* scene 4: run all four */
+const s4 = [];
+runDistinct(S, s4);
+runRepeat(S, s4);
+runSearch(S, "an", s4);
+runLCS("abcab", "cabd", s4);
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Distinct.</b> All suffixes having w as a prefix are a contiguous block of rows; count w only at the block's first row. In row r, prefixes of length ≤ lcp[r] continue the block from row r-1, longer ones start a new block (if row r-1 had them, lcp[r] would be larger). So row r adds exactly len - lcp[r].",
+    "<b>Repeats.</b> w occurs twice iff two different suffixes start with w. For rows a &lt; b, LCP = min(lcp[a+1..b]) ≤ any single adjacent lcp in between, so the best pair is adjacent: answer = max lcp.",
+    "<b>Common substring.</b> In u = s#t, w is common iff an s-row and a t-row both start with w ('#' is unique, so no match crosses it). Between such rows some adjacent pair switches origin, and its lcp ≥ the min over the range ≥ |w|.",
+    "<b>Search.</b> Strings with prefix p form an interval in lexicographic order, so the rows are a block [L, R). Comparing only the first |p| chars is monotone along sa, so two binary searches find L and R in O(|p| log n)."
+  ];
+  const fA = []; runDistinct(S, fA); const fR = []; runRepeat(S, fR); const fL = []; runLCS("abcab", "cabd", fL, { brief: true }); const fS = []; runSearch(S, "an", fS, { brief: true });
+  s5.push({ say: "Claim 1: pink continues the block above, green starts new blocks.", extra: H.claims(claims, 0), els: fA[fA.length - 1].els });
+  s5.push({ say: "Claim 2: the longest repeat sits on one adjacent pair.", extra: H.claims(claims, 1), els: fR[0].els });
+  s5.push({ say: "Claim 3: the best common substring is found on a mixed adjacent pair.", extra: H.claims(claims, 2), els: fL[fL.length - 1].els });
+  s5.push({ say: "Claim 4: the block of a pattern is found by two binary searches.", extra: H.claims(claims, 3), els: fS[fS.length - 1].els });
+  s5.push({ say: "All four answers are exact, and none of them ever lists substrings.", extra: H.claims(claims, 4), els: fA[fA.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const rows = [["build sa", "O(n log n)", "active"], ["kasai lcp", "O(n)", "done"], ["distinct / repeat", "O(n)", "done"], ["LCS on s#t", "O((n+m) log(n+m))", "active"], ["one pattern", "O(|p| log n)", "cur"]];
+  const els = k => {
+    const out = [{ t: "text", id: "h", x: 400, y: 50, label: "cost of each piece", s: "plain", size: 16 }];
+    rows.slice(0, k).forEach(([a, b, st], i) => { out.push({ t: "text", id: "a" + i, x: 250, y: 110 + i * 55, label: a, s: "plain", size: 16, anchor: "end" }); out.push({ t: "badge", id: "b" + i, x: 400, y: 110 + i * 55, label: b, s: st }); });
+    return out;
+  };
+  for (let k = 1; k <= rows.length; k++) s6.push({ say: ["Build the suffix array once: O(n log n) by doubling.", "Kasai adds the LCP array in O(n).", "Distinct substrings and longest repeat are one linear pass over lcp.", "LCS rebuilds both arrays on the glued string of length n + m + 1.", "A pattern query costs O(|p| log n); add an LCP sparse table to make it O(|p| + log n)."][k - 1], hold: 1300, els: els(k) });
+  s6.push({ say: "Compare with the naive count of substrings: the answer itself can be Θ(n²), yet we never touch the substrings one by one.",
+    els: els(rows.length).concat([{ t: "counter", id: "c", x: 650, y: 230, size: 18, prefix: "n(n+1)/2 = ", from: 0, value: 20000100000, dur: 1500, s: "bad" }, { t: "counter", id: "c2", x: 650, y: 270, size: 18, prefix: "n log n ≈ ", from: 0, value: 3600000, dur: 1500, s: "done" }]) });
+}
+
+/* scene 7: code synced on a smaller string */
+const s7 = [];
+runDistinct("abaab", s7);
+runSearch("abaab", "ab", s7);
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Separator.</b> It must not occur in s or t and must be unique. With k strings use k different separators (or remember each row's owner) or matches leak across strings.",
+  "<b>Overflow.</b> The distinct count reaches n(n+1)/2 ≈ 2·10<sup>10</sup>: use <code>long long</code>.",
+  "<b>Compare only |p| chars.</b> <code>s.compare(i, m, p)</code>, not the whole suffix, and a suffix shorter than p must compare correctly (it is a proper prefix, hence smaller)."
+];
+const trig = [
+  "\"Number of different substrings\", \"k-th substring in sorted order\"",
+  "\"Longest substring occurring at least twice / k times\" (min over a window of k-1 lcp values)",
+  "Longest common substring of 2 strings, or of many strings (sliding window over rows covering all owners)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Use these tricks when you see… If the string grows online, or you need per-substring occurrence counts, a suffix automaton is often shorter; for one fixed-length equality check, a rolling hash is enough.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>s | t | p</code> with lowercase letters, s up to 8, t up to 5, p up to 4. Runs all four applications.",
+  value: "abracada | cadab | a",
+  tests: ["a | a | a", "aaaaaaaa | aaa | aa", "abcd | xyz | e", "mississi | sip | ss"],
+  run(text) {
+    const parts = text.split("|").map(x => x.trim());
+    if (parts.length !== 3) throw new Error("Give three parts: s | t | p.");
+    const [s, t, p] = parts;
+    if (![s, t, p].every(x => /^[a-z]+$/.test(x))) throw new Error("s, t and p must be non-empty lowercase words.");
+    if (s.length > 8 || t.length > 5 || p.length > 4) throw new Error("Keep s ≤ 8, t ≤ 5 and p ≤ 4 letters so the rows fit.");
+    const fr = [];
+    const d = runDistinct(s, fr, { brief: true }); runRepeat(s, fr); runSearch(s, p, fr, { brief: true }); const c = runLCS(s, t, fr, { brief: true });
+    const set = new Set(); for (let i = 0; i < s.length; i++) for (let l = 1; i + l <= s.length; l++) set.add(s.substr(i, l));
+    let bc = 0; for (const w of set) if (t.includes(w)) bc = Math.max(bc, w.length);
+    const last = fr[fr.length - 1];
+    fr.push({ say: (set.size === d && bc === c ? "Checked against brute force (all substrings in a set): " : "Brute force disagrees, please report: ") + `distinct ${set.size}, LCS ${bc}.`, line: LN.cnt, els: last.els });
+    return fr;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Distinct Substrings", url: "https://cses.fi/problemset/task/2105", judge: "CSES", level: "easy", note: "Σ (len - lcp)" },
+  { name: "Counting Patterns", url: "https://cses.fi/problemset/task/2103", judge: "CSES", level: "easy", note: "two binary searches per pattern" },
+  { name: "Longest Common Substring (LCS)", url: "https://www.spoj.com/problems/LCS/", judge: "SPOJ", level: "medium", note: "s#t, mixed neighbours" },
+  { name: "Substring Order II", url: "https://cses.fi/problemset/task/2109", judge: "CSES", level: "hard", note: "k-th substring counting repeats" },
+  { name: "String (123D)", url: "https://codeforces.com/problemset/problem/123/D", judge: "Codeforces", level: "hard", note: "occurrence counts via a stack over lcp" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s3[2].els }];
+
+const TOPIC = {
+  title: "Suffix array applications",
+  subtitle: "Substrings are prefixes of suffixes, and sorting puts equal prefixes in one block of rows. Neighbour LCPs then count distinct substrings, find repeats and common substrings, and binary search finds patterns.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "new / found"], ["hi", "shared with row above (lcp)"], ["active", "current"], ["cur", "from s / mid"], ["acc", "from t"], ["bad", "separator / rejected"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segment tree (build, query, update) · CP Atlas</title>
+<meta name="description" content="Every node stores its segment's sum, so any range splits into at most 2 log n ready-made pieces.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;segment tree&quot;,&quot;range query&quot;,&quot;point update&quot;,&quot;divide and conquer&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Segment tree (build, query, update)
+// @blurb Every node stores its segment's sum, so any range splits into at most 2 log n ready-made pieces.
+// @tags segment tree, range query, point update, divide and conquer
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct SegTree {
+    int n;
+    vector<long long> t;                       // t[v] = sum of node v's segment
+    SegTree(const vector<long long>& a) : n(a.size()), t(4 * a.size()) {
+        build(a, 1, 0, n - 1);
+    }
+    void build(const vector<long long>& a, int v, int l, int r) {
+        if (l == r) { t[v] = a[l]; return; }   // leaf
+        int m = (l + r) / 2;
+        build(a, 2 * v, l, m);
+        build(a, 2 * v + 1, m + 1, r);
+        t[v] = t[2 * v] + t[2 * v + 1];        // pull from children
+    }
+    long long query(int v, int l, int r, int ql, int qr) {
+        if (qr < l || r < ql) return 0;              // disjoint: identity
+        if (ql <= l && r <= qr) return t[v];         // fully covered: take it
+        int m = (l + r) / 2;                         // partial: split
+        return query(2 * v, l, m, ql, qr)
+             + query(2 * v + 1, m + 1, r, ql, qr);
+    }
+    void update(int v, int l, int r, int pos, long long val) {
+        if (l == r) { t[v] = val; return; }    // reached the leaf
+        int m = (l + r) / 2;
+        if (pos <= m) update(2 * v, l, m, pos, val);
+        else          update(2 * v + 1, m + 1, r, pos, val);
+        t[v] = t[2 * v] + t[2 * v + 1];        // fix sums on the way up
+    }
+    long long query(int l, int r) { return query(1, 0, n - 1, l, r); }
+    void update(int pos, long long val) { update(1, 0, n - 1, pos, val); }
+};
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    SegTree st(a);
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) { int p; long long x; cin >> p >> x; st.update(p, x); }
+        else { int l, r; cin >> l >> r; cout << st.query(l, r) << "\\n"; }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bLeaf: L("// leaf"), bPull: L("// pull from children"), bHead: L("void build("),
+  qHead: L("long long query(int v"), qDis: L("// disjoint"), qFull: L("// fully covered"), qPart: L("// partial"), qRec: L("return query(2 * v"),
+  uHead: L("void update(int v"), uLeaf: L("// reached the leaf"), uLeft: L("if (pos <= m)"), uRight: L("else          update"), uPull: L("// fix sums")
+};
+
+/* ---------- geometry ---------- */
+function layout(n) {
+  const W = Math.min(64, 720 / n), X0 = 400 - W * n / 2, cx = i => X0 + i * W + W / 2;
+  const N = {}; let maxd = 0;
+  (function rec(v, l, r, d) {
+    maxd = Math.max(maxd, d); N[v] = { v, l, r, d, x: (cx(l) + cx(r)) / 2 };
+    if (l < r) { const m = (l + r) >> 1; rec(2 * v, l, m, d + 1); rec(2 * v + 1, m + 1, r, d + 1); }
+  })(1, 0, n - 1, 0);
+  const dy = Math.min(72, 285 / Math.max(1, maxd));
+  for (const k in N) N[k].y = 36 + N[k].d * dy;
+  return { N, W, X0, cx, maxd, arrY: 400, r: Math.min(19, W * 0.38) };
+}
+
+/* state -> element list */
+function draw(G, st) {
+  const els = [];
+  for (const k in G.N) {
+    const nd = G.N[k];
+    if (nd.v > 1) { const p = G.N[nd.v >> 1]; els.push({ t: "edge", id: "e" + nd.v, x1: p.x, y1: p.y, x2: nd.x, y2: nd.y, r1: G.r, r2: G.r, s: st.es && st.es[nd.v] || "idle" }); }
+  }
+  if (st.range) { const [a, b] = st.range; els.push({ t: "box", id: "rng", x: G.X0 + a * G.W + 1, y: G.arrY - 26, w: (b - a + 1) * G.W - 2, h: 52, s: st.rangeS || "cur", label: `query [${a}, ${b}]` }); }
+  for (const k in G.N) {
+    const nd = G.N[k], val = st.t[nd.v];
+    els.push({ t: "node", id: "n" + nd.v, x: nd.x, y: nd.y, r: G.r, label: val == null ? "" : String(val), s: (st.ns && st.ns[nd.v]) || (val == null ? "ghost" : "idle"), sub: G.W >= 40 || nd.l === nd.r ? (nd.l === nd.r ? String(nd.l) : nd.l + "-" + nd.r) : "" });
+  }
+  st.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.W - 6, h: 40, label: String(v), s: (st.cs && st.cs[i]) || "idle", sub: "a[" + i + "]" }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames for build / query / update by actually running the algorithm */
+function Recorder(a) {
+  const G = layout(a.length);
+  const st = { a: a.slice(), t: {}, ns: {}, cs: {}, es: {}, extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, ns: { ...st.ns }, cs: { ...st.cs }, es: { ...st.es }, extra: (st.extra || []).concat(more || []) }) });
+  const dotTo = v => v > 1 ? [{ t: "dot", id: "dot", path: [[G.N[v >> 1].x, G.N[v >> 1].y], [G.N[v].x, G.N[v].y]] }] : [];
+  return {
+    G, st, frames, snap,
+    build(verbose = true) {
+      const rec = (v, l, r) => {
+        if (l === r) {
+          st.t[v] = st.a[l]; st.ns[v] = "done"; st.cs[l] = "active";
+          if (verbose) snap(`Leaf <code>[${l},${l}]</code> copies <code>a[${l}] = ${st.a[l]}</code>.`, LN.bLeaf, dotTo(v));
+          st.cs[l] = "done"; return;
+        }
+        const m = (l + r) >> 1; rec(2 * v, l, m); rec(2 * v + 1, m + 1, r);
+        st.t[v] = st.t[2 * v] + st.t[2 * v + 1]; st.ns[v] = "cur"; st.es[2 * v] = st.es[2 * v + 1] = "done";
+        if (verbose) snap(`Node <code>[${l},${r}]</code> pulls <code>${st.t[2 * v]} + ${st.t[2 * v + 1]} = ${st.t[v]}</code> from its two children.`, LN.bPull);
+        st.ns[v] = "done";
+      };
+      rec(1, 0, st.a.length - 1);
+    },
+    query(ql, qr) {
+      st.ns = {}; st.es = {}; st.cs = {}; st.range = [ql, qr]; let ans = 0, visits = 0;
+      const acc = () => [{ t: "text", id: "ans", x: 790, y: 448 - 14, anchor: "end", size: 15, label: `answer so far = ${ans}   ·   nodes visited = ${visits}`, s: "cur" }];
+      const rec = (v, l, r) => {
+        visits++;
+        if (qr < l || r < ql) { st.ns[v] = "bad"; snap(`<code>[${l},${r}]</code> misses <code>[${ql},${qr}]</code> entirely: return 0, stop.`, LN.qDis, dotTo(v).concat(acc())); return 0; }
+        if (ql <= l && r <= qr) {
+          ans += st.t[v]; st.ns[v] = "done"; if (v > 1) st.es[v] = "done";
+          for (let i = l; i <= r; i++) st.cs[i] = "done";
+          snap(`<code>[${l},${r}]</code> sits inside the query: take its stored sum <b>${st.t[v]}</b> and do not go deeper.`, LN.qFull, dotTo(v).concat(acc())); return st.t[v];
+        }
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        snap(`<code>[${l},${r}]</code> only partly overlaps: split into both children.`, LN.qPart, dotTo(v).concat(acc()));
+        const m = (l + r) >> 1; return rec(2 * v, l, m) + rec(2 * v + 1, m + 1, r);
+      };
+      const res = rec(1, 0, st.a.length - 1);
+      snap(`Done: <code>sum[${ql},${qr}] = ${res}</code> using ${visits} node visits instead of ${qr - ql + 1} cell reads.`, LN.qRec, acc());
+      return { res, visits };
+    },
+    update(pos, val) {
+      st.ns = {}; st.es = {}; st.cs = {}; st.range = null;
+      const rec = (v, l, r) => {
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        if (l === r) {
+          st.a[pos] = val; st.t[v] = val; st.cs[pos] = "cur"; st.ns[v] = "cur";
+          snap(`Reached leaf <code>${pos}</code>: set it to <b>${val}</b>.`, LN.uLeaf, dotTo(v)); st.ns[v] = "done"; return;
+        }
+        const m = (l + r) >> 1;
+        snap(`At <code>[${l},${r}]</code>: position ${pos} is in the ${pos <= m ? "left" : "right"} half, walk down there.`, pos <= m ? LN.uLeft : LN.uRight, dotTo(v));
+        if (pos <= m) rec(2 * v, l, m); else rec(2 * v + 1, m + 1, r);
+        st.t[v] = st.t[2 * v] + st.t[2 * v + 1]; st.ns[v] = "done"; st.es[pos <= m ? 2 * v : 2 * v + 1] = "done";
+        snap(`Back at <code>[${l},${r}]</code>: recompute <code>${st.t[2 * v]} + ${st.t[2 * v + 1]} = ${st.t[v]}</code>. Only this one node per level changes.`, LN.uPull);
+      };
+      rec(1, 0, st.a.length - 1);
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [5, 8, 6, 3, 2, 7, 2, 6];
+const G0 = layout(A.length);
+const base = (extra, cs) => draw(G0, { a: A, t: {}, cs: cs || {}, extra: extra || [] });
+function builtState() { const R = Recorder(A); R.build(false); return R; }
+
+/* scene 1 */
+const s1 = [
+  { say: "We are given an array of <b>n</b> numbers.", els: draw(G0, { a: A, t: {}, cs: {} }).filter(e => e.t === "cell") },
+  { say: "Then <b>q</b> mixed operations arrive: <b>sum of a[l..r]</b>, or <b>set a[i] = x</b>. Both must be fast, online.", els: draw(G0, { a: A, t: {}, range: [1, 6], cs: {} }).filter(e => e.t === "cell" || e.t === "box").concat([{ t: "text", id: "q", x: 400, y: 250, size: 20, label: "sum(1, 6) = ?     set a[3] = 10     sum(2, 6) = ?", s: "cur", mono: true }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0;
+  for (let i = 1; i <= 6; i++) {
+    ops++; const cs = {}; for (let j = 1; j < i; j++) cs[j] = "done"; cs[i] = "cur";
+    s2.push({ say: i === 1 ? "The direct way walks the range cell by cell." : `Reading <code>a[${i}]</code>... every query costs its full length.`, hold: 900,
+      els: draw(G0, { a: A, t: {}, cs, range: [1, 6] }).filter(e => e.t === "cell" || e.t === "box").concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 30, prefix: "cells read: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "Worst case: every query spans the whole array. With <b>n = q = 2·10<sup>5</sup></b> that is <b>4·10<sup>10</sup></b> reads: hopeless.",
+    els: draw(G0, { a: A, t: {}, cs: { 0: "bad", 1: "bad", 2: "bad", 3: "bad", 4: "bad", 5: "bad", 6: "bad", 7: "bad" } }).filter(e => e.t === "cell").concat([
+      { t: "counter", id: "ops", x: 400, y: 170, size: 30, prefix: "total reads ≈ ", from: 6, value: 40000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 230, label: "O(n) per query  →  O(n·q) total", s: "bad" }]) });
+  s2.push({ say: "Prefix sums fix queries but then one update rewrites O(n) prefixes. We need both operations in O(log n).",
+    els: draw(G0, { a: A, t: {}, cs: {} }).filter(e => e.t === "cell").concat([{ t: "badge", id: "bo", x: 400, y: 230, label: "prefix sums: query O(1), update O(n)", s: "active" }, { t: "badge", id: "b2", x: 400, y: 275, label: "goal: both O(log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = builtState(); const st = R.st;
+  s3.push({ say: "Precompute the sum of every <b>dyadic segment</b>: halve [0,7] into [0,3] and [4,7], halve again, down to single cells. That is a binary tree with 2n − 1 nodes.", els: draw(G0, { ...st, ns: {} }) });
+  const canon = [9, 5, 6, 14]; const ns = {}; canon.forEach(v => ns[v] = "cur");
+  const cs = {}; for (let i = 1; i <= 6; i++) cs[i] = "cur";
+  s3.push({ say: "Now <code>[1,6]</code> is the disjoint union of four stored segments: <code>[1]</code>, <code>[2,3]</code>, <code>[4,5]</code>, <code>[6]</code>.", els: draw(G0, { ...st, ns, cs, range: [1, 6] }) });
+  s3.push({ say: "<b>Invariant:</b> <code>t[v]</code> = sum of v's segment. A query adds <b>at most 2 per level</b> of these ready-made pieces: 8 + 9 + 9 + 2 = <b>28</b>. An update only touches the log n nodes whose segment contains the index.",
+    els: draw(G0, { ...st, ns, cs, range: [1, 6], extra: [{ t: "badge", id: "eq", x: 640, y: 330, label: "8 + 9 + 9 + 2 = 28", s: "done" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.snap("Build starts at the root and recurses; sums are filled in post-order, leaves first.", LN.bHead);
+  R.build(true);
+  R.query(2, 6);
+  R.update(3, 10);
+  R.query(2, 6);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Exact cover.</b> Fully covered nodes are disjoint and their union is exactly [l, r]: a cell of [l, r] is reached through partial ancestors until a covered node contains it.",
+    "<b>At most 2 partial nodes per level.</b> A partial node contains l or r as an inner boundary; on one level only one segment contains l and one contains r.",
+    "<b>At most 4 visits per level.</b> Only children of partial nodes are visited, so each level sees ≤ 2·2 nodes.",
+    "<b>Updates keep the invariant.</b> Only ancestors of pos change sum, and each is recomputed after its child is already correct."
+  ];
+  const R = builtState(); const st = R.st;
+  const q = Recorder(A); q.build(false); q.query(2, 6); const fin = q.frames[q.frames.length - 1].els;
+  const levelBoxes = []; for (let d = 0; d <= G0.maxd; d++) levelBoxes.push({ t: "box", id: "lv" + d, x: 20, y: G0.N[1].y + d * (G0.N[2].y - G0.N[1].y) - 24, w: 760, h: 48, s: "active", dash: true, label: "level " + d });
+  s5.push({ say: "Claim 1: the green nodes tile the query range with no gaps or overlaps.", extra: H.claims(claims, 0), els: fin });
+  s5.push({ say: "Claim 2: on every level, amber (partial) nodes are the ones straddling l or r.", extra: H.claims(claims, 1), els: fin.concat(levelBoxes) });
+  s5.push({ say: "Claim 3: the work per level is bounded by 4, whatever the range.", extra: H.claims(claims, 2), els: fin.concat(levelBoxes.slice(1, 3).map(b => ({ ...b, s: "cur" }))) });
+  const u = Recorder(A); u.build(false); u.update(3, 10);
+  s5.push({ say: "Claim 4: an update rewrites one root-to-leaf path, bottom-up.", extra: H.claims(claims, 3), els: u.frames[u.frames.length - 1].els });
+  s5.push({ say: "All four hold, so every query is exact and every operation stays O(log n).", extra: H.claims(claims, 4), els: u.frames[u.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const q = Recorder(A); q.build(false); const r = q.query(0, 6);
+  const fin = q.frames[q.frames.length - 1].els.filter(e => e.id !== "ans");
+  s6.push({ say: "Count visits on the worst-shaped query <code>[0,6]</code>: never more than 4 per level.", els: fin.concat([{ t: "counter", id: "c1", x: 640, y: 300, size: 22, prefix: "visits = ", from: 0, value: r.visits, s: "cur" }]) });
+  s6.push({ say: "Height is ⌈log₂ n⌉, so a query visits ≤ 4·log₂ n nodes. For n = 2·10<sup>5</sup> that is about 72 visits.", els: fin.concat([{ t: "counter", id: "c1", x: 640, y: 300, size: 22, prefix: "≤ 4·log₂n ≈ ", from: r.visits, value: 72, s: "done" }]) });
+  s6.push({ say: "Build touches each of 2n − 1 nodes once. The array <code>t</code> needs 4n slots with heap indexing (2·2<sup>⌈log n⌉</sup> < 4n).",
+    els: fin.concat([{ t: "badge", id: "b1", x: 640, y: 255, label: "build O(n)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 290, label: "query O(log n)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 325, label: "update O(log n)", s: "done" }, { t: "badge", id: "b4", x: 640, y: 360, label: "memory 4n", s: "cur" }]) });
+}
+
+/* scene 7: code synced (a short query) */
+const s7 = [];
+{
+  const q = Recorder(A); q.build(false);
+  q.snap("Watch the highlighted line: <code>query(1, 0, 7, 0, 4)</code> enters at the root.", LN.qHead);
+  q.query(0, 4); q.frames.forEach(f => s7.push(f));
+  const u = Recorder(A); u.build(false); u.snap("Now <code>update(5, 1)</code>: one path down, then sums fixed on the way up.", LN.uHead); u.update(5, 1); u.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Size 4n, not 2n.</b> With recursive heap indexing and n not a power of two, indices go past 2n.",
+  "<b>Return the identity when disjoint.</b> 0 for sum, +∞ for min, −∞ for max, 0 for xor, 1 for product.",
+  "<b>Sums overflow int.</b> Store <code>long long</code>; mid is (l + r) / 2 on indices, which is safe."
+];
+const trig = [
+  "Many range queries mixed with point updates (sum, min, max, gcd, xor, any associative op)",
+  "\"For each query, find …\" over a changing array with n, q up to 2·10<sup>5</sup>",
+  "You need more than a Fenwick tree gives: non-invertible ops like min, or storing structs (best subarray, brackets)"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "bad" })) },
+  { say: "Use a segment tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r</code> (0-indexed, up to 16 numbers). Optional third part <code>| i x</code> sets a[i] = x and re-queries.",
+  value: "4 1 7 3 9 2 6 5 8 | 2 7 | 4 0",
+  tests: ["1 | 0 0", "3 1 4 1 5 9 2 6 5 3 5 8 9 7 9 3 | 0 15", "10 20 | 1 1 | 0 5"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 9999)) throw new Error("Numbers must be integers between -9999 and 9999.");
+    if (a.length > 16) throw new Error("Use at most 16 numbers so the tree fits on screen.");
+    const qr = (parts[1] || "").split(/\s+/).filter(Boolean).map(Number);
+    if (qr.length !== 2 || qr.some(x => !Number.isInteger(x)) || qr[0] < 0 || qr[1] >= a.length || qr[0] > qr[1]) throw new Error(`Give a query "l r" with 0 <= l <= r <= ${a.length - 1}.`);
+    const R = Recorder(a); R.snap("Your array. Building the tree…", LN.bHead); R.build(a.length <= 8);
+    if (a.length > 8) R.snap("Tree built (build steps skipped for long arrays).", LN.bPull);
+    R.query(qr[0], qr[1]);
+    if (parts[2]) {
+      const u = parts[2].split(/\s+/).filter(Boolean).map(Number);
+      if (u.length !== 2 || !Number.isInteger(u[0]) || u[0] < 0 || u[0] >= a.length || !Number.isInteger(u[1])) throw new Error("The update part must be \"i x\" with a valid index.");
+      R.update(u[0], u[1]); R.query(qr[0], qr[1]);
+    }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Dynamic Range Sum Queries", url: "https://cses.fi/problemset/task/1648", judge: "CSES", level: "easy" },
+  { name: "Dynamic Range Minimum Queries", url: "https://cses.fi/problemset/task/1649", judge: "CSES", level: "easy" },
+  { name: "Xenia and Bit Operations (339D)", url: "https://codeforces.com/problemset/problem/339/D", judge: "Codeforces", level: "medium", note: "alternate OR / XOR by level" },
+  { name: "Hotel Queries", url: "https://cses.fi/problemset/task/1143", judge: "CSES", level: "medium", note: "descend to the first big-enough room" },
+  { name: "Sereja and Brackets (380C)", url: "https://codeforces.com/problemset/problem/380/C", judge: "Codeforces", level: "hard", note: "merge structs, not numbers" }
+];
+const fullTree = builtState();
+const s10 = [{ say: "Practice, easy to hard. The last two need the same skeleton with a smarter merge.", extra: H.practice(practice), els: draw(G0, { ...fullTree.st, ns: {} }) }];
+
+const TOPIC = {
+  title: "Segment tree: build, query, update",
+  subtitle: "Store the sum of every halving of the array. Any range is then a union of at most 2 log n stored pieces, and an update changes one root-to-leaf path.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

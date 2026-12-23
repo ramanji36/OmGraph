@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monotone queue optimisation (sliding window max over dp) · CP Atlas</title>
+<meta name="description" content="An older candidate that is no better than a newer one can never win again, so the window's useful candidates form a decreasing deque whose front is the max: each dp[i] costs O(1) amortised.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dp optimisation&quot;,&quot;monotone queue&quot;,&quot;deque&quot;,&quot;sliding window maximum&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Monotone queue optimisation (sliding window max over dp)
+// @blurb An older candidate that is no better than a newer one can never win again, so the window's useful candidates form a decreasing deque whose front is the max: each dp[i] costs O(1) amortised.
+// @tags dp optimisation, monotone queue, deque, sliding window maximum
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// Start on cell 0, finish on cell n-1, every jump goes 1..k cells forward.
+// Maximise the sum of visited cells: dp[i] = a[i] + max(dp[i-k .. i-1]).
+int main() {
+    int n, k; cin >> n >> k;
+    vector<ll> a(n), dp(n);
+    for (auto& x : a) cin >> x;
+    deque<int> dq;                              // indices; their dp values strictly decrease
+    dp[0] = a[0];
+    dq.push_back(0);
+    for (int i = 1; i < n; i++) {
+        while (dq.front() < i - k) dq.pop_front();      // left the window
+        dp[i] = a[i] + dp[dq.front()];                  // front = best in window
+        while (!dq.empty() && dp[dq.back()] <= dp[i])
+            dq.pop_back();                              // dominated by i forever
+        dq.push_back(i);
+    }
+    cout << dp[n - 1] << "\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("dq.push_back(0);"), dp0: L("dp[0] = a[0];"), loop: L("for (int i = 1; i < n; i++)"), expire: L("while (dq.front() < i - k)"),
+  calc: L("dp[i] = a[i] + dp[dq.front()];"), cmp: L("while (!dq.empty() && dp[dq.back()] <= dp[i])"), popb: L("dq.pop_back();"),
+  push: L("dq.push_back(i);"), out: L("cout << dp[n - 1]")
+};
+const AY = 58, DQY = 410, YT = 140, YB = 322;
+
+function geo(a, dpAll) {
+  const n = a.length, P = Math.min(66, 740 / n), X0 = 400 - n * P / 2;
+  const lo = Math.min(0, ...dpAll), hi = Math.max(1, ...dpAll);
+  const y = v => YB - (v - lo) / (hi - lo) * (YB - YT);
+  return { n, P, X0, cx: i => X0 + i * P + P / 2, y, base: y(0), bw: Math.max(12, P * 0.56) };
+}
+function solve(a, k) { const dp = [a[0]], dq = [0]; for (let i = 1; i < a.length; i++) { while (dq[0] < i - k) dq.shift(); dp[i] = a[i] + dp[dq[0]]; while (dq.length && dp[dq[dq.length - 1]] <= dp[i]) dq.pop(); dq.push(i); } return dp; }
+
+/* state -> elements */
+function draw(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "al", x: G.X0 - 6, y: AY, anchor: "end", label: "a", s: "plain", size: 14 });
+  st.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: AY, w: G.P - 10, h: 32, label: String(v), s: (st.as && st.as[i]) || "idle", sub: String(i) }));
+  if (st.win) { const [l, r] = st.win; els.push({ t: "box", id: "win", x: G.cx(l) - G.P / 2 + 2, y: YT - 34, w: (r - l + 1) * G.P - 4, h: YB - YT + 52, s: "active", dash: true, label: `window [${l}, ${r}]` }); }
+  els.push({ t: "edge", id: "axis", x1: G.X0, y1: G.base, x2: G.X0 + G.n * G.P, y2: G.base, s: "idle", w: 1.2 });
+  st.dp.forEach((v, i) => {
+    if (v == null) return;
+    const top = Math.min(G.y(v), G.base), h = Math.max(2, Math.abs(G.y(v) - G.base));
+    const s = (st.bs && st.bs[i]) || (st.dq.includes(i) ? "done" : "idle");
+    els.push({ t: "box", id: "bar" + i, x: G.cx(i) - G.bw / 2, y: top, w: G.bw, h, s });
+    els.push({ t: "text", id: "bv" + i, x: G.cx(i), y: v >= 0 ? top - 11 : top + h + 11, label: String(v), s: s === "idle" ? "idle" : s, size: 13 });
+  });
+  els.push({ t: "text", id: "dql", x: 20, y: DQY - 34, anchor: "start", label: "deque: front → back (dp values strictly decrease)", s: "plain", size: 13 });
+  st.dq.forEach((j, p) => els.push({ t: "cell", id: "dq" + j, x: 60 + p * 64, y: DQY, w: 56, h: 32, label: String(st.dp[j]), s: (st.ds && st.ds[j]) || (p === 0 ? "cur" : "done"), sub: "j = " + j }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real deque DP and records frames */
+function Recorder(a, k) {
+  const n = a.length, G = geo(a, solve(a, k));
+  const st = { a, dp: new Array(n).fill(null), dq: [], as: {}, bs: {}, ds: {}, win: null, extra: [] };
+  const frames = []; const cnt = { push: 0, popb: 0, popf: 0 };
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, dp: st.dp.slice(), dq: st.dq.slice(), as: { ...st.as }, bs: { ...st.bs }, ds: { ...st.ds }, extra: (st.extra || []).concat(more || []) }) });
+  const barTop = i => [G.cx(i), Math.min(G.y(st.dp[i]), G.base) - 4];
+  return {
+    G, st, frames, snap, cnt,
+    run(verbose = true, from = 1, to = n - 1) {
+      st.dp[0] = a[0]; st.dq = [0]; cnt.push++; st.as = { 0: "done" };
+      if (verbose && from === 1) snap(`<code>dp[0] = a[0] = ${a[0]}</code>: we start on cell 0. Index 0 enters the deque.`, LN.init);
+      for (let i = 1; i < n; i++) {
+        const show = verbose && i >= from && i <= to;
+        const l = Math.max(0, i - k); st.win = [l, i - 1]; st.as = { [i]: "cur" }; st.bs = {}; st.ds = {};
+        while (st.dq[0] < i - k) {
+          const f = st.dq[0]; st.ds = { [f]: "bad" }; st.bs = { [f]: "bad" };
+          if (show) snap(`i = ${i}: the window is now [${l}, ${i - 1}]. Front index ${f} fell out of it: <b>pop front</b>.`, LN.expire);
+          st.dq.shift(); cnt.popf++; st.ds = {}; st.bs = {};
+        }
+        const f = st.dq[0];
+        st.dp[i] = a[i] + st.dp[f]; st.bs = { [i]: "cur", [f]: "active" };
+        if (show) snap(`The front <b>${f}</b> holds the window max ${st.dp[f]}: <code>dp[${i}] = a[${i}] + dp[${f}] = ${a[i]} + ${st.dp[f]} = ${st.dp[i]}</code>. No scan.`, LN.calc,
+          [{ t: "dot", id: "dot", path: [barTop(f), [(G.cx(f) + G.cx(i)) / 2, YT - 22], barTop(i)], s: "cur" }]);
+        while (st.dq.length && st.dp[st.dq[st.dq.length - 1]] <= st.dp[i]) {
+          const b = st.dq[st.dq.length - 1]; st.ds = { [b]: "bad" }; st.bs = { [i]: "cur", [b]: "bad" };
+          if (show) snap(`Back ${b} has dp ${st.dp[b]} ≤ ${st.dp[i]} and is older than ${i}: it leaves the window first and is never better. <b>Pop back</b>, forever.`, LN.popb);
+          st.dq.pop(); cnt.popb++; st.ds = {}; st.bs = { [i]: "cur" };
+        }
+        st.dq.push(i); cnt.push++; st.ds = { [i]: "active" };
+        if (show) snap(st.dq.length > 1 ? `dp[${st.dq[st.dq.length - 2]}] = ${st.dp[st.dq[st.dq.length - 2]]} > ${st.dp[i]} stops the popping. <b>Push ${i}</b> at the back: the deque is still decreasing.` : `The deque is empty, <b>push ${i}</b>: it is the only candidate now.`, LN.push);
+        st.ds = {}; st.as = {};
+      }
+      st.win = null; st.bs = { [n - 1]: "cur" };
+      if (verbose && to >= n - 1) snap(`Answer <code>dp[${n - 1}] = ${st.dp[n - 1]}</code>. Pushes ${cnt.push}, back pops ${cnt.popb}, front pops ${cnt.popf}: at most 2n deque operations.`, LN.out);
+      return st.dp;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [2, 7, 1, 4, -2, -3, -5, -3, 1, -6], K = 3;
+const DP = solve(A, K);
+const G0 = geo(A, DP);
+const stAt = (upto, dq, more) => ({ a: A, dp: DP.map((v, i) => i <= upto ? v : null), dq, as: {}, bs: {}, ds: {}, extra: more || [] });
+
+/* scene 1 */
+const s1 = [
+  { say: `Cells with scores; start on cell 0, finish on cell ${A.length - 1}, each jump moves <b>1 to k = ${K}</b> cells forward. Maximise the sum of visited scores.`,
+    els: draw(G0, { a: A, dp: [], dq: [], as: { 0: "done", 9: "cur" } }).filter(e => e.id[0] === "a") },
+  { say: `DP: <code>dp[i] = a[i] + max(dp[i−k], …, dp[i−1])</code>. The bars are dp values. Same shape: any dp whose transition is a max over a <b>sliding window</b> of earlier states.`,
+    els: draw(G0, { a: A, dp: DP, dq: [], as: {}, bs: Object.fromEntries(DP.map((_, i) => [i, "acc"])) }).filter(e => !/^dq/.test(e.id)) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let reads = 0;
+  for (let i = 4; i <= 7; i++) {
+    reads += K; const bs = {}; for (let j = i - K; j < i; j++) bs[j] = "active"; bs[i] = "cur";
+    const path = []; for (let j = i - K; j < i; j++) path.push([G0.cx(j), G0.y(DP[j]) - 4]);
+    s2.push({ say: i === 4 ? "The direct way: for every i, scan all k cells of its window for the max." : `i = ${i}: scan ${K} more values, most of which we already compared last time.`, hold: 1100,
+      els: draw(G0, { ...stAt(i, []), win: [i - K, i - 1], bs }).filter(e => !/^dq/.test(e.id)).concat([{ t: "dot", id: "dot", path, s: "active" },
+        { t: "counter", id: "c", x: 400, y: 400, size: 22, prefix: "values read: ", value: reads, s: "active" }]) });
+  }
+  s2.push({ say: "That is n·k reads. With n = 2·10<sup>5</sup> and k = 10<sup>5</sup>: 2·10<sup>10</sup>. The windows overlap almost entirely, so the work is mostly repeated.",
+    els: draw(G0, stAt(9, [])).filter(e => !/^dq/.test(e.id)).concat([{ t: "counter", id: "c", x: 400, y: 380, size: 22, prefix: "values read ≈ ", from: reads, value: 2e10, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 420, label: "O(n · k)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const tops = js => js.map(j => [G0.cx(j), G0.y(DP[j]) - 4]);
+  s3.push({ say: "Look at the window for i = 6: indices 3, 4, 5 with dp 14, 12, 11. Earlier, index 2 (dp 10) was in a window together with 3 (dp 14).",
+    els: draw(G0, { ...stAt(5, []), win: [3, 5], bs: { 2: "acc", 3: "done", 4: "done", 5: "done", 0: "idle", 1: "idle" } }).filter(e => !/^dq/.test(e.id)) });
+  s3.push({ say: "<b>Domination.</b> 3 is newer than 2 and at least as good, so it stays in every future window at least as long as 2 does. 2 can never be the max again: delete it for good.",
+    els: draw(G0, { ...stAt(5, []), win: [3, 5], bs: { 2: "bad", 3: "cur", 1: "bad", 0: "bad", 4: "done", 5: "done" } }).filter(e => !/^dq/.test(e.id)).concat([
+      { t: "edge", id: "dom", x1: G0.cx(3) - G0.bw / 2, y1: G0.y(DP[3]) + 30, x2: G0.cx(2) + 2, y2: G0.y(DP[2]) - 22, dir: true, s: "bad" },
+      { t: "text", id: "domt", x: 400, y: 370, label: "3 is newer and at least as tall: 2, 1 and 0 can never be the max again", s: "bad", size: 15 }]) });
+  s3.push({ say: "After deleting every dominated index, the survivors <b>decrease from old to new</b>: a staircase. The oldest survivor is the tallest, so the max is simply the <b>front</b>.",
+    els: draw(G0, { ...stAt(5, [3, 4, 5]), win: [3, 5] }).concat([{ t: "poly", id: "stair", pts: tops([3, 4, 5]), closed: false, s: "cur" }]) });
+  s3.push({ say: "Sliding keeps it cheap: a new index pops shorter ones off the <b>back</b>; an index leaving the window pops off the <b>front</b>. Each index enters once and leaves once.",
+    els: draw(G0, { ...stAt(7, [4, 5, 7]), win: [4, 6], bs: { 3: "bad", 6: "bad", 7: "cur" } }).concat([{ t: "poly", id: "stair", pts: tops([4, 5, 7]), closed: false, s: "cur" },
+      { t: "badge", id: "amort", x: 640, y: 372, label: "≤ 2n deque operations in total", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(A, K); R.run(true); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Order.</b> The deque holds indices in increasing order with strictly decreasing dp: a push first removes every back value ≤ the new one.",
+    "<b>Nothing useful is lost.</b> An index popped from the back was dominated by a newer index with dp ≥ it; that one stays in every window at least as long.",
+    "<b>Only window members remain.</b> Expired indices are popped from the front; every other index is newer than the front, so also ≥ i − k.",
+    "<b>Front = window max.</b> The window max is attained by some deque member (claim 2), the deque is within the window (claim 3) and decreasing (claim 1): it is the front."
+  ];
+  const R = Recorder(A, K); R.run(true, 1, 9);
+  const fr = R.frames;
+  const pick = re => (fr.find(f => re.test(f.say)) || fr[fr.length - 1]).els;
+  s5.push({ say: "Claim 1: at i = 6 the deque is 3, 4, 5, 6 with dp 14 > 12 > 11 > 9.", extra: H.claims(claims, 0), els: pick(/Push 6/) });
+  s5.push({ say: "Claim 2: index 6 (dp 9) is popped by 7 (dp 9): 7 lasts longer and ties it.", extra: H.claims(claims, 1), els: pick(/Back 6 has dp/) });
+  s5.push({ say: "Claim 3: at i = 7, index 3 fell out of the window [4, 6] and leaves from the front.", extra: H.claims(claims, 2), els: pick(/Front index 3 fell out/) });
+  s5.push({ say: "Claim 4: at i = 8 the front 5 (dp 11) is the max of window [5, 7].", extra: H.claims(claims, 3), els: pick(/dp\[8\] = a\[8\]/) });
+  s5.push({ say: "All four together: each dp[i] reads the true window max.", extra: H.claims(claims, 4), els: fr[fr.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A, K); R.run(false); const c = R.cnt, tot = c.push + c.popb + c.popf;
+  const base = draw(G0, { ...stAt(9, R.st.dq.slice()) });
+  s6.push({ say: "The inner while loops can be long for one i, but each pop removes an index that was pushed once. Count all deque operations over the whole run.",
+    els: base.concat([{ t: "counter", id: "c1", x: 390, y: 405, size: 18, prefix: "push + pops = ", from: 0, value: tot, s: "cur" }]) });
+  s6.push({ say: `Here ${c.push} pushes + ${c.popb} back pops + ${c.popf} front pops = ${tot} ≤ 2n = ${2 * A.length}. Amortised O(1) per i.`,
+    els: base.concat([{ t: "counter", id: "c1", x: 390, y: 405, size: 18, prefix: "push + pops = ", from: tot, value: tot, s: "done" },
+      { t: "badge", id: "b1", x: 660, y: 372, label: "time O(n)", s: "done" }, { t: "badge", id: "b2", x: 660, y: 402, label: "deque size ≤ k + 1", s: "cur" }, { t: "badge", id: "b3", x: 660, y: 432, label: "naive O(n · k)", s: "bad" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{ const R = Recorder([1, -1, -2, 4, -7, 3], 2); R.run(true); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Expire before you read.</b> Pop stale indices from the front first, and get the window bound right (i − k here, not i − k − 1).",
+  "<b>Store indices, not values.</b> You need the index to know when it expires; read dp[index] for comparisons.",
+  "<b>Only separable terms.</b> It works when the candidate's score depends on j alone (dp[j] − b[j]) and both window ends only move right. A cost like (i − j)² needs convex hull trick instead."
+];
+const trig = [
+  "dp[i] = best of dp over the last k states (plus something of i)",
+  "Window ends L(i) and R(i) never move left: jumps with a max length, \"at most k skipped\"",
+  "Bounded knapsack: per residue class mod w the transition is a sliding window"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Use a monotone queue when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>k | a[0] a[1] …</code> with 1 ≤ k, at most 12 cells, scores between −99 and 99.",
+  value: "2 | 1 -1 -2 4 -7 3",
+  tests: ["1 | 5", "3 | 2 7 1 4 -2 -3 -5 -3 1 -6", "12 | -5 -4 -3 -2 -1 0 1 2 3 4 5 6", "1 | 3 -9 3 -9 3"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write k, a bar, then the scores.");
+    const k = Number(parts[0]);
+    if (!Number.isInteger(k) || k < 1 || k > 50) throw new Error("k must be an integer from 1 to 50.");
+    const a = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.length > 12) throw new Error("Give between 1 and 12 scores.");
+    if (a.some(x => !Number.isInteger(x) || Math.abs(x) > 99)) throw new Error("Scores must be integers between -99 and 99.");
+    const R = Recorder(a, k);
+    if (a.length === 1) R.snap("Only one cell: start and finish coincide.", LN.dp0);
+    R.run(true); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Jump Game VI (1696)", url: "https://leetcode.com/problems/jump-game-vi/", judge: "LeetCode", level: "easy", note: "exactly this dp" },
+  { name: "Maximum Subarray Sum II", url: "https://cses.fi/problemset/task/1644", judge: "CSES", level: "medium", note: "window min over prefix sums" },
+  { name: "Watching Fireworks is Fun (372C)", url: "https://codeforces.com/problemset/problem/372/C", judge: "Codeforces", level: "medium", note: "window max per firework" },
+  { name: "Pictures with Kittens, hard (1077F2)", url: "https://codeforces.com/problemset/problem/1077/F2", judge: "Codeforces", level: "hard", note: "one deque per layer of a 2D dp" }
+];
+const s10 = [{ say: "Practice, easy to hard. In the last two the deque runs once per layer of a 2D dp.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Monotone queue optimisation",
+  subtitle: "An older candidate that is no better than a newer one can never be the max again. Drop those, and the window's candidates form a decreasing deque whose front is the answer: O(1) amortised per state.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "in the deque"], ["cur", "current dp[i] / front"], ["active", "window / just pushed"], ["bad", "popped (dominated or expired)"], ["idle", "never needed again"], ["acc", "dp value"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

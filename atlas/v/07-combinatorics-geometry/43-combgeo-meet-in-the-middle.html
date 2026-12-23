@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Meet in the middle · CP Atlas</title>
+<meta name="description" content="Split the n items in two halves, list the 2^(n/2) answers of each half, and join the halves with a sort and a binary search instead of trying all 2^n combinations.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;meet in the middle&quot;,&quot;subset sum&quot;,&quot;split and join&quot;,&quot;binary search&quot;,&quot;exponential&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Meet in the middle
+// @blurb Split the n items in two halves, list the 2^(n/2) answers of each half, and join the halves with a sort and a binary search instead of trying all 2^n combinations.
+// @tags meet in the middle, subset sum, split and join, binary search, exponential
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// all 2^k subset sums of v[lo..hi), built by doubling the list
+vector<long long> sums(const vector<long long>& v, int lo, int hi) {
+    vector<long long> s = {0};                         // the empty subset
+    s.reserve(1 << (hi - lo));
+    for (int i = lo; i < hi; i++) {
+        int m = s.size();
+        for (int j = 0; j < m; j++) s.push_back(s[j] + v[i]);   // same subsets, now with v[i]
+    }
+    return s;
+}
+
+int main() {
+    int n; long long x;
+    cin >> n >> x;
+    vector<long long> a(n);
+    for (auto& v : a) cin >> v;
+    int h = n / 2;                                     // left half a[0..h), right half a[h..n)
+    vector<long long> L = sums(a, 0, h);
+    vector<long long> R = sums(a, h, n);
+    sort(R.begin(), R.end());                          // sorted once, searched 2^h times
+    long long ways = 0;
+    for (long long s : L) {                            // fix the left part of the subset
+        auto [lo, hi] = equal_range(R.begin(), R.end(), x - s);   // right parts summing to x - s
+        ways += hi - lo;                               // count all of them, duplicates too
+    }
+    cout << ways << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("vector<long long> sums("), empty: L("// the empty subset"), forI: L("for (int i = lo"), dbl: L("// same subsets, now with v[i]"),
+  split: L("int h = n / 2"), mkL: L("vector<long long> L = sums"), mkR: L("vector<long long> R = sums"),
+  sort: L("// sorted once"), forS: L("// fix the left part"), eq: L("equal_range("), add: L("ways += hi - lo"), out: L("cout << ways")
+};
+
+/* ---------- geometry ---------- */
+function rowGeom(k, y) {
+  const gap = 5, w = Math.min(46, (720 - gap * (k - 1)) / k), tot = k * w + (k - 1) * gap, x0 = 400 - tot / 2;
+  return { y, w, gap, x0, cx: i => x0 + i * (w + gap) + w / 2 };
+}
+function layout(n) {
+  const h = n >> 1;
+  return { n, h, A: rowGeom(n, 52), Lg: rowGeom(1 << h, 172), Rg: rowGeom(1 << (n - h), 318) };
+}
+
+/* state -> element list. st: {a, L:[vals], R:[vals in generation order], Rpos:[slot per id], Ls:{}, Rs:{}, as:{}, box, more} */
+function draw(G, st) {
+  const els = [];
+  // halves of the input
+  const A = G.A;
+  if (G.h > 0) els.push({ t: "box", id: "hl", x: A.x0 - 5, y: A.y - 26, w: G.h * (A.w + A.gap) - A.gap + 10, h: 52, s: "active", dash: true, label: "left half" });
+  els.push({ t: "box", id: "hr", x: A.x0 + G.h * (A.w + A.gap) - 5, y: A.y - 26, w: (G.n - G.h) * (A.w + A.gap) - A.gap + 10, h: 52, s: "acc", dash: true, label: "right half" });
+  st.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: A.cx(i), y: A.y, w: A.w, h: 36, label: String(v), s: (st.as && st.as[i]) || "idle" }));
+  if (st.box) els.push(st.box);
+  if (st.L) {
+    els.push({ t: "text", id: "tL", x: G.Lg.x0 - 2, y: G.Lg.y - 34, anchor: "start", size: 14, label: st.Ltitle || "L = sums of every subset of the left half", s: "active" });
+    st.L.forEach((v, j) => els.push({ t: "cell", id: "L" + j, x: G.Lg.cx(j), y: G.Lg.y, w: G.Lg.w, h: 38, label: String(v), s: (st.Ls && st.Ls[j]) || "idle", sub: "L" + j }));
+  }
+  if (st.R) {
+    els.push({ t: "text", id: "tR", x: G.Rg.x0 - 2, y: G.Rg.y - 34, anchor: "start", size: 14, label: st.Rtitle || "R = sums of every subset of the right half", s: "acc" });
+    st.R.forEach((v, j) => { const p = st.Rpos ? st.Rpos[j] : j; els.push({ t: "cell", id: "R" + j, x: G.Rg.cx(p), y: G.Rg.y, w: G.Rg.w, h: 38, label: String(v), s: (st.Rs && st.Rs[j]) || "idle" }); });
+  }
+  (st.more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm and records a frame at every meaningful step */
+function Recorder(a, x, opt = {}) {
+  const n = a.length, G = layout(n), h = G.h, frames = [];
+  const st = { a: a.slice(), as: {}, L: null, R: null, Ls: {}, Rs: {}, Rpos: null, box: null, more: [] };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, as: { ...st.as }, Ls: { ...st.Ls }, Rs: { ...st.Rs }, more: (st.more || []).concat(more || []) }) });
+  let ways = 0;
+  const cnt = (from) => ({ t: "counter", id: "ways", x: 790, y: 428, anchor: "end", size: 18, prefix: "ways = ", value: ways, from, s: "done" });
+  const tgt = (label) => ({ t: "text", id: "tg", x: 10, y: 428, anchor: "start", size: 15, label, s: "cur", mono: true });
+  function gen(which, lo, hi, verbose) {
+    const key = which === "L" ? "L" : "R", geo = which === "L" ? G.Lg : G.Rg;
+    const s = [0]; st[key] = s.slice(); const SS = which === "L" ? st.Ls : st.Rs; SS[0] = "done";
+    if (verbose) snap(`Start ${which} with the empty subset: one sum, <code>0</code>.`, LN.empty);
+    for (let i = lo; i < hi; i++) {
+      const m = s.length;
+      for (let j = 0; j < m; j++) s.push(s[j] + a[i]);
+      st[key] = s.slice();
+      for (let j = 0; j < m; j++) SS[j] = "done";
+      for (let j = m; j < 2 * m; j++) SS[j] = "active";
+      st.as[i] = "cur";
+      if (verbose) {
+        const dots = []; for (let j = 0; j < m; j++) dots.push({ t: "dot", id: "dot" + j, path: [[geo.cx(j), geo.y + 20], [(geo.cx(j) + geo.cx(j + m)) / 2, geo.y + 50], [geo.cx(j + m), geo.y + 20]] });
+        snap(`Element <code>${a[i]}</code>: copy the ${m} sum${m > 1 ? "s" : ""} so far and add ${a[i]} to each copy. ${which} now lists all ${2 * m} subset sums of {${a.slice(lo, i + 1).join(", ")}}.`, LN.dbl, dots);
+      }
+      st.as[i] = which === "L" ? "active" : "acc";
+      for (let j = 0; j < 2 * m; j++) SS[j] = "idle";
+    }
+    for (let j = 0; j < s.length; j++) SS[j] = "idle";
+    return s;
+  }
+  return {
+    G, st, frames, snap,
+    run(verbose = true) {
+      if (verbose) snap(`Split at <code>h = ${h}</code>: left half {${a.slice(0, h).join(", ") || "empty"}}, right half {${a.slice(h).join(", ")}}. Target <code>x = ${x}</code>.`, LN.split, [tgt("x = " + x)]);
+      st.more = [tgt("x = " + x)];
+      const Lv = gen("L", 0, h, verbose);
+      if (!verbose) st.L = Lv.slice();
+      const Rv = gen("R", h, n, verbose);
+      if (!verbose) st.R = Rv.slice();
+      // sort R: ids keep their generation index, positions change (cells slide)
+      const order = Rv.map((v, j) => j).sort((p, q) => Rv[p] - Rv[q] || p - q);
+      const Rsorted = order.map(j => Rv[j]);
+      if (verbose) snap(`Both lists built: ${Lv.length} + ${Rv.length} numbers instead of ${Lv.length * Rv.length} subsets. Now sort R once.`, LN.mkR);
+      st.Rpos = []; order.forEach((j, p) => st.Rpos[j] = p);
+      st.Rtitle = "R sorted";
+      snap(`Sorted R: <code>${Rsorted.join(" ")}</code>. Equal values now sit next to each other, so "how many equal t" is one <code>equal_range</code>.`, LN.sort, [], 2200);
+      // queries
+      const lb = t => { let lo = 0, hi = Rsorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (Rsorted[m] < t) lo = m + 1; else hi = m; } return lo; };
+      const ub = t => { let lo = 0, hi = Rsorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (Rsorted[m] <= t) lo = m + 1; else hi = m; } return lo; };
+      const Rg = G.Rg;
+      st.more = [];
+      for (let i = 0; i < Lv.length; i++) {
+        const s = Lv[i], t = x - s, lo = lb(t), hi = ub(t), c = hi - lo;
+        const prev = ways; ways += c;
+        st.Ls[i] = "cur";
+        const xL = lo < Rsorted.length ? Rg.cx(lo) - Rg.w / 2 - 3 : Rg.cx(Rsorted.length - 1) + Rg.w / 2 + 1;
+        const bw = c ? (hi - lo) * (Rg.w + Rg.gap) - Rg.gap + 6 : 4;
+        st.box = { t: "box", id: "eqb", x: xL, y: Rg.y - 25, w: bw, h: 50, s: c ? "done" : "bad" };
+        for (let p = lo; p < hi; p++) st.Rs[order[p]] = "done";
+        const dot = { t: "dot", id: "qd", path: [[G.Lg.cx(i), G.Lg.y + 20], [xL + bw / 2, Rg.y - 25]] };
+        const say = c
+          ? `<code>L${i} = ${s}</code> needs right sums equal to <code>${x} − ${s} = ${t}</code>. <code>equal_range</code> finds a block of <b>${c}</b>: add ${c}.`
+          : `<code>L${i} = ${s}</code> needs <code>${t}</code>; binary search lands between two values, block is empty: add 0.`;
+        if (opt.everyQuery !== false || c) snap(say, c ? LN.add : LN.eq, [dot, cnt(prev), tgt(`need ${x} − ${s} = ${t}`)], c ? 2000 : 1500);
+        st.Ls[i] = c ? "done" : "bad";
+        for (let p = lo; p < hi; p++) st.Rs[order[p]] = "idle";
+      }
+      st.box = null; st.more = [tgt("x = " + x)];
+      snap(`Every left sum was paired with its exact partners: <b>${ways}</b> subset${ways === 1 ? "" : "s"} sum to ${x}, found with ${Lv.length} binary searches.`, LN.out, [cnt(ways)], 2400);
+      return { ways, Lv, Rv, Rsorted, order };
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A0 = [2, 4, 5, 3, 1, 6], X0 = 9;
+const G0 = layout(A0.length);
+
+/* scene 1 */
+const s1 = [
+  { say: "Given <b>n ≤ 40</b> numbers and a target <b>x</b>, count the subsets whose sum is exactly <b>x</b>.", els: draw(G0, { a: A0 }).filter(e => e.t === "cell").concat([{ t: "text", id: "q", x: 400, y: 200, size: 22, label: "how many subsets sum to x = 9 ?", s: "cur" }]) },
+  { say: "Values go up to 10<sup>9</sup>, so a knapsack table over sums is impossible; and 2<sup>40</sup> subsets is too many to list.", els: draw(G0, { a: A0, as: { 0: "done", 1: "done", 3: "done" } }).filter(e => e.t === "cell").concat([{ t: "text", id: "q", x: 400, y: 200, size: 22, label: "2 + 4 + 3 = 9   is one of them", s: "done" }, { t: "badge", id: "b1", x: 400, y: 260, label: "n ≤ 40,  a[i], x ≤ 10^9", s: "active" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const masks = [0b000001, 0b000011, 0b000111, 0b001011, 0b001101, 0b010011];
+  masks.forEach((m, k) => {
+    const as = {}; let sum = 0; for (let i = 0; i < 6; i++) if (m >> i & 1) { as[i] = "cur"; sum += A0[i]; }
+    s2.push({ say: k === 0 ? "Brute force: walk through all 2<sup>n</sup> subsets and add each one up." : `This subset sums to ${sum}${sum === X0 ? ": a hit" : ""}. Next one...`, hold: 900,
+      els: draw(G0, { a: A0, as }).filter(e => e.t === "cell").concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 28, prefix: "subsets tried: ", value: k + 1, s: "active" }, { t: "text", id: "sm", x: 400, y: 250, size: 18, label: "sum = " + sum, s: sum === X0 ? "done" : "plain" }]) });
+  });
+  s2.push({ say: "With n = 40 that is 2<sup>40</sup> ≈ 1.1·10<sup>12</sup> subsets. Even at 10<sup>9</sup> simple steps per second, that is many minutes.",
+    els: draw(G0, { a: A0, as: { 0: "bad", 1: "bad", 2: "bad", 3: "bad", 4: "bad", 5: "bad" } }).filter(e => e.t === "cell").concat([
+      { t: "counter", id: "ops", x: 400, y: 200, size: 28, prefix: "subsets ≈ ", from: 6, value: 1099511627776, dur: 1600, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 260, label: "brute force O(2^n)", s: "bad" }]) });
+  s2.push({ say: "But 2<sup>20</sup> ≈ 10<sup>6</sup> is tiny. If we could pay 2<sup>n/2</sup> per half and combine the halves cheaply, n = 40 becomes easy.",
+    els: draw(G0, { a: A0 }).filter(e => e.t === "cell" || e.id === "hl" || e.id === "hr").concat([
+      { t: "counter", id: "ops", x: 400, y: 200, size: 28, prefix: "2^20 = ", from: 1099511627776, value: 1048576, dur: 1400, s: "done" },
+      { t: "badge", id: "bo", x: 400, y: 260, label: "goal: about 2 · 2^(n/2) work", s: "cur" }]) });
+}
+
+/* scene 3: key idea — the grid of pairs */
+const s3 = [];
+{
+  const h = 3, Lv = [0, 2, 4, 6, 5, 7, 9, 11], Rv = [0, 3, 1, 4, 6, 9, 7, 10];
+  const ord = Rv.map((v, j) => j).sort((p, q) => Rv[p] - Rv[q]); const rank = []; ord.forEach((j, p) => rank[j] = p);
+  const cw = 40, ch = 29, gx = 330, gy = 132, gpx = 44, gpy = 33;
+  const grid = (sorted, mode, col) => {
+    const els = [];
+    els.push({ t: "text", id: "gT", x: gx + 4 * gpx - 2, y: 70, size: 14, label: "left part: L (2^(n/2) sums)", s: "active" });
+    els.push({ t: "text", id: "gS", x: 170, y: gy + 4 * gpy - 18, size: 14, label: sorted ? "right part: R sorted" : "right part: R", s: "acc" });
+    if (col != null) els.push({ t: "box", id: "colb", x: gx + col * gpx - 4, y: gy - 20, w: cw + 8, h: 8 * gpy + 4, s: "cur", dash: true });
+    Lv.forEach((v, i) => els.push({ t: "cell", id: "gl" + i, x: gx + i * gpx + cw / 2, y: 96, w: cw, h: 26, label: String(v), s: "active" }));
+    Rv.forEach((v, j) => { const r = sorted ? rank[j] : j; els.push({ t: "cell", id: "gr" + j, x: gx - 34, y: gy + r * gpy, w: cw, h: ch - 2, label: String(v), s: "acc" }); });
+    Rv.forEach((rv, j) => { const r = sorted ? rank[j] : j; Lv.forEach((lv, i) => {
+      const v = lv + rv; let s = "idle";
+      if (mode === "hit" && v === X0) s = "done";
+      if (mode === "col" && i === col) s = v === X0 ? "done" : (v < X0 ? "acc" : "bad");
+      if (mode === "col" && i !== col) s = "ghost";
+      if (mode === "ghost") s = v === X0 ? "done" : "ghost";
+      els.push({ t: "cell", id: `g${i}_${j}`, x: gx + i * gpx + cw / 2, y: gy + r * gpy, w: cw, h: ch, label: String(v), s }); }); });
+    return els;
+  };
+  s3.push({ say: "Every subset is a <b>left part</b> plus a <b>right part</b>. Put the 8 left sums on top and the 8 right sums on the side: the 64 cells are exactly the 64 subsets, each cell holding that subset's sum.", els: grid(false, "plain"), hold: 2600 });
+  s3.push({ say: "We want the number of cells equal to <b>x = 9</b>. Brute force reads all 64 cells, that is the 2<sup>n</sup> wall.", els: grid(false, "hit"), hold: 2400 });
+  s3.push({ say: "Now <b>sort the right sums</b>. The rows slide, and every column becomes increasing from top to bottom.", els: grid(true, "hit"), hold: 2400 });
+  const colPath = []; {
+    const col = Rv.slice().sort((p, q) => p - q).map(r => Lv[1] + r); let lo = 0, hi = 8;
+    colPath.push([gx + 1 * gpx + cw / 2, gy - 22]);
+    while (lo < hi) { const m = (lo + hi) >> 1; colPath.push([gx + 1 * gpx + cw / 2, gy + m * gpy]); if (col[m] < X0) lo = m + 1; else hi = m; }
+    colPath.push([gx + 1 * gpx + cw / 2, gy + lo * gpy]);
+  }
+  s3.push({ say: "Take one sorted column, left sum 2. Cells below 9 are purple, above 9 red, and the 9s form <b>one contiguous block</b>. Binary search probes rows 4, 6, 5 and lands on it without reading the column.", els: grid(true, "col", 1).concat([{ t: "dot", id: "bs", path: colPath, dur: 1800 }]), hold: 3000 });
+  s3.push({ say: "So we never build the grid: store 8 + 8 numbers, sort one list, and do 8 binary searches. That is <b>2·2<sup>n/2</sup></b> numbers instead of <b>2<sup>n</sup></b> cells.", els: grid(true, "ghost").concat([{ t: "badge", id: "kb", x: 140, y: 400, label: "2^n cells  →  2 · 2^(n/2) numbers", s: "done" }]), hold: 2800 });
+}
+
+/* scene 4: full run */
+const R4 = Recorder(A0, X0); R4.run(true);
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Split is a bijection.</b> A subset S of a[0..n) is exactly one pair (S ∩ left, S ∩ right), and sum(S) = sum(left part) + sum(right part).",
+    "<b>Doubling lists every subset sum once.</b> After i elements the list has 2<sup>i</sup> entries, one per subset: each old subset appears once without a[i] and once with it.",
+    "<b>Partners of a left sum s are a block.</b> Right parts that complete s are those with sum x − s. In sorted R they are contiguous, and equal_range returns the whole block, multiplicity included.",
+    "<b>Summing over L counts each subset once.</b> By claim 1 each valid subset has one left part (one entry of L) and is counted in that entry's block exactly once."
+  ];
+  const R = Recorder(A0, X0); const res = R.run(false);
+  const fin = R.frames[R.frames.length - 1].els;
+  // claim 1: one subset {2,4,3}: left part {2,4} -> L3 = 6, right part {3} -> R sum 3
+  const c1 = draw(G0, { ...R.st, as: { 0: "cur", 1: "cur", 3: "cur" }, Ls: { 3: "cur" }, Rs: { 1: "cur" }, box: null, more: [{ t: "text", id: "tg", x: 10, y: 428, anchor: "start", size: 15, label: "{2, 4, 3}  =  {2, 4}  +  {3}  :  6 + 3 = 9", s: "cur", mono: true }] });
+  s5.push({ say: "Claim 1: the subset {2, 4, 3} is the left part {2, 4} (sum 6, entry L3) glued to the right part {3} (sum 3). Different subsets give different pairs.", extra: H.claims(claims, 0), els: c1 });
+  const Lg = G0.Lg;
+  const c2 = draw(G0, { ...R.st, as: {}, Ls: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "active", 5: "active", 6: "active", 7: "active" }, Rs: {}, box: { t: "box", id: "eqb", x: Lg.cx(4) - Lg.w / 2 - 4, y: Lg.y - 24, w: 4 * (Lg.w + Lg.gap) + 3, h: 48, s: "active", dash: true }, more: [] });
+  s5.push({ say: "Claim 2: the green half is every subset of {2, 4}; the amber half is the same subsets with 5 added. Together: every subset of {2, 4, 5} exactly once. Induction on i.", extra: H.claims(claims, 1), els: c2 });
+  const Rg = G0.Rg, p7 = res.Rsorted.indexOf(7);
+  const c3 = draw(G0, { ...R.st, as: {}, Ls: { 1: "cur" }, Rs: { [res.order[p7]]: "done" }, box: { t: "box", id: "eqb", x: Rg.cx(p7) - Rg.w / 2 - 3, y: Rg.y - 25, w: Rg.w + 6, h: 50, s: "done" }, more: [{ t: "text", id: "tg", x: 10, y: 428, anchor: "start", size: 15, label: "s = 2  →  need 7: everything left of the block is < 7, right is > 7", s: "cur", mono: true }] });
+  s5.push({ say: "Claim 3: for <code>s = 2</code> the partners are right sums equal to 7. Sorted order puts all 7s together, and <code>equal_range</code> gives [first ≥ 7, first > 7): if R had three 7s, we would add 3.", extra: H.claims(claims, 2), els: c3 });
+  s5.push({ say: `Claim 4: each green L entry contributed its block size; every one of the ${res.ways} subsets was counted from its unique left part.`, extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "All four claims hold, so <code>ways</code> is exactly the number of subsets with sum x.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const bw = v => Math.max(4, 680 * Math.log10(Math.max(1, v)) / 12.1);
+  const row = (id, y, label, from, value, s) => [{ t: "text", id: id + "t", x: 60, y, anchor: "start", size: 17, label, s: "plain" }, { t: "counter", id, x: 740, y, anchor: "end", size: 20, from, value, s },
+    { t: "box", id: id + "b", x: 60, y: y + 14, w: bw(value), h: 10, s }];
+  s6.push({ say: "Count the work for n = 40, h = 20. Building each list by doubling writes 1 + 2 + 4 + ... + 2<sup>20</sup> ≈ 2·2<sup>20</sup> numbers.",
+    els: row("c1", 90, "build L and R (doubling)", 0, 4194304, "active") });
+  s6.push({ say: "Sorting R: 2<sup>20</sup>·log 2<sup>20</sup> ≈ 2·10<sup>7</sup> comparisons.",
+    els: row("c1", 90, "build L and R (doubling)", 4194304, 4194304, "done").concat(row("c2", 150, "sort R", 0, 20971520, "active")) });
+  s6.push({ say: "Then 2<sup>20</sup> equal_range calls, 2·20 steps each: about 4·10<sup>7</sup>. All together well under a second. Bars are on a log scale.",
+    els: row("c1", 90, "build L and R (doubling)", 4194304, 4194304, "done").concat(row("c2", 150, "sort R", 20971520, 20971520, "done"), row("c3", 210, "2^20 equal_range calls", 0, 41943040, "active"),
+      row("c4", 290, "brute force, for comparison", 0, 1099511627776, "bad")) });
+  s6.push({ say: "Bound: <b>O(2<sup>n/2</sup>·n)</b> time, <b>O(2<sup>n/2</sup>)</b> memory (two vectors of 10<sup>6</sup> long longs = 16 MB). Merging instead of sorting (keep each doubled list sorted) and a two-pointer join removes the log: O(2<sup>n/2</sup>).",
+    els: row("c1", 90, "build L and R (doubling)", 4194304, 4194304, "done").concat(row("c2", 150, "sort R", 20971520, 20971520, "done"), row("c3", 210, "2^20 equal_range calls", 41943040, 41943040, "done"),
+      row("c4", 290, "brute force, for comparison", 1099511627776, 1099511627776, "bad"),
+      [{ t: "badge", id: "b1", x: 220, y: 370, label: "time O(2^(n/2) · n)", s: "done" }, { t: "badge", id: "b2", x: 470, y: 370, label: "memory O(2^(n/2))", s: "done" }, { t: "badge", id: "b3", x: 400, y: 412, label: "with merge + two pointers: O(2^(n/2))", s: "cur" }]) });
+}
+
+/* scene 7: code synced on an input with duplicates */
+const s7 = [];
+{
+  const R = Recorder([3, 3, 2, 2], 5);
+  R.snap("Input <code>3 3 2 2</code>, <code>x = 5</code>. Watch the code: <code>sums</code> builds each half, then the join loop.", LN.head);
+  R.run(true); R.frames.forEach(f => s7.push(f));
+  s7.push({ ...s7[s7.length - 1], say: "Note the duplicates: L has two 3s and R has two 2s, so the answer is 2 · 2 = 4. A plain <code>binary_search</code> (yes/no) would have printed 2.", line: LN.eq, hold: 2600 });
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Count multiplicity.</b> Equal sums from different subsets are different subsets: use equal_range or upper_bound − lower_bound, never binary_search or a set.",
+  "<b>Overflow and memory.</b> Sums reach 40·10<sup>9</sup>: long long. Two lists of 2<sup>20</sup> long longs are 16 MB; do not store the subsets themselves.",
+  "<b>Hash maps are slow here.</b> unordered_map with 10<sup>6</sup> keys is several times slower and hackable; sort + binary search or two pointers is the safe default."
+];
+const trig = [
+  "n is about 30 to 45, values huge: 2<sup>n</sup> too big, 2<sup>n/2</sup> fine. The constraint is the hint.",
+  "The answer splits as f(left part) ⊕ g(right part) with a lookup-able relation: sum = x, sum ≤ x, xor = x, max mod m.",
+  "Not for small values: if x ≤ 10<sup>5</sup>, knapsack DP in O(n·x) is simpler. For n ≤ 20 just brute force."
+];
+const s8 = [
+  { say: "Three traps that cost points.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for meet in the middle when you see these. The same split-and-join works for bidirectional search on states (fix the middle, join the two halves of a path).", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: i === 2 ? "active" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | x</code>, 1 to 8 integers between -999 and 999. The left half is the first ⌊n/2⌋ numbers.",
+  value: "5 1 3 7 2 4 6 | 10",
+  tests: ["7 | 7", "1 1 1 1 1 1 1 1 | 4", "-3 5 2 -2 | 0", "10 20 | 5"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write the numbers, a bar |, then the target x.");
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(v => !Number.isInteger(v) || Math.abs(v) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 8) throw new Error("Use at most 8 numbers so both lists fit on screen.");
+    const x = Number(parts[1]);
+    if (!Number.isInteger(x) || Math.abs(x) > 99999) throw new Error("x must be an integer between -99999 and 99999.");
+    const R = Recorder(a, x); R.run(true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Meet in the Middle", url: "https://cses.fi/problemset/task/1628", judge: "CSES", level: "easy", note: "exactly this page's problem" },
+  { name: "Sum of Four Values", url: "https://cses.fi/problemset/task/1642", judge: "CSES", level: "easy", note: "split into two pairs and join" },
+  { name: "Maximum Subsequence (888E)", url: "https://codeforces.com/problemset/problem/888/E", judge: "Codeforces", level: "medium", note: "max (sL + sR) mod m: upper_bound on m − 1 − sL" },
+  { name: "Xor-Paths (1006F)", url: "https://codeforces.com/problemset/problem/1006/F", judge: "Codeforces", level: "medium", note: "meet on the anti-diagonal of the grid" },
+  { name: "Anya and Cubes (525E)", url: "https://codeforces.com/problemset/problem/525/E", judge: "Codeforces", level: "hard", note: "3 choices per item and a factorial budget" }
+];
+const s10 = [{ say: "Practice, easy to hard. In each one, decide what the two halves are and what the join looks up.", extra: H.practice(practice), els: R4.frames[R4.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Meet in the middle",
+  subtitle: "2^40 subsets are too many, but 2^20 are not: enumerate each half separately, sort one side, and join with binary search. Every subset is one left part plus one right part.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: R4.frames },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

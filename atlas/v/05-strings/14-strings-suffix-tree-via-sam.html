@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suffix tree via suffix automaton (link tree of reverse(s)) · CP Atlas</title>
+<meta name="description" content="Build the SAM of reverse(s): its suffix links chop the last letter of a substring of s, so the suffix-link tree is exactly the suffix tree of s, and every edge label is a slice found from firstpos.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;suffix tree&quot;,&quot;suffix automaton&quot;,&quot;sam&quot;,&quot;suffix links&quot;,&quot;weiner&quot;,&quot;suffix array&quot;,&quot;strings&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Suffix tree via suffix automaton (link tree of reverse(s))
+// @blurb Build the SAM of reverse(s): its suffix links chop the last letter of a substring of s, so the suffix-link tree is exactly the suffix tree of s, and every edge label is a slice found from firstpos.
+// @tags suffix tree, suffix automaton, sam, suffix links, weiner, suffix array, strings
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct SAM {
+    struct State { int len, link, firstpos; bool clone; map<char, int> next; };
+    vector<State> st;
+    int last = 0;
+    SAM() { st.push_back({0, -1, -1, false, {}}); }
+    void extend(char c) {
+        int cur = st.size();
+        st.push_back({st[last].len + 1, 0, st[last].len, false, {}});   // first end = this position
+        int p = last;
+        while (p != -1 && !st[p].next.count(c)) { st[p].next[c] = cur; p = st[p].link; }
+        if (p != -1) {
+            int q = st[p].next[c];
+            if (st[p].len + 1 == st[q].len) st[cur].link = q;
+            else {
+                int cl = st.size();                                      // split = a new branch node
+                st.push_back({st[p].len + 1, st[q].link, st[q].firstpos, true, st[q].next});
+                while (p != -1 && st[p].next[c] == q) { st[p].next[c] = cl; p = st[p].link; }
+                st[q].link = st[cur].link = cl;
+            }
+        }
+        last = cur;
+    }
+};
+
+int main() {
+    string s;
+    cin >> s;
+    int n = s.size();
+    SAM sam;
+    for (int i = n - 1; i >= 0; i--) sam.extend(s[i]);   // SAM of the REVERSED string
+    auto& st = sam.st;
+    int m = st.size();
+    auto start = [&](int v) { return n - 1 - st[v].firstpos; };   // node v = s[start, start + len)
+    vector<vector<int>> ch(m);
+    for (int v = 1; v < m; v++) ch[st[v].link].push_back(v);      // suffix-link tree = suffix tree
+    auto first = [&](int v) { return s[start(v) + st[st[v].link].len]; };   // first letter of edge
+    for (auto& c : ch) sort(c.begin(), c.end(), [&](int a, int b) { return first(a) < first(b); });
+    vector<int> sa;
+    vector<string> lines;
+    long long distinct = 0;
+    vector<pair<int, int>> stk = {{0, 0}};                         // (node, depth), preorder DFS
+    while (!stk.empty()) {
+        auto [v, d] = stk.back();
+        stk.pop_back();
+        if (v) {
+            int u = st[v].link;
+            string label = s.substr(start(v) + st[u].len, st[v].len - st[u].len);   // edge u -> v
+            distinct += label.size();
+            bool suffix = !st[v].clone;                // a prefix of reverse(s) = a suffix of s
+            if (suffix) sa.push_back(n - st[v].len);
+            lines.push_back(string(2 * (d - 1), ' ') + label + (suffix ? " *" : ""));
+        }
+        for (int i = (int)ch[v].size() - 1; i >= 0; i--) stk.push_back({ch[v][i], d + 1});
+    }
+    for (int i = 0; i < n; i++) cout << sa[i] << " \\n"[i == n - 1];   // suffix array
+    for (auto& l : lines) cout << l << "\\n";                          // the tree, '*' = suffix end
+    cout << distinct << "\\n";                                         // sum of edge lengths
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  cur: L("int cur = st.size();"), fp: L("// first end = this position"), walk: L("while (p != -1 && !st[p].next.count(c))"), none: L("if (p != -1) {"),
+  solid: L("if (st[p].len + 1 == st[q].len) st[cur].link = q;"), split: L("// split = a new branch node"), cpush: L("st.push_back({st[p].len + 1"),
+  relink: L("st[q].link = st[cur].link = cl;"), rev: L("// SAM of the REVERSED string"), start: L("auto start = [&](int v)"), tree: L("// suffix-link tree = suffix tree"),
+  first: L("// first letter of edge"), sort: L("for (auto& c : ch) sort"), dfs: L("// (node, depth), preorder DFS"), label: L("// edge u -> v"), suf: L("// a prefix of reverse(s)"),
+  sa: L("if (suffix) sa.push_back"), outSa: L("// suffix array"), outTree: L("// the tree, '*' = suffix end"), outD: L("// sum of edge lengths")
+};
+
+/* ---------- recorder: SAM of reverse(s), drawn as its suffix-link tree ---------- */
+function TRec(s, opt) {
+  opt = opt || {};
+  const n = s.length, t = [...s].reverse().join("");
+  const st = [{ len: 0, link: -1, fp: -1, clone: false, next: new Map() }];
+  const frames = [];
+  let last = 0, k = 0, pending = -1, ns = {}, es = {}, sa = null, saS = {}, cellHl = null;
+  const start = v => n - 1 - st[v].fp;
+  const str = v => v ? s.substr(start(v), st[v].len) : "";
+  const label = v => s.substr(start(v) + st[st[v].link].len, st[v].len - st[st[v].link].len);
+  const q1 = c => "<code>" + c + "</code>";
+  function layout() {
+    const ch = st.map(() => []);
+    st.forEach((x, v) => { if (v && v !== pending && x.link >= 0) ch[x.link].push(v); });
+    const first = v => s[start(v) + st[st[v].link].len];
+    ch.forEach(c => c.sort((a, b) => first(a) < first(b) ? -1 : 1));
+    const order = [], dep = {}, X = {}; let leaves = 0, maxD = 0;
+    (function dfs(v, d) { order.push(v); dep[v] = d; maxD = Math.max(maxD, d); if (!ch[v].length) { X[v] = leaves++; return; } ch[v].forEach(c => dfs(c, d + 1)); X[v] = (X[ch[v][0]] + X[ch[v][ch[v].length - 1]]) / 2; })(0, 0);
+    const D = opt.depth || Math.max(1, maxD), dy = Math.min(92, 272 / D), pos = {};
+    const x0 = 70, x1 = 730, Lf = Math.max(1, leaves - 1);
+    order.forEach(v => pos[v] = [leaves === 1 ? 400 : x0 + (x1 - x0) * X[v] / Lf, 100 + dep[v] * dy]);
+    return { ch, order, pos, dy, maxD };
+  }
+  function rows() {
+    const els = [{ t: "text", id: "ls", x: 36, y: 44, label: "s", s: "plain", size: 15, anchor: "end" },
+      { t: "text", id: "lt", x: 446, y: 44, label: "t = reverse(s)", s: "plain", size: 13, anchor: "end" }];
+    for (let i = 0; i < n; i++) {
+      const hs = cellHl && cellHl.s && cellHl.s[i];
+      els.push({ t: "cell", id: "s" + i, x: 60 + i * 33, y: 44, w: 29, h: 29, label: s[i], s: hs || (i >= n - k ? "done" : "idle"), sub: String(i), size: 14 });
+      els.push({ t: "cell", id: "r" + i, x: 470 + i * 33, y: 44, w: 29, h: 29, label: t[i], s: i < k ? "done" : i === k && pending >= 0 ? "cur" : "idle", size: 14 });
+    }
+    return els;
+  }
+  function view(more, o) {
+    o = o || {};
+    const G = layout(), els = rows(), r = Math.min(17, G.dy * 0.3), showSub = G.dy >= 66 && !o.noSub, labs = [];
+    G.order.forEach(v => { if (!v) return; const [x1, y1] = G.pos[st[v].link], [x2, y2] = G.pos[v];
+      els.push({ t: "edge", id: "e" + v, x1, y1, x2, y2, r1: r, r2: r, s: es[v] || "idle", w: 2 });
+      if (!o.noLabels) { const lx = x1 + 0.62 * (x2 - x1), ly = y1 + 0.62 * (y2 - y1); // label carrier: a zero-length edge placed nearer the child
+        labs.push({ t: "edge", id: "l" + v, x1: lx, y1: ly, x2: lx, y2: ly, label: label(v), s: es[v] || "idle", w: 0.1 }); } });
+    labs.forEach(e => els.push(e));
+    G.order.forEach(v => { const [x, y] = G.pos[v];
+      els.push({ t: "node", id: "n" + v, x, y, r, label: String(v), s: ns[v] || (v === 0 ? "idle" : st[v].clone ? "hi" : "done"), sub: v === 0 ? "root" : showSub ? str(v) : "" }); });
+    if (sa) { els.push({ t: "text", id: "lsa", x: 36, y: 425, label: "SA", s: "plain", size: 14, anchor: "end" });
+      for (let i = 0; i < n; i++) els.push({ t: "cell", id: "sa" + i, x: 60 + i * 33, y: 425, w: 29, h: 29, label: i < sa.length ? String(sa[i]) : "", s: saS[i] || (i < sa.length ? "done" : "idle"), size: 14 }); }
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more, o) => { if (!opt.quiet) frames.push({ say, line, els: view(more, o) }); };
+  const dotTo = v => { const G = layout(); const p = G.pos[st[v].link], c = G.pos[v]; return p && c ? [{ t: "dot", id: "dot", path: [p, c] }] : []; };
+  function extend(c, verbose) {
+    const i = n - 1 - k; // the new suffix is s[i..]
+    const cur = st.length;
+    st.push({ len: st[last].len + 1, link: 0, fp: st[last].len, clone: false, next: new Map() });
+    pending = cur; ns = {}; es = {};
+    let p = last;
+    while (p !== -1 && !st[p].next.has(c)) { st[p].next.set(c, cur); p = st[p].link; }
+    const X = s.slice(i);
+    const hd = `t[${k}] = ${q1(c)} adds the suffix s[${i}..] = ${q1(X)}.`;
+    cellHl = { s: {} }; for (let j = i; j < n; j++) cellHl.s[j] = "cur";
+    if (p === -1) {
+      pending = -1; ns = { [cur]: "cur" }; es = { [cur]: "cur" };
+      snap(`${hd} The letter ${q1(c)} is new, so no earlier suffix starts with it: hang a leaf straight under the root.`, [LN.cur, LN.fp], dotTo(cur));
+    } else {
+      const q = st[p].next.get(c);
+      if (st[p].len + 1 === st[q].len) {
+        st[cur].link = q; pending = -1; ns = { [cur]: "cur", [q]: "active" }; es = { [cur]: "cur" };
+        snap(`${hd} Its longest prefix that already occurs (starting further right) is ${q1(str(q))}, an existing node: hang the new leaf under it. Label = the rest, ${q1(label(cur))}.`, LN.solid, dotTo(cur));
+      } else {
+        const Y = s.substr(i, st[p].len + 1);
+        ns = { [q]: "bad" }; es = { [q]: "bad" };
+        if (verbose) snap(`${hd} Its longest earlier prefix is ${q1(Y)}, but that ends in the <b>middle</b> of the edge into ${q1(str(q))}: the SAM state ${q} is too long (len ${st[q].len} &gt; ${st[p].len + 1}).`, LN.solid);
+        const cl = st.length;
+        st.push({ len: st[p].len + 1, link: st[q].link, fp: st[q].fp, clone: true, next: new Map(st[q].next) });
+        while (p !== -1 && st[p].next.get(c) === q) { st[p].next.set(c, cl); p = st[p].link; }
+        st[q].link = cl;
+        ns = { [q]: "done", [cl]: "cur" }; es = { [q]: "active", [cl]: "active" };
+        snap(`The SAM clone ${cl} IS the edge split: a new branch node ${q1(Y)} cuts the edge in two (${q1(label(cl))} + ${q1(label(q))}). The clone copies firstpos from ${q}, so its labels still point into s.`, [LN.split, LN.cpush], dotTo(q));
+        st[cur].link = cl; pending = -1; ns = { [cur]: "cur", [cl]: "hi" }; es = { [cur]: "cur" };
+        snap(`Now the new leaf ${q1(X)} hangs under the branch node with label ${q1(label(cur))}.`, LN.relink, dotTo(cur));
+      }
+    }
+    last = cur; k++; cellHl = null; ns = {}; es = {};
+  }
+  return {
+    frames, st, view, snap, layout, str, label, start, n, t,
+    build(verbose) { for (const c of t) extend(c, verbose); },
+    labels() {
+      const G = layout();
+      G.order.forEach(v => {
+        if (!v) return;
+        const u = st[v].link, a = start(v) + st[u].len, b = start(v) + st[v].len;
+        cellHl = { s: {} }; for (let j = start(v); j < a; j++) cellHl.s[j] = "acc"; for (let j = a; j < b; j++) cellHl.s[j] = "cur";
+        ns = { [v]: "cur", [u]: "active" }; es = { [v]: "cur" };
+        snap(`Edge into node ${v}: firstpos(${v}) = ${st[v].fp} in t, so the node spells s[${start(v)}, ${start(v) + st[v].len}) = ${q1(str(v))}. Skip the parent's ${st[u].len} letter${st[u].len === 1 ? "" : "s"} (purple): label = s[${a}, ${b}) = ${q1(label(v))}.`, LN.label, dotTo(v));
+      });
+      cellHl = null; ns = {}; es = {};
+    },
+    dfs(verbose) {
+      sa = []; saS = {};
+      const G = layout();
+      if (verbose) snap("Children are sorted by the first letter of their edge, so a preorder DFS meets the nodes in lexicographic order. Collect the suffix nodes (green) as we go.", [LN.sort, LN.dfs]);
+      G.order.forEach(v => {
+        if (!v) return;
+        const isSuf = !st[v].clone;
+        if (isSuf) { sa.push(n - st[v].len); saS = { [sa.length - 1]: "cur" }; } else saS = {};
+        cellHl = { s: {} }; for (let j = start(v); j < start(v) + st[v].len; j++) cellHl.s[j] = isSuf ? "cur" : "hi";
+        ns = { [v]: "cur" }; es = { [v]: "active" };
+        if (verbose) snap(isSuf ? `Visit ${q1(str(v))}: it is a non-clone state, so a suffix ends here. It starts at ${n} - ${st[v].len} = <b>${n - st[v].len}</b>: next entry of the suffix array.`
+          : `Visit ${q1(str(v))}: a clone, i.e. a pure branch node. No suffix ends here; go on to its children in letter order.`, isSuf ? LN.sa : LN.suf, dotTo(v));
+      });
+      cellHl = null; ns = {}; es = {}; saS = {};
+      return sa;
+    }
+  };
+}
+
+/* ---------- brute force for the try-it check ---------- */
+function bruteTree(s) {
+  const n = s.length, right = new Map();
+  for (let i = 0; i < n; i++) for (let j = i + 1; j <= n; j++) { const w = s.slice(i, j); if (!right.has(w)) right.set(w, new Set()); right.get(w).add(j < n ? s[j] : "$"); }
+  const nodes = [...right.keys()].filter(w => right.get(w).has("$") || right.get(w).size >= 2);
+  const sa = [...Array(n).keys()].sort((a, b) => s.slice(a) < s.slice(b) ? -1 : 1);
+  return { nodes: nodes.length, sa, distinct: right.size };
+}
+
+/* ---------- scene data ---------- */
+const S = "abaab";
+const FULL = (() => { const R = TRec(S, { quiet: true }); R.build(false); return R; })();
+
+/* suffix trie of S, coloured by start-position classes */
+const SUB = new Map();
+for (let i = 0; i < S.length; i++) for (let j = i + 1; j <= S.length; j++) { const w = S.slice(i, j); if (!SUB.has(w)) SUB.set(w, []); SUB.get(w).push(i); }
+const trieNodes = [""].concat([...SUB.keys()].sort((a, b) => a.length - b.length || (a < b ? -1 : 1)));
+const tPar = trieNodes.map(w => w === "" ? -1 : trieNodes.indexOf(w.slice(0, -1)));
+const TL = H.tree(tPar, { x: 90, x1: 710, y: 100, dy: 56 });
+const tPos = w => TL.pos[trieNodes.indexOf(w)];
+const keyOf = w => w === "" ? "root" : SUB.get(w).join(",");
+const CLS = [...new Set(trieNodes.filter(Boolean).map(keyOf))];
+const PAL = ["done", "active", "cur", "bad", "acc", "hi"];
+const colorOf = w => w === "" ? "idle" : PAL[CLS.indexOf(keyOf(w)) % PAL.length];
+function sRow(hl, st) { const els = [{ t: "text", id: "ls", x: 36, y: 44, label: "s", s: "plain", size: 15, anchor: "end" }]; for (let i = 0; i < S.length; i++) els.push({ t: "cell", id: "s" + i, x: 60 + i * 33, y: 44, w: 29, h: 29, label: S[i], s: hl && hl.includes(i) ? (st || "cur") : "idle", sub: String(i), size: 14 }); return els; }
+function trieEls(stateOf, at, opt) {
+  opt = opt || {};
+  const els = [];
+  if (!opt.noEdges) trieNodes.forEach(w => { if (w) { const [x1, y1] = tPos(w.slice(0, -1)), [x2, y2] = tPos(w); els.push({ t: "edge", id: "te" + w, x1, y1, x2, y2, r1: 14, r2: 14, s: opt.edgeS ? opt.edgeS(w) : "idle", label: opt.edgeLab ? w.slice(-1) : "" }); } });
+  trieNodes.forEach(w => { const [x, y] = at ? at(w) : tPos(w); els.push({ t: "node", id: "tn" + (w || "_"), x, y, r: 14, label: "", s: stateOf(w), sub: opt.noSub ? "" : (w || "root") }); });
+  return els;
+}
+/* where each trie node lands: the tree node of its class (walk reverse(w) in SAM(t)) */
+const FG = FULL.layout();
+const stateOfW = w => { let v = 0; for (const c of [...w].reverse()) v = FULL.st[v].next.get(c); return v; };
+
+/* scene 1 */
+const s1 = [
+  { say: "Build the <b>suffix tree</b> of s: the trie of all suffixes with every non-branching chain squeezed into one edge. Edges carry substrings; a preorder walk sorts the suffixes.", els: sRow() },
+  { say: `For <code>${S}</code>: ${FULL.st.length} nodes. We will get it from the <b>suffix automaton of reverse(s)</b>, code you already have, instead of Ukkonen.`, els: FULL.view([], {}) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const grow = [2, 5, 8, trieNodes.length];
+  grow.forEach((m, q) => {
+    const keep = new Set(trieNodes.slice(0, m));
+    s2.push({ say: q === 0 ? "Naive: insert every suffix into a trie. Each node is one distinct substring." : q < grow.length - 1 ? "Keep inserting…" : `${trieNodes.length - 1} substrings for 5 letters; Θ(n²) in general (2·10<sup>10</sup> nodes for n = 2·10<sup>5</sup>).`, hold: 1100,
+      els: trieEls(() => "idle", null, {}).filter(e => (e.t === "node" && keep.has(e.sub === "root" ? "" : e.sub)) || (e.t === "edge" && keep.has(e.id.slice(2)))).concat(sRow(), [{ t: "counter", id: "c", x: 640, y: 44, size: 18, prefix: "trie nodes: ", value: m, s: q === grow.length - 1 ? "bad" : "active" }]) });
+  });
+  s2.push({ say: "Compressing chains gives ≤ 2n nodes, but building that directly in O(n) is Ukkonen's algorithm: active point, remainder, implicit suffix links. Easy to get wrong in a contest.",
+    els: trieEls(() => "idle", null, {}).concat(sRow(), [{ t: "counter", id: "c", x: 640, y: 44, size: 18, prefix: "≈ ", from: 12, value: 20000000000, dur: 1300, s: "bad" }, { t: "badge", id: "b1", x: 600, y: 420, label: "suffix trie O(n²)", s: "bad" }, { t: "badge", id: "b2", x: 300, y: 420, label: "Ukkonen O(n), hard to code", s: "active" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const ep = w => SUB.get(w);
+  s3.push({ say: "In the suffix trie, a node with one child where no suffix ends is wasted. Look at <b>where each substring starts</b>: <code>ab</code> starts at {0, 3}.",
+    els: trieEls(w => w === "ab" ? "cur" : "idle", null, {}).concat(sRow(ep("ab"))) });
+  s3.push({ say: "<code>aba</code>, <code>abaa</code>, <code>abaab</code> all start only at {0}: same start set, so they form one chain. A chain ends exactly where the start set shrinks: at a branch or where a suffix ends.",
+    els: trieEls(w => ["aba", "abaa", "abaab"].includes(w) ? "active" : w === "ab" ? "cur" : "idle", null, {}).concat(sRow(ep("aba"), "active")) });
+  s3.push({ say: `Colour every trie node by its start set: ${CLS.length} colours = ${CLS.length} suffix-tree nodes (plus the root). Each colour is one edge of the suffix tree.`,
+    els: trieEls(colorOf, null, {}).concat(sRow()) });
+  s3.push({ say: "Now reverse s. A start position in s is an <b>end</b> position in t = reverse(s). So these colour classes are exactly the endpos classes, i.e. the <b>states of SAM(t)</b>. Slide each class onto its state.",
+    els: trieEls(colorOf, w => FG.pos[stateOfW(w)], { noEdges: true, noSub: true }).concat(sRow()) });
+  s3.push({ say: "The suffix link of a SAM(t) state chops letters off the <b>front</b> of its t-string = off the <b>end</b> of its s-string. So link(v) is v's parent in the suffix tree: the link tree IS the suffix tree of s.",
+    els: FULL.view([], { noLabels: true }).concat([{ t: "text", id: "hint", x: 400, y: 425, label: "suffix links of SAM(reverse(s)) = suffix tree edges", s: "acc", size: 14 }]) });
+  s3.push({ say: "Each edge label is a slice of s: node v spells s[start, start + len(v)) with start = n − 1 − firstpos(v); the edge from the parent u is the part after the first len(u) letters.",
+    els: FULL.view([]) });
+}
+
+/* scene 4: the run */
+const s4 = [];
+{
+  const R = TRec(S, { depth: FG.maxD });
+  R.snap("Feed t = reverse(s) into the SAM one letter at a time. Reading t[k] adds the suffix s[n−1−k..]: suffixes are inserted shortest first (this is Weiner's algorithm in disguise).", LN.rev);
+  R.build(true);
+  R.labels();
+  R.dfs(true);
+  R.snap(`Suffix array of <code>${S}</code> = [${(() => { const T = TRec(S, { quiet: true }); T.build(false); return T.dfs(false).join(", "); })()}], read straight off the tree.`, LN.outSa);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Links chop the end.</b> In SAM(t), link(v) holds the longest suffix (in t) of v's strings outside v's class. Reversed, that is the longest <b>prefix</b> in s. So every parent spells a prefix of its child: the link tree is a trie of substrings of s, compressed.",
+    "<b>Nodes are exactly the suffix-tree nodes.</b> A state = substrings of s with one start set. Extending w to the right keeps the start set unless w branches (two different next letters) or a suffix ends at w. So states = branch nodes ∪ suffix ends, and each class is one edge.",
+    "<b>Labels from firstpos.</b> All strings of v end in t at firstpos(v), i.e. start in s at n − 1 − firstpos(v). The parent's string is v's first len(u) letters, so the label is s[start + len(u), start + len(v)). A clone copies firstpos from q: same occurrence.",
+    "<b>Sorted DFS gives the suffix array.</b> Two children of u cannot start with the same letter c (u + c would be a common node). Sort children by that letter; a suffix that is a prefix of another is its ancestor, so preorder lists suffixes in increasing order.",
+    "<b>Which nodes are suffixes.</b> The state created at step k is the prefix t[0..k) = suffix s[n−k..]. Clones are never suffixes: they are pure branch nodes born from an edge split."
+  ];
+  const A = TRec(S, {}); A.build(true); const F = A.frames;
+  const find = re => F.find(f => re.test(f.say)) || F[0];
+  s5.push({ say: "Claim 1: parents spell prefixes of their children.", extra: H.claims(claims, 0), els: FULL.view([], { noLabels: true }) });
+  s5.push({ say: "Claim 2: one state per colour class of the trie.", extra: H.claims(claims, 1), els: s3[3].els });
+  const B = TRec(S, {}); B.build(false); B.labels(); const lf = B.frames;
+  s5.push({ say: "Claim 3: a label is a slice located by firstpos.", extra: H.claims(claims, 2), els: lf[lf.length - 1].els });
+  const C = TRec(S, {}); C.build(false); C.dfs(true); const df = C.frames;
+  s5.push({ say: "Claim 4: letter-sorted preorder = sorted suffixes.", extra: H.claims(claims, 3), els: df[df.length - 1].els });
+  s5.push({ say: "Claim 5: clones (pink) are the branch nodes; every other state is a suffix (green).", extra: H.claims(claims, 4), els: find(/edge split/).els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const W = "abaababaab", data = [];
+  for (let m = 1; m <= W.length; m++) {
+    const p = W.slice(0, m), subs = new Set(); for (let i = 0; i < m; i++) for (let j = i + 1; j <= m; j++) subs.add(p.slice(i, j));
+    const T = TRec(p, { quiet: true }); T.build(false); data.push([subs.size + 1, T.st.length]);
+  }
+  const base = 385, u = 5.2;
+  const bars = kk => {
+    const els = [{ t: "text", id: "ttl", x: 400, y: 40, label: "prefixes of " + W, s: "cur", size: 16, mono: true },
+      { t: "text", id: "lg1", x: 70, y: 74, label: "red: suffix trie nodes (Θ(n²))", s: "bad", size: 13, anchor: "start" },
+      { t: "text", id: "lg2", x: 400, y: 74, label: "green: suffix tree nodes (≤ 2n)", s: "done", size: 13, anchor: "start" }];
+    for (let i = 0; i < W.length; i++) {
+      const [A1, B1] = i <= kk ? data[i] : [0, 0], x = 85 + i * 70;
+      els.push({ t: "cell", id: "ba" + i, x: x - 14, y: base - Math.max(2, A1 * u) / 2, w: 24, h: Math.max(2, A1 * u), label: i <= kk ? String(A1) : "", s: "bad", size: 12 });
+      els.push({ t: "cell", id: "bb" + i, x: x + 14, y: base - Math.max(2, B1 * u) / 2, w: 24, h: Math.max(2, B1 * u), label: i <= kk ? String(B1) : "", s: "done", size: 12 });
+      els.push({ t: "text", id: "bx" + i, x, y: base + 20, label: "n=" + (i + 1), s: "plain", size: 12 });
+    }
+    return els;
+  };
+  [2, 5, 9].forEach((kk, q) => s6.push({ say: q === 0 ? "Count nodes for growing prefixes: the trie explodes, the tree stays linear." : q === 1 ? "The SAM adds at most 2 states per letter, so the tree has ≤ 2n − 1 nodes." : `n = ${W.length}: ${data[9][0]} trie nodes vs ${data[9][1]} tree nodes.`, hold: 1400, els: bars(kk) }));
+  s6.push({ say: "Build O(n log Σ) (SAM with map). Labels are (start, length) pairs: O(1) each. Sorting children O(n log Σ), DFS O(n). Never copy label strings in real code.",
+    els: bars(9).concat([{ t: "badge", id: "c1", x: 640, y: 120, label: "SAM build O(n log Σ)", s: "done" }, { t: "badge", id: "c2", x: 640, y: 155, label: "tree + labels O(n)", s: "done" }, { t: "badge", id: "c3", x: 640, y: 190, label: "nodes ≤ 2n − 1", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a short string */
+const s7 = [];
+{
+  const T = "abac";
+  const R = TRec(T, {});
+  R.snap(`Code run on <code>${T}</code>: the loop feeds the reversed string <code>${R.t}</code> into <code>extend</code>.`, LN.rev);
+  R.build(true);
+  R.snap("<code>ch[link[v]].push_back(v)</code>: the suffix-link tree, read as the suffix tree. <code>start(v)</code> = n − 1 − firstpos(v).", [LN.tree, LN.start]);
+  R.snap("Sort each child list by <code>first(v)</code> = s[start(v) + len(link v)], the first letter of the edge.", [LN.first, LN.sort]);
+  R.labels();
+  const sa = R.dfs(true);
+  R.snap(`Output: suffix array ${sa.join(" ")}, then the indented tree, then Σ label lengths = number of distinct substrings.`, [LN.outSa, LN.outTree, LN.outD]);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Reverse first.</b> The link tree of SAM(s) itself is the suffix tree of reverse(s) (a tree of prefixes of s). Feed s from right to left.",
+  "<b>Clone firstpos.</b> A clone must copy firstpos (and only that) from q, not take the current position. Store labels as (start, len); copying substrings is O(n²).",
+  "<b>No $ terminal.</b> A suffix that is a prefix of another suffix is an internal node here. Mark suffixes by \"not a clone\", not by \"is a leaf\". Sort children by the label's first letter, not by SAM transition letters."
+];
+const trig = [
+  "LCP of two suffixes = len of their LCA in this tree; sums of LCP over pairs (AHOI2013 差异)",
+  "k-th distinct substring: DFS in letter order with subtree sums of edge lengths",
+  "Occurrences of a substring = number of suffix nodes in its subtree; small-to-large or DSU on this tree"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use the tree when you see… If you only need sorted suffixes and LCP, a suffix array is simpler; if you only walk substrings, use the SAM directly.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type a lowercase string of up to 8 letters. The SAM of its reverse is built step by step and drawn as the suffix tree; then labels, DFS and the suffix array.",
+  value: "banana",
+  tests: ["a", "aaaa", "abcab", "mississi", "abacabad"],
+  run(text) {
+    const s = text.trim();
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only.");
+    if (s.length > 8) throw new Error("Use at most 8 letters so the tree fits on screen.");
+    const R = TRec(s, {});
+    R.snap("Root alone. Feeding reverse(s) = <code>" + R.t + "</code>.", LN.rev);
+    R.build(true);
+    if (s.length <= 6) R.labels();
+    const sa = R.dfs(s.length <= 6), b = bruteTree(s);
+    const ok = b.nodes + 1 === R.st.length && b.sa.join(",") === sa.join(",");
+    R.snap((ok ? "Checked against brute force: " : "Brute force disagrees, please report: ") + `${b.nodes} explicit nodes + root, suffix array [${b.sa.join(", ")}], ${b.distinct} distinct substrings.`, LN.outSa);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Repeating Substring", url: "https://cses.fi/problemset/task/2106", judge: "CSES", level: "easy", note: "deepest node with two suffixes below" },
+  { name: "Substring Order I", url: "https://cses.fi/problemset/task/2108", judge: "CSES", level: "medium", note: "k-th distinct substring by DFS" },
+  { name: "Substring Order II", url: "https://cses.fi/problemset/task/2109", judge: "CSES", level: "medium", note: "weights = occurrences" },
+  { name: "[AHOI2013] 差异 (P4248)", url: "https://www.luogu.com.cn/problem/P4248", judge: "Luogu", level: "hard", note: "sum of LCP over pairs via LCAs" },
+  { name: "Yet Another LCP Problem (1073G)", url: "https://codeforces.com/problemset/problem/1073/G", judge: "Codeforces", level: "hard", note: "virtual tree on suffix nodes" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: FULL.view([]) }];
+
+const TOPIC = {
+  title: "Suffix tree via the suffix automaton of reverse(s)",
+  subtitle: "Suffix links of SAM(reverse(s)) chop the last letter of a substring of s, so the link tree is the suffix tree of s. Clones are the branch nodes, firstpos gives every edge label, and a letter-sorted DFS lists the suffix array.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "suffix node (non-clone)"], ["hi", "branch node (clone)"], ["cur", "new / current"], ["active", "parent / walked"], ["bad", "edge being split"], ["acc", "parent's prefix"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

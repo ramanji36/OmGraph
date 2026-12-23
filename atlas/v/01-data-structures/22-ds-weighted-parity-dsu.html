@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weighted / parity DSU (potentials to the root) · CP Atlas</title>
+<meta name="description" content="Each node stores x[v] minus x[parent]; path compression adds those weights on the way up, so any two nodes in one tree know their exact difference and a bad fact is caught in O(alpha(n)).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dsu&quot;,&quot;union find&quot;,&quot;weighted dsu&quot;,&quot;parity&quot;,&quot;potential&quot;,&quot;bipartite&quot;,&quot;contradiction&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Weighted / parity DSU (potentials to the root)
+// @blurb Each node stores x[v] minus x[parent]; path compression adds those weights on the way up, so any two nodes in one tree know their exact difference and a bad fact is caught in O(alpha(n)).
+// @tags dsu, union find, weighted dsu, parity, potential, bipartite, contradiction
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct WeightedDSU {
+    vector<int> par, sz;
+    vector<long long> pot;                     // pot[v] = x[v] - x[par[v]]
+    WeightedDSU(int n) : par(n), sz(n, 1), pot(n, 0) {
+        iota(par.begin(), par.end(), 0);
+    }
+    int find(int v) {
+        if (par[v] == v) return v;             // a root: its potential is 0
+        int root = find(par[v]);               // first fix the parent's potential
+        pot[v] += pot[par[v]];                 // pot[par[v]] is now relative to root
+        return par[v] = root;                  // jump straight to the root
+    }
+    // add the fact x[v] - x[u] = w; false if it contradicts earlier facts
+    bool unite(int u, int v, long long w) {
+        int ru = find(u), rv = find(v);
+        if (ru == rv) return pot[v] - pot[u] == w;   // same tree: only check
+        w += pot[u] - pot[v];                  // now w = x[rv] - x[ru]
+        if (sz[ru] < sz[rv]) { swap(ru, rv); w = -w; }  // hang the smaller tree
+        par[rv] = ru; pot[rv] = w;             // new edge rv -> ru
+        sz[ru] += sz[rv];
+        return true;
+    }
+    bool known(int u, int v) { return find(u) == find(v); }
+    long long diff(int u, int v) { find(u); find(v); return pot[v] - pot[u]; }  // x[v] - x[u]
+};
+
+int main() {
+    int n, q; cin >> n >> q;
+    WeightedDSU d(n);
+    while (q--) {
+        int type, u, v; cin >> type >> u >> v;
+        if (type == 1) {                       // fact: x[v] - x[u] = w
+            long long w; cin >> w;
+            cout << (d.unite(u, v, w) ? "ok" : "contradiction") << "\\n";
+        } else {                               // ask: x[v] - x[u] = ?
+            if (d.known(u, v)) cout << d.diff(u, v) << "\\n";
+            else cout << "?\\n";
+        }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  fRoot: L("// a root"), fRec: L("int root = find(par[v])"), fAdd: L("pot[v] += pot[par[v]]"), fJump: L("return par[v] = root"),
+  uHead: L("bool unite("), uFind: L("int ru = find(u), rv = find(v)"), uSame: L("// same tree: only check"), uW: L("w += pot[u] - pot[v]"),
+  uSwap: L("if (sz[ru] < sz[rv])"), uHang: L("par[rv] = ru; pot[rv] = w"), known: L("bool known("), diff: L("long long diff(")
+};
+
+/* ---------- geometry ---------- */
+const FX0 = 30, FX1 = 545, FY0 = 78, FDY = 84;
+function forestPos(par) {
+  const n = par.length, ch = [...Array(n)].map(() => []), roots = [];
+  for (let v = 0; v < n; v++) (par[v] === v ? roots : ch[par[v]]).push(v);
+  let leaf = 0; const X = {}, Y = {};
+  const dfs = (v, d) => { Y[v] = FY0 + d * FDY; if (!ch[v].length) { X[v] = leaf++; return; } ch[v].forEach(c => dfs(c, d + 1)); X[v] = (X[ch[v][0]] + X[ch[v][ch[v].length - 1]]) / 2; };
+  roots.forEach(r => dfs(r, 0));
+  const slot = (FX1 - FX0) / Math.max(1, leaf), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [FX0 + slot * (X[v] + 0.5), Y[v]];
+  return pos;
+}
+const sg = w => (w >= 0 ? "+" : "") + w;
+const opText = o => o.t === 1 ? `x${o.v} − x${o.u} = ${o.w}` : `x${o.v} − x${o.u} = ?`;
+
+/* state -> element list */
+function draw(st, more) {
+  const pos = forestPos(st.par), n = st.par.length, els = [];
+  (st.pre || []).forEach(e => els.push(e));
+  for (let v = 0; v < n; v++) if (st.par[v] !== v) {
+    const p = st.par[v];
+    els.push({ t: "edge", id: "e" + v, x1: pos[v][0], y1: pos[v][1], x2: pos[p][0], y2: pos[p][1], r1: 20, r2: 20, dir: true, label: sg(st.pot[v]), s: st.es[v] || "idle" });
+  }
+  (st.mid || []).forEach(e => els.push(typeof e === "function" ? e(pos) : e));
+  for (let v = 0; v < n; v++) els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: 20, label: String(v), s: st.ns[v] || (st.par[v] === v ? "done" : "idle"), sub: st.sub[v] || "" });
+  if (st.log) {
+    els.push({ t: "text", id: "lgh", x: 575, y: 40, anchor: "start", size: 13, label: "facts and queries", s: "plain", bold: true });
+    st.log.forEach((o, i) => {
+      els.push({ t: "text", id: "lg" + i, x: 575, y: 68 + i * 25, anchor: "start", size: 13, mono: true, label: opText(o), s: o.s || "idle" });
+      if (o.res != null) els.push({ t: "text", id: "lr" + i, x: 792, y: 68 + i * 25, anchor: "end", size: 13, mono: true, label: o.res, s: o.res === "conflict" ? "bad" : "done" });
+    });
+  }
+  if (st.eq) els.push({ t: "text", id: "eq", x: 288, y: 432, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(typeof e === "function" ? e(pos) : e));
+  return els;
+}
+
+/* runs the real weighted DSU and records frames */
+function Recorder(n, ops, opt = {}) {
+  const st = { par: [...Array(n).keys()], pot: Array(n).fill(0), sz: Array(n).fill(1), ns: {}, es: {}, sub: {}, log: ops.map(o => ({ ...o })), eq: null };
+  const frames = [];
+  const copy = () => ({ ...st, par: st.par.slice(), pot: st.pot.slice(), ns: { ...st.ns }, es: { ...st.es }, sub: { ...st.sub }, log: st.log.map(o => ({ ...o })) });
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(copy(), more) });
+  const clear = () => { st.ns = {}; st.es = {}; st.sub = {}; st.eq = null; st.mid = null; };
+  const pathOf = v => { const p = [v]; while (st.par[p[p.length - 1]] !== p[p.length - 1]) p.push(st.par[p[p.length - 1]]); return p; };
+  const dotPath = path => pos => ({ t: "dot", id: "dot", path: path.map(v => pos[v]) });
+  /* find with frames: walk up, then compress top-down exactly as the recursion returns */
+  function find(v, who) {
+    const path = pathOf(v);
+    if (path.length === 1) { st.ns[v] = "cur"; st.sub[v] = "root"; return v; }
+    path.forEach((x, i) => { st.ns[x] = i === path.length - 1 ? "acc" : "active"; if (i < path.length - 1) st.es[x] = "active"; });
+    if (opt.verbose !== false) snap(`<code>find(${v})</code>${who ? " for " + who : ""}: follow parent arrows up to the root <b>${path[path.length - 1]}</b>.`, LN.fRec, [dotPath(path)]);
+    const root = path[path.length - 1];
+    for (let i = path.length - 3; i >= 0; i--) {   // the node just below the root needs no change
+      const x = path[i], p = st.par[x], a = st.pot[x], b = st.pot[p];
+      st.pot[x] = a + b; st.par[x] = root; st.es[x] = "done";
+      if (opt.verbose !== false) snap(`Returning from the recursion: parent ${p} already points at the root with weight ${sg(b)}, so <code>pot[${x}] = ${a} + ${b} = ${a + b}</code> and ${x} now points straight at ${root}.`, [LN.fAdd, LN.fJump], [dotPath([x, p, root])]);
+    }
+    st.es[path[0]] = "done"; st.ns[root] = "acc"; st.ns[v] = "cur";
+    st.sub[v] = "Σ=" + st.pot[v];
+    return root;
+  }
+  return {
+    st, frames, snap, clear, copy,
+    run(onlyQuiet) {
+      ops.forEach((o, i) => {
+        clear(); st.log[i].s = "cur";
+        const { u, v } = o;
+        if (o.t === 1) {
+          snap(`Fact ${i + 1}: <code>x${v} − x${u} = ${o.w}</code>. First find both roots.`, LN.uFind);
+          const ru = find(u, "u"), rv = find(v, "v");
+          st.sub[u] = u === ru ? "root" : "Σ=" + st.pot[u]; st.sub[v] = v === rv ? "root" : "Σ=" + st.pot[v];
+          st.ns[u] = st.ns[v] = "cur"; st.ns[ru] = st.ns[rv] = "acc";
+          if (ru === rv) {
+            const got = st.pot[v] - st.pot[u], ok = got === o.w;
+            st.eq = `pot[${v}] − pot[${u}] = ${st.pot[v]} − (${st.pot[u]}) = ${got}` + (ok ? `  matches ${o.w}` : `  but the fact says ${o.w}`);
+            st.eqS = ok ? "done" : "bad"; if (!ok) { st.ns[u] = st.ns[v] = "bad"; }
+            st.log[i].res = ok ? "ok" : "conflict"; st.log[i].s = ok ? "done" : "bad";
+            snap(ok ? `Same root ${ru}: the tree already fixes <code>x${v} − x${u} = ${got}</code>. The fact agrees, nothing to store.` :
+              `Same root ${ru}: the earlier facts force <code>x${v} − x${u} = ${got}</code>, not ${o.w}. <b>Contradiction</b>: report it and ignore the fact.`, LN.uSame);
+            return;
+          }
+          let w = o.w + st.pot[u] - st.pot[v];
+          const pp = x => x < 0 ? `(${x})` : String(x);
+          st.eq = `x${rv} − x${ru} = w + pot[${u}] − pot[${v}] = ${o.w} + ${pp(st.pot[u])} − ${pp(st.pot[v])} = ${w}`;
+          st.mid = [pos => ({ t: "edge", id: "fact", x1: pos[v][0], y1: pos[v][1], x2: pos[u][0], y2: pos[u][1], r1: 20, r2: 20, dir: true, bend: 30, label: "fact " + sg(o.w), s: "hi" })];
+          const cyc = [rv, v, u, ru].filter((x, k, arr) => k === 0 || x !== arr[k - 1]);
+          const terms = (v !== rv ? `−pot[${v}] + ` : "") + "w" + (u !== ru ? ` + pot[${u}]` : "");
+          snap(cyc.length === 2 ? `Different roots, and ${u} and ${v} are roots themselves, so the new root arrow is the fact itself: x${rv} − x${ru} = <b>${w}</b>.` :
+            `Different roots. Go around the cycle <code>${cyc.join(" → ")}</code>: x${rv} − x${ru} = ${terms} = <b>${w}</b>.`, LN.uW, [pos => ({ t: "dot", id: "dot", path: cyc.map(x => pos[x]) })]);
+          let a = ru, b = rv, swapped = false;
+          if (st.sz[a] < st.sz[b]) { [a, b] = [b, a]; w = -w; swapped = true; }
+          st.par[b] = a; st.pot[b] = w; st.sz[a] += st.sz[b]; st.es[b] = "cur"; st.mid = null;
+          st.eq = swapped ? `tree of ${rv} is bigger: hang ${b} under ${a} with −(${-w}) = ${sg(w)}` : `hang ${b} under ${a} with weight ${sg(w)}`;
+          st.ns[b] = "cur"; st.ns[a] = "done"; st.log[i].res = "ok"; st.log[i].s = "done";
+          snap(swapped ? `Union by size: ${b}'s tree is smaller, so ${b} goes under ${a}. Flipping the direction flips the sign: <code>pot[${b}] = ${w}</code>.` :
+            `Hang root ${b} under ${a} with <code>pot[${b}] = ${w}</code>. One arrow now encodes the new fact for the whole merged tree.`, [LN.uSwap, LN.uHang]);
+        } else {
+          snap(`Query ${i + 1}: <code>x${v} − x${u} = ?</code>`, LN.known);
+          const ru = find(u, "u"), rv = find(v, "v");
+          if (ru !== rv) { st.ns[u] = st.ns[v] = "bad"; st.log[i].res = "unknown"; st.log[i].s = "done"; st.eq = `roots ${ru} and ${rv} differ`; st.eqS = "active";
+            snap(`Different roots: no chain of facts links ${u} and ${v}, so the difference is <b>unknown</b>.`, LN.known); return; }
+          st.sub[u] = u === ru ? "root" : "Σ=" + st.pot[u]; st.sub[v] = v === rv ? "root" : "Σ=" + st.pot[v]; st.ns[u] = st.ns[v] = "cur";
+          const d = st.pot[v] - st.pot[u]; st.log[i].res = String(d); st.log[i].s = "done";
+          st.eq = `x${v} − x${u} = pot[${v}] − pot[${u}] = ${st.pot[v]} − ${st.pot[u]} = ${d}`; st.eqS = "done";
+          snap(`Same root ${ru}: both potentials are measured from the same zero, so <code>x${v} − x${u} = ${d}</code>.`, LN.diff);
+        }
+      });
+      clear(); st.log.forEach(o => { if (o.s === "cur") o.s = "done"; });
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const N0 = 7;
+const OPS = [
+  { t: 1, u: 0, v: 1, w: 3 }, { t: 1, u: 2, v: 3, w: 2 }, { t: 1, u: 1, v: 3, w: 4 }, { t: 1, u: 4, v: 5, w: -2 },
+  { t: 2, u: 0, v: 3 }, { t: 1, u: 5, v: 3, w: 1 }, { t: 1, u: 2, v: 5, w: 2 }, { t: 2, u: 6, v: 1 }
+];
+function stateAfter(k) { const R = Recorder(N0, OPS.slice(0, k), { verbose: false }); R.run(); R.clear(); return R; }
+const plain = (par, pot, o) => draw({ par, pot, ns: o && o.ns || {}, es: o && o.es || {}, sub: o && o.sub || {}, eq: o && o.eq, eqS: o && o.eqS, mid: o && o.mid, pre: o && o.pre }, o && o.more);
+
+/* scene 1 */
+const iso = [...Array(N0).keys()];
+const s1 = [
+  { say: "There are <b>n</b> unknown numbers x<sub>0</sub> … x<sub>n−1</sub>. Nobody tells us their values.",
+    els: plain(iso, Array(N0).fill(0), { ns: Object.fromEntries(iso.map(v => [v, "idle"])), sub: Object.fromEntries(iso.map(v => [v, "x" + v + " = ?"])) }) },
+  { say: "Facts arrive online: <b>x[v] − x[u] = w</b>. For each one say whether it contradicts the earlier facts; for each query <b>x[v] − x[u] = ?</b> say the exact value or \"unknown\".",
+    els: plain(iso, Array(N0).fill(0), { ns: Object.fromEntries(iso.map(v => [v, "idle"])) }).concat(
+      OPS.slice(0, 3).concat([OPS[4], OPS[6]]).map((o, i) => ({ t: "text", id: "q" + i, x: 288, y: 250 + i * 34, size: 17, mono: true, label: opText(o) + (i === 3 ? "" : i === 4 ? "   consistent?" : ""), s: i < 3 ? "cur" : "active" }))) },
+  { say: "Parity is the same problem with xor instead of minus (\"u and v are on different sides\"), and \"modulo 3\" relations (food chain) use addition mod 3.",
+    els: [{ t: "para", id: "par1", x: 90, y: 120, w: 620, h: 180, s: "acc", html: "<b>One structure, many groups.</b><br>difference: x[v] − x[u] = w (integers)<br>parity / bipartite: x[v] xor x[u] = 1<br>food chain: x[v] − x[u] ≡ 1 (mod 3)<br>Only the group operation changes in the code." }] }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const xs = i => 70 + i * 92, chain = [3, -1, 4, 1, -5, 9, 2];
+  const base = (cur, done) => {
+    const els = [];
+    for (let i = 0; i < 7; i++) els.push({ t: "edge", id: "c" + i, x1: xs(i), y1: 200, x2: xs(i + 1), y2: 200, r1: 20, r2: 20, label: sg(chain[i]), s: i < done ? "done" : "idle" });
+    for (let i = 0; i < 8; i++) els.push({ t: "node", id: "m" + i, x: xs(i), y: 200, label: String(i), s: i === cur ? "cur" : i < cur ? "done" : "idle" });
+    return els;
+  };
+  let sum = 0;
+  for (let i = 0; i <= 7; i++) {
+    if (i) sum += chain[i - 1];
+    s2.push({ say: i === 0 ? "Store the facts as a graph and answer <code>x7 − x0</code> by walking from 0 and adding weights (BFS / DFS)." : `Visit ${i}: running sum ${sum}. Every query re-walks the whole component.`, hold: 800,
+      els: base(i, i).concat([{ t: "counter", id: "ops", x: 400, y: 300, size: 26, prefix: "nodes visited: ", value: i + 1, s: "active" }, { t: "text", id: "sm", x: 400, y: 120, size: 18, mono: true, label: `x${i} − x0 = ${sum}`, s: "cur" }]) });
+  }
+  s2.push({ say: "Each query or contradiction check costs O(n + m). With 2·10<sup>5</sup> facts and queries that is ~4·10<sup>10</sup> steps.",
+    els: base(8, 7).concat([{ t: "counter", id: "ops", x: 400, y: 300, size: 26, prefix: "total ≈ ", from: 8, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 350, label: "O(n) per operation → O(n·q)", s: "bad" }]) });
+  s2.push({ say: "Plain DSU knows <i>whether</i> two variables are linked in O(α(n)), but forgets <i>by how much</i>. We make each parent pointer carry the difference.",
+    els: base(8, 7).concat([{ t: "badge", id: "bo", x: 400, y: 330, label: "plain DSU: connected? yes, difference? lost", s: "active" }, { t: "badge", id: "b2", x: 400, y: 370, label: "goal: both in O(α(n))", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const A = stateAfter(3).st;   // 0 <- 1 (+3), 0 <- 2 (+5) <- 3 (+2)
+  s3.push({ say: "Each node keeps one arrow to its parent with weight <code>pot[v] = x[v] − x[parent]</code>. Summing arrows up to the root gives <b>x[v] − x[root]</b>.",
+    els: plain(A.par, A.pot, { sub: { 1: "Σ=3", 2: "Σ=5", 3: "Σ=2+5=7", 0: "root" }, ns: { 3: "cur", 2: "active" }, es: { 3: "active", 2: "active" }, more: [pos => ({ t: "dot", id: "dot", path: [pos[3], pos[2], pos[0]] })] }) });
+  s3.push({ say: "So two nodes of one tree are measured from the same zero: <code>x[3] − x[1] = 7 − 3 = 4</code>. The root plays the role of the origin.",
+    els: plain(A.par, A.pot, { sub: { 1: "Σ=3", 3: "Σ=7", 0: "x=0 (origin)" }, ns: { 1: "cur", 3: "cur" }, eq: "x3 − x1 = Σ3 − Σ1 = 7 − 3 = 4", eqS: "done" }) });
+  const B = { par: A.par.slice(), pot: A.pot.slice() }; B.par[3] = 0; B.pot[3] = 7;
+  s3.push({ say: "<b>Path compression</b> keeps that sum: when 3 jumps to the root its arrow carries <code>2 + 5 = 7</code>. Same meaning, shorter path.",
+    els: plain(B.par, B.pot, { sub: { 3: "Σ=7" }, ns: { 3: "cur" }, es: { 3: "done" }, eq: "pot[3] += pot[2]:  2 + 5 = 7", eqS: "done" }) });
+  const C = stateAfter(5).st;   // after the query: 4 <- 5 (-2) separate
+  s3.push({ say: "<b>Union</b>: new fact <code>x3 − x5 = 1</code> across two trees. Walk the cycle 4 → 5 → 3 → 0: x4 − x0 = (+2) + (−1) + 7 = <b>8</b>.",
+    els: plain(C.par, C.pot, { sub: { 5: "Σ=−2", 3: "Σ=7" }, ns: { 5: "cur", 3: "cur", 4: "acc", 0: "acc" }, eq: "x4 − x0 = −pot[5] − 1 + pot[3] = 2 − 1 + 7 = 8",
+      mid: [pos => ({ t: "edge", id: "fact", x1: pos[3][0], y1: pos[3][1], x2: pos[5][0], y2: pos[5][1], r1: 20, r2: 20, dir: true, bend: 30, label: "fact +1", s: "hi" })],
+      more: [pos => ({ t: "dot", id: "dot", path: [pos[4], pos[5], pos[3], pos[0]] })] }) });
+  const D = stateAfter(6).st;
+  s3.push({ say: "Hang root 4 under root 0 with weight +8. One arrow encodes the fact for every pair across the two trees.",
+    els: plain(D.par, D.pot, { ns: { 4: "cur" }, es: { 4: "cur" }, eq: "pot[4] = +8", eqS: "done" }) });
+  const E = stateAfter(7).st;
+  s3.push({ say: "<b>Contradiction</b>: fact <code>x5 − x2 = 2</code> inside one tree. The tree already says Σ5 − Σ2 = 6 − 5 = 1 ≠ 2, so the fact is rejected.",
+    els: plain(E.par, E.pot, { sub: { 5: "Σ=6", 2: "Σ=5" }, ns: { 5: "bad", 2: "bad" }, eq: "6 − 5 = 1, fact says 2: contradiction", eqS: "bad" }) });
+  const dbl = [["u", 160, 150], ["u'", 160, 300], ["v", 420, 150], ["v'", 420, 300]];
+  s3.push({ say: "Another way for parity only: keep <b>two copies</b> of each variable (u = even, u' = odd). \"u ≠ v\" unites u with v' and u' with v; a clash is u and u' in one set. It needs k copies for mod k and cannot store integer differences.",
+    els: [
+      { t: "edge", id: "d1", x1: 160, y1: 150, x2: 420, y2: 300, r1: 22, r2: 22, s: "done", label: "unite" },
+      { t: "edge", id: "d2", x1: 160, y1: 300, x2: 420, y2: 150, r1: 22, r2: 22, s: "done", label: "unite" },
+      ...dbl.map(([l, x, y]) => ({ t: "node", id: "d" + l, x, y, r: 22, label: l, s: l.includes("'") ? "acc" : "cur" })),
+      { t: "para", id: "dp", x: 520, y: 110, w: 260, h: 230, s: "acc", html: "<b>Copies trick</b>: plain DSU on 2n nodes. Simple, but only for tiny groups (parity, mod 3).<br><br><b>Weighted DSU</b>: one node per variable, the group element lives on the arrow. Works for integers, xor, mod k." }] });
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = Recorder(N0, OPS);
+  R.snap("Start: every variable is its own root (green) with potential 0. The log on the right lists the 8 operations.", LN.uHead);
+  R.run(); R.snap("Done. Final forest: one tree holds 0 to 5 with exact differences, 6 is still unknown relative to everyone.", LN.diff);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> For every non-root v, the accepted facts imply x[v] − x[par[v]] = pot[v]; roots have pot 0. So x[v] − x[root] is the sum of weights on v's path.",
+    "<b>find keeps it.</b> After <code>find(par[v])</code>, pot[par] = x[par] − x[root]. Then pot[v] + pot[par] = x[v] − x[root], which is exactly the weight of the new arrow v → root.",
+    "<b>unite adds exactly the new fact.</b> With pot[u], pot[v] measured to ru, rv, the arrow rv → ru of weight w + pot[u] − pot[v] is equivalent to x[v] − x[u] = w. Nothing else is assumed.",
+    "<b>Detection is exact.</b> Same root: the tree's arrows are implied by the facts, so x[v] − x[u] is forced to pot[v] − pot[u]; any other w contradicts. Different roots: shifting one whole component by a constant satisfies any w, so it is consistent."
+  ];
+  const A = stateAfter(4).st, B = stateAfter(5).st, C = stateAfter(6).st, D = stateAfter(7).st;
+  s5.push({ say: "Claim 1: each arrow is a fact we are entitled to; sums of arrows are differences to the root.", extra: H.claims(claims, 0),
+    els: plain(A.par, A.pot, { es: { 1: "cur", 2: "cur", 3: "cur", 5: "cur" }, sub: { 3: "Σ=7", 1: "Σ=3", 2: "Σ=5", 5: "Σ=−2" } }) });
+  s5.push({ say: "Claim 2: compression replaces two implied facts by their sum, which is also implied.", extra: H.claims(claims, 1),
+    els: plain(B.par, B.pot, { es: { 3: "done" }, ns: { 3: "cur" }, sub: { 3: "Σ=7" }, eq: "x3 − x0 = (x3 − x2) + (x2 − x0) = 2 + 5", eqS: "done" }) });
+  s5.push({ say: "Claim 3: the new root arrow and the fact imply each other, given the other arrows.", extra: H.claims(claims, 2),
+    els: plain(C.par, C.pot, { es: { 4: "cur" }, ns: { 4: "cur", 5: "active", 3: "active" }, eq: "x4 − x0 = 8  ⇔  x3 − x5 = 1", eqS: "done" }) });
+  s5.push({ say: "Claim 4: inside a tree every difference is determined; across trees nothing is.", extra: H.claims(claims, 3),
+    els: plain(D.par, D.pot, { ns: { 2: "bad", 5: "bad", 6: "acc" }, sub: { 6: "free shift" }, eq: "forced: x5 − x2 = 1; x6 can move freely", eqS: "active" }) });
+  s5.push({ say: "All four hold, so every answer is exact and every contradiction is reported at the first fact that causes it.", extra: H.claims(claims, 4), els: plain(D.par, D.pot, {}) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const par = [...Array(8).keys()], pot = Array(8).fill(0), sz = Array(8).fill(1);
+  const fnd = v => { while (par[v] !== v) v = par[v]; return v; };
+  const uni = (a, b) => { a = fnd(a); b = fnd(b); if (sz[a] < sz[b]) [a, b] = [b, a]; par[b] = a; pot[b] = 1; sz[a] += sz[b]; };
+  const depth = v => { let d = 0; while (par[v] !== v) { v = par[v]; d++; } return d; };
+  const frame = (say, from) => ({ say, els: plain(par.slice(), pot.slice(), { ns: { 7: "cur" }, more: [
+    { t: "counter", id: "c6d", x: 680, y: 140, size: 20, prefix: "depth of 7: ", from: from, value: depth(7), s: "cur" },
+    { t: "counter", id: "c6s", x: 680, y: 180, size: 20, prefix: "its tree size: ", value: sz[fnd(7)], s: "active" }] }).map(e => e.t === "edge" ? { ...e, label: "" } : e) });
+  s6.push(frame("Union by size: a node gets deeper only when its tree is hung under a tree at least as big.", 0));
+  uni(6, 7); s6.push(frame("7 goes one level down; its tree size doubles to 2.", 0));
+  uni(4, 5); uni(4, 6); s6.push(frame("Again: depth 2, size at least 4.", 1));
+  uni(0, 1); uni(2, 3); uni(0, 2); uni(0, 4); s6.push(frame("Depth 3, size 8. Depth grows only when size doubles, so depth ≤ log₂ n even with no compression.", 2));
+  s6.push({ say: "With path compression on top, m operations cost O(m·α(n)): α is at most 4 for any real n. The extra work per step is one addition, so the weights are free.",
+    els: s6[s6.length - 1].els.filter(e => e.t !== "counter").concat([
+      { t: "badge", id: "b1", x: 680, y: 140, label: "find O(α(n)) amortised", s: "done" }, { t: "badge", id: "b2", x: 680, y: 180, label: "unite / check O(α(n))", s: "done" },
+      { t: "badge", id: "b3", x: 680, y: 220, label: "recursion depth ≤ log₂ n", s: "done" }, { t: "badge", id: "b4", x: 680, y: 260, label: "memory 3n", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(5, [{ t: 1, u: 0, v: 1, w: 3 }, { t: 1, u: 2, v: 3, w: 2 }, { t: 1, u: 1, v: 3, w: 4 }, { t: 2, u: 0, v: 3 }, { t: 1, u: 3, v: 0, w: 1 }]);
+  R.snap("Follow the highlighted lines: three facts, one query that compresses a path, then a contradicting fact.", LN.uHead);
+  R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Fix the parent first.</b> Call <code>find(par[v])</code> before adding <code>pot[par[v]]</code>. Adding first uses the parent's old weight to its old parent, not to the root.",
+  "<b>Signs at the root edge.</b> New weight is <code>w + pot[u] − pot[v]</code> for rv → ru; if union by size swaps the roots, negate it. Test on a 3-node case.",
+  "<b>Only same-root answers are known.</b> Compare roots before using <code>pot[v] − pot[u]</code>, and call find on both first so both are measured to the same root."
+];
+const trig = [
+  "\"x<sub>j</sub> − x<sub>i</sub> = d\" or \"a is d taller than b\" facts, find the first one that breaks consistency",
+  "Parity of a segment: sum of a[l..r] is odd means P[r] xor P[l−1] = 1 on prefix parities (online bipartite check)",
+  "Cyclic relations (eats / is eaten mod 3), or any group: xor, mod k, even permutations"
+];
+const sib = [
+  "<b>All facts known up front, no queries in between?</b> One BFS 2-colouring / potential assignment is simpler.",
+  "<b>Facts get deleted, or a check per time window?</b> Use a rollback DSU (no compression) inside offline dynamic connectivity.",
+  "<b>Only a small group (parity, mod 3)?</b> The copies trick on kn nodes also works; weighted DSU is the general tool."
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 220, html: p, s: "bad" })) },
+  { say: "Use a weighted / parity DSU when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 220, html: p, s: "done" })) },
+  { say: "And when a sibling method is the better pick.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 220, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v w ; ? u v ; …</code> with n ≤ 10 and up to 12 operations. <code>u v w</code> adds the fact x[v] − x[u] = w, <code>? u v</code> asks for x[v] − x[u].",
+  value: "6 | 0 1 3 ; 1 2 -1 ; 3 4 5 ; ? 0 2 ; 2 4 4 ; ? 0 3 ; 0 3 7 ; 3 0 1",
+  tests: ["1 | ? 0 0", "4 | 0 1 1 ; 1 2 1 ; 2 3 1 ; 3 0 1 ; ? 3 0", "10 | 0 1 2 ; 2 3 2 ; 4 5 2 ; 6 7 2 ; 1 3 0 ; 5 7 0 ; 3 7 1 ; ? 0 6 ; 8 9 -4 ; ? 9 8 ; 0 9 1 ; ? 4 8"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Write n, then | and the operations separated by ;");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new Error("n must be an integer from 1 to 10.");
+    const ops = parts[1].split(";").map(s => s.trim()).filter(Boolean).map(s => {
+      const tk = s.split(/\s+/);
+      if (tk[0] === "?") {
+        const [u, v] = tk.slice(1).map(Number);
+        if (tk.length !== 3 || ![u, v].every(x => Number.isInteger(x) && x >= 0 && x < n)) throw new Error(`Bad query "${s}": use ? u v with 0 <= u, v < ${n}.`);
+        return { t: 2, u, v };
+      }
+      const [u, v, w] = tk.map(Number);
+      if (tk.length !== 3 || ![u, v].every(x => Number.isInteger(x) && x >= 0 && x < n) || !Number.isInteger(w) || Math.abs(w) > 999) throw new Error(`Bad fact "${s}": use u v w with 0 <= u, v < ${n} and |w| <= 999.`);
+      return { t: 1, u, v, w };
+    });
+    if (!ops.length) throw new Error("Give at least one operation.");
+    if (ops.length > 12) throw new Error("Use at most 12 operations so the log fits.");
+    const R = Recorder(n, ops);
+    R.snap("Your variables, each its own root.", LN.uHead); R.run();
+    R.snap("Final forest and answers.", LN.diff);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "People on a Line (ABC087 D)", url: "https://atcoder.jp/contests/abc087/tasks/arc090_b", judge: "AtCoder", level: "easy", note: "exactly this structure: check all facts" },
+  { name: "The Third Letter (1850H)", url: "https://codeforces.com/problemset/problem/1850/H", judge: "Codeforces", level: "easy", note: "positions from relative facts" },
+  { name: "The Door Problem (776D)", url: "https://codeforces.com/problemset/problem/776/D", judge: "Codeforces", level: "medium", note: "parity DSU on switches" },
+  { name: "Food Chain (POJ 1182)", url: "http://poj.org/problem?id=1182", judge: "POJ", level: "medium", note: "potentials mod 3" },
+  { name: "Deduction Queries (1044D)", url: "https://codeforces.com/problemset/problem/1044/D", judge: "Codeforces", level: "hard", note: "xor potentials on prefix indices, online with compression" }
+];
+const FIN = stateAfter(8).st;
+const s10 = [{ say: "Practice, easy to hard. Last two: change the group to mod 3 and to xor.", extra: H.practice(practice), els: plain(FIN.par, FIN.pot, {}) }];
+
+const TOPIC = {
+  title: "Weighted / parity DSU",
+  subtitle: "Every parent arrow carries x[v] − x[parent]. Sums along the path give the difference to the root, path compression adds weights as it jumps, and a fact inside one tree is either already true or a contradiction.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "root / ok"], ["active", "on the find path"], ["cur", "current node"], ["acc", "root found"], ["hi", "new fact"], ["bad", "contradiction / unknown"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

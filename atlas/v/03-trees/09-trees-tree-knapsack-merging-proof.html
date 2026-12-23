@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tree knapsack (the O(n²) merging proof) · CP Atlas</title>
+<meta name="description" content="Merging a child costs |part| x |child subtree|, which counts each pair of vertices exactly once, at their LCA, so the whole DP is O(n²).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;tree dp&quot;,&quot;tree knapsack&quot;,&quot;small to large&quot;,&quot;subtree sizes&quot;,&quot;lca counting&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Tree knapsack (the O(n²) merging proof)
+// @blurb Merging a child costs |part| x |child subtree|, which counts each pair of vertices exactly once, at their LCA, so the whole DP is O(n²).
+// @tags tree dp, tree knapsack, small to large, subtree sizes, lca counting
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+// best[k] = max total value of a set of exactly k vertices that contains
+// the root and is closed upwards (a chosen vertex's parent is chosen too).
+const long long NEG = LLONG_MIN / 4;
+int n;
+vector<vector<int>> g;
+vector<long long> val;
+vector<int> sz;                      // sz[v] = vertices merged into v so far
+vector<vector<long long>> dp;        // dp[v][i] = best with i chosen in v's part
+
+void dfs(int v, int p) {
+    sz[v] = 1;
+    dp[v] = {0, val[v]};                         // take nothing, or take v
+    for (int c : g[v]) {
+        if (c == p) continue;
+        dfs(c, v);
+        vector<long long> nd(sz[v] + sz[c] + 1, NEG);
+        nd[0] = 0;
+        for (int i = 1; i <= sz[v]; i++)         // i chosen in v's merged part
+            for (int j = 0; j <= sz[c]; j++)     // j chosen in c's subtree
+                nd[i + j] = max(nd[i + j], dp[v][i] + dp[c][j]);
+        sz[v] += sz[c];                          // only now does v grow
+        dp[v] = move(nd);
+        vector<long long>().swap(dp[c]);         // free the child's table
+    }
+}
+
+int main() {
+    cin >> n;
+    g.assign(n + 1, {}); val.assign(n + 1, 0); sz.assign(n + 1, 0); dp.assign(n + 1, {});
+    for (int v = 1; v <= n; v++) cin >> val[v];
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    dfs(1, 0);
+    for (int k = 0; k <= n; k++) cout << dp[1][k] << " \\n"[k == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void dfs(int v, int p)"), init: L("// take nothing, or take v"), rec: L("dfs(c, v);"),
+  nd: L("vector<long long> nd(sz[v] + sz[c] + 1"), loopI: L("// i chosen in v's merged part"), loopJ: L("// j chosen in c's subtree"),
+  upd: L("nd[i + j] = max("), grow: L("// only now does v grow"), move: L("dp[v] = move(nd);"), out: L("for (int k = 0; k <= n; k++)")
+};
+
+/* ---------- geometry ---------- */
+function subTops(n, par, ch, pos) {   // where a vertex's small label goes: below, on top, or beside when edges run straight up and down
+  const top = [];
+  for (let v = 0; v < n; v++) {
+    const below = ch[v].some(c => Math.abs(pos[c][0] - pos[v][0]) < 2), above = v > 0 && par[v] >= 0 && Math.abs(pos[par[v]][0] - pos[v][0]) < 2;
+    top[v] = !below ? "" : above ? "side" : "top";
+  }
+  return top;
+}
+
+// inp = { val:[...], par:[...] } with par[0] = -1 and par[i] < i (0-indexed)
+function layoutK(inp) {
+  const n = inp.val.length;
+  const T = H.tree(inp.par, { x: 40, x1: 380, y: 52, dy: 80 });
+  let maxd = 0; const dep = [0];
+  for (let v = 1; v < n; v++) { dep[v] = dep[inp.par[v]] + 1; maxd = Math.max(maxd, dep[v]); }
+  const dy = Math.min(85, 215 / Math.max(1, maxd));
+  const pos = {}; for (let v = 0; v < n; v++) pos[v] = [T.pos[v][0], 52 + dep[v] * dy];
+  const pre = [], tin = [], tout = [];
+  (function dfs(v) { tin[v] = pre.length; pre.push(v); T.ch[v].forEach(dfs); tout[v] = pre.length - 1; })(0);
+  const cs = Math.min(32, 260 / n), gx = 790 - n * cs, gy = 42;
+  return { n, val: inp.val, par: inp.par, ch: T.ch, pos, pre, tin, tout, cs, gx, gy, r: n > 9 ? 15 : 17, top: subTops(n, inp.par, T.ch, pos) };
+}
+
+function nodeEl(G, v, label, s, sub) {   // node plus its small label, placed by G.top[v]
+  const side = G.top[v] === "side";
+  const out = [{ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label, s, sub: side ? "" : sub, subPos: G.top[v] === "top" ? "top" : undefined }];
+  if (side && sub) out.push({ t: "text", id: "ns" + v, x: G.pos[v][0] + G.r + 5, y: G.pos[v][1] + 4, label: sub, size: 12, anchor: "start", s: "plain" });
+  return out;
+}
+const fmt = x => x <= -1e15 ? "−∞" : (x < 0 ? "−" + (-x) : String(x));
+
+/* state -> element list */
+function draw(G, st, more) {
+  const els = [];
+  for (let v = 1; v < G.n; v++) {
+    const p = G.par[v];
+    els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || "idle" });
+  }
+  for (let v = 0; v < G.n; v++)
+    els.push(...nodeEl(G, v, String(v + 1), (st.ns && st.ns[v]) || "idle", fmt(G.val[v])));
+  if (st.grid) {
+    const { cs, gx, gy } = G;
+    G.pre.forEach((v, i) => {
+      els.push({ t: "text", id: "gc" + i, x: gx + i * cs + cs / 2, y: gy - 12, label: String(v + 1), size: 12, s: "plain" });
+      els.push({ t: "text", id: "gr" + i, x: gx - 8, y: gy + i * cs + cs / 2 + 4, label: String(v + 1), size: 12, anchor: "end", s: "plain" });
+    });
+    for (let i = 0; i < G.n; i++) for (let j = i + 1; j < G.n; j++) {
+      const g = st.grid[i + "_" + j];
+      els.push({ t: "cell", id: "g" + i + "_" + j, x: gx + j * cs + cs / 2, y: gy + i * cs + cs / 2, w: cs - 3, h: cs - 3, label: g ? g.l : "", s: g ? g.s : "idle" });
+    }
+    if (st.rect) {
+      const [r0, r1, c0, c1, lab] = st.rect;
+      els.push({ t: "box", id: "rect", x: gx + c0 * cs - 1, y: gy + r0 * cs - 1, w: (c1 - c0 + 1) * cs + 1, h: (r1 - r0 + 1) * cs + 1, s: "cur", label: lab });
+    }
+  }
+  if (st.rows) {
+    const rows = [["dv", st.rows.dv, st.rows.lv], ["dc", st.rows.dc, st.rows.lc], ["dn", st.rows.dn, st.rows.ln]];
+    const w = 34, gap = 4, x0 = 112, ys = [338, 377, 416];
+    const longest = Math.max(...rows.map(r => r[1] ? r[1].length : 0));
+    for (let j = 0; j < longest; j++) els.push({ t: "text", id: "ix" + j, x: x0 + j * (w + gap) + w / 2, y: 314, label: String(j), size: 12, s: "plain" });
+    rows.forEach(([p, arr, lab], k) => {
+      if (!arr) return;
+      els.push({ t: "text", id: "l" + p, x: 20, y: ys[k] + 5, label: lab, size: 14, mono: true, s: "plain" , anchor: "start"});
+      arr.forEach((x, j) => els.push({ t: "cell", id: p + j, x: x0 + j * (w + gap) + w / 2, y: ys[k], w, h: 32, label: fmt(x), s: (st.rows.cs && st.rows.cs[p + j]) || (p === "dn" ? "done" : "idle") }));
+    });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames by running the real merge DP */
+function Recorder(inp, opt = {}) {
+  const G = layoutK(inp), n = G.n;
+  const show = opt.show || (() => true), detail = opt.detail || (() => false);
+  const st = { ns: {}, es: {}, grid: opt.grid === false ? null : {}, rect: null, rows: null };
+  const frames = [], dp = [], sz = [], status = [];
+  let pairs = 0, ops = 0;
+  const NEG = -1e18;
+  const counters = () => [
+    { t: "text", id: "cnt1", x: 790, y: 330, anchor: "end", size: 14, label: `pairs merged = ${pairs} / ${n * (n - 1) / 2}`, s: "cur" },
+    { t: "text", id: "cnt2", x: 790, y: 352, anchor: "end", size: 14, label: `inner loop steps = ${ops}`, s: "active" }];
+  const paint = (v, c) => {
+    st.ns = {};
+    for (let u = 0; u < n; u++) st.ns[u] = status[u] === 2 ? "done" : status[u] === 1 ? "acc" : "idle";
+    if (v != null) {
+      for (let t = G.tin[v]; t < (c != null ? G.tin[c] : G.tout[v] + 1); t++) if (status[G.pre[t]] >= 1) st.ns[G.pre[t]] = "active";
+      if (c != null) for (let t = G.tin[c]; t <= G.tout[c]; t++) st.ns[G.pre[t]] = "cur";
+    }
+  };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, grid: st.grid && { ...st.grid } }, (more || []).concat(st.grid ? counters() : [])) });
+  const dotTo = v => v > 0 ? [{ t: "dot", id: "dot", path: [G.pos[G.par[v]], G.pos[v]] }] : [];
+  function dfs(v) {
+    sz[v] = 1; dp[v] = [0, G.val[v]]; status[v] = 1;
+    if (show(v)) {
+      paint(v); st.rect = null;
+      st.rows = { dv: dp[v], lv: `dp[${v + 1}]` };
+      snap(`Enter <b>${v + 1}</b>: <code>dp[${v + 1}] = [0, ${fmt(G.val[v])}]</code>, take nothing or take ${v + 1} alone. Its part is just {${v + 1}}.`, LN.init, dotTo(v), 1300);
+    }
+    for (const c of G.ch[v]) {
+      dfs(c);
+      const A = sz[v], B = sz[c], old = dp[v].slice();
+      const nd = new Array(A + B + 1).fill(NEG); nd[0] = 0;
+      const lv = `dp[${v + 1}]`, lc = `dp[${c + 1}]`, ln = "new";
+      if (st.grid) for (let r = G.tin[v]; r < G.tin[c]; r++) for (let q = G.tin[c]; q <= G.tout[c]; q++) st.grid[r + "_" + q] = { s: "cur", l: String(v + 1) };
+      st.rect = st.grid ? [G.tin[v], G.tin[c] - 1, G.tin[c], G.tout[c], `${A} × ${B}`] : null;
+      st.es[c] = "cur"; paint(v, c);
+      const verbose = detail(v, c);
+      if (verbose) { st.rows = { dv: old, lv, dc: dp[c], lc, dn: nd.slice(), ln }; snap(`Merge child <b>${c + 1}</b> into <b>${v + 1}</b>: amber = ${v + 1}'s part so far (${A} ${A === 1 ? "vertex" : "vertices"}), cyan = subtree of ${c + 1} (${B}). Allocate <code>new</code> of size ${A + B + 1}.`, LN.nd); }
+      for (let i = 1; i <= A; i++) for (let j = 0; j <= B; j++) {
+        ops++;
+        const cand = old[i] + dp[c][j];
+        const better = cand > nd[i + j];
+        if (better) nd[i + j] = cand;
+        if (verbose) {
+          st.rows = { dv: old, lv, dc: dp[c], lc, dn: nd.slice(), ln, cs: { ["dv" + i]: "active", ["dc" + j]: "cur", ["dn" + (i + j)]: better ? "done" : "bad" } };
+          snap(`i = ${i}, j = ${j}: ${i} from ${v + 1}'s part plus ${j} from ${c + 1}'s subtree. <code>${fmt(old[i])} + ${fmt(dp[c][j])} = ${fmt(cand)}</code> ${better ? "improves" : "does not beat"} <code>new[${i + j}]</code>.`, LN.upd,
+            [{ t: "dot", id: "dot2", path: [[112 + j * 38 + 17, 377], [112 + (i + j) * 38 + 17, 416]] }], 1100);
+        }
+      }
+      pairs += A * B;
+      if (show(v)) {
+        st.rows = { dv: old, lv, dc: dp[c], lc, dn: nd.slice(), ln };
+        snap(`Merged <b>${c + 1}</b> into <b>${v + 1}</b>: ${A} · ${B + 1} = ${A * (B + 1)} loop steps, and the ${A} × ${B} cyan block of pairs (x in ${v + 1}'s part, y under ${c + 1}) is filled. Every one of those pairs has LCA <b>${v + 1}</b>.`, verbose ? LN.grow : LN.upd, [], 2300);
+      }
+      sz[v] += B; dp[v] = nd; st.es[c] = "done"; st.rect = null;
+      if (st.grid) for (const k in st.grid) if (st.grid[k].s === "cur") st.grid[k].s = "done";
+    }
+    status[v] = 2;
+  }
+  return {
+    G, st, frames, snap, paint, dp,
+    run() { dfs(0); paint(null); st.rect = null; const cs = {}; dp[0].forEach((_, j) => cs["dv" + j] = "done"); st.rows = { dv: dp[0], lv: "dp[1]", cs }; return { best: dp[0], pairs, ops }; },
+    get pairs() { return pairs; }, get ops() { return ops; }
+  };
+}
+
+/* ---------- example ---------- */
+const EX = { val: [3, -2, 5, 1, 4, -1, 6, 2], par: [-1, 0, 1, 1, 0, 4, 4, 4] };
+const G0 = layoutK(EX);
+const plainTree = (ns, es, more) => draw(G0, { ns: ns || {}, es: es || {} }, more || []);
+function bruteBest(inp, k) {   // tiny brute force, only for the scene-1 picture
+  const n = inp.val.length; let best = null, set = 0;
+  for (let m = 1; m < 1 << n; m += 2) {
+    let ok = true, s = 0, c = 0;
+    for (let v = 0; v < n; v++) if (m >> v & 1) { c++; s += inp.val[v]; if (v && !(m >> inp.par[v] & 1)) ok = false; }
+    if (ok && c === k && (best === null || s > best)) { best = s; set = m; }
+  }
+  return { best, set };
+}
+const full = Recorder(EX); const RES = full.run();
+
+/* scene 1 */
+const s1 = [];
+{
+  s1.push({ say: "A rooted tree, every vertex has a value (shown under it). Vertex 1 is the root.", els: plainTree() });
+  const K = 4, b = bruteBest(EX, K), ns = {}, es = {};
+  for (let v = 0; v < 8; v++) if (b.set >> v & 1) { ns[v] = "done"; if (v) es[v] = "done"; }
+  s1.push({ say: `For every k, pick exactly <b>k</b> vertices, closed upwards (a picked vertex's parent is picked), maximising the sum. Here k = ${K} gives <b>${b.best}</b>.`,
+    els: plainTree(ns, es, [{ t: "text", id: "q", x: 600, y: 140, size: 18, label: `best(k = ${K}) = ${b.best}`, s: "done" },
+      { t: "para", id: "pq", x: 440, y: 190, w: 340, h: 110, html: "Same skeleton: choose k courses with prerequisites, k cities forming a connected kingdom, k items in a subtree budget. All are <b>dp[v][size]</b>.", s: "idle" }]) });
+  s1.push({ say: `Output for all k at once: <code>${RES.best.map(fmt).join(" ")}</code>.`,
+    els: plainTree({}, {}, [{ t: "text", id: "q", x: 600, y: 140, size: 18, label: "k = 0 … 8", s: "cur" },
+      ...H.arr("ans", RES.best.map(fmt), { x: 430, y: 200, w: 36, gap: 4, subs: true, s: "done" })]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = 8; let work = 0, merges = 0;
+  const order = [[1, 2], [1, 3], [0, 1], [4, 5], [4, 6], [4, 7], [0, 4]];
+  order.forEach(([v, c], k) => {
+    merges++; work += (n + 1) * (n + 1);
+    const ns = { [v]: "active", [c]: "cur" }, es = { [c]: "cur" };
+    if (k < 3 || k === order.length - 1)
+      s2.push({ say: k === 0 ? "The textbook merge: for each child, loop <code>i</code> over 0..n and <code>j</code> over 0..n. Every merge costs (n+1)²." : `Merge ${c + 1} into ${v + 1}: another (n+1)² = ${(n + 1) * (n + 1)} steps, though ${c + 1}'s subtree has only ${[1, 3, 1, 1, 4, 1, 1, 1][c]} vertex${c === 1 || c === 4 ? "es" : ""}.`, hold: 1100,
+        els: plainTree(ns, es, [{ t: "counter", id: "w", x: 600, y: 150, size: 26, prefix: "steps: ", value: work, s: "active" },
+          { t: "text", id: "m", x: 600, y: 195, size: 15, label: `merges done: ${merges} of 7`, s: "plain" }]) });
+  });
+  s2.push({ say: "n − 1 merges × n² each = <b>O(n³)</b>. For n = 5000 that is about 1.25·10<sup>11</sup>: far too slow.",
+    els: plainTree({}, {}, [{ t: "counter", id: "w", x: 600, y: 150, size: 26, prefix: "n = 5000: ", from: work, value: 125000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 600, y: 210, label: "loops to n: O(n³)", s: "bad" }]) });
+  s2.push({ say: "Bounding loops by subtree sizes helps, but a naive estimate still says \"n merges, each up to n²\". The real total is far smaller, and proving it is the whole trick.",
+    els: plainTree({}, {}, [{ t: "badge", id: "b1", x: 600, y: 170, label: "loops to sizes: looks like O(n³)?", s: "active" },
+      { t: "badge", id: "b2", x: 600, y: 215, label: "actually O(n²)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(EX, { show: () => false }); R.run();
+  const g = R.st.grid;
+  const mergeAt1 = {}; for (let r = 0; r < 4; r++) for (let q = 4; q < 8; q++) mergeAt1[r + "_" + q] = { s: "cur", l: "1" };
+  const ns = { 0: "active", 1: "active", 2: "active", 3: "active", 4: "cur", 5: "cur", 6: "cur", 7: "cur" };
+  s3.push({ say: "The last merge: child 5 into root 1. Amber = 1's part so far (4 vertices), cyan = 5's subtree (4). The loop costs about 4 × 4.",
+    els: draw(G0, { ns, es: { 4: "cur", 1: "done", 2: "done", 3: "done", 5: "done", 6: "done", 7: "done" }, grid: mergeAt1, rect: [0, 3, 4, 7, "4 × 4"] }) });
+  s3.push({ say: "Read <b>4 × 4</b> as a set of <b>pairs</b> (x amber, y cyan). Each such pair meets for the first time right here: their LCA is 1. Rows and columns are vertices in DFS order, so it is a rectangle.",
+    els: draw(G0, { ns, es: { 4: "cur" }, grid: mergeAt1, rect: [0, 3, 4, 7, "pairs with LCA 1"] }, [{ t: "edge", id: "px", x1: G0.pos[2][0], y1: G0.pos[2][1], x2: G0.pos[6][0], y2: G0.pos[6][1], r1: 17, r2: 17, s: "hi", bend: -60 },
+      { t: "dot", id: "dot", path: [G0.pos[2], G0.pos[1], G0.pos[0], G0.pos[4], G0.pos[6]] }]) });
+  const all = {}; for (const k in g) all[k] = { s: "done", l: g[k].l };
+  s3.push({ say: "Do this for every merge: the rectangles tile the upper triangle <b>exactly once</b>, each cell labelled by its LCA. So the total merge cost is the number of pairs: <b>C(n, 2)</b>.",
+    els: draw(G0, { ns: {}, es: {}, grid: all }, [{ t: "badge", id: "eq", x: 600, y: 345, label: "Σ |part| · |child| = C(n,2) = 28", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EX);
+  R.snap("Post-order DFS. Each vertex starts with its own table, then swallows its children one by one. Watch the pair grid on the right.", LN.head);
+  R.run();
+  R.snap(`Done. <code>dp[1] = ${R.dp[0].map(fmt).join(" ")}</code> answers every k. The grid is full: exactly ${R.pairs} = C(8,2) pairs, each filled once, and ${R.ops} inner steps in total.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness of the bound */
+const s5 = [];
+{
+  const claims = [
+    "<b>Cost of one merge.</b> With A = |v's part| and B = |subtree(c)|, the loops run A·(B+1) ≤ 2·A·B times (B ≥ 1).",
+    "<b>A·B counts pairs with LCA v.</b> x in v's part (v or an earlier child's subtree), y under c: their paths first meet at v.",
+    "<b>Each pair is counted once.</b> Before the merge at their LCA, x and y sit in different parts; after it, the same part. Parts only grow, so they never meet again.",
+    "<b>Total.</b> Σ A·B = C(n,2), so the DP runs in at most 2·C(n,2) + O(n) = O(n²) steps."
+  ];
+  const R = Recorder(EX, { show: () => false }); R.run();
+  const g = R.st.grid, all = {}; for (const k in g) all[k] = { s: "done", l: g[k].l };
+  // merge of 7 into 5
+  const m75 = {}; for (const k in all) m75[k] = { s: "idle", l: "" };
+  m75["4_6"] = { s: "cur", l: "5" }; m75["5_6"] = { s: "cur", l: "5" };
+  s5.push({ say: "Claim 1: merging 7 into 5, A = 2 (vertices 5, 6), B = 1. Loops: i = 1..2, j = 0..1, so 4 ≤ 2·2·1 steps.", extra: H.claims(claims, 0),
+    els: draw(G0, { ns: { 4: "active", 5: "active", 6: "cur" }, es: { 5: "done", 6: "cur" }, grid: m75, rect: [4, 5, 6, 6, "2 × 1"] }) });
+  s5.push({ say: "Claim 2: the 2 pairs {5,7} and {6,7}: both have LCA 5.", extra: H.claims(claims, 1),
+    els: draw(G0, { ns: { 4: "active", 5: "active", 6: "cur" }, es: { 5: "done", 6: "cur" }, grid: m75, rect: [4, 5, 6, 6, "LCA 5"] }, [{ t: "dot", id: "dot", path: [G0.pos[5], G0.pos[4], G0.pos[6]] }]) });
+  s5.push({ say: "Claim 3: vertices 3 and 7 are in different parts until the root merges 5's subtree; after that, one part forever. Cell (3, 7) is touched once.", extra: H.claims(claims, 2),
+    els: draw(G0, { ns: { 2: "active", 6: "cur", 0: "acc" }, es: { 1: "cur", 2: "cur", 4: "cur", 6: "cur" }, grid: Object.fromEntries(Object.entries(all).map(([k, x]) => [k, k === "2_6" ? { s: "cur", l: x.l } : x])), rect: [2, 2, 6, 6, "once"] }, [{ t: "dot", id: "dot", path: [G0.pos[2], G0.pos[1], G0.pos[0], G0.pos[4], G0.pos[6]] }]) });
+  s5.push({ say: "Claim 4: the tiles cover each of the C(n,2) cells exactly once, so the sum of all merge costs is O(n²).", extra: H.claims(claims, 3),
+    els: draw(G0, { ns: {}, es: {}, grid: all }, [{ t: "badge", id: "eq", x: 600, y: 345, label: "Σ A·B = C(n,2)", s: "done" }]) });
+  s5.push({ say: "So the bound is a counting identity, not an estimate: it holds for every tree shape (path, star, binary).", extra: H.claims(claims, 4),
+    els: draw(G0, { ns: {}, es: {}, grid: all }, [{ t: "badge", id: "eq", x: 600, y: 345, label: "O(n²) for every shape", s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const els0 = plainTree();
+  const shapes = [
+    ["path", Array.from({ length: 200 }, (_, i) => i - 1)],
+    ["star", Array.from({ length: 200 }, (_, i) => i ? 0 : -1)],
+    ["random", Array.from({ length: 200 }, (_, i) => i ? Math.floor(Math.abs(Math.sin(i * 12.9898) * 43758.5453) % i) : -1)]
+  ];
+  const rows = shapes.map(([nm, par]) => { const R = Recorder({ val: par.map(() => 1), par }, { show: () => false, grid: false }); R.run(); return [nm, R.ops]; });
+  const bound = 200 * 199;
+  s6.push({ say: `On our tree the DP used <b>${RES.ops}</b> inner steps, against the bound 2·C(8,2) = 56.`, els: els0.concat([{ t: "counter", id: "c1", x: 600, y: 150, size: 24, prefix: "steps = ", from: 0, value: RES.ops, s: "cur" }, { t: "text", id: "c2", x: 600, y: 190, size: 15, label: "bound 2·C(n,2) = 56", s: "plain" }]) });
+  s6.push({ say: `Same code on 200-vertex trees (measured by running the DP here): no shape exceeds 2·C(200,2) = ${bound}.`,
+    els: els0.concat(rows.map(([nm, ops], i) => ({ t: "counter", id: "sh" + i, x: 600, y: 120 + i * 45, size: 18, prefix: nm + ": ", from: 0, value: ops, s: "active" })),
+      [{ t: "text", id: "c2", x: 600, y: 270, size: 15, label: `bound ${bound}`, s: "done" }]) });
+  s6.push({ say: "If only sizes up to K matter, cap both loops at K: a merge costs min(A,K)·min(B,K), and a finer version of the same counting (small parts pair only inside clusters of size ≤ 2K, big parts are few) gives <b>O(n·K)</b>. Memory: live tables belong to disjoint parts, so O(n).",
+    els: els0.concat([{ t: "badge", id: "b1", x: 600, y: 140, label: "time O(n²)", s: "done" }, { t: "badge", id: "b2", x: 600, y: 185, label: "capped at K: O(n·K)", s: "done" }, { t: "badge", id: "b3", x: 600, y: 230, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced, merges inside subtree of 5 in full detail */
+const s7 = [];
+{
+  const sub5 = v => v >= 4;
+  const R = Recorder(EX, { show: sub5, detail: (v, c) => v === 4 && (c === 5 || c === 6) });
+  R.snap("Zoom into the subtree of 5. Each inner step pairs <code>dp[v][i]</code> (amber) with <code>dp[c][j]</code> (cyan) into <code>new[i + j]</code>.", LN.head);
+  R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Grow sz[v] after the loops.</b> Adding sz[c] first makes the loop (A+B)·B; on a path that sums to O(n³).",
+  "<b>Never loop to n (or K) blindly.</b> The bound needs i ≤ |part| and j ≤ |subtree|; with a cap use min(size, K) on both.",
+  "<b>Use a fresh array.</b> Updating dp[v] in place reuses values from this same merge (like 0/1 knapsack going upward)."
+];
+const trig = [
+  "\"Choose exactly k vertices\" with a parent / connectivity rule in a tree",
+  "State dp[v][count] where count is bounded by the subtree size, n ≤ 5000",
+  "Course selection with prerequisites, budget k in a subtree, or counting sets of each size"
+];
+const s8 = [
+  { say: "Three traps that turn O(n²) back into O(n³) or into wrong answers.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 180, html: p, s: "bad" })) },
+  { say: "Reach for the size-merging DP when you see… If the state is indexed by depth rather than by count, long-path decomposition merges in O(n) instead; if only sizes up to K matter, cap both loops for O(nK).", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 180, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>values | parents of 2..n</code>. Up to 10 vertices, depth at most 5, values in -99..99, parent of vertex i smaller than i.",
+  value: "2 -1 4 3 -2 5 1 | 1 1 2 2 3 3",
+  tests: ["7", "1 2 3 4 5 6 | 1 2 3 4 5", "-3 4 4 4 4 | 1 1 1 1", "5 -9 6 2 -1 3 3 -4 8 1 | 1 2 2 1 5 5 6 6 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const val = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!val.length || val.some(x => !Number.isInteger(x) || Math.abs(x) > 99)) throw new Error("Values must be integers between -99 and 99.");
+    if (val.length > 10) throw new Error("Use at most 10 vertices so the tree and the pair grid fit.");
+    const ps = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ps.length !== val.length - 1) throw new Error(`Give ${val.length - 1} parents (for vertices 2..${val.length}) after the bar.`);
+    const par = [-1], dep = [0];
+    for (let i = 0; i < ps.length; i++) {
+      if (!Number.isInteger(ps[i]) || ps[i] < 1 || ps[i] > i + 1) throw new Error(`Parent of vertex ${i + 2} must be between 1 and ${i + 1}.`);
+      par.push(ps[i] - 1); dep.push(dep[ps[i] - 1] + 1);
+    }
+    if (Math.max(...dep) > 5) throw new Error("Keep the depth at most 5 so the tree fits on screen.");
+    const R = Recorder({ val, par });
+    R.snap("Your tree. Running the merge DP in post-order…", LN.head);
+    R.run();
+    R.snap(`Answers for k = 0..${val.length}: <code>${R.dp[0].map(fmt).join(" ")}</code>. Pairs merged: ${R.pairs} = C(${val.length},2); inner steps: ${R.ops}.`, LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "P2014 Course selection (选课)", url: "https://www.luogu.com.cn/problem/P2014", judge: "Luogu", level: "easy", note: "exactly this DP with a virtual root" },
+  { name: "Karen and Supermarket (815C)", url: "https://codeforces.com/problemset/problem/815/C", judge: "Codeforces", level: "medium", note: "dp[v][count][used coupon]" },
+  { name: "Tree Patrolling (ABC207 F)", url: "https://atcoder.jp/contests/abc207/tasks/abc207_f", judge: "AtCoder", level: "medium", note: "count by size with 3 states" },
+  { name: "Miss Punyverse (1280D)", url: "https://codeforces.com/problemset/problem/1280/D", judge: "Codeforces", level: "hard", note: "merge (wins, surplus) pairs by size" }
+];
+const s10 = [{ say: "Practice, easy to hard. Every one is a size-bounded merge; check your loops against the pair argument.", extra: H.practice(practice), els: draw(G0, { ns: {}, es: {}, grid: Object.fromEntries(Object.entries(full.st.grid).map(([k, x]) => [k, { s: "done", l: x.l }])) }) }];
+
+const TOPIC = {
+  title: "Tree knapsack: the O(n²) merging proof",
+  subtitle: "dp[v][size] merged child by child, with loops bounded by the sizes seen so far. Each merge pays for the pairs whose LCA is v, so every pair of vertices is paid for exactly once.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

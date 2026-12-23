@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Functional graphs and Floyd's cycle finding · CP Atlas</title>
+<meta name="description" content="With one out-arrow per vertex every walk is a rho: tail then cycle. A hare at double speed meets the tortoise at a step that is a multiple of the cycle length, which pins down the entry in O(1) memory.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;functional graph&quot;,&quot;floyd&quot;,&quot;tortoise and hare&quot;,&quot;cycle detection&quot;,&quot;rho&quot;,&quot;successor graph&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Functional graphs and Floyd's cycle finding
+// @blurb With one out-arrow per vertex every walk is a rho: tail then cycle. A hare at double speed meets the tortoise at a step that is a multiple of the cycle length, which pins down the entry in O(1) memory.
+// @tags functional graph, floyd, tortoise and hare, cycle detection, rho, successor graph
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, q;
+vector<int> f;                                // the function: one arrow x -> f[x]
+
+// Floyd: needs only "apply f", O(1) extra memory
+pair<long long, long long> floyd(int x0) {
+    int t = f[x0], h = f[f[x0]];              // tortoise 1 step, hare 2 steps
+    while (t != h) { t = f[t]; h = f[f[h]]; } // phase 1: meet somewhere on the cycle
+    long long mu = 0;
+    t = x0;                                   // phase 2: tortoise back to the start
+    while (t != h) { t = f[t]; h = f[h]; mu++; }   // same speed: they meet at the cycle entry
+    long long lam = 1;
+    h = f[t];                                 // phase 3: walk once around the cycle
+    while (h != t) { h = f[h]; lam++; }
+    return {mu, lam};
+}
+
+// Explicit array: for every start, how many distinct vertices its walk visits (tail + cycle)
+vector<int> allRho() {
+    vector<int> res(n, 0), color(n, 0), pos(n, -1);  // 0 new, 1 on the current walk, 2 done
+    for (int s = 0; s < n; s++) {
+        if (color[s]) continue;
+        vector<int> path;
+        int v = s;
+        while (color[v] == 0) { color[v] = 1; pos[v] = path.size(); path.push_back(v); v = f[v]; }
+        if (color[v] == 1) {                  // the walk bit its own tail: a new cycle from v
+            int len = path.size() - pos[v];
+            for (int i = pos[v]; i < (int)path.size(); i++) { res[path[i]] = len; color[path[i]] = 2; }
+            path.resize(pos[v]);
+        }
+        for (int i = (int)path.size() - 1; i >= 0; i--) {   // tail: one more than the next vertex
+            res[path[i]] = res[f[path[i]]] + 1; color[path[i]] = 2;
+        }
+    }
+    return res;
+}
+
+int main() {
+    cin >> n >> q;
+    f.resize(n);
+    for (auto& x : f) cin >> x;
+    vector<int> rho = allRho();
+    for (int i = 0; i < n; i++) cout << rho[i] << " \\n"[i == n - 1];
+    while (q--) {
+        int x; cin >> x;
+        auto [mu, lam] = floyd(x);
+        cout << mu << " " << lam << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("int t = f[x0], h = f[f[x0]];"), p1: L("while (t != h) { t = f[t]; h = f[f[h]]; }"), reset: L("t = x0;"),
+  p2: L("while (t != h) { t = f[t]; h = f[h]; mu++; }"), p3a: L("h = f[t];"), p3: L("while (h != t) { h = f[h]; lam++; }"), ret: L("return {mu, lam};"),
+  skip: L("if (color[s]) continue;"), walk: L("while (color[v] == 0) { color[v] = 1;"), newc: L("if (color[v] == 1) {"), len: L("int len = path.size() - pos[v];"),
+  lab: L("for (int i = pos[v]; i < (int)path.size(); i++)"), tail: L("res[path[i]] = res[f[path[i]]] + 1;"), all: L("vector<int> rho = allRho();")
+};
+
+/* ---------- the walk from x0 ---------- */
+function walkOf(f, x0) { const seen = new Map(), xs = []; let x = x0; while (!seen.has(x)) { seen.set(x, xs.length); xs.push(x); x = f[x]; } const mu = seen.get(x); return { xs, mu, lam: xs.length - mu }; }
+/* rho layout: tail on a line, cycle on a circle whose leftmost point is the entry */
+function rhoLayout(mu, lam, o = {}) {
+  const X0 = o.x0 ?? 60, X1 = o.x1 ?? 620, Y = o.y ?? 200, RMAX = o.rmax ?? 125, W = X1 - X0;
+  const cw = lam >= 3 ? lam / Math.PI : lam === 2 ? 1.2 : 0.5;
+  let s = Math.min(78, W / Math.max(1, mu + cw)), r = lam >= 3 ? s * lam / (2 * Math.PI) : lam === 2 ? s * 0.6 : 0;
+  if (r > RMAX) { r = RMAX; s = Math.min(78, (W - 2 * r) / Math.max(1, mu)); }
+  const total = mu * s + 2 * r, xs0 = X0 + (W - total) / 2, cx = xs0 + mu * s + r, pos = [];
+  for (let i = 0; i < mu; i++) pos.push([xs0 + i * s, Y]);
+  for (let k = 0; k < lam; k++) { const a = Math.PI + 2 * Math.PI * k / lam; pos.push([cx + r * Math.cos(a), Y + r * Math.sin(a)]); }
+  const chord = lam >= 2 ? 2 * r * Math.sin(Math.PI / lam) : 99;
+  const R = Math.max(10, Math.min(19, s * 0.36, chord * 0.36));
+  return { pos, cx, cy: Y, r, R, s };
+}
+/* world = drawable functional graph: verts, pos[v], R, edge bends, centre of the cycle */
+function makeWorld(f, verts, pos, R, cyc) {
+  const bend = {}, loop = {};
+  verts.forEach(v => {
+    const w = f[v]; if (!verts.includes(w)) return;
+    if (v === w) { loop[v] = true; return; }
+    if (cyc && cyc.set.has(v) && cyc.set.has(w)) {          // cycle arrows follow the circle, bulging outwards
+      const [ax, ay] = pos[v], [bx, by] = pos[w], dx = bx - ax, dy = by - ay, Ln = Math.hypot(dx, dy) || 1;
+      const sag = cyc.lam === 2 ? cyc.r * 0.7 : cyc.r * (1 - Math.cos(Math.PI / cyc.lam));
+      const mx = (ax + bx) / 2, my = (ay + by) / 2, ox = -dy / Ln, oy = dx / Ln;
+      const out = Math.hypot(mx + ox * sag - cyc.cx, my + oy * sag - cyc.cy) > Math.hypot(mx - ox * sag - cyc.cx, my - oy * sag - cyc.cy);
+      bend[v] = out ? sag : -sag;
+    } else bend[v] = 0;
+  });
+  return { f, verts, pos, R, bend, loop, cyc };
+}
+function qpath(a, b, bend) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const mx = (a[0] + b[0]) / 2 - uy * bend, my = (a[1] + b[1]) / 2 + ux * bend, cx = 2 * mx - (a[0] + b[0]) / 2, cy = 2 * my - (a[1] + b[1]) / 2;
+  const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push([(1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * cx + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * t * (1 - t) * cy + t * t * b[1]]); }
+  return pts;
+}
+function stepPath(Wd, v, k) { let pts = [Wd.pos[v]]; for (let i = 0; i < k; i++) { const w = Wd.f[v]; pts = pts.concat(v === w ? [[Wd.pos[v][0], Wd.pos[v][1] - Wd.R - 20], Wd.pos[v]] : qpath(Wd.pos[v], Wd.pos[w], Wd.bend[v]).slice(1)); v = w; } return pts; }
+/* where the T / H markers sit next to vertex v */
+function markerPos(Wd, v, who) {
+  const [x, y] = Wd.pos[v], R = Wd.R, c = Wd.cyc; let dx = 0, dy = -1;          // tail: markers above the vertex
+  if (c && c.set.has(v)) {
+    if (c.lam === 1) { dx = 1; dy = 0; }                                         // self-loop sits on top: go right
+    else if (v === c.entry && c.mu > 0) { dx = -0.7071; dy = -0.7071; }          // entry: up-left, away from the cycle
+    else { const ex = x - c.cx, ey = y - c.cy, Ln = Math.hypot(ex, ey) || 1; dx = ex / Ln; dy = ey / Ln; }   // radially outwards
+  }
+  const bx = x + dx * (R + 15), by = y + dy * (R + 15), side = who === "T" ? -1 : 1;
+  return [bx - dy * 12 * side, by + dx * 12 * side];          // side by side, across the outward direction
+}
+function subPosOf(Wd, v) { const c = Wd.cyc; if (c && c.set.has(v) && Wd.pos[v][1] > c.cy + 1) return "top"; return undefined; }
+/* st: {ns, es, sub, T, H, rows:{f,res,rs}, extra} */
+function draw(Wd, st) {
+  const els = [];
+  Wd.verts.forEach(v => {
+    const w = Wd.f[v]; if (!Wd.verts.includes(w)) return;
+    const s = (st.es && st.es[v]) || "idle";
+    if (Wd.loop[v]) { const [x, y] = Wd.pos[v], c = [x, y - Wd.R - 11], pts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI / 2 + 0.55 + i * (2 * Math.PI - 1.1) / 14; pts.push([c[0] + 12 * Math.cos(a), c[1] + 12 * Math.sin(a)]); }
+      els.push({ t: "poly", id: "e" + v, pts, closed: false, s }); return; }
+    els.push({ t: "edge", id: "e" + v, x1: Wd.pos[v][0], y1: Wd.pos[v][1], x2: Wd.pos[w][0], y2: Wd.pos[w][1], r1: Wd.R, r2: Wd.R, dir: true, bend: Wd.bend[v], s });
+  });
+  Wd.verts.forEach(v => els.push({ t: "node", id: "n" + v, x: Wd.pos[v][0], y: Wd.pos[v][1], r: Wd.R, label: String(v), s: (st.ns && st.ns[v]) || "idle", sub: st.sub ? st.sub[v] : undefined, subPos: subPosOf(Wd, v) }));
+  if (st.rows) {
+    const n = Wd.f.length, cw = Math.min(40, 720 / n - 6), x0 = 75, X = i => x0 + i * (cw + 6) + cw / 2;
+    els.push({ t: "text", id: "rlf", x: x0 - 8, y: 385, anchor: "end", size: 13, label: "f", s: "plain" });
+    for (let i = 0; i < n; i++) els.push({ t: "cell", id: "fa" + i, x: X(i), y: 380, w: cw, h: 32, label: String(Wd.f[i]), s: (st.rows.fs && st.rows.fs[i]) || "idle", sub: String(i), subPos: "top" });
+    if (st.rows.res) { els.push({ t: "text", id: "rlr", x: x0 - 8, y: 430, anchor: "end", size: 13, label: "res", s: "plain" });
+      for (let i = 0; i < n; i++) els.push({ t: "cell", id: "rs" + i, x: X(i), y: 425, w: cw, h: 32, label: st.rows.res[i] ? String(st.rows.res[i]) : "", s: (st.rows.rs && st.rows.rs[i]) || (st.rows.res[i] ? "done" : "idle") }); }
+  }
+  if (st.T != null) { const p = markerPos(Wd, st.T, "T"); els.push({ t: "node", id: "mT", x: p[0], y: p[1], r: 10, label: "T", s: "cur" }); }
+  if (st.H != null) { const p = markerPos(Wd, st.H, "H"); els.push({ t: "node", id: "mH", x: p[0], y: p[1], r: 10, label: "H", s: "hi" }); }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Floyd recorder: the real three phases ---------- */
+function Floyd(Wd, x0, opt = {}) {
+  const f = Wd.f, frames = [], W = walkOf(f, x0), idx = new Map(W.xs.map((v, i) => [v, i]));
+  let ns = {}, es = {}, calls = 0, step = 0, mu = null, lam = null, phase = "";
+  const panel = () => [
+    { t: "text", id: "ph", x: 790, y: 30, anchor: "end", size: 14, label: phase, s: "cur" },
+    { t: "counter", id: "cst", x: 790, y: 56, anchor: "end", size: 14, prefix: "step = ", value: step, s: "plain" },
+    { t: "counter", id: "ccl", x: 790, y: 80, anchor: "end", size: 14, prefix: "f calls = ", value: calls, s: "active" },
+    { t: "text", id: "cmu", x: 790, y: 104, anchor: "end", size: 14, label: "mu = " + (mu == null ? "?" : mu), s: mu == null ? "plain" : "acc" },
+    { t: "text", id: "clm", x: 790, y: 128, anchor: "end", size: 14, label: "lambda = " + (lam == null ? "?" : lam), s: lam == null ? "plain" : "done" }];
+  const sub = () => { const o = {}; if (opt.idx !== false) W.xs.forEach((v, i) => o[v] = "x" + i); return o; };
+  const snap = (say, line, T, Hh, dots, hold) => frames.push({ say, line, hold, els: draw(Wd, { ns: Object.assign({}, ns), es: Object.assign({}, es), sub: sub(), T, H: Hh, extra: panel().concat(dots || []) }) });
+  const dot = (id, v, k, dur) => ({ t: "dot", id, path: stepPath(Wd, v, k), dur: dur || 900 });
+  const name = v => `<code>${v}</code> (x${idx.get(v)})`;
+  phase = "phase 1: T +1, H +2";
+  let t = f[x0], h = f[f[x0]]; calls += 3; step = 1;
+  snap(`Start at <code>x0 = ${x0}</code>. The tortoise takes one step, the hare two: T = ${name(t)}, H = ${name(h)}.`, LN.init, t, h, [dot("dot", x0, 1), dot("dot2", x0, 2)]);
+  while (t !== h) {
+    const pt = t, ph = h; t = f[t]; h = f[f[h]]; calls += 3; step++;
+    let msg = `Step ${step}: T moves 1 to ${name(t)}, H moves 2 to ${name(h)}.`;
+    const ti = idx.get(t), hi = 2 * step;
+    if (t === h) msg += ` <b>They meet</b> at step ν = ${step}. H walked ${2 * step}, T walked ${step}: the extra ${step} steps were whole laps.`;
+    else if (ti >= W.mu) { const gap = ((ti - W.mu) - ((hi - W.mu) % W.lam) + W.lam) % W.lam; msg += ` Both are on the cycle; H is ${gap} step${gap === 1 ? "" : "s"} behind T and closes 1 per step.`; }
+    else msg += " T is still on the tail.";
+    if (t === h) ns[t] = "active";
+    snap(msg, LN.p1, t, h, [dot("dot", pt, 1), dot("dot2", ph, 2)], opt.fast ? 1200 : undefined);
+  }
+  const meet = h;
+  phase = "phase 2: both +1"; mu = 0; t = x0; step = 0;
+  snap(`Phase 2: send T back to <code>${x0}</code>, keep H at the meeting point. From now on both move 1 step at a time.`, LN.reset, t, h);
+  while (t !== h) {
+    const pt = t, ph = h; ns[pt] = "acc"; es[pt] = "acc"; t = f[t]; h = f[h]; calls += 2; mu++; step = mu;
+    snap(t === h ? `T reaches ${name(t)} after ${mu} steps and H is there too: this is the <b>cycle entry</b>, so <b>mu = ${mu}</b>.` : `Both step: T = ${name(t)}, H = ${name(h)}. H is exactly ν steps ahead of T on the walk.`, LN.p2, t, h, [dot("dot", pt, 1), dot("dot2", ph, 1)], opt.fast ? 1200 : undefined);
+  }
+  if (mu === 0) snap(`T and H already coincide at <code>${x0}</code>: the start is on the cycle, <b>mu = 0</b>.`, LN.p2, t, h);
+  phase = "phase 3: count the lap"; lam = 1; h = f[t]; calls++; step = 1; ns[t] = "cur";
+  es[t] = "done";
+  snap(`Phase 3: T waits at the entry, H walks around. <code>lam = 1</code> after the first step to ${name(h)}.`, LN.p3a, t, h, [dot("dot2", t, 1)]);
+  while (h !== t) {
+    const ph = h; ns[ph] = "done"; es[ph] = "done"; h = f[h]; calls++; lam++; step = lam;
+    snap(h === t ? `H is back at the entry: <b>lambda = ${lam}</b>.` : `H steps to ${name(h)}, <code>lam = ${lam}</code>.`, LN.p3, t, h, [dot("dot2", ph, 1)], opt.fast ? 1000 : undefined);
+  }
+  ns[t] = "done"; phase = "done";
+  snap(`Result: tail length <b>mu = ${mu}</b>, cycle length <b>lambda = ${lam}</b>, using ${calls} calls of f and O(1) memory.`, LN.ret, t, null);
+  if (mu !== W.mu || lam !== W.lam) throw new Error("internal: Floyd disagrees with the plain walk");
+  return { frames, mu, lam, calls, meet, W };
+}
+
+/* ---------- allRho recorder (explicit array, every start) ---------- */
+function AllRho(Wd, opt = {}) {
+  const f = Wd.f, n = f.length, res = Array(n).fill(0), color = Array(n).fill(0), pos = Array(n).fill(-1), frames = [];
+  let es = {}, fs = {}, rs = {};
+  const nsOf = () => { const o = {}; for (let v = 0; v < n; v++) o[v] = color[v] === 1 ? "active" : color[v] === 2 ? "done" : "idle"; return o; };
+  const subOf = () => { const o = {}; for (let v = 0; v < n; v++) if (res[v]) o[v] = "rho " + res[v]; return o; };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(Wd, { ns: nsOf(), es: Object.assign({}, es), sub: subOf(), rows: { fs: Object.assign({}, fs), res: res.slice(), rs: Object.assign({}, rs) }, extra: more || [] }) });
+  let skipped = [];
+  for (let s = 0; s < n; s++) {
+    if (color[s]) { skipped.push(s); continue; }
+    const path = []; let v = s; es = {}; fs = {}; rs = {};
+    const pre = skipped.length ? `(Start${skipped.length > 1 ? "s" : ""} ${skipped.join(", ")} ${skipped.length > 1 ? "were" : "was"} already done, skipped.) ` : ""; skipped = [];
+    while (color[v] === 0) {
+      color[v] = 1; pos[v] = path.length; path.push(v); fs = { [v]: "active" };
+      const w = f[v];
+      snap((path.length === 1 ? pre + `New start <code>${s}</code>. ` : "") + `Mark <code>${v}</code> as on the current walk and follow its arrow to <code>${w}</code>.`, LN.walk, Wd.verts.includes(w) ? [{ t: "dot", id: "dot", path: stepPath(Wd, v, 1), dur: 800 }] : [], opt.fast ? 900 : 1100);
+      es[v] = "active"; v = w;
+    }
+    if (color[v] === 1) {
+      const len = path.length - pos[v], cyc = path.slice(pos[v]);
+      cyc.forEach(x => { res[x] = len; color[x] = 2; es[x] = "done"; rs[x] = "cur"; });
+      snap(`<code>${v}</code> is already on <b>this</b> walk: the walk closed a new cycle <code>${cyc.join("→")}</code>. Each cycle vertex sees exactly ${len} distinct vertices.`, [LN.newc, LN.lab]);
+      path.length = pos[v]; rs = {};
+    } else if (path.length) {
+      snap(`<code>${v}</code> was finished by an earlier walk (rho ${res[v]}): no new cycle here, just unwind.`, LN.newc);
+    }
+    for (let i = path.length - 1; i >= 0; i--) {
+      const x = path[i]; res[x] = res[f[x]] + 1; color[x] = 2; es[x] = "done"; rs = { [x]: "cur" };
+      snap(`Tail vertex <code>${x}</code>: one step more than <code>${f[x]}</code>, so rho = ${res[f[x]]} + 1 = ${res[x]}.`, LN.tail, [], opt.fast ? 900 : 1100);
+      rs = {};
+    }
+  }
+  snap("Every vertex labelled in O(n) total: each vertex is coloured once and labelled once.", LN.all);
+  return { frames, res };
+}
+
+/* ---------- example ---------- */
+const FX = [7, 12, 9, 10, 8, 12, 3, 3, 5, 4, 5, 6, 2, 14, 13];
+const X0 = 0, WK = walkOf(FX, X0);        // 0 7 3 10 | 5 12 2 9 4 8, mu = 4, lambda = 6
+const RL = rhoLayout(WK.mu, WK.lam, { x0: 70, x1: 620, y: 200, rmax: 110 });
+const POS = []; WK.xs.forEach((v, i) => POS[v] = RL.pos[i]);
+POS[1] = [POS[12][0] - 110, POS[12][1] - 40]; POS[6] = [POS[3][0], POS[3][1] + 100]; POS[11] = [POS[6][0] - 100, POS[6][1]];
+POS[13] = [POS[0][0], 55]; POS[14] = [POS[0][0] + 110, 55];
+const CYC = { set: new Set(WK.xs.slice(WK.mu)), cx: RL.cx, cy: RL.cy, r: RL.r, lam: WK.lam, mu: WK.mu, entry: WK.xs[WK.mu] };
+const WALL = makeWorld(FX, [...Array(FX.length).keys()], POS, RL.R, CYC);
+WALL.bend[13] = 22; WALL.bend[14] = 22;
+const plain = st => draw(WALL, st || {});
+
+/* scene 1 */
+const s1 = [
+  { say: "An array <code>f</code> of size n with values in [0, n): read it as one arrow <code>x → f[x]</code> out of every vertex.", els: draw(WALL, { rows: {} }).filter(e => e.t === "cell" || e.t === "text") },
+  { say: "That is a <b>functional graph</b>: every vertex has out-degree exactly 1. Each component is one cycle with trees hanging into it.", els: draw(WALL, { rows: {} }) },
+  { say: "Follow the arrows from <code>0</code>: the walk must repeat, so it looks like the letter rho: a <b>tail</b> of mu vertices, then a <b>cycle</b> of lambda. Task: find mu and lambda, ideally with O(1) memory.",
+    els: plain({ ns: Object.fromEntries(WK.xs.map((v, i) => [v, i < WK.mu ? "acc" : "done"])), es: Object.fromEntries(WK.xs.map((v, i) => [v, i < WK.mu ? "acc" : "done"])) })
+      .concat([{ t: "dot", id: "dot", path: stepPath(WALL, X0, 12), dur: 3200, loop: true }, { t: "text", id: "lt", x: (POS[0][0] + POS[10][0]) / 2, y: POS[0][1] + 48, label: "tail: mu = 4", s: "acc", size: 14 }, { t: "text", id: "lc", x: RL.cx, y: RL.cy + 5, label: "lambda = 6", s: "done", size: 14 }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const stamp = {};
+  for (let i = 0; i <= WK.xs.length; i++) {
+    const v = i < WK.xs.length ? WK.xs[i] : WK.xs[WK.mu];
+    const ns = {}; WK.xs.slice(0, i).forEach(u => ns[u] = "done");
+    if (i < WK.xs.length) { stamp[v] = "t=" + i; ns[v] = "cur"; }
+    else ns[v] = "bad";
+    const say = i === 0 ? "Obvious way: walk and remember the time you first saw each vertex (an array or a hash map)." :
+      i < WK.xs.length ? `Visit <code>${v}</code>, store <code>t = ${i}</code>.` : `<code>${v}</code> already has a stamp: t = ${WK.mu}. So mu = ${WK.mu} and lambda = ${WK.xs.length} − ${WK.mu} = ${WK.lam}.`;
+    s2.push({ say, hold: 900, els: plain({ ns, sub: Object.assign({}, stamp) }).concat([{ t: "counter", id: "mem", x: 790, y: 40, anchor: "end", size: 18, prefix: "stored: ", value: Object.keys(stamp).length, s: "active" }]).concat(i > 0 ? [{ t: "dot", id: "dot", path: stepPath(WALL, WK.xs[i - 1], 1), dur: 700 }] : []) });
+  }
+  s2.push({ say: "Fine for an array, but memory is O(mu + lambda). For an implicit f such as <code>x → x² + c mod N</code> with N ≈ 10<sup>18</sup> (Pollard rho, PRNG periods, state machines) the walk is ~10<sup>9</sup> long: gigabytes of stamps.",
+    els: plain({}).concat([{ t: "counter", id: "mem", x: 790, y: 40, anchor: "end", size: 18, prefix: "stored ≈ ", from: 10, value: 1000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 660, y: 360, label: "memory O(mu + lambda)", s: "bad" }, { t: "badge", id: "b2", x: 660, y: 400, label: "goal: O(1) memory", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const at = i => WK.xs[i < WK.mu ? i : WK.mu + (i - WK.mu) % WK.lam];
+  const sub = Object.fromEntries(WK.xs.map((v, i) => [v, "x" + i]));
+  const gapTxt = g => ({ t: "counter", id: "gap", x: 790, y: 40, anchor: "end", size: 18, prefix: "H behind T by ", value: g, s: g ? "active" : "done" });
+  s3.push({ say: "Two pointers on the same walk: T takes 1 step per round, H takes 2. After round i, T is at x<sub>i</sub> and H at x<sub>2i</sub>.", els: plain({ sub, T: X0, H: X0 }) });
+  s3.push({ say: `Round ${WK.mu}: T just entered the cycle at <code>${at(WK.mu)}</code>; H is already inside, at <code>${at(2 * WK.mu)}</code>, 2 steps behind T going round.`, els: plain({ sub, T: at(WK.mu), H: at(2 * WK.mu) }).concat([gapTxt(2)]) });
+  s3.push({ say: "Each round H gains exactly 1 step on T, so the gap shrinks 2 → 1 → 0. It can never jump over T: they meet within lambda rounds after T enters.", els: plain({ sub, T: at(WK.mu + 1), H: at(2 * WK.mu + 2) }).concat([gapTxt(1)]) });
+  const nu = 6;
+  s3.push({ say: `They meet in round ν = ${nu}. H has walked ν steps more than T, all on the cycle, so <b>ν is a multiple of lambda</b>. (Here ν = 6 = lambda.)`, els: plain({ sub, T: at(nu), H: at(2 * nu), ns: { [at(nu)]: "active" } }).concat([gapTxt(0)]) });
+  s3.push({ say: `Now put T back at x0 and move both by 1. After mu steps T stands at the entry x<sub>mu</sub>; H stands at x<sub>ν+mu</sub>, which is the same vertex because ν is a whole number of laps. First meeting = <b>entry</b>.`,
+    els: plain({ sub, T: at(WK.mu), H: at(nu + WK.mu), ns: { [at(WK.mu)]: "cur" } }).concat([{ t: "dot", id: "dot", path: stepPath(WALL, X0, WK.mu), dur: 1600 }, { t: "dot", id: "dot2", path: stepPath(WALL, at(nu), WK.mu), dur: 1600 }]) });
+}
+
+/* scene 4: run */
+const s4 = Floyd(WALL, X0).frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Rho shape.</b> Out-degree 1 means the walk x<sub>i+1</sub> = f(x<sub>i</sub>) is determined by its current vertex, so after the first repeat x<sub>mu</sub> = x<sub>mu+lambda</sub> it cycles forever. The mu + lambda vertices before that are distinct.",
+    "<b>Phase 1 ends.</b> x<sub>i</sub> = x<sub>2i</sub> iff i ≥ mu and lambda divides i. The smallest such ν is the first multiple of lambda that is ≥ max(mu, 1), so ν ≤ mu + lambda.",
+    "<b>Phase 2 stops at the entry.</b> T is at x<sub>j</sub>, H at x<sub>j+ν</sub>. For j ≥ mu these agree (ν laps); for j &lt; mu, x<sub>j</sub> is a tail vertex visited only once, so they differ. First meeting: j = mu.",
+    "<b>Phase 3.</b> From the entry, the first return is after exactly lambda steps by definition of the cycle length."
+  ];
+  const F = Floyd(WALL, X0).frames;
+  const fi = re => F.findIndex(f => re.test(f.say));
+  s5.push({ say: "Claim 1: each component of a functional graph is a cycle with in-trees (n vertices, n arrows, connected: exactly one cycle). Our walk sees one tail and that cycle.", extra: H.claims(claims, 0),
+    els: plain({ ns: Object.fromEntries(WK.xs.map((v, i) => [v, i < WK.mu ? "acc" : "done"])), es: Object.fromEntries(WK.xs.map((v, i) => [v, i < WK.mu ? "acc" : "done"])) }) });
+  s5.push({ say: "Claim 2: the meeting happened at step 6, the first multiple of lambda = 6 that is at least mu = 4.", extra: H.claims(claims, 1), els: F[fi(/They meet/)].els });
+  s5.push({ say: "Claim 3: T and H walked side by side ν steps apart and met exactly at the entry.", extra: H.claims(claims, 2), els: F[fi(/cycle entry/)].els });
+  s5.push({ say: "Claim 4: one lap from the entry counts lambda.", extra: H.claims(claims, 3), els: F[fi(/back at the entry/)].els });
+  s5.push({ say: "All four hold: Floyd returns the exact mu and lambda.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Floyd(WALL, X0); const F = R.frames;
+  s6.push({ say: "Count calls of f. Phase 1 runs ν ≤ mu + lambda rounds at 3 calls each.", els: F[F.findIndex(f => /They meet/.test(f.say))].els });
+  s6.push({ say: `Phase 2 costs 2 calls per step for mu steps, phase 3 lambda calls. Here: ${R.calls} calls in total for a walk of ${WK.xs.length} vertices.`, els: F[F.length - 1].els });
+  s6.push({ say: "So Floyd is O(mu + lambda) time and O(1) memory. Brent's variant (teleport T to H at powers of two) uses fewer calls; for an explicit array and all starts at once, the colouring pass in the code is O(n).",
+    els: F[F.length - 1].els.filter(e => !["cst", "ccl", "cmu", "clm", "ph"].includes(e.id)).concat([{ t: "badge", id: "b1", x: 690, y: 330, label: "time O(mu + lambda)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 365, label: "memory O(1)", s: "done" }, { t: "badge", id: "b3", x: 690, y: 400, label: "all starts: O(n)", s: "cur" }]) });
+}
+
+/* scene 7: allRho synced */
+const s7 = [{ say: "The code also labels <b>every</b> vertex at once when f is an explicit array: colour 0 = new, 1 = on the current walk (amber), 2 = done (green). <code>res[v]</code> = distinct vertices on v's walk = mu + lambda from v.", line: LN.all, els: draw(WALL, { rows: { res: Array(FX.length).fill(0) } }) }]
+  .concat(AllRho(WALL).frames);
+
+/* scene 8 */
+const pit = [
+  "<b>Starting both at x0 and testing t != h first.</b> The loop would stop immediately. Take one step (T) and two steps (H) before the first comparison, as in the code.",
+  "<b>Phase 2 moves H at speed 1.</b> Keep H at the meeting point and step both by 1; moving H by 2 again finds nothing useful.",
+  "<b>Marking only visited.</b> In the all-starts pass you need 3 colours: reaching a colour-1 vertex closes a new cycle, a colour-2 vertex was solved by an earlier walk."
+];
+const trig = [
+  "\"Apply the operation 10<sup>18</sup> times\": find mu and lambda, then reduce k to mu + (k − mu) mod lambda",
+  "Huge implicit state spaces: Pollard rho, PRNG period, repeated string or matrix transforms, linked-list cycle checks",
+  "Arrays with p[i] in [0, n): permutation cycles, \"who is visited twice\", successor queries (pair with binary lifting)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Reach for this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>f[0] f[1] ... f[n-1] | x0</code> with every value in [0, n), n up to 16. Draws the walk from x0, runs Floyd, then labels every start.",
+  value: "3 0 5 6 2 8 1 4 6 | 7",
+  tests: ["0 | 0", "1 0 | 1", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 15 | 0", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 0 | 5", "2 2 2 | 0"],
+  run(text) {
+    const parts = text.split("|"); const f = (parts[0] || "").trim().split(/[\s,]+/).filter(Boolean).map(Number), n = f.length;
+    if (!n || n > 16) throw new Error("Give between 1 and 16 values for f.");
+    if (f.some(x => !Number.isInteger(x) || x < 0 || x >= n)) throw new Error(`Every f[i] must be an integer in [0, ${n - 1}].`);
+    const x0 = Number((parts[1] || "0").trim());
+    if (!Number.isInteger(x0) || x0 < 0 || x0 >= n) throw new Error(`x0 must be in [0, ${n - 1}].`);
+    const W = walkOf(f, x0), rl = rhoLayout(W.mu, W.lam, { x0: 50, x1: 610, y: 190, rmax: 125 }), pos = [];
+    W.xs.forEach((v, i) => pos[v] = rl.pos[i]);
+    const Wd = makeWorld(f, W.xs.slice(), pos, rl.R, { set: new Set(W.xs.slice(W.mu)), cx: rl.cx, cy: rl.cy, r: rl.r, lam: W.lam, mu: W.mu, entry: W.xs[W.mu] });
+    const out = Floyd(Wd, x0, { fast: true, idx: W.xs.length <= 12 && rl.s >= 52 }).frames;
+    const res = AllRho({ f, verts: [], pos: [], R: 10, bend: {}, loop: {} }).res;
+    out.push({ say: `The all-starts pass on the whole array: <code>res[v]</code> = mu + lambda from every v. From ${x0}: ${res[x0]} = ${W.mu} + ${W.lam}.`, line: LN.all,
+      els: draw(Wd, { ns: Object.fromEntries(W.xs.map((v, i) => [v, i < W.mu ? "acc" : "done"])), es: Object.fromEntries(W.xs.map((v, i) => [v, i < W.mu ? "acc" : "done"])), rows: { res, rs: { [x0]: "cur" } } }) });
+    return out;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Badge (1020B)", url: "https://codeforces.com/problemset/problem/1020/B", judge: "Codeforces", level: "easy", note: "walk until the first repeat" },
+  { name: "Teleporter (ABC167 D)", url: "https://atcoder.jp/contests/abc167/tasks/abc167_d", judge: "AtCoder", level: "easy", note: "k up to 10^18: reduce by the cycle" },
+  { name: "Planets Cycles", url: "https://cses.fi/problemset/task/1751", judge: "CSES", level: "medium", note: "exactly the all-starts pass" },
+  { name: "Planets Queries II", url: "https://cses.fi/problemset/task/1160", judge: "CSES", level: "hard", note: "distances inside the rho structure" },
+  { name: "Cooperative Game (1137D)", url: "https://codeforces.com/problemset/problem/1137/D", judge: "Codeforces", level: "hard", note: "interactive tortoise and hare" }
+];
+const s10 = [{ say: "Practice, easy to hard. 1137D is Floyd played with real pieces on a rho-shaped board.", extra: H.practice(practice),
+  els: plain({ ns: Object.fromEntries(WK.xs.map((v, i) => [v, i < WK.mu ? "acc" : "done"])), es: Object.fromEntries(WK.xs.map((v, i) => [v, i < WK.mu ? "acc" : "done"])) }) }];
+
+const TOPIC = {
+  title: "Functional graphs and Floyd's cycle finding",
+  subtitle: "With one out-arrow per vertex every walk is a rho: a tail of length mu, then a cycle of length lambda. A hare at double speed meets the tortoise at a step that is a multiple of lambda; restarting one of them finds the entry. O(mu + lambda) time, O(1) memory.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fenwick tree (why i &amp; -i works) · CP Atlas</title>
+<meta name="description" content="t[i] stores the last lowbit(i) elements ending at i, so stripping low bits walks a prefix and adding them climbs every bar that covers i.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;fenwick&quot;,&quot;bit&quot;,&quot;binary indexed tree&quot;,&quot;prefix sums&quot;,&quot;lowbit&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Fenwick tree (why i & -i works)
+// @blurb t[i] stores the last lowbit(i) elements ending at i, so stripping low bits walks a prefix and adding them climbs every bar that covers i.
+// @tags fenwick, bit, binary indexed tree, prefix sums, lowbit
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+
+struct Fenwick {
+    int n;
+    vector<long long> t;                    // t[i] = a(i - lowbit(i), i]
+    Fenwick(int n) : n(n), t(n + 1, 0) {}
+    void build(const vector<long long>& a) { // O(n), a is 1-indexed
+        for (int i = 1; i <= n; i++) {
+            t[i] += a[i];
+            int j = i + (i & -i);           // parent: next bar covering i
+            if (j <= n) t[j] += t[i];
+        }
+    }
+    void add(int i, long long d) {          // a[i] += d
+        for (; i <= n; i += i & -i)         // climb: add the lowest set bit
+            t[i] += d;
+    }
+    long long sum(int i) {                  // a[1] + ... + a[i]
+        long long s = 0;
+        for (; i > 0; i -= i & -i)          // descend: strip the lowest set bit
+            s += t[i];
+        return s;
+    }
+    long long sum(int l, int r) { return sum(r) - sum(l - 1); }
+};
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int n, q; cin >> n >> q;
+    vector<long long> a(n + 1);
+    for (int i = 1; i <= n; i++) cin >> a[i];
+    Fenwick fw(n); fw.build(a);
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) { int p; long long d; cin >> p >> d; fw.add(p, d); }
+        else { int l, r; cin >> l >> r; cout << fw.sum(l, r) << "\n"; }
+    }
+}
+`.replace(/\n$/, "");
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bHead: L("void build("), bAdd: L("t[i] += a[i];"), bPar: L("// parent: next bar"), bPush: L("if (j <= n) t[j] += t[i];"),
+  aHead: L("void add(int i"), aLoop: L("// climb"), aBody: L("t[i] += d;"),
+  sHead: L("long long sum(int i)"), sLoop: L("// descend"), sBody: L("s += t[i];"), sRet: L("return s;"),
+  rng: L("long long sum(int l, int r)")
+};
+const lb = i => i & -i;
+const bin = (i, nb) => i.toString(2).padStart(nb, "0");
+const log2 = x => Math.round(Math.log2(x));
+
+/* ---------- geometry: array at the bottom, one bar per index above it ---------- */
+function layout(n) {
+  const levels = Math.floor(Math.log2(n)) + 1;
+  const W = Math.min(47, 760 / n), X0 = 400 - W * n / 2;
+  const cx = i => X0 + (i - 1) * W + W / 2;
+  const dy = levels > 1 ? Math.min(46, 190 / (levels - 1)) : 0;
+  const rowY = k => 330 - k * dy;
+  const bar = i => { const w = lb(i); return { x: X0 + (i - w) * W + (w * W) / 2, y: rowY(log2(w)), w: w * W - 4 }; };
+  return { n, levels, W, X0, cx, rowY, bar, nb: Math.max(1, Math.floor(Math.log2(n)) + 1) };
+}
+function barLabel(G, i, v) {
+  if (v == null) return "";
+  return lb(i) * G.W >= 88 ? `t[${i}]=${v}` : String(v);
+}
+/* state -> element list */
+function draw(G, st) {
+  const els = [];
+  for (let i = 1; i <= G.n; i++) {
+    const b = G.bar(i), v = st.t[i];
+    els.push({ t: "cell", id: "b" + i, x: b.x, y: b.y, w: b.w, h: 28, label: barLabel(G, i, v), s: (st.bs && st.bs[i]) || (v == null ? "ghost" : "idle") });
+  }
+  for (let i = 1; i <= G.n; i++) {
+    els.push({ t: "text", id: "ix" + i, x: G.cx(i), y: 364, size: 12, label: String(i), s: (st.cs && st.cs[i]) ? "plain" : "idle" });
+    els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: 392, w: G.W - 5, h: 34, label: String(st.a[i]), s: (st.cs && st.cs[i]) || "idle", sub: G.W >= 38 ? bin(i, G.nb) : "" });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const info = (label, s) => ({ t: "text", id: "info", x: 400, y: 34, size: 16, mono: true, label, s: s || "cur" });
+const info2 = (label, s) => ({ t: "text", id: "info2", x: 400, y: 66, size: 15, mono: true, label, s: s || "done" });
+
+/* records frames by running the real Fenwick operations */
+function Recorder(a1) {               // a1 is 1-indexed (a1[0] unused)
+  const n = a1.length - 1, G = layout(n);
+  const st = { a: a1.slice(), t: new Array(n + 1).fill(null), bs: {}, cs: {}, extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, t: st.t.slice(), bs: { ...st.bs }, cs: { ...st.cs }, extra: (st.extra || []).concat(more || []) }) });
+  const dotBars = (i, j) => [{ t: "dot", id: "dot", path: [[G.bar(i).x, G.bar(i).y], [G.bar(j).x, G.bar(j).y]] }];
+  const R = {
+    G, st, frames, snap,
+    build(showUpTo) {
+      st.bs = {}; st.cs = {};
+      const tt = new Array(n + 1).fill(0);
+      for (let i = 1; i <= n; i++) {
+        tt[i] += st.a[i]; st.t[i] = tt[i];
+        const j = i + lb(i);
+        if (j <= n) { tt[j] += tt[i]; st.t[j] = tt[j]; }
+        st.bs[i] = "done"; if (j <= n) st.bs[j] = "acc";
+        if (i <= showUpTo) {
+          st.cs = { [i]: "cur" };
+          snap(j <= n ? `i = ${i}: bar ${i} is now complete (<b>${st.t[i]}</b>). Push it into its parent <code>${i} + ${lb(i)} = ${j}</code>, the next bar that covers it.`
+                      : `i = ${i}: bar ${i} is complete (<b>${st.t[i]}</b>); its parent ${j} is past n, nothing to push.`,
+            j <= n ? LN.bPush : LN.bAdd, j <= n ? dotBars(i, j).concat([info(`${i} = ${bin(i, G.nb)}  →  parent ${i} + ${lb(i)} = ${j}`)]) : [info(`${i} = ${bin(i, G.nb)}  →  parent ${j} > n`)]);
+        }
+      }
+      st.cs = {}; st.bs = {};
+      if (showUpTo < n) snap(`The same push for every i up to ${n}: each bar is final when the loop reaches it, because all of its children are smaller indices. Build is <b>O(n)</b>.`, LN.bPush);
+    },
+    prefix(q, label, keep) {
+      if (!keep) { st.bs = {}; st.cs = {}; }
+      let i = q, s = 0, prev = null, steps = 0;
+      const path = [];
+      while (i > 0) {
+        steps++;
+        st.bs[i] = "cur";
+        const w = lb(i), from = i - w;
+        snap(`${label || ""}i = ${i} = <code>${bin(i, G.nb)}</code>: bar ${i} covers <code>(${from}, ${i}]</code>, length lowbit = ${w}. Add <b>${st.t[i]}</b>.`,
+          LN.sBody, (prev ? dotBars(prev, i) : []).concat([info(`${i} = ${bin(i, G.nb)}   lowbit ${bin(w, G.nb)}   next ${from} = ${bin(from, G.nb)}`), info2(`sum so far = ${s} + ${st.t[i]} = ${s + st.t[i]}`)]));
+        s += st.t[i];
+        for (let k = from + 1; k <= i; k++) st.cs[k] = "done";
+        st.bs[i] = "done"; path.push(i); prev = i; i = from;
+      }
+      snap(`i hit 0: ${steps > 1 ? "the " + steps + " bars " + path.join(", ") + " tile" : "bar " + path[0] + " alone covers"} <code>[1, ${q}]</code> exactly. <code>sum(${q}) = ${s}</code> in ${steps} step${steps > 1 ? "s" : ""} (popcount of ${q}).`,
+        LN.sRet, [info(`${q} = ${bin(q, G.nb)} has ${steps} one-bit${steps > 1 ? "s" : ""}  →  ${steps} bar${steps > 1 ? "s" : ""}`), info2(`sum(${q}) = ${s}`)]);
+      return s;
+    },
+    add(p, d) {
+      st.bs = {}; st.cs = { [p]: "cur" };
+      st.a[p] += d;
+      snap(`<code>add(${p}, ${d >= 0 ? "+" : ""}${d})</code>: a[${p}] becomes ${st.a[p]}. Every bar whose range contains ${p} must change, and only those.`, LN.aHead, [info(`a[${p}] += ${d}`)]);
+      let i = p, prev = null;
+      while (i <= n) {
+        st.t[i] += d; st.bs[i] = "active";
+        const nx = i + lb(i);
+        snap(`i = ${i} = <code>${bin(i, G.nb)}</code>: bar ${i} covers <code>(${i - lb(i)}, ${i}]</code> which contains ${p}, so <code>t[${i}] += ${d}</code> → ${st.t[i]}. Next: add the lowest bit, ${i} + ${lb(i)} = ${nx}.`,
+          LN.aBody, (prev ? dotBars(prev, i) : [{ t: "dot", id: "dot", path: [[G.cx(p), 392], [G.bar(i).x, G.bar(i).y]] }]).concat([info(`${i} = ${bin(i, G.nb)}  +  ${bin(lb(i), G.nb)}  =  ${nx > n ? nx + " > n" : bin(nx, G.nb)}`)]));
+        st.bs[i] = "done"; prev = i; i = nx;
+      }
+      snap(`i passed n = ${n}: done. The touched bars are exactly the ones standing over column ${p}.`, LN.aLoop, [info(`bars changed: ${Object.keys(st.bs).join(", ")}`)]);
+    }
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const A = [0, 3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5, 8, 9, 7, 9, 3];   // 1-indexed, n = 16
+const N = A.length - 1;
+const G0 = layout(N);
+function built() { const R = Recorder(A); R.build(0); R.frames.length = 0; R.st.bs = {}; R.st.cs = {}; return R; }
+const B = built();
+const tilesOf = q => { const r = []; for (let i = q; i > 0; i -= lb(i)) r.push(i); return r; };
+const coversOf = p => { const r = []; for (let i = p; i <= N; i += lb(i)) r.push(i); return r; };
+
+/* scene 1 */
+const s1 = [
+  { say: "An array of <b>n</b> numbers, 1-indexed. Below each cell: its index in binary. Keep an eye on those bits.", els: draw(G0, { a: A, t: [], cs: {} }).filter(e => e.id[0] === "a" || e.id.startsWith("ix")) },
+  { say: "Online operations: <b>add d to a[i]</b>, and <b>sum of a[l..r]</b>. Both in O(log n), with an array of n + 1 numbers and two 3-line loops.",
+    els: draw(G0, { a: A, t: [], cs: { 5: "cur", 6: "cur", 7: "cur", 8: "cur", 9: "cur", 10: "cur", 11: "cur", 12: "cur", 13: "cur" } }).filter(e => e.id[0] === "a" || e.id.startsWith("ix"))
+      .concat([{ t: "text", id: "q", x: 400, y: 200, size: 20, mono: true, label: "sum(5, 13) = ?     add(5, +4)     sum(5, 13) = ?", s: "cur" }]) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  let ops = 0;
+  for (let i = 5; i <= 13; i++) {
+    ops++; const cs = {}; for (let j = 5; j < i; j++) cs[j] = "done"; cs[i] = "cur";
+    s2.push({ say: i === 5 ? "Plain array: an update is O(1), but a sum walks every cell." : `Reading <code>a[${i}]</code>…`, hold: 700,
+      els: draw(G0, { a: A, t: [], cs }).filter(e => e.id[0] === "a" || e.id.startsWith("ix")).concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 30, prefix: "cells read: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "With <b>n = q = 2·10<sup>5</sup></b> and long ranges, that is about <b>4·10<sup>10</sup></b> reads.",
+    els: draw(G0, { a: A, t: [], cs: {} }).filter(e => e.id[0] === "a" || e.id.startsWith("ix")).concat([
+      { t: "counter", id: "ops", x: 400, y: 170, size: 30, prefix: "total reads ≈ ", from: 9, value: 40000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 230, label: "plain array: update O(1), query O(n)", s: "bad" }]) });
+  s2.push({ say: "Prefix sums flip the problem: query O(1), but <code>add(1, d)</code> rewrites all n prefixes. We want a middle ground where each prefix is a sum of <b>few</b> stored blocks, and each element sits in <b>few</b> blocks.",
+    els: draw(G0, { a: A, t: [], cs: {} }).filter(e => e.id[0] === "a" || e.id.startsWith("ix")).concat([
+      { t: "badge", id: "bo", x: 400, y: 200, label: "prefix sums: query O(1), update O(n)", s: "active" },
+      { t: "badge", id: "b2", x: 400, y: 245, label: "goal: both O(log n)", s: "cur" }]) });
+}
+
+/* scene 3: the bit trick, then the bars */
+const s3 = [];
+{
+  const nb = 8, I = 12, bw = 40, gap = 6, x0 = 400 - (nb * (bw + gap)) / 2 + 60;
+  const bitX = k => x0 + (nb - 1 - k) * (bw + gap) + bw / 2;     // k = bit position, 0 = rightmost
+  const rowYs = [110, 175, 240, 305];
+  const rowNames = ["i = 12", "~i", "-i = ~i + 1", "i & -i"];
+  const lowK = log2(lb(I));
+  const rows = [I, (~I) & 255, (-I) & 255, I & -I];
+  function bitRow(r, val, stateOf) {
+    const els = [{ t: "text", id: "rn" + r, x: x0 - 18, y: rowYs[r], size: 16, mono: true, anchor: "end", label: rowNames[r], s: "plain" }];
+    for (let k = 0; k < nb; k++) { const bit = (val >> k) & 1; els.push({ t: "cell", id: `bt${r}_${k}`, x: bitX(k), y: rowYs[r], w: bw, h: 40, label: String(bit), s: stateOf(k, bit), sub: r === 0 ? "2^" + k : "", subPos: "top" }); }
+    return els;
+  }
+  const colTo = (r, s) => ({ t: "box", id: "col", x: bitX(lowK) - bw / 2 - 5, y: rowYs[0] - 50, w: bw + 10, h: rowYs[r] - rowYs[0] + 78, s, dash: true, label: "lowest set bit" });
+  const r0 = bitRow(0, rows[0], (k, b) => k === lowK ? "cur" : b ? "acc" : "idle");
+  s3.push({ say: "Write <b>i = 12</b> in binary: <code>00001100</code>. Its <b>lowest set bit</b> is 4. Call it <code>lowbit(i)</code>. The whole data structure is built from this one number.", els: r0.concat([colTo(0, "cur")]) });
+  const r1 = bitRow(1, rows[1], (k, b) => k < lowK ? "active" : k === lowK ? "idle" : b ? "acc" : "idle");
+  s3.push({ say: "<code>~i</code> flips every bit. The trailing zeros below the lowest set bit become a run of ones (amber), and the lowest set bit itself becomes 0.", els: r0.concat(r1, [colTo(1, "cur")]) });
+  const r2 = bitRow(2, rows[2], (k, b) => k === lowK ? "cur" : k < lowK ? "idle" : b ? "acc" : "idle");
+  const carry = [[bitX(0), rowYs[1]], ...Array.from({ length: lowK + 1 }, (_, k) => [bitX(k), rowYs[2]])];
+  s3.push({ say: "Two's complement: <code>-i = ~i + 1</code>. The +1 carry ripples through that run of ones, clearing them, and stops exactly at the lowest set bit, which becomes 1 again. Bits above stay flipped.",
+    els: r0.concat(r1, r2, [colTo(2, "cur"), { t: "dot", id: "dot", path: carry, dur: 1400 }]) });
+  const r3 = bitRow(3, rows[3], (k, b) => b ? "done" : "idle");
+  s3.push({ say: "So <code>i</code> and <code>-i</code> disagree on every bit above, are both 0 below, and agree only on the lowest set bit. <code>i & -i</code> = <b>lowbit(i) = 4</b>.",
+    els: r0.concat(r1, r2, r3, [colTo(3, "done"), { t: "badge", id: "lbadge", x: 400, y: 380, label: "i & -i  =  lowest set bit of i", s: "done" }]) });
+
+  const st = B.st;
+  const bs12 = { 12: "cur" }, cs12 = { 9: "cur", 10: "cur", 11: "cur", 12: "cur" };
+  s3.push({ say: "Now the structure: <b>bar i</b> stores <code>t[i]</code> = sum of the <b>lowbit(i)</b> elements ending at i, i.e. <code>a(i − lowbit(i), i]</code>. Odd i: length 1. 12 = 1100: length 4, cells 9..12.",
+    els: draw(G0, { ...st, bs: bs12, cs: cs12, extra: [info("12 = 01100   lowbit 4   →   t[12] = a[9..12] = " + B.st.t[12])] }) });
+  const tq = tilesOf(13), bsq = {}, csq = {}; tq.forEach(i => bsq[i] = "cur"); for (let k = 1; k <= 13; k++) csq[k] = "done";
+  s3.push({ say: "<b>Prefix query = strip bits.</b> 13 = <code>01101</code> → 12 = <code>01100</code> → 8 = <code>01000</code> → 0. Bars 13, 12, 8 have lengths 1, 4, 8: they tile <code>[1, 13]</code> right to left. Writing 13 = 8 + 4 + 1 <i>is</i> the decomposition.",
+    els: draw(G0, { ...st, bs: bsq, cs: csq, extra: [info("13 → 12 → 8 → 0     (i −= i & -i)"), info2(`${tq.map(i => st.t[i]).join(" + ")} = ${tq.reduce((s, i) => s + st.t[i], 0)}`),
+      { t: "dot", id: "dot", path: tq.map(i => [G0.bar(i).x, G0.bar(i).y]), dur: 1600 }] }) });
+  const tu = coversOf(5), bsu = {}; tu.forEach(i => bsu[i] = "active");
+  s3.push({ say: "<b>Update = add bits.</b> 5 = <code>00101</code> → 6 → 8 → 16. Adding the lowest bit carries it upward, and each jump lands on the next, longer bar that still covers column 5. Same trick, opposite direction.",
+    els: draw(G0, { ...st, bs: bsu, cs: { 5: "cur" }, extra: [info("5 → 6 → 8 → 16     (i += i & -i)", "active"),
+      { t: "box", id: "colv", x: G0.cx(5) - G0.W / 2, y: G0.rowY(G0.levels - 1) - 20, w: G0.W, h: 392 - G0.rowY(G0.levels - 1) + 40, s: "active", dash: true },
+      { t: "dot", id: "dot", path: [[G0.cx(5), 392]].concat(tu.map(i => [G0.bar(i).x, G0.bar(i).y])), dur: 1600 }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.snap("Start: every bar is empty. Build in O(n): copy a[i] into t[i], then push the finished bar into its parent.", LN.bHead);
+  R.build(4);
+  const p13 = R.prefix(13, "sum(13): ");
+  R.st.extra = [];
+  const p4 = R.prefix(4, "sum(4): ");
+  R.snap(`<code>sum(5, 13) = sum(13) − sum(4) = ${p13} − ${p4} = <b>${p13 - p4}</b></code>. Range sums need an invertible operation.`, LN.rng, [info(`sum(5, 13) = ${p13} − ${p4} = ${p13 - p4}`, "done")]);
+  R.add(5, 4);
+  R.prefix(7, "sum(7): ");
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>i & −i is the lowest set bit.</b> −i = ~i + 1: the carry clears the trailing ones of ~i and sets bit k (the lowest set bit of i); above k, −i is ~i. Only bit k survives the AND.",
+    "<b>Query tiles [1, i].</b> Bar i is (i − lowbit, i]; the next bar ends at exactly i − lowbit. Ranges are adjacent, disjoint, and stop at 0, using one bar per set bit: ≤ ⌊log₂ n⌋ + 1.",
+    "<b>Update hits exactly the bars over p.</b> For p < j < p + lowbit(p), lowbit(j) = lowbit(j − p) ≤ j − p, so bar j starts at ≥ p and misses p. Bar p + lowbit(p) has lowbit ≥ 2·lowbit(p), so it contains bar p; any longer bar over p also covers p + lowbit(p). Repeat from there.",
+    "<b>Bars are nested or disjoint.</b> Each is an aligned dyadic block, so parent(i) = i + lowbit(i) is the smallest bar strictly containing bar i. Building left to right, a bar is complete before it is pushed into its parent: O(n)."
+  ];
+  const st = B.st;
+  // claim 1: reuse the bit picture
+  s5.push({ say: "Claim 1: the bit trick is exact two's-complement arithmetic, no special cases (for i ≥ 1).", extra: H.claims(claims, 0), els: s3[3].els });
+  const t15 = tilesOf(15), bs = {}, cs = {}; t15.forEach((i, k) => bs[i] = ["cur", "acc", "active", "done"][k % 4]);
+  t15.forEach((i, k) => { for (let c = i - lb(i) + 1; c <= i; c++) cs[c] = ["cur", "acc", "active", "done"][k % 4]; });
+  s5.push({ say: "Claim 2: the worst query, 15 = 01111, uses four bars of lengths 1, 2, 4, 8, colour-matched to the cells they cover: no gap, no overlap.", extra: H.claims(claims, 1),
+    els: draw(G0, { ...st, bs, cs, extra: [info("15 → 14 → 12 → 8 → 0"), info2("one bar per set bit")] }) });
+  const cv = coversOf(5), bsu = {}; for (let i = 1; i <= N; i++) bsu[i] = cv.includes(i) ? "active" : (i - lb(i) < 5 && 5 <= i ? "bad" : "idle");
+  s5.push({ say: "Claim 3: the dashed column at index 5 crosses exactly bars 5, 6, 8, 16, the ones the update visits. Bar 7 (length 1) sits beside it, never over it.", extra: H.claims(claims, 2),
+    els: draw(G0, { ...st, bs: bsu, cs: { 5: "cur" }, extra: [info("bars containing 5:  5, 6, 8, 16", "active"),
+      { t: "box", id: "colv", x: G0.cx(5) - G0.W / 2, y: G0.rowY(G0.levels - 1) - 20, w: G0.W, h: 392 - G0.rowY(G0.levels - 1) + 40, s: "active", dash: true }] }) });
+  const edges = [];
+  for (let i = 1; i <= N; i++) { const j = i + lb(i); if (j <= N) { const b1 = G0.bar(i), b2 = G0.bar(j); edges.push({ t: "edge", id: "pe" + i, x1: b1.x + b1.w / 2 - 8, y1: b1.y - 14, x2: b2.x + b2.w / 2 - 8, y2: b2.y + 14, s: "acc", dir: true }); } }
+  s5.push({ say: "Claim 4: the arrows <code>i → i + lowbit(i)</code> form a tree on the bars (the update tree). Each child's range lies inside its parent's, so one left-to-right pass builds everything.", extra: H.claims(claims, 3),
+    els: draw(G0, { ...st, bs: {}, cs: {}, extra: edges }) });
+  s5.push({ say: "All four hold: queries return exact prefix sums and updates keep every <code>t[j]</code> equal to its range sum.", extra: H.claims(claims, 4), els: draw(G0, { ...st, bs: {}, cs: {}, extra: edges }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const st = B.st;
+  const t15 = tilesOf(15), bq = {}; t15.forEach(i => bq[i] = "cur");
+  s6.push({ say: "Query loop: one iteration per set bit of i. The worst index below 16 is 15 = 01111: <b>4</b> iterations.",
+    els: draw(G0, { ...st, bs: bq, cs: {}, extra: [{ t: "counter", id: "c1", x: 400, y: 50, size: 22, prefix: "query steps = ", from: 0, value: t15.length, s: "cur" }] }) });
+  const c1 = coversOf(1), bu = {}; c1.forEach(i => bu[i] = "active");
+  s6.push({ say: "Update loop: lowbit at least doubles every jump (1 → 2 → 4 → 8 → 16), so at most ⌊log₂ n⌋ + 1 = <b>5</b> iterations.",
+    els: draw(G0, { ...st, bs: bu, cs: { 1: "cur" }, extra: [{ t: "counter", id: "c1", x: 400, y: 50, size: 22, prefix: "update steps = ", from: 0, value: c1.length, s: "active" }] }) });
+  s6.push({ say: "For n = 2·10<sup>5</sup> that is at most 18 iterations per operation, no recursion, n + 1 words of memory: usually 2-3x faster than a segment tree.",
+    els: draw(G0, { ...st, bs: {}, cs: {}, extra: [{ t: "counter", id: "c1", x: 400, y: 50, size: 22, prefix: "≤ ⌊log₂ n⌋ + 1 = ", from: 5, value: 18, s: "done" },
+      { t: "badge", id: "k1", x: 190, y: 92, label: "add O(log n)", s: "done" }, { t: "badge", id: "k2", x: 330, y: 92, label: "sum O(log n)", s: "done" },
+      { t: "badge", id: "k3", x: 470, y: 92, label: "build O(n)", s: "done" }, { t: "badge", id: "k4", x: 615, y: 92, label: "memory n + 1", s: "cur" }] }) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(A); R.build(0); R.frames.length = 0; R.st.extra = [];
+  R.snap("<code>sum(11)</code>: the loop header strips one bit per iteration.", LN.sLoop);
+  R.prefix(11);
+  R.snap("<code>add(3, +2)</code>: same shape, but the loop adds the bit and runs while i ≤ n.", LN.aLoop);
+  R.add(3, 2);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Index 0 hangs.</b> <code>0 & -0 = 0</code>, so <code>add(0, d)</code> loops forever. Shift to 1-indexed (or compress coordinates to 1..m).",
+  "<b>Range = difference.</b> <code>sum(r) − sum(l − 1)</code> needs an inverse. Min / max only work as prefix queries, and only if values never get worse.",
+  "<b>Overflow and size.</b> Store <code>long long</code>, size n + 1. Adding x to a[i] is <code>add(i, x)</code>; setting a[i] = x is <code>add(i, x − a[i])</code> with a kept copy."
+];
+const trig = [
+  "Point updates + prefix / range sums, especially with a tight time limit",
+  "Counting \"how many earlier elements are smaller\": inversions, sweep lines, offline queries with coordinate compression",
+  "k-th order statistic on a dynamic multiset (Fenwick descent), or range-update tricks with two BITs"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for a Fenwick tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Range min / max with updates, or range assign?</b> A segment tree: a Fenwick range needs an inverse.","<b>No updates at all?</b> A prefix-sum array is O(1) per query and simpler still.","<b>Range add + range sum?</b> Still Fenwick, with two trees (next topic). Range add + range min needs lazy propagation."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r</code> (1-indexed, up to 16 numbers). Optional third part <code>| i d</code> adds d to a[i] and re-asks the same sum.",
+  value: "2 7 1 8 2 8 1 8 2 8 4 5 | 3 11 | 6 10",
+  tests: ["5 | 1 1", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 | 1 16 | 1 100", "4 4 4 | 2 3 | 3 -4", "9 8 7 6 5 | 1 5"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 16) throw new Error("Use at most 16 numbers so the bars fit on screen.");
+    const n = a.length;
+    const qr = (parts[1] || "").split(/\s+/).filter(Boolean).map(Number);
+    if (qr.length !== 2 || qr.some(x => !Number.isInteger(x)) || qr[0] < 1 || qr[1] > n || qr[0] > qr[1]) throw new Error(`Give a query "l r" with 1 <= l <= r <= ${n}.`);
+    let upd = null;
+    if (parts[2]) {
+      upd = parts[2].split(/\s+/).filter(Boolean).map(Number);
+      if (upd.length !== 2 || !Number.isInteger(upd[0]) || upd[0] < 1 || upd[0] > n || !Number.isInteger(upd[1]) || Math.abs(upd[1]) > 999) throw new Error(`The update part must be "i d" with 1 <= i <= ${n} and |d| <= 999.`);
+    }
+    const R = Recorder([0].concat(a));
+    R.snap("Your array. Building the bars in O(n)…", LN.bHead);
+    R.build(Math.min(3, n));
+    const ask = () => {
+      const [l, r] = qr; R.st.extra = [];
+      const pr = R.prefix(r, `sum(${r}): `);
+      let pl = 0; if (l > 1) { R.st.extra = []; pl = R.prefix(l - 1, `sum(${l - 1}): `); }
+      R.snap(`<code>sum(${l}, ${r}) = ${pr} − ${pl} = <b>${pr - pl}</b></code>.`, LN.rng, [info(`sum(${l}, ${r}) = ${pr - pl}`, "done")]);
+    };
+    ask();
+    if (upd) { R.add(upd[0], upd[1]); ask(); }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Dynamic Range Sum Queries", url: "https://cses.fi/problemset/task/1648", judge: "CSES", level: "easy", note: "the plain Fenwick tree" },
+  { name: "Range Update Queries", url: "https://cses.fi/problemset/task/1651", judge: "CSES", level: "easy", note: "Fenwick over the difference array" },
+  { name: "Salary Queries", url: "https://cses.fi/problemset/task/1144", judge: "CSES", level: "medium", note: "count values in a range: compress, then BIT" },
+  { name: "Enemy is weak (61E)", url: "https://codeforces.com/problemset/problem/61/E", judge: "Codeforces", level: "medium", note: "two BIT sweeps count triples" },
+  { name: "Distinct Values Queries", url: "https://cses.fi/problemset/task/1734", judge: "CSES", level: "hard", note: "offline by right end, keep only last occurrences" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last three are about what you index the Fenwick tree by, not the tree itself.", extra: H.practice(practice), els: draw(G0, { ...B.st, bs: {}, cs: {} }) }];
+
+const TOPIC = {
+  title: "Fenwick tree: why i & -i works",
+  subtitle: "Bar i stores the lowbit(i) elements ending at i. Stripping the lowest bit walks a prefix down to 0; adding it climbs every bar that covers i.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

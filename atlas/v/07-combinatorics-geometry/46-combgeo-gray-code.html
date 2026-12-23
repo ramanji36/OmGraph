@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gray code · CP Atlas</title>
+<meta name="description" content="g(i) = i ^ (i >> 1) lists all n-bit words so that neighbours differ in exactly one bit, the bit ctz(i); it is the mirror-and-prefix construction in closed form, and the prefix xor undoes it.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;gray code&quot;,&quot;bits&quot;,&quot;hypercube&quot;,&quot;hamiltonian cycle&quot;,&quot;subset enumeration&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Gray code
+// @blurb g(i) = i ^ (i >> 1) lists all n-bit words so that neighbours differ in exactly one bit, the bit ctz(i); it is the mirror-and-prefix construction in closed form, and the prefix xor undoes it.
+// @tags gray code, bits, hypercube, hamiltonian cycle, subset enumeration
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+unsigned gray(unsigned i) { return i ^ (i >> 1); }   // the i-th code word
+
+unsigned rank_of(unsigned g) {                        // inverse: which i has gray(i) == g
+    unsigned i = 0;
+    for (; g; g >>= 1) i ^= g;                        // i = g ^ (g>>1) ^ (g>>2) ^ ...
+    return i;
+}
+
+int main() {
+    int n;
+    cin >> n;
+    string out;
+    for (unsigned i = 0; i < (1u << n); i++) {
+        unsigned g = gray(i);                         // differs from gray(i - 1) only in bit ctz(i)
+        for (int b = n - 1; b >= 0; b--) out += char('0' + (g >> b & 1));
+        out += '\\n';
+    }
+    cout << out;
+    int q;
+    if (cin >> q)                                     // optional part: rank queries
+        while (q--) {
+            unsigned g;
+            cin >> g;
+            cout << rank_of(g) << "\\n";
+        }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  gray: L("unsigned gray(unsigned i)"), rank: L("unsigned rank_of("), rloop: L("for (; g; g >>= 1) i ^= g;"), rret: L("return i;"),
+  loop: L("for (unsigned i = 0; i < (1u << n)"), g: L("unsigned g = gray(i);"), print: L("out += char('0'"), q: L("if (cin >> q)"), qans: L("cout << rank_of(g)")
+};
+const bin = (v, n) => v.toString(2).padStart(n, "0");
+const gray = i => i ^ (i >> 1);
+const ctz = i => { let c = 0; while (!(i >> c & 1)) c++; return c; };
+const rankOf = g => { let i = 0; for (; g; g >>= 1) i ^= g; return i; };
+
+/* ---------- hypercube geometry ---------- */
+function cube(n) {
+  const V = n <= 3 ? { o: [465, 352], b: [[165, 0], [0, -160], [80, -64]] } : { o: [420, 370], b: [[110, 0], [0, -110], [30, -62], [188, -44]] };
+  if (n === 1) V.o = [520, 220];
+  if (n === 2) V.o = [500, 290];
+  const pos = v => { let x = V.o[0], y = V.o[1]; for (let b = 0; b < n; b++) if (v >> b & 1) { x += V.b[b][0]; y += V.b[b][1]; } return [x, y]; };
+  return { n, pos, r: n <= 3 ? 20 : 17 };
+}
+function cubeEls(C, st) {
+  const els = [], n = C.n;
+  for (let v = 0; v < (1 << n); v++) for (let b = 0; b < n; b++) { const u = v ^ (1 << b); if (v < u) {
+    const [x1, y1] = C.pos(v), [x2, y2] = C.pos(u), id = "e" + v + "-" + u;
+    els.push({ t: "edge", id, x1, y1, x2, y2, r1: C.r, r2: C.r, s: (st.es && st.es[id]) || "idle", w: st.es && st.es[id] ? 3.2 : 1.6 }); } }
+  for (let v = 0; v < (1 << n); v++) { const [x, y] = C.pos(v); els.push({ t: "node", id: "n" + v, x, y, r: C.r, label: bin(v, n), s: (st.ns && st.ns[v]) || "idle" }); }
+  return els;
+}
+const eid = (a, b) => "e" + Math.min(a, b) + "-" + Math.max(a, b);
+
+/* ---------- recorder: runs gray(i) for every i, then rank_of(g) ---------- */
+function Recorder(n) {
+  const C = cube(n), N = 1 << n, frames = [];
+  const st = { ns: {}, es: {}, seq: [], rows: null, note: null };
+  const bx = b => 100 + (n - 1 - b) * 44;
+  const rowEls = () => {
+    const els = [];
+    if (!st.rows) return els;
+    st.rows.forEach((r, k) => {
+      const y = 100 + k * 62;
+      els.push({ t: "text", id: "rl" + k, x: bx(n - 1) - 30, y, anchor: "end", size: 15, label: r.name, s: r.s || "plain", mono: true });
+      for (let b = n - 1; b >= 0; b--) els.push({ t: "cell", id: `r${k}b${b}`, x: bx(b), y, w: 38, h: 34, label: r.v == null ? "" : String(r.v >> b & 1), s: (r.hi != null && (r.hi >> b & 1)) ? "hi" : (r.v != null && (r.v >> b & 1) ? (r.cs || "cur") : "idle") });
+      if (r.dec != null) els.push({ t: "text", id: "rd" + k, x: bx(0) + 32, y, anchor: "start", size: 15, label: "= " + r.dec, s: "plain", mono: true });
+    });
+    return els;
+  };
+  const seqEls = () => {
+    const k = N, gap = 4, w = Math.min(60, (760 - gap * (k - 1)) / k), x0 = 400 - (k * w + (k - 1) * gap) / 2;
+    return st.seq.map((g, j) => ({ t: "cell", id: "q" + j, x: x0 + j * (w + gap) + w / 2, y: 418, w, h: 30, label: bin(g, n), size: n >= 4 ? 11.5 : 13, s: j === st.seq.length - 1 && st.seqCur ? "cur" : "done" }));
+  };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: cubeEls(C, st).concat(rowEls(), seqEls(), st.note ? [st.note] : [], more || []) });
+  return {
+    frames, snap, st, C,
+    walk(verbose = true, from = 0, to = N - 1) {
+      for (let i = from; i <= to; i++) {
+        const g = gray(i), prev = i ? gray(i - 1) : null, b = i ? ctz(i) : null;
+        st.ns = { ...st.ns }; if (prev != null) st.ns[prev] = "done"; st.ns[g] = "cur";
+        st.es = { ...st.es }; if (prev != null) st.es[eid(prev, g)] = "done";
+        st.seq.push(g); st.seqCur = true;
+        st.rows = [{ name: "i", v: i, dec: i }, { name: "i >> 1", v: i >> 1, s: "acc", cs: "acc" }, { name: "g", v: g, hi: prev != null ? (1 << b) : null, cs: "done" }];
+        st.note = { t: "text", id: "nt", x: 30, y: 300, anchor: "start", size: 15, label: i ? `changed bit: ctz(${i}) = ${b}` : "start at 0", s: "cur" };
+        const dot = prev != null ? [{ t: "dot", id: "wd", path: [C.pos(prev), C.pos(g)] }] : [];
+        if (verbose) snap(i === 0 ? `<code>i = 0</code>: <code>gray(0) = 0</code>, the walk starts at corner ${bin(0, n)}.`
+          : `<code>i = ${i}</code>: <code>${bin(i, n)} ^ ${bin(i >> 1, n)} = ${bin(g, n)}</code>. Only bit <b>${b}</b> changed (= number of trailing zeros of ${i}), so the walk moves along one cube edge.`, LN.g, dot, i ? 1700 : 1400);
+      }
+      st.seqCur = false;
+      st.ns = { ...st.ns }; st.ns[gray(to)] = "done";
+      return this;
+    },
+    rank(g0, verbose = true) {
+      let g = g0, i = 0, step = 0;
+      st.ns = { ...st.ns, [g0]: "cur" };
+      st.rows = [{ name: "g", v: g, cs: "active" }, { name: "i", v: i, dec: i, cs: "done" }];
+      st.note = { t: "text", id: "nt", x: 30, y: 300, anchor: "start", size: 15, label: `rank_of(${bin(g0, n)})`, s: "cur" };
+      if (verbose) snap(`Inverse: which i has <code>gray(i) = ${bin(g0, n)}</code>? <code>rank_of</code> xors g with all its right shifts.`, LN.rank);
+      for (; g; g >>= 1) {
+        i ^= g; step++;
+        st.rows = [{ name: `g>>${step - 1}`, v: g, cs: "active" }, { name: "i", v: i, dec: i, cs: "done", hi: g }];
+        if (verbose) snap(`<code>i ^= ${bin(g, n)}</code> → <code>i = ${bin(i, n)}</code>. Bit k of i ends up as the xor of g's bits k, k+1, …, n−1.`, LN.rloop, [], 1700);
+      }
+      st.rows = [{ name: "g = 0", v: 0 }, { name: "i", v: i, dec: i, cs: "done" }];
+      st.note = { t: "text", id: "nt", x: 30, y: 300, anchor: "start", size: 15, label: `check: gray(${i}) = ${bin(gray(i), n)}`, s: "done" };
+      if (verbose) snap(`g is 0, stop: <code>rank_of(${bin(g0, n)}) = ${i}</code>. Check: <code>${bin(i, n)} ^ ${bin(i >> 1, n)} = ${bin(gray(i), n)}</code>, it is the word at index ${i} of the list.`, LN.rret, [], 2200);
+      return i;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const N3 = 3;
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(3); R.walk(false); R.st.rows = null; R.st.note = null;
+  const cubeOnly = cubeEls(R.C, {});
+  s1.push({ say: "List all <b>2<sup>n</sup></b> bit strings of length n so that every two neighbours in the list differ in <b>exactly one bit</b>.", els: cubeOnly.concat([{ t: "text", id: "q", x: 200, y: 200, size: 18, label: "000, 001, 011, 010, …", s: "cur", mono: true }]) });
+  R.snap("", null); const f = R.frames.pop().els;
+  s1.push({ say: "Same thing on the n-cube: corners are words, edges join words one bit apart. We want a path (even a cycle) through all corners. Here n = 3.", els: f.concat([{ t: "text", id: "q", x: 200, y: 200, size: 18, label: "a walk along cube edges", s: "done" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = 3, w = 46, x0 = 40;
+  const rowsAt = upto => { const els = []; for (let i = 0; i <= upto; i++) { const ch = i ? (i ^ (i - 1)) : 0; for (let b = n - 1; b >= 0; b--) els.push({ t: "cell", id: `b${i}_${b}`, x: x0 + (n - 1 - b) * (w + 4) + w / 2, y: 40 + i * 48, w, h: 38, label: String(i >> b & 1), s: (ch >> b & 1) ? (pc(ch) > 1 ? "bad" : "active") : "idle" }); } return els; };
+  function pc(v) { let c = 0; while (v) { v &= v - 1; c++; } return c; }
+  let flips = 0;
+  for (let i = 1; i <= 7; i++) {
+    flips = Math.max(flips, pc(i ^ (i - 1)));
+    if ([1, 2, 4, 7].includes(i)) s2.push({ say: i === 1 ? "Plain binary counting is the first idea. 000 → 001 changes one bit, fine…" : i === 2 ? "…but 001 → 010 changes two bits (red)." : i === 4 ? "011 → 100 changes <b>three</b>: the carry flips the whole tail. In n bits, a step can change all n." : "Binary order breaks the rule at every carry.", hold: 1300,
+      els: rowsAt(i).concat([{ t: "counter", id: "c", x: 560, y: 150, size: 22, prefix: "worst step so far: ", suffix: " bits", value: flips, s: flips > 1 ? "bad" : "active" }]) });
+  }
+  s2.push({ say: "Searching for a valid order instead (backtracking over Hamiltonian paths of the cube) explodes: already for n = 4 there are 16! ≈ 2·10<sup>13</sup> orders to consider.",
+    els: rowsAt(7).concat([{ t: "counter", id: "c", x: 560, y: 150, size: 22, prefix: "orders for n = 4: ", from: 0, value: 20922789888000, dur: 1500, s: "bad" }, { t: "badge", id: "bb", x: 560, y: 210, label: "search: hopeless", s: "bad" }]) });
+}
+
+/* scene 3: key idea — reflect and prefix */
+const s3 = [];
+{
+  const G2 = [0, 1, 3, 2], cw = 40, ch = 34, rowY = r => 62 + r * 44, colX = c => 420 + c * 46; // c: 0 prefix, 1..2 bits
+  const half = (sh, reflectFrac) => {
+    const els = [];
+    G2.forEach((g, r) => { for (let c = 1; c <= 2; c++) els.push({ t: "cell", id: `u${r}c${c}`, x: colX(c), y: rowY(r), w: cw, h: ch, label: String(g >> (2 - c) & 1), s: sh.u || "done" }); });
+    if (reflectFrac != null) G2.forEach((g, r) => { const tr = reflectFrac ? 7 - r : r; for (let c = 1; c <= 2; c++) els.push({ t: "cell", id: `d${r}c${c}`, x: colX(c), y: rowY(tr), w: cw, h: ch, label: String(g >> (2 - c) & 1), s: sh.d || "acc" }); });
+    return els;
+  };
+  const prefix = (s) => { const els = []; for (let r = 0; r < 8; r++) els.push({ t: "cell", id: "p" + r, x: colX(0), y: rowY(r), w: cw, h: ch, label: r < 4 ? "0" : "1", s: s && s[r] || (r < 4 ? "idle" : "active") }); return els; };
+  const mirror = { t: "box", id: "mir", x: 380, y: rowY(3) + 21, w: 172, h: 2, s: "cur", label: "mirror" };
+  s3.push({ say: "Induction. Suppose we already have the 2-bit list <code>00, 01, 11, 10</code>: neighbours differ in one bit.", els: half({}, null) });
+  s3.push({ say: "Copy it…", els: half({}, 0).concat([mirror]), hold: 900 });
+  s3.push({ say: "…and <b>reflect</b> the copy below a mirror: the bottom half is the same list read backwards, so it also changes one bit per step.", els: half({}, 1).concat([mirror]), hold: 2200 });
+  s3.push({ say: "Put <b>0</b> in front of the top half and <b>1</b> in front of the bottom half. Now we have 8 words of 3 bits, all different.", els: prefix().concat(half({}, 1), [mirror]), hold: 2200 });
+  const seam = [{ t: "box", id: "seam", x: 393, y: rowY(3) - 22, w: 146, h: 88, s: "cur" }, { t: "box", id: "wrap", x: 393, y: rowY(0) - 22, w: 146, h: 44, s: "acc", dash: true }, { t: "box", id: "wrap2", x: 393, y: rowY(7) - 22, w: 146, h: 44, s: "acc", dash: true }];
+  s3.push({ say: "The only new neighbour pair is at the <b>seam</b>: rows 3 and 4 hold the same 2-bit word (it is a mirror), so only the new front bit changes. Likewise the last row 100 and the first 000: the list is a <b>cycle</b>.", els: seam.concat(prefix({ 3: "hi", 4: "hi" }), half({}, 1), [mirror]), hold: 2800 });
+  const iTxt = []; for (let r = 0; r < 8; r++) iTxt.push({ t: "text", id: "it" + r, x: 340, y: rowY(r) + 5, anchor: "end", size: 15, label: `i = ${r}  ${bin(r, 3)}  →`, s: r === 5 ? "cur" : "plain", mono: true });
+  s3.push({ say: "Closed form: row i holds <b><code>i ^ (i &gt;&gt; 1)</code></b>. Bit k of the code is bit k xor bit k+1 of i, e.g. <code>101 ^ 010 = 111</code>. One xor, no recursion.", els: iTxt.concat(prefix({ 5: "cur" }), half({}, 1), [{ t: "badge", id: "fb", x: 640, y: 236, label: "g(i) = i ^ (i >> 1)", s: "cur" }]), hold: 3000 });
+}
+
+/* scene 4: run */
+const R4 = Recorder(N3);
+R4.snap("We run <code>gray(i)</code> for i = 0 … 7 and follow the words on the cube. Left: i, i shifted, and their xor.", LN.loop);
+R4.walk(true);
+R4.snap("All 8 corners visited along 7 edges, and 100 → 000 is also an edge: a <b>Hamiltonian cycle</b> of the cube.", LN.print, [{ t: "dot", id: "wd", path: [R4.C.pos(4), R4.C.pos(0)] }]);
+R4.rank(6);
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>One bit per step.</b> i and i+1 differ in the low run of bits: i ^ (i+1) = 2<sup>t+1</sup> − 1 with t = ctz(i+1). So g(i) ^ g(i+1) = (2<sup>t+1</sup> − 1) ^ (2<sup>t</sup> − 1) = 2<sup>t</sup>: exactly bit t.",
+    "<b>All words appear once.</b> The top bit of g equals the top bit of i, and i<sub>k</sub> = g<sub>k</sub> ^ i<sub>k+1</sub> recovers the rest from the top down. So i ↦ g(i) is invertible: a permutation of 0 … 2<sup>n</sup> − 1.",
+    "<b>It is the reflected code.</b> For i = 2<sup>n−1</sup> + j, the top bit is 1 and the lower bits equal g(2<sup>n−1</sup> − 1 − j): the mirror image of the first half, as built in the key idea.",
+    "<b>It closes into a cycle.</b> g(2<sup>n</sup> − 1) = 10…0 is one bit away from g(0) = 0. Hamiltonian cycle on the n-cube for every n ≥ 2."
+  ];
+  // claim 1: step 3 -> 4
+  const n = 3, bx = b => 100 + (n - 1 - b) * 44;
+  const rowsC1 = [["i", 3, "plain"], ["i+1", 4, "plain"], ["i^(i+1)", 7, "bad"], ["g(i)^g(i+1)", 4, "done"]].flatMap(([nm, v, s], k) => [{ t: "text", id: "c1l" + k, x: 60 + 160, y: 90 + k * 62, anchor: "end", size: 15, label: nm, s, mono: true }]
+    .concat([2, 1, 0].map(b => ({ t: "cell", id: `c1r${k}b${b}`, x: 260 + (2 - b) * 44, y: 90 + k * 62, w: 38, h: 34, label: String(v >> b & 1), s: (v >> b & 1) ? (s === "plain" ? "cur" : s) : "idle" }))));
+  const R = Recorder(3); R.walk(false); R.st.rows = null; R.st.note = null; R.snap("", null); const cubeDone = R.frames.pop().els.filter(e => e.t === "edge" || e.t === "node");
+  s5.push({ say: "Claim 1 on i = 3 → 4: the carry flips three bits of i, but after xoring with the shift only one survives: bit ctz(4) = 2.", extra: H.claims(claims, 0),
+    els: cubeDone.map(e => e.id === eid(2, 6) ? { ...e, s: "cur", w: 4 } : e.id === "n2" || e.id === "n6" ? { ...e, s: "cur" } : e).concat(rowsC1) });
+  const Rr = Recorder(3); Rr.walk(false); Rr.rank(6, true); const rk = Rr.frames;
+  s5.push({ say: "Claim 2: decoding <code>110</code> top-down: i = 1, then 1 ^ 1 = 0, then 0 ^ 0 = 0, so i = 100 = 4. Every code has exactly one preimage.", extra: H.claims(claims, 1), els: rk[rk.length - 1].els });
+  s5.push({ say: "Claim 3: the closed form and the mirror construction produce the same list, so everything proved for one holds for the other.", extra: H.claims(claims, 2), els: s3[4].els });
+  s5.push({ say: "Claim 4: the last word 100 and the first word 000 are joined by a cube edge (cyan): the walk is a cycle.", extra: H.claims(claims, 3), els: cubeDone.map(e => e.id === eid(0, 4) ? { ...e, s: "cur", w: 4 } : e) });
+  s5.push({ say: "So <code>gray(0), …, gray(2<sup>n</sup> − 1)</code> is a one-bit-per-step cycle through all words, and <code>rank_of</code> inverts it.", extra: H.claims(claims, 4), els: cubeDone });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const row = (id, y, label, from, value, s) => [{ t: "text", id: id + "t", x: 60, y, anchor: "start", size: 17, label, s: "plain" }, { t: "counter", id, x: 740, y, anchor: "end", size: 20, from, value, s },
+    { t: "box", id: id + "b", x: 60, y: y + 14, w: Math.max(4, 680 * Math.log10(Math.max(1, value)) / 7.4), h: 10, s }];
+  s6.push({ say: "Each word costs one shift and one xor: O(1). Listing all of them is O(2<sup>n</sup>) words (O(n·2<sup>n</sup>) characters to print).", els: [{ t: "badge", id: "b1", x: 400, y: 120, label: "gray(i): O(1)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 170, label: "rank_of(g): O(n), or O(log n) with shifts 1, 2, 4, 8, 16", s: "done" }] });
+  s6.push({ say: "Walking all subsets of 20 items: recomputing each subset from scratch costs n per subset.", els: row("c1", 120, "recompute every subset: n · 2^n", 0, 20971520, "bad") });
+  s6.push({ say: "Binary order with incremental updates flips ctz(i) + 1 bits per step: 2 on average, but up to n in one step.", els: row("c1", 120, "recompute every subset: n · 2^n", 20971520, 20971520, "bad").concat(row("c2", 190, "binary order, total flips", 0, 2097130, "active")) });
+  s6.push({ say: "Gray order: exactly one toggle per step, 2<sup>n</sup> − 1 in total and <b>1 in the worst case</b>. That worst-case guarantee is what matters when one toggle is the only allowed (or affordable) move.",
+    els: row("c1", 120, "recompute every subset: n · 2^n", 20971520, 20971520, "bad").concat(row("c2", 190, "binary order, total flips", 2097130, 2097130, "active"), row("c3", 260, "Gray order, total toggles", 0, 1048575, "done"),
+      [{ t: "badge", id: "b1", x: 250, y: 350, label: "worst step: binary n, Gray 1", s: "cur" }, { t: "badge", id: "b2", x: 560, y: 350, label: "time O(2^n), memory O(1)", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(2);
+  R.snap("n = 2. The main loop calls <code>gray(i)</code> for i = 0 … 3 and prints each word.", LN.loop);
+  R.walk(true);
+  R.snap("Printed <code>00 01 11 10</code>. Now an optional rank query: <code>rank_of(10)</code>.", LN.q);
+  R.rank(2, true);
+  R.snap("The program prints 3: <code>10</code> is the word at index 3.", LN.qans);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>The inverse is not a shift the other way.</b> rank(g) is the prefix xor g ^ (g&gt;&gt;1) ^ (g&gt;&gt;2) ^ …, not g ^ (g&lt;&lt;1).",
+  "<b>Use unsigned and 1u &lt;&lt; n.</b> Right-shifting a negative int smears the sign bit, and 1 &lt;&lt; 31 on int is overflow.",
+  "<b>Know which bit moves.</b> Step i toggles bit ctz(i) (bit 0 on every odd i). Update incrementally; recomputing the subset each step throws the gain away."
+];
+const trig = [
+  "\"Consecutive elements differ in one bit / one item\", a Hamiltonian path or cycle on the hypercube, or a permutation of 0 … 2<sup>n</sup> − 1 with one-bit steps.",
+  "Visit all subsets where each step may add or remove only one item (a structure with costly or one-at-a-time updates).",
+  "Steps must xor by allowed values: replace bit k by a basis vector b<sub>k</sub> (xor of basis vectors along a Gray walk). For plain enumeration, binary order is fine."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 100, w: 240, h: 210, html: p, s: "bad" })) },
+  { say: "Use a Gray code when you see these. The third card is the trick behind the harder practice problems.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 100, w: 240, h: 210, html: p, s: i === 2 ? "active" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n</code> (1 to 4), optionally <code>| g</code> with a code word in binary (e.g. <code>3 | 101</code>) to run rank_of on it.",
+  value: "4 | 1100",
+  tests: ["1", "2 | 11", "3", "3 | 000", "4"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const n = Number(parts[0]);
+    if (!Number.isInteger(n) || n < 1 || n > 4) throw new Error("n must be an integer from 1 to 4 (the cube has to fit on screen).");
+    const R = Recorder(n); R.snap(`n = ${n}: ${1 << n} words. Watch the walk on the ${n}-cube.`, LN.loop); R.walk(true);
+    if (parts[1] !== undefined && parts[1] !== "") {
+      if (!/^[01]+$/.test(parts[1]) || parts[1].length > n) throw new Error(`The query must be a binary word of at most ${n} bits.`);
+      R.rank(parseInt(parts[1], 2), true);
+    }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Gray Code", url: "https://cses.fi/problemset/task/2205", judge: "CSES", level: "easy", note: "print the list: the program above with only n" },
+  { name: "Apple Division", url: "https://cses.fi/problemset/task/1623", judge: "CSES", level: "easy", note: "walk all subsets with one toggle per step, keep the sum" },
+  { name: "Magical Permutation (1163E)", url: "https://codeforces.com/problemset/problem/1163/E", judge: "Codeforces", level: "hard", note: "linear basis + Gray walk" },
+  { name: "Differ by K bits (ARC 138 D)", url: "https://atcoder.jp/contests/arc138/tasks/arc138_d", judge: "AtCoder", level: "hard", note: "Gray code over a basis of k-bit words" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two map Gray code bits to basis vectors.", extra: H.practice(practice), els: R4.frames[R4.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Gray code",
+  subtitle: "g(i) = i ^ (i >> 1) lists every n-bit word so that neighbours differ in exactly one bit (bit ctz(i)). It is the mirror-and-prefix construction in closed form, a Hamiltonian cycle of the n-cube, and the prefix xor inverts it.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: R4.frames },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,517 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FFT (fast Fourier transform) · CP Atlas</title>
+<meta name="description" content="Evaluate at the n-th roots of unity: squaring folds them onto n/2 roots, so one evaluation splits into two half-size ones joined by a butterfly.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;fft&quot;,&quot;polynomial multiplication&quot;,&quot;convolution&quot;,&quot;roots of unity&quot;,&quot;divide and conquer&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title FFT (fast Fourier transform)
+// @blurb Evaluate at the n-th roots of unity: squaring folds them onto n/2 roots, so one evaluation splits into two half-size ones joined by a butterfly.
+// @tags fft, polynomial multiplication, convolution, roots of unity, divide and conquer
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using cd = complex<double>;
+const double PI = acos(-1.0);
+
+// In-place FFT: a (coefficients) -> values at the n-th roots of unity.
+void fft(vector<cd>& a, bool invert) {
+    int n = a.size();                             // n is a power of two
+    for (int i = 1, j = 0; i < n; i++) {          // bit-reversal permutation
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
+    }
+    for (int len = 2; len <= n; len <<= 1) {      // merge blocks of size len/2
+        double ang = 2 * PI / len * (invert ? -1 : 1);
+        cd wl(cos(ang), sin(ang));                // primitive len-th root
+        for (int i = 0; i < n; i += len) {
+            cd w(1);
+            for (int k = 0; k < len / 2; k++) {
+                cd u = a[i + k], v = a[i + k + len / 2] * w;
+                a[i + k] = u + v;                 // butterfly: E + w^k O
+                a[i + k + len / 2] = u - v;       //            E - w^k O
+                w *= wl;                          // next twiddle w^(k+1)
+            }
+        }
+    }
+    if (invert)
+        for (cd& x : a) x /= n;                   // inverse DFT divides by n
+}
+
+vector<long long> multiply(const vector<long long>& a, const vector<long long>& b) {
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n <<= 1;                     // power of two >= need
+    vector<cd> fa(a.begin(), a.end()), fb(b.begin(), b.end());
+    fa.resize(n); fb.resize(n);
+    fft(fa, false); fft(fb, false);               // coefficients -> values
+    for (int i = 0; i < n; i++) fa[i] *= fb[i];   // multiply pointwise
+    fft(fa, true);                                // values -> coefficients
+    vector<long long> res(need);
+    for (int i = 0; i < need; i++) res[i] = llround(fa[i].real());
+    return res;
+}
+
+int main() {
+    int n, m;
+    cin >> n >> m;
+    vector<long long> a(n), b(m);
+    for (auto& x : a) cin >> x;
+    for (auto& x : b) cin >> x;
+    vector<long long> c = multiply(a, b);
+    for (size_t i = 0; i < c.size(); i++) cout << c[i] << " \\n"[i + 1 == c.size()];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void fft("), brev: L("// bit-reversal permutation"), brevSwap: L("if (i < j) swap"),
+  stage: L("// merge blocks of size len/2"), root: L("// primitive len-th root"),
+  uv: L("cd u = a[i + k]"), top: L("// butterfly: E + w^k O"), bot: L("//            E - w^k O"), tw: L("// next twiddle"),
+  div: L("// inverse DFT divides by n"), need: L("int need = a.size()"), pad: L("// power of two >= need"),
+  fwd: L("fft(fa, false); fft(fb, false);"), pw: L("// multiply pointwise"), inv: L("fft(fa, true);"), round: L("llround")
+};
+
+/* ---------- small helpers ---------- */
+const SUPD = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻" };
+const SUBD = { "0": "₀", "1": "₁", "2": "₂", "3": "₃", "4": "₄", "5": "₅", "6": "₆", "7": "₇", "8": "₈", "9": "₉" };
+const sup = k => String(k).split("").map(c => SUPD[c] || c).join("");
+const sub = k => String(k).split("").map(c => SUBD[c] || c).join("");
+const cAdd = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const cSub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const cMul = (a, b) => [a[0] * b[0] - a[1] * b[1], a[0] * b[1] + a[1] * b[0]];
+function fmt(z) {
+  const r1 = v => { const r = Math.round(v * 10) / 10; return Math.abs(r) < 0.05 ? 0 : r; };
+  const re = r1(z[0]), im = r1(z[1]);
+  const num = v => (v < 0 ? "−" : "") + String(Math.abs(v));
+  if (im === 0) return num(re);
+  const ii = Math.abs(im) === 1 ? "i" : Math.abs(im) + "i";
+  if (re === 0) return (im < 0 ? "−" : "") + ii;
+  return num(re) + (im < 0 ? "−" : "+") + ii;
+}
+const bin = (i, b) => i.toString(2).padStart(b, "0");
+const log2 = n => Math.round(Math.log2(n));
+const ord = n => n + (n === 1 ? "st" : n === 2 ? "nd" : n === 3 ? "rd" : "th");
+
+/* ---------- butterfly network geometry ---------- */
+function netLayout(n) {
+  const lg = log2(n), cols = lg + 2;
+  const step = Math.min(200, 620 / (cols - 1));
+  const X0 = 420 - step * (cols - 1) / 2;
+  const sp = n > 1 ? Math.min(78, 322 / (n - 1)) : 0;
+  const Y0 = 216 - sp * (n - 1) / 2;
+  return { n, lg, cols, cx: c => X0 + c * step, cy: i => Y0 + i * sp, w: Math.min(96, step - 50), h: 30 };
+}
+function revOf(n) { /* exactly the loop in the C++ */
+  const rev = [0]; let j = 0;
+  for (let i = 1; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; rev.push(j); }
+  return rev;
+}
+function netEdges(G) { /* every wire of the network: [id, c, from, to] */
+  const out = [], rev = revOf(G.n);
+  for (let i = 0; i < G.n; i++) out.push(["br" + i, 0, rev[i], i]);
+  for (let s = 1; s <= G.lg; s++) {
+    const len = 1 << s, half = len >> 1;
+    for (let i = 0; i < G.n; i += len) for (let k = 0; k < half; k++) {
+      const t = i + k, b = i + k + half;
+      [[t, t], [b, t], [t, b], [b, b]].forEach(([f, g]) => out.push([`s${s}_${f}_${g}`, s, f, g]));
+    }
+  }
+  return out;
+}
+/* state -> elements. st = {cols, cs, es, heads, status, extra} */
+function drawNet(G, st) {
+  const els = [];
+  for (let c = 0; c < G.cols; c++) els.push({ t: "text", id: "h" + c, x: G.cx(c), y: 22, label: st.heads[c] || "", size: 13, s: st.hs && st.hs[c] || "idle" });
+  for (let i = 0; i < G.n; i++) els.push({ t: "text", id: "rl" + i, x: G.cx(0) - G.w / 2 - 8, y: G.cy(i), label: bin(i, Math.max(1, G.lg)), size: 12, mono: true, anchor: "end", s: "idle" });
+  for (const [id, c, f, g] of netEdges(G)) els.push({ t: "edge", id, x1: G.cx(c) + G.w / 2, y1: G.cy(f), x2: G.cx(c + 1) - G.w / 2, y2: G.cy(g), r1: 0, r2: 0, s: st.es[id] || "idle", w: st.es[id] ? 2.4 : 1.4 });
+  for (let c = 0; c < G.cols; c++) for (let i = 0; i < G.n; i++) {
+    const v = st.cols[c][i];
+    els.push({ t: "cell", id: `c${c}_${i}`, x: G.cx(c), y: G.cy(i), w: G.w, h: G.h, label: v == null ? "" : (typeof v === "string" ? v : fmt(v)), s: st.cs[`${c}_${i}`] || (v == null ? "ghost" : "idle") });
+  }
+  if (st.status) els.push({ t: "text", id: "status", x: 400, y: 432, label: st.status, size: 14, s: "cur" });
+  return els.concat(st.extra || []);
+}
+
+/* ---------- the recorder: runs the real iterative FFT and snapshots it ---------- */
+function fftRun(frames, input, invert, opt) {
+  const n = input.length, G = netLayout(n), lg = G.lg, name = opt.name || "a";
+  const heads = [opt.head0 || name, "bit-reversed"];
+  for (let s = 1; s <= lg; s++) heads.push("len " + (1 << s));
+  const cols = []; for (let c = 0; c < G.cols; c++) cols.push(Array(n).fill(null));
+  cols[0] = input.map(z => z.slice());
+  let cs = {}, es = {}, status = "", extra = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: drawNet(G, { cols: cols.map(c => c.slice()), cs: { ...cs }, es: { ...es }, heads, status, extra: extra.concat(more || []) }) });
+  const det = opt.detail || "bfly";
+  if (opt.intro) snap(opt.intro, opt.introLine == null ? LN.head : opt.introLine);
+  /* bit reversal */
+  const rev = revOf(n);
+  cols[1] = rev.map(r => input[r].slice());
+  for (let i = 0; i < n; i++) { es["br" + i] = "active"; cs["1_" + i] = "cur"; }
+  const sw = []; for (let i = 0; i < n; i++) if (i < rev[i]) sw.push(`${i}↔${rev[i]}`);
+  status = n > 1 ? "slot i ← a[rev(i)],   rev = [" + rev.join(" ") + "]" : "";
+  if (det !== "quiet") snap(n > 1 ? `Bit reversal: slot <code>i</code> takes entry <code>rev(i)</code> (swaps ${sw.length ? sw.join(", ") : "none"}). Now every block the butterflies merge is contiguous.` : "n = 1: nothing to do, a constant is its own value.", [LN.brev, LN.brevSwap]);
+  for (let i = 0; i < n; i++) { es["br" + i] = "done"; cs["1_" + i] = "done"; }
+  status = "";
+  /* stages */
+  for (let s = 1; s <= lg; s++) {
+    const len = 1 << s, half = len >> 1, ang = 2 * Math.PI / len * (invert ? -1 : 1);
+    const wl = [Math.cos(ang), Math.sin(ang)];
+    if (opt.stageIntro) { status = `ω${sub(len)} = ${invert ? "e^(−2πi/" + len + ")" : "e^(2πi/" + len + ")"} = ${fmt(wl)}`; snap(`Stage <code>len = ${len}</code>: merge blocks of ${half} into blocks of ${len} with the primitive ${ord(len)} root <code>${fmt(wl)}</code>${invert ? " (conjugated for the inverse)" : ""}.`, [LN.stage, LN.root]); status = ""; }
+    for (let i = 0; i < n; i += len) {
+      let w = [1, 0];
+      for (let k = 0; k < half; k++) {
+        const t = i + k, b = i + k + half;
+        const u = cols[s][t], v = cMul(cols[s][b], w);
+        cols[s + 1][t] = cAdd(u, v); cols[s + 1][b] = cSub(u, v);
+        if (det === "bfly") {
+          const ids = [`s${s}_${t}_${t}`, `s${s}_${b}_${t}`, `s${s}_${t}_${b}`, `s${s}_${b}_${b}`];
+          ids.forEach(id => es[id] = "cur");
+          cs[`${s}_${t}`] = cs[`${s}_${b}`] = "active"; cs[`${s + 1}_${t}`] = cs[`${s + 1}_${b}`] = "cur";
+          const twl = `ω${sub(len)}${sup(invert ? -k : k)}`;
+          status = `u = ${fmt(u)}   ${twl}·v = ${fmt(v)}   →   u + ${twl}v = ${fmt(cols[s + 1][t])}   u − ${twl}v = ${fmt(cols[s + 1][b])}`;
+          const tag = { t: "text", id: "tw", x: G.cx(s) + G.w / 2 + 3, y: G.cy(b) - 13, label: "·" + twl, size: 12, anchor: "start", s: "cur" };
+          const first = i === 0 && k === 0;
+          const say = (opt.say && opt.say(s, i, k, len)) || (first
+            ? `Stage <code>len = ${len}</code>: blocks of ${half} merge into blocks of ${len}. Twiddle <code>${twl} = ${fmt(w)}</code>; top gets <code>u + ${twl}v</code>, bottom <code>u − ${twl}v</code>.`
+            : `Butterfly on rows ${t} and ${b} with <code>${twl} = ${fmt(w)}</code>. Same two values feed both outputs, only the sign of the twiddle term differs.`);
+          snap(say, [LN.uv, LN.top, LN.bot], [tag]);
+          ids.forEach(id => es[id] = "done");
+          cs[`${s}_${t}`] = cs[`${s}_${b}`] = "done"; cs[`${s + 1}_${t}`] = cs[`${s + 1}_${b}`] = "done";
+        }
+        w = cMul(w, wl);
+      }
+    }
+    if (det !== "bfly") {
+      for (const [id, c] of netEdges(G)) if (c === s) es[id] = "done";
+      for (let i = 0; i < n; i++) cs[`${s + 1}_${i}`] = "cur";
+      status = "";
+      if (det === "stage") snap(`Stage <code>len = ${len}</code>: all ${n / 2} butterflies at once (twiddles are powers of <code>${fmt(wl)}</code>).`, [LN.uv, LN.top, LN.bot]);
+      for (let i = 0; i < n; i++) cs[`${s + 1}_${i}`] = "done";
+    }
+  }
+  status = "";
+  const out = cols[G.cols - 1].map(z => z.slice());
+  if (invert) {
+    const div = out.map(z => [z[0] / n, z[1] / n]);
+    cols[G.cols - 1] = div;
+    heads[G.cols - 1] = (lg ? "len " + n : "value") + " ÷ " + n;
+    for (let i = 0; i < n; i++) cs[`${G.cols - 1}_${i}`] = "cur";
+    if (det !== "quiet") snap(`Inverse needs one more step: divide by <code>n = ${n}</code>. The imaginary parts vanish (up to rounding noise) because the true answer is real.`, LN.div);
+    return { out: div, frames };
+  }
+  return { out, frames };
+}
+
+/* pointwise multiplication picture */
+function drawPointwise(A, B, C, stC) {
+  const n = A.length, G = netLayout(n), xs = [190, 400, 610], els = [];
+  ["Â (values of A)", "B̂ (values of B)", "Ĉ = Â · B̂"].forEach((h, c) => els.push({ t: "text", id: "ph" + c, x: xs[c], y: 22, label: h, size: 13, s: c === 2 ? "cur" : "idle" }));
+  for (let i = 0; i < n; i++) {
+    const y = G.cy(i);
+    els.push({ t: "text", id: "rl" + i, x: 110, y, label: "ω" + sup(i), size: 13, anchor: "end", s: "idle" });
+    els.push({ t: "cell", id: "pa" + i, x: xs[0], y, w: 110, h: 30, label: fmt(A[i]), s: "done" });
+    els.push({ t: "text", id: "px" + i, x: 295, y, label: "×", size: 16, s: "idle" });
+    els.push({ t: "cell", id: "pb" + i, x: xs[1], y, w: 110, h: 30, label: fmt(B[i]), s: "done" });
+    els.push({ t: "text", id: "pq" + i, x: 505, y, label: "=", size: 16, s: "idle" });
+    els.push({ t: "cell", id: "pc" + i, x: xs[2], y, w: 120, h: 30, label: fmt(C[i]), s: stC || "cur" });
+  }
+  return els;
+}
+
+/* whole multiply, recorded */
+function multiplyRec(a, b, mode) {
+  const need = a.length + b.length - 1; let n = 1; while (n < need) n <<= 1;
+  const fa = a.map(x => [x, 0]).concat(Array(n - a.length).fill(0).map(() => [0, 0]));
+  const fb = b.map(x => [x, 0]).concat(Array(n - b.length).fill(0).map(() => [0, 0]));
+  const frames = [];
+  const big = mode === "code";
+  const A = fftRun(frames, fa, false, { name: "a", head0: "a (padded)", detail: "bfly", stageIntro: big,
+    intro: `<code>need = ${a.length} + ${b.length} − 1 = ${need}</code>, so pad to <code>n = ${n}</code> (power of two). First transform A: coefficients in, values at the ${ord(n)} roots of unity out.`, introLine: [LN.need, LN.pad] }).out;
+  const B = fftRun(frames, fb, false, { name: "b", head0: "b (padded)", detail: "stage", intro: `Same network for B, shown a whole stage at a time.`, introLine: LN.fwd }).out;
+  const C = A.map((z, i) => cMul(z, B[i]));
+  frames.push({ say: `Pointwise product: <code>Ĉ[k] = Â[k]·B̂[k]</code>, because <code>C(ω<sup>k</sup>) = A(ω<sup>k</sup>)·B(ω<sup>k</sup>)</code>. This is the only O(n) step that actually multiplies.`, line: LN.pw, els: drawPointwise(A, B, C) });
+  const R = fftRun(frames, C, true, { name: "Ĉ", head0: "Ĉ", detail: "stage", intro: `Inverse FFT: the same network with <code>ω⁻¹</code> instead of <code>ω</code> turns values back into coefficients.`, introLine: LN.inv }).out;
+  const res = R.slice(0, need).map(z => Math.round(z[0]));
+  const lastEls = frames[frames.length - 1].els.map(e => e.id && e.id.startsWith(`c${netLayout(n).cols - 1}_`) ? { ...e, s: +e.id.split("_")[1] < need ? "done" : "idle" } : e).filter(e => e.id !== "status");
+  lastEls.push({ t: "text", id: "status", x: 400, y: 432, label: "c = " + res.join("  "), size: 15, s: "done", mono: true });
+  frames.push({ say: `Round the real parts with <code>llround</code>: <b>c = [${res.join(", ")}]</b>. ` + (need < n ? `Slots ${need}..${n - 1} come out 0: padding to n ≥ ${need} keeps the cyclic product from wrapping.` : `Here n = need = ${n} exactly, the tightest size that does not wrap.`), line: LN.round, els: lastEls });
+  return { frames, res, n, A, B };
+}
+
+/* ---------- unit circle pictures ---------- */
+function ring(id, cx, cy, R, s) { const pts = []; for (let t = 0; t < 72; t++) pts.push([cx + R * Math.cos(t * Math.PI / 36), cy - R * Math.sin(t * Math.PI / 36)]); return { t: "poly", id, pts, s: s || "idle", closed: true }; }
+const rootXY = (k, n, cx, cy, R) => [cx + R * Math.cos(2 * Math.PI * k / n), cy - R * Math.sin(2 * Math.PI * k / n)];
+const C8 = { x: 215, y: 222, R: 150 }, C4 = { x: 615, y: 222, R: 105 };
+function circle8(ns, opts = {}) {
+  const els = [ring("ring8", C8.x, C8.y, C8.R), { t: "edge", id: "ax1", x1: C8.x - C8.R - 20, y1: C8.y, x2: C8.x + C8.R + 20, y2: C8.y, s: "idle", w: 1 }, { t: "edge", id: "ax2", x1: C8.x, y1: C8.y - C8.R - 20, x2: C8.x, y2: C8.y + C8.R + 20, s: "idle", w: 1 }];
+  for (let k = 0; k < 8; k++) { const [x, y] = rootXY(k, 8, C8.x, C8.y, C8.R); els.push({ t: "node", id: "r8_" + k, x, y, r: 19, label: "ω" + sup(k), s: (ns && ns[k]) || "idle" }); }
+  return els;
+}
+function circle4(ns) {
+  const els = [ring("ring4", C4.x, C4.y, C4.R)];
+  const lab = ["1", "i", "−1", "−i"];
+  for (let k = 0; k < 4; k++) { const [x, y] = rootXY(k, 4, C4.x, C4.y, C4.R); els.push({ t: "node", id: "r4_" + k, x, y, r: 19, label: lab[k], s: (ns && ns[k]) || "idle", sub: "ω₄" + sup(k), subPos: k === 3 ? undefined : "top" }); }
+  return els;
+}
+const PAIR = ["cur", "active", "acc", "hi"];
+function squaringPic() {
+  const els = circle8([0, 1, 2, 3, 0, 1, 2, 3].map(k => PAIR[k])).concat(circle4(PAIR));
+  for (let k = 0; k < 8; k++) {
+    const [x1, y1] = rootXY(k, 8, C8.x, C8.y, C8.R), [x2, y2] = rootXY(k % 4, 4, C4.x, C4.y, C4.R);
+    els.push({ t: "edge", id: "sq" + k, x1, y1, x2, y2, r1: 19, r2: 19, s: PAIR[k % 4], dir: true, w: 1.4, bend: k < 4 ? -18 : 18 });
+  }
+  const p1 = rootXY(1, 8, C8.x, C8.y, C8.R), p5 = rootXY(5, 8, C8.x, C8.y, C8.R), q1 = rootXY(1, 4, C4.x, C4.y, C4.R);
+  els.push({ t: "dot", id: "d1", path: [p1, q1], s: "active" }, { t: "dot", id: "d2", path: [p5, q1], s: "active" });
+  els.push({ t: "text", id: "sqt", x: 615, y: 405, label: "(ω^k)² = (ω^(k+4))² = ω₄^k", size: 15, s: "plain" });
+  return els;
+}
+function butterflyPic(hl) {
+  const ns = {}; ns[1] = "cur"; ns[5] = "active";
+  const els = circle8(ns);
+  const p1 = rootXY(1, 8, C8.x, C8.y, C8.R), p5 = rootXY(5, 8, C8.x, C8.y, C8.R);
+  els.push({ t: "edge", id: "diam", x1: p1[0], y1: p1[1], x2: p5[0], y2: p5[1], r1: 19, r2: 19, s: "hi", w: 2 });
+  els.push({ t: "text", id: "anti", x: C8.x + 40, y: C8.y + 18, label: "ω⁵ = −ω¹", size: 14, s: "hi", anchor: "start" });
+  const X1 = 505, X2 = 705, Y1 = 150, Y2 = 290;
+  els.push({ t: "cell", id: "bE", x: X1, y: Y1, w: 110, h: 34, label: "E(ω₄¹)", s: hl ? "done" : "active" });
+  els.push({ t: "cell", id: "bO", x: X1, y: Y2, w: 110, h: 34, label: "O(ω₄¹)", s: hl ? "done" : "active" });
+  els.push({ t: "cell", id: "bA1", x: X2, y: Y1, w: 110, h: 34, label: "A(ω¹)", s: "cur" });
+  els.push({ t: "cell", id: "bA5", x: X2, y: Y2, w: 110, h: 34, label: "A(ω⁵)", s: "cur" });
+  els.push({ t: "edge", id: "bw1", x1: X1 + 55, y1: Y1, x2: X2 - 55, y2: Y1, r1: 0, r2: 0, s: "done", dir: true });
+  els.push({ t: "edge", id: "bw2", x1: X1 + 55, y1: Y1, x2: X2 - 55, y2: Y2, r1: 0, r2: 0, s: "done", dir: true });
+  els.push({ t: "edge", id: "bw3", x1: X1 + 55, y1: Y2, x2: X2 - 55, y2: Y1, r1: 0, r2: 0, s: "active", dir: true });
+  els.push({ t: "edge", id: "bw4", x1: X1 + 55, y1: Y2, x2: X2 - 55, y2: Y2, r1: 0, r2: 0, s: "active", dir: true, label: "× (−ω¹)" });
+  els.push({ t: "text", id: "bf1", x: 605, y: 360, label: "A(ω^k) = E(ω₄^k) + ω^k·O(ω₄^k)", size: 14, mono: true, s: "plain" });
+  els.push({ t: "text", id: "bf2", x: 605, y: 388, label: "A(ω^(k+4)) = E(ω₄^k) − ω^k·O(ω₄^k)", size: 14, mono: true, s: "plain" });
+  els.push({ t: "dot", id: "bd", path: [[X1 + 55, Y2], [X2 - 55, Y1]], s: "active" });
+  return els;
+}
+function splitTreePic(final) {
+  const els = [];
+  const levels = [[[0, 1, 2, 3, 4, 5, 6, 7]], [[0, 2, 4, 6], [1, 3, 5, 7]], [[0, 4], [2, 6], [1, 5], [3, 7]], [[0], [4], [2], [6], [1], [5], [3], [7]]];
+  const Y = [50, 140, 230, 320], W = [300, 150, 76, 52];
+  const pos = [];
+  levels.forEach((lv, d) => {
+    pos.push([]);
+    lv.forEach((g, j) => {
+      const x = 400 + (j - (lv.length - 1) / 2) * (720 / lv.length);
+      pos[d].push(x);
+      const leaf = d === 3;
+      els.push({ t: "cell", id: `st${d}_${j}`, x, y: Y[d], w: W[d], h: 34, label: g.join(" "), s: leaf ? (final ? "done" : "cur") : d === 0 ? "idle" : "acc", sub: leaf ? bin(g[0], 3) : undefined });
+      if (d > 0) { const px = pos[d - 1][j >> 1]; els.push({ t: "edge", id: `ste${d}_${j}`, x1: px, y1: Y[d - 1] + 17, x2: x, y2: Y[d] - 17, r1: 0, r2: 0, s: j % 2 ? "active" : "cur" }); }
+    });
+  });
+  els.push({ t: "text", id: "evl", x: 40, y: 96, label: "evens | odds", size: 12, anchor: "start", s: "idle" });
+  for (let j = 0; j < 8; j++) els.push({ t: "text", id: "slot" + j, x: pos[3][j], y: 392, label: bin(j, 3), size: 13, mono: true, s: final ? "done" : "idle" });
+  els.push({ t: "text", id: "slotl", x: 400, y: 420, label: "slot (bottom row) = index bits reversed", size: 13, s: final ? "done" : "idle" });
+  els.push({ t: "text", id: "idxl", x: 40, y: 345, label: "index", size: 12, anchor: "start", s: "idle" });
+  els.push({ t: "text", id: "slotl2", x: 40, y: 392, label: "slot", size: 12, anchor: "start", s: "idle" });
+  return els;
+}
+
+/* ---------- example data ---------- */
+const EA = [1, 2, 3, 4, 5], EB = [1, 1, 1, 1];
+const EC = (() => { const c = Array(EA.length + EB.length - 1).fill(0); EA.forEach((x, i) => EB.forEach((y, j) => c[i + j] += x * y)); return c; })();
+
+/* scene 1 */
+const rowA = (s) => H.arr("A", EA, { x: 150, y: 110, w: 54, gap: 8, subs: EA.map((_, i) => "a" + sub(i)), s: s || "active" });
+const rowB = (s) => H.arr("B", EB, { x: 150, y: 200, w: 54, gap: 8, subs: EB.map((_, i) => "b" + sub(i)), s: s || "acc" });
+const s1 = [
+  { say: "Two polynomials (or integer arrays) <b>A</b> of degree n−1 and <b>B</b> of degree m−1.", els: [
+    { t: "text", id: "lA", x: 135, y: 110, label: "A", size: 18, bold: true, anchor: "end" }, ...rowA(),
+    { t: "text", id: "lB", x: 135, y: 200, label: "B", size: 18, bold: true, anchor: "end" }, ...rowB(),
+    { t: "text", id: "pa", x: 610, y: 110, label: "1 + 2x + 3x² + 4x³ + 5x⁴", size: 15, s: "active" },
+    { t: "text", id: "pb", x: 610, y: 200, label: "1 + x + x² + x³", size: 15, s: "acc" }] },
+  { say: "We want every coefficient of <b>C = A·B</b>: <code>c_k = Σ a_i·b_(k−i)</code>, all n+m−1 of them, for n, m up to about 10<sup>6</sup>.", els: [
+    { t: "text", id: "lA", x: 135, y: 110, label: "A", size: 18, bold: true, anchor: "end" }, ...rowA(),
+    { t: "text", id: "lB", x: 135, y: 200, label: "B", size: 18, bold: true, anchor: "end" }, ...rowB(),
+    { t: "text", id: "pa", x: 610, y: 110, label: "1 + 2x + 3x² + 4x³ + 5x⁴", size: 15, s: "active" },
+    { t: "text", id: "pb", x: 610, y: 200, label: "1 + x + x² + x³", size: 15, s: "acc" },
+    { t: "text", id: "lC", x: 135, y: 300, label: "C", size: 18, bold: true, anchor: "end" },
+    ...H.arr("Cc", EC, { x: 150, y: 300, w: 54, gap: 8, subs: EC.map((_, i) => "c" + sub(i)), s: "cur" }),
+    { t: "text", id: "fC", x: 400, y: 380, label: "c_k = Σ a_i · b_(k−i)      (a convolution)", size: 17, s: "cur", mono: true }] }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const gx = j => 262 + j * 70, gy = i => 90 + i * 62;
+  const grid = (hiK, doneK) => {
+    const els = [];
+    EB.forEach((v, j) => els.push({ t: "cell", id: "gb" + j, x: gx(j), y: 40, w: 56, h: 30, label: "b" + sub(j) + "=" + v, s: "acc" }));
+    EA.forEach((v, i) => els.push({ t: "cell", id: "ga" + i, x: 180, y: gy(i), w: 66, h: 30, label: "a" + sub(i) + "=" + v, s: "active" }));
+    EA.forEach((x, i) => EB.forEach((y, j) => { const k = i + j; els.push({ t: "cell", id: `g${i}_${j}`, x: gx(j), y: gy(i), w: 56, h: 40, label: String(x * y), s: k === hiK ? "cur" : k <= doneK ? "done" : "idle", sub: k === hiK ? "→c" + sub(k) : undefined }); }));
+    return els;
+  };
+  let ops = 0;
+  for (let k = 0; k < EC.length; k++) {
+    let cnt = 0; EA.forEach((_, i) => { if (k - i >= 0 && k - i < EB.length) cnt++; }); ops += cnt;
+    s2.push({ say: k === 0 ? "Schoolbook: every pair <code>(i, j)</code> is one multiplication, and <code>c_k</code> collects the anti-diagonal <code>i + j = k</code>." : `<code>c${sub(k)} = ${EC[k]}</code>: anti-diagonal ${k}, ${cnt} more products.`, hold: 900,
+      els: grid(k, k - 1).concat([{ t: "counter", id: "ops", x: 645, y: 160, size: 18, prefix: "products: ", value: ops, s: "active" }, { t: "text", id: "ck", x: 645, y: 210, label: `c${sub(k)} = ${EC[k]}`, size: 18, s: "cur" }]) });
+  }
+  s2.push({ say: "All n·m pairs are touched. With n = m = 10<sup>6</sup> that is 10<sup>12</sup> multiplications: far too slow.",
+    els: grid(-1, 99).concat([{ t: "counter", id: "ops", x: 645, y: 160, size: 18, prefix: "products: ", from: ops, value: 1e12, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 645, y: 220, label: "O(n·m)", s: "bad" }]) });
+  s2.push({ say: "Another route: a degree < N polynomial is fixed by its values at N points, and values multiply pointwise. But evaluating at N arbitrary points (Horner each) is again O(N²). The choice of points is the whole trick.",
+    els: grid(-1, 99).concat([{ t: "badge", id: "bo", x: 400, y: 395, label: "evaluate: O(N²)   multiply: O(N)   interpolate: O(N²)", s: "active" }, { t: "badge", id: "b2", x: 400, y: 430, label: "unless the points are special", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Evaluate at the <b>8th roots of unity</b> <code>ω^k</code>, <code>ω = e^(2πi/8)</code>: eight equally spaced points on the unit circle.",
+    els: circle8([0, 0, 0, 0, 0, 0, 0, 0].map(() => "cur")).concat([
+      { t: "text", id: "t1", x: 600, y: 170, label: "ω = e^(2πi/8) = cos 45° + i sin 45°", size: 15, s: "plain" },
+      { t: "text", id: "t2", x: 600, y: 210, label: "ω^k for k = 0..7, and ω⁸ = 1", size: 15, s: "plain" },
+      { t: "text", id: "t3", x: 600, y: 260, label: "goal: A(ω⁰), A(ω¹), ..., A(ω⁷)", size: 15, s: "cur" }]) });
+  s3.push({ say: "Square them. <code>ω^k</code> and <code>ω^(k+4)</code> are antipodal, so they have the <b>same square</b>: 8 points collapse onto the 4 fourth roots of unity, each hit twice.", els: squaringPic(), hold: 2600 });
+  const coef = (split) => {
+    const els = [];
+    for (let i = 0; i < 8; i++) {
+      const ev = i % 2 === 0;
+      const x = split ? (ev ? 130 + (i / 2) * 70 : 470 + ((i - 1) / 2) * 70) : 155 + i * 70;
+      const y = split ? 230 : 110;
+      els.push({ t: "cell", id: "co" + i, x, y, w: 56, h: 40, label: "a" + sub(i), s: split ? (ev ? "cur" : "active") : "idle" });
+    }
+    els.push({ t: "text", id: "fa", x: 400, y: 40, label: "A(x) = a₀ + a₁x + a₂x² + ... + a₇x⁷", size: 16, mono: true, s: "plain" });
+    if (split) {
+      els.push({ t: "text", id: "fe", x: 235, y: 290, label: "E(y) = a₀ + a₂y + a₄y² + a₆y³", size: 14, mono: true, s: "cur" });
+      els.push({ t: "text", id: "fo", x: 575, y: 290, label: "O(y) = a₁ + a₃y + a₅y² + a₇y³", size: 14, mono: true, s: "active" });
+      els.push({ t: "text", id: "fs", x: 400, y: 370, label: "A(x) = E(x²) + x · O(x²)", size: 20, bold: true, mono: true, s: "done" });
+    }
+    return els;
+  };
+  s3.push({ say: "Now split A by parity of the exponent.", els: coef(false) });
+  s3.push({ say: "Even coefficients form <b>E</b>, odd ones form <b>O</b>, both of degree < 4, and <code>A(x) = E(x²) + x·O(x²)</code>. A needs E and O only at the <b>squares</b>: the 4 fourth roots.", els: coef(true) });
+  s3.push({ say: "<b>The butterfly.</b> Since <code>ω^(k+4) = −ω^k</code>, one pair of half-size values <code>E(ω₄^k), O(ω₄^k)</code> gives two answers: add or subtract <code>ω^k·O</code>.", els: butterflyPic(false), hold: 2600 });
+  s3.push({ say: "Recurse: size n costs two size n/2 problems plus n/2 butterflies, <code>T(n) = 2T(n/2) + O(n) = O(n log n)</code>. Splitting by parity again and again puts index <code>i</code> at the leaf whose slot is <code>i</code>'s bits <b>reversed</b>.", els: splitTreePic(false) });
+  s3.push({ say: "So the iterative FFT permutes once by bit reversal, then runs <code>log₂ n</code> stages of butterflies on contiguous blocks, bottom-up. Same work, no recursion.", els: splitTreePic(true) });
+}
+
+/* scene 4: run on the example */
+const MAIN = multiplyRec(EA, EB, "show");
+const s4 = MAIN.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Halving lemma.</b> <code>(ω_n^(k+n/2))² = ω_n^(2k)·ω_n^n = ω_(n/2)^k</code>: the n-th roots square onto the n/2-th roots, each exactly twice.",
+    "<b>Butterfly.</b> <code>A(x) = E(x²) + x·O(x²)</code> and <code>ω_n^(k+n/2) = −ω_n^k</code> give <code>A(ω^k) = E_k + ω^k O_k</code>, <code>A(ω^(k+n/2)) = E_k − ω^k O_k</code> for all k < n/2.",
+    "<b>Bit reversal is the leaf order.</b> Level d of the even/odd split groups indices by their lowest d bits, so the leaf in slot s holds index rev(s); stage <code>len</code> merges contiguous blocks of length len/2.",
+    "<b>Inverse.</b> <code>Σ_j ω^(jd) = 0</code> for d ≢ 0 (mod n), so the matrix <code>[ω^(jk)]</code> times <code>[ω^(−jk)]</code> is n·I: run the same FFT with <code>ω⁻¹</code> and divide by n.",
+    "<b>Convolution theorem.</b> <code>C(ω^k) = A(ω^k)·B(ω^k)</code>, and deg C < n, so the n values pin C down uniquely: n ≥ n_A + n_B − 1 avoids wrap-around."
+  ];
+  s5.push({ say: "Claim 1: the eight roots square onto four, in pairs. This is why the problem halves.", extra: H.claims(claims, 0), els: squaringPic() });
+  s5.push({ say: "Claim 2: antipodal roots share E and O and differ only in the sign of the twiddle term.", extra: H.claims(claims, 1), els: butterflyPic(true) });
+  s5.push({ say: "Claim 3: the recursion tree's leaves, read left to right, are the bit-reversed indices, so bottom-up stages always merge neighbours.", extra: H.claims(claims, 2), els: splitTreePic(true) });
+  const chain = [[560, 340]]; for (let j = 0; j < 8; j++) { const p = chain[chain.length - 1]; chain.push([p[0] + 58 * Math.cos(2 * Math.PI * j / 8), p[1] - 58 * Math.sin(2 * Math.PI * j / 8)]); }
+  const vecs = []; for (let j = 0; j < 8; j++) { const [x, y] = rootXY(j, 8, C8.x, C8.y, C8.R); vecs.push({ t: "edge", id: "vec" + j, x1: C8.x, y1: C8.y, x2: x, y2: y, r1: 0, r2: 19, s: "cur", dir: true, w: 1.8 }); }
+  s5.push({ say: "Claim 4: put the eight unit vectors <code>ω^j</code> head to tail and you walk around a regular octagon back to the start, so the sum is 0. The same holds for <code>ω^(jd)</code> whenever <code>ω^d ≠ 1</code> (geometric series).", extra: H.claims(claims, 3),
+    els: circle8().concat(vecs, [{ t: "poly", id: "oct", pts: chain, s: "cur", closed: false }, { t: "dot", id: "od", path: chain, s: "active", dur: 2200 }, { t: "text", id: "ot", x: 610, y: 410, label: "Σ ω^j = (ω⁸ − 1)/(ω − 1) = 0", size: 15, s: "done" }]), hold: 2800 });
+  const pipe = (k) => {
+    const lab = ["a, b (coeffs)", "Â, B̂ (values)", "Ĉ = Â·B̂", "c (coeffs)"], xs = [95, 300, 505, 710], els = [];
+    lab.forEach((l, i) => els.push({ t: "cell", id: "pp" + i, x: xs[i], y: 220, w: 140, h: 46, label: l, s: i <= k ? "done" : "idle", size: 13 }));
+    ["FFT", "× each k", "inverse FFT"].forEach((l, i) => { els.push({ t: "edge", id: "ppe" + i, x1: xs[i] + 70, y1: 220, x2: xs[i + 1] - 70, y2: 220, r1: 0, r2: 0, s: i < k ? "done" : "idle", dir: true }); els.push({ t: "text", id: "ppl" + i, x: (xs[i] + xs[i + 1]) / 2, y: 180, label: l, size: 13, s: "active" }); });
+    els.push({ t: "text", id: "ppt", x: 400, y: 320, label: "C(ω^k) = A(ω^k) · B(ω^k)   and   deg C < n", size: 16, s: "cur", mono: true });
+    els.push({ t: "dot", id: "ppd", path: [[xs[0], 260], [xs[3], 260]], s: "active", dur: 2000 });
+    return els;
+  };
+  s5.push({ say: "Claim 5: values multiply, and n values determine a polynomial of degree < n (Vandermonde with distinct points is invertible).", extra: H.claims(claims, 4), els: pipe(3) });
+  s5.push({ say: "All five hold, so FFT, pointwise product, inverse FFT returns exactly the coefficients of A·B (up to floating-point rounding).", extra: H.claims(claims, 5), els: pipe(3) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = []; fftRun(R, Array.from({ length: 8 }, (_, i) => [EA[i] || 0, 0]), false, { detail: "stage", name: "a" });
+  const done = R[R.length - 1].els.filter(e => e.id !== "status");
+  s6.push({ say: "Count the work on n = 8: <code>log₂ 8 = 3</code> stages, each with <code>n/2 = 4</code> butterflies of O(1) work.", els: done.concat([{ t: "counter", id: "k1", x: 400, y: 432, size: 18, prefix: "butterflies = ", from: 0, value: 12, s: "cur" }]) });
+  s6.push({ say: "In general <code>(n/2)·log₂ n</code> butterflies. For n = 2<sup>21</sup> (product of two 10<sup>6</sup>-term arrays) that is about 2.2·10<sup>7</sup> per transform.", els: done.concat([{ t: "counter", id: "k1", x: 400, y: 432, size: 18, prefix: "butterflies = ", from: 12, value: 22020096, s: "done" }]) });
+  s6.push({ say: "A product costs 3 transforms plus O(n): roughly 7·10<sup>7</sup> complex operations instead of 10<sup>12</sup>. Memory is O(n).",
+    els: done.concat([
+      { t: "badge", id: "b1", x: 220, y: 432, label: "3 FFTs: O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 420, y: 432, label: "pointwise: O(n)", s: "done" }, { t: "badge", id: "b3", x: 600, y: 432, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced, smaller example */
+const SMALL = multiplyRec([1, 2, 3], [1, 1], "code");
+const s7 = SMALL.frames;
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Precision.</b> Doubles hold 53 bits. Once result coefficients pass ~10<sup>14</sup>–10<sup>15</sup>, <code>llround</code> returns garbage. Use NTT, or split values into 2<sup>15</sup>-halves.",
+  "<b>Size n ≥ n<sub>A</sub> + n<sub>B</sub> − 1.</b> FFT computes the cyclic product mod x<sup>n</sup> − 1; padding only to max(n<sub>A</sub>, n<sub>B</sub>) wraps high terms onto low ones.",
+  "<b>Inverse details.</b> Negate the angle and divide by n. Round with <code>llround</code>, never <code>(long long)</code>: 8.9999999 truncates to 8."
+];
+const trig = [
+  "Any sum of the form <code>c_k = Σ a_i b_(k−i)</code>: number of pairs with sum k, sums of two dice or two multisets",
+  "\"For every shift / alignment\": reverse one array to turn correlation into convolution (wildcard matching, mismatches per shift)",
+  "Big-integer multiplication; polynomial powers by repeated squaring when values stay small"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Use FFT when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>a coefficients | b coefficients</code>, integers between −99 and 99, lowest degree first. The product may have at most 8 coefficients so the network fits.",
+  value: "1 2 3 4 | 1 1 1",
+  tests: ["5 | 7", "1 -1 | 1 1", "3 1 4 | 2 7 1 8 2", "2 0 1 | 0 3"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Use exactly one '|' between the two arrays, e.g. 1 2 3 | 4 5.");
+    const nums = s => s.split(/[\s,]+/).filter(Boolean).map(Number);
+    const a = nums(parts[0]), b = nums(parts[1]);
+    if (!a.length || !b.length) throw new Error("Both arrays need at least one number.");
+    if (a.concat(b).some(x => !Number.isInteger(x) || Math.abs(x) > 99)) throw new Error("Coefficients must be integers between -99 and 99.");
+    if (a.length + b.length - 1 > 8) throw new Error("The product can have at most 8 coefficients (sizes must satisfy n + m − 1 ≤ 8).");
+    const r = multiplyRec(a, b, "show");
+    const brute = Array(a.length + b.length - 1).fill(0); a.forEach((x, i) => b.forEach((y, j) => brute[i + j] += x * y));
+    const last = r.frames[r.frames.length - 1];
+    last.say += brute.join(",") === r.res.join(",") ? " Matches the schoolbook product." : " (Schoolbook says " + brute.join(", ") + ".)";
+    return r.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "SPOJ POLYMUL: Polynomial Multiplication", url: "https://www.spoj.com/problems/POLYMUL/", judge: "SPOJ", level: "easy", note: "the plain template" },
+  { name: "ATC001 C: Fast Fourier Transform", url: "https://atcoder.jp/contests/atc001/tasks/fft_c", judge: "AtCoder", level: "easy" },
+  { name: "Nikita and Order Statistics (993E)", url: "https://codeforces.com/problemset/problem/993/E", judge: "Codeforces", level: "medium", note: "convolve prefix-count histograms" },
+  { name: "Fuzzy Search (528D)", url: "https://codeforces.com/problemset/problem/528/D", judge: "Codeforces", level: "hard", note: "one correlation per letter" },
+  { name: "Yet Another String Matching Problem (954I)", url: "https://codeforces.com/problemset/problem/954/I", judge: "Codeforces", level: "hard", note: "36 letter-pair correlations" }
+];
+const s10 = [{ say: "Practice, easy to hard. From the third problem on, the work is spotting the convolution.", extra: H.practice(practice), els: squaringPic() }];
+
+const TOPIC = {
+  title: "FFT: multiply polynomials in O(n log n)",
+  subtitle: "Evaluate both polynomials at the n-th roots of unity, multiply the values, interpolate back. Squaring folds n roots onto n/2, so each evaluation is two half-size evaluations plus n/2 butterflies.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

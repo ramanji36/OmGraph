@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Johnson's algorithm (potentials keep shortest paths) · CP Atlas</title>
+<meta name="description" content="Reweight every edge by w + h(u) − h(v): along any path the h terms telescope, so all s→t paths shift by the same constant and become non-negative, ready for Dijkstra.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;johnson&quot;,&quot;all pairs shortest paths&quot;,&quot;potentials&quot;,&quot;reweighting&quot;,&quot;dijkstra&quot;,&quot;bellman-ford&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Johnson's algorithm (potentials keep shortest paths)
+// @blurb Reweight every edge by w + h(u) − h(v): along any path the h terms telescope, so all s→t paths shift by the same constant and become non-negative, ready for Dijkstra.
+// @tags johnson, all pairs shortest paths, potentials, reweighting, dijkstra, bellman-ford
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long INF = LLONG_MAX / 4;
+
+int main() {
+    int n, m; cin >> n >> m;                     // vertices 1..n
+    vector<array<long long, 3>> edges(m);        // directed a -> b, weight may be < 0
+    for (auto& [a, b, w] : edges) cin >> a >> b >> w;
+
+    // 1) potentials: Bellman-Ford from a virtual source 0 with 0-edges to all
+    vector<long long> h(n + 1, 0);               // h[v] = dist(0, v) <= 0
+    for (int round = 1; round <= n; round++) {
+        bool changed = false;
+        for (auto [a, b, w] : edges)
+            if (h[a] + w < h[b]) { h[b] = h[a] + w; changed = true; }
+        if (!changed) break;
+        if (round == n) { cout << "NEGATIVE CYCLE\\n"; return 0; }
+    }
+
+    // 2) reweight: w'(a,b) = w + h[a] - h[b] >= 0, so Dijkstra is safe
+    vector<vector<pair<int, long long>>> adj(n + 1);
+    for (auto [a, b, w] : edges) adj[a].push_back({(int)b, w + h[a] - h[b]});
+
+    // 3) Dijkstra from every vertex, then undo the potentials
+    for (int s = 1; s <= n; s++) {
+        vector<long long> d(n + 1, INF);
+        priority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;
+        d[s] = 0; pq.push({0, s});
+        while (!pq.empty()) {
+            auto [du, u] = pq.top(); pq.pop();
+            if (du != d[u]) continue;
+            for (auto [v, w] : adj[u])
+                if (d[u] + w < d[v]) { d[v] = d[u] + w; pq.push({d[v], v}); }
+        }
+        for (int t = 1; t <= n; t++) {
+            if (d[t] == INF) cout << "INF";
+            else cout << d[t] - h[s] + h[t];         // real dist = d' - h[s] + h[t]
+            cout << " \\n"[t == n];
+        }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  hInit: L("vector<long long> h(n + 1, 0);"), bfRound: L("for (int round = 1; round <= n; round++)"), bfRelax: L("if (h[a] + w < h[b])"),
+  bfStop: L("if (!changed) break;"), neg: L("NEGATIVE CYCLE"), rew: L("w + h[a] - h[b]});"), src: L("for (int s = 1; s <= n; s++)"),
+  pop: L("auto [du, u] = pq.top()"), relax: L("if (d[u] + w < d[v])"), undo: L("cout << d[t] - h[s] + h[t];")
+};
+const INF = Infinity;
+const f = x => x === INF ? "∞" : String(x);
+const pz = x => x < 0 ? `(${x})` : String(x);
+
+/* ---------- shared graph geometry ---------- */
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (e.bend != null) return { ...e };
+    if (g.length === 1) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 30;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let k = 0; k <= 12; k++) { const t = k / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+
+/* ---------- example (the classic CLRS graph) ---------- */
+const EX = {
+  n: 5, qoff: { 1: [-55, 30], 2: [-58, -38], 3: [58, -38], 4: [58, 38], 5: [-58, 38] },
+  pos: { 1: [75, 215], 2: [230, 120], 3: [450, 120], 4: [450, 320], 5: [230, 320] },
+  lab: { 1: [0, -34], 2: [-8, -33], 3: [8, -33], 4: [8, 34], 5: [-8, 34] },
+  edges: withBends([
+    { a: 1, b: 2, w: 3 }, { a: 1, b: 3, w: 8 }, { a: 1, b: 5, w: -4 }, { a: 2, b: 4, w: 1 }, { a: 2, b: 5, w: 7 },
+    { a: 3, b: 2, w: 4 }, { a: 4, b: 1, w: 2 }, { a: 4, b: 3, w: -5 }, { a: 5, b: 4, w: 6 }
+  ])
+};
+
+const rowY = i => 62 + i * 28;
+function draw(P, st, more) {
+  const els = [], n = P.n;
+  let cx = 0, cy = 0; for (let v = 1; v <= n; v++) { cx += P.pos[v][0] / n; cy += P.pos[v][1] / n; }
+  if (st.showQ) {
+    // q is one virtual vertex; it is drawn as a small copy beside each vertex so its 0-edges stay readable
+    for (let v = 1; v <= n; v++) {
+      const [x, y] = P.pos[v];
+      let o = P.qoff && P.qoff[v];
+      if (!o) { let ox = x - cx, oy = y - cy, ol = Math.hypot(ox, oy) || 1; ox /= ol; oy /= ol; const c = Math.cos(1.0), s_ = Math.sin(1.0); o = [62 * (ox * c - oy * s_), 62 * (ox * s_ + oy * c)]; }
+      els.push({ t: "edge", id: "q" + v, x1: x + o[0], y1: y + o[1], x2: x, y2: y, r1: 11, r2: 20, dir: true, s: (st.qs && st.qs[v]) || "ghost" });
+      els.push({ t: "node", id: "nq" + v, x: x + o[0], y: y + o[1], r: 11, label: "q", s: "ghost" });
+    }
+  }
+  P.edges.forEach((e, i) => {
+    const A = P.pos[e.a], B = P.pos[e.b];
+    const lab = st.wp && st.wp[i] != null ? String(st.wp[i]) : String(e.w);
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, dir: true, bend: e.bend, label: lab, s: (st.es && st.es[i]) || (st.wp && st.wp[i] != null ? (!st.par || Object.values(st.par).includes(i) ? "done" : "idle") : (e.w < 0 ? "hi" : "idle")) });
+  });
+  for (let v = 1; v <= n; v++) {
+    const [x, y] = P.pos[v];
+    let ox = x - cx, oy = y - cy, ol = Math.hypot(ox, oy); if (ol < 1) { ox = 0; oy = -1; ol = 1; }
+    const off = P.lab && P.lab[v] ? P.lab[v] : [36 * ox / ol, 36 * oy / ol];
+    const s = (st.ns && st.ns[v]) || "idle";
+    els.push({ t: "node", id: "n" + v, x, y, r: 20, label: String(v), s });
+    if (st.tag) els.push({ t: "text", id: "dl" + v, x: x + off[0], y: y + off[1], size: 14, bold: true, label: st.tag(v), s: (st.ts && st.ts[v]) || s });
+  }
+  // potentials row
+  if (st.h) {
+    els.push({ t: "text", id: "hl", x: 40, y: 410, size: 14, label: "h", s: "acc", anchor: "start", bold: true });
+    for (let v = 1; v <= n; v++) els.push({ t: "cell", id: "h" + v, x: 80 + (v - 1) * 52, y: 410, w: 46, h: 34, label: f(st.h[v]), s: (st.hs && st.hs[v]) || "acc", sub: "h[" + v + "]" });
+  }
+  // right panel: edge list or matrix
+  if (st.panel === "edges") {
+    els.push({ t: "text", id: "pt", x: 690, y: 32, size: 13, label: st.wp ? "w  →  w' = w + h(u) − h(v)" : "edges (w)", s: "idle" });
+    P.edges.forEach((e, i) => els.push({ t: "cell", id: "r" + i, x: 690, y: rowY(i), w: 186, h: 24, label: st.wp && st.wp[i] != null ? `${e.a}→${e.b}:  ${e.w}  →  ${st.wp[i]}` : `${e.a}→${e.b}:  ${e.w}`, s: (st.rs && st.rs[i]) || (st.wp && st.wp[i] != null ? "done" : e.w < 0 ? "hi" : "idle") }));
+  }
+  if (st.panel === "matrix") {
+    const W = n <= 5 ? 34 : 30, x0 = 790 - n * W + W / 2, y0 = 78;
+    els.push({ t: "text", id: "pt", x: 690, y: 32, size: 13, label: "d(s, t), rows s, columns t", s: "idle" });
+    for (let t = 1; t <= n; t++) els.push({ t: "text", id: "ch" + t, x: x0 + (t - 1) * W, y: y0 - 24, size: 12, label: String(t), s: "idle" });
+    for (let s = 1; s <= n; s++) {
+      els.push({ t: "text", id: "rh" + s, x: x0 - W / 2 - 12, y: y0 + (s - 1) * 30, size: 12, label: String(s), s: st.src === s ? "cur" : "idle" });
+      for (let t = 1; t <= n; t++) {
+        const v = st.M[s] ? st.M[s][t] : null;
+        els.push({ t: "cell", id: `m${s}_${t}`, x: x0 + (t - 1) * W, y: y0 + (s - 1) * 30, w: W - 3, h: 26, label: v == null ? "" : f(v), s: v == null ? "ghost" : st.src === s ? "cur" : "done" });
+      }
+    }
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm: Bellman-Ford from q, reweight, Dijkstra from every vertex */
+function Recorder(P, opts = {}) {
+  const n = P.n, frames = [], quiet = !!opts.quiet;
+  const st = { h: null, wp: null, panel: "edges", showQ: false, es: {}, rs: {}, ns: {}, M: {}, tag: null };
+  const clone = () => ({ ...st, h: st.h && { ...st.h }, hs: st.hs && { ...st.hs }, wp: st.wp && { ...st.wp }, es: { ...st.es }, rs: { ...st.rs }, ns: { ...st.ns }, qs: st.qs && { ...st.qs }, ts: st.ts && { ...st.ts }, par: st.par && { ...st.par }, M: Object.fromEntries(Object.entries(st.M).map(([k, r]) => [k, { ...r }])) });
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(P, clone(), more) }); };
+  const dotE = i => { const e = P.edges[i]; return [{ t: "dot", id: "dot", path: edgePath(P.pos[e.a], P.pos[e.b], e.bend) }]; };
+  const R = { frames, st, clone, negCycle: false, h: null, wp: null, M: null };
+  R.run = function (o = {}) {
+    // phase 1: potentials
+    st.showQ = true; st.h = {}; for (let v = 1; v <= n; v++) st.h[v] = 0;
+    st.tag = v => "h=" + st.h[v]; st.ns = {}; for (let v = 1; v <= n; v++) st.ns[v] = "acc";
+    snap("Add a virtual vertex <b>q</b> with a 0-edge to every vertex (q is drawn beside each vertex, but it is one vertex). Bellman–Ford from q starts with h = 0 everywhere (those 0-edges are already relaxed).", LN.hInit);
+    let rounds = 0;
+    for (let r = 1; r <= n; r++) {
+      let changed = false; const rel = [];
+      P.edges.forEach((e, i) => { if (st.h[e.a] + e.w < st.h[e.b]) { st.h[e.b] = st.h[e.a] + e.w; changed = true; rel.push(i); } });
+      rounds = r;
+      st.es = {}; st.rs = {}; st.hs = {}; rel.forEach(i => { st.es[i] = "active"; st.rs[i] = "active"; st.hs[P.edges[i].b] = "cur"; });
+      if (!changed) { st.es = {}; st.rs = {}; st.hs = {}; snap(`Round ${r}: nothing improves. <b>h(v) = dist(q, v)</b> is final, and it never exceeds 0.`, LN.bfStop); break; }
+      if (r === n) { R.negCycle = true; rel.forEach(i => { st.es[i] = "bad"; st.rs[i] = "bad"; }); snap(`Round ${n} still improves: there is a <b>negative cycle</b>, so shortest paths are undefined. Print NEGATIVE CYCLE.`, LN.neg); return R; }
+      snap(`Round ${r} of Bellman–Ford from q: ${rel.length} edge${rel.length > 1 ? "s" : ""} improved some h (amber).`, LN.bfRelax);
+    }
+    st.es = {}; st.rs = {}; st.hs = {};
+    R.h = { ...st.h };
+    // phase 2: reweight
+    st.showQ = false; st.wp = {}; st.tag = v => "h=" + st.h[v];
+    if (!o.skipReweight) snap("Throw q away. Now reweight every edge: <code>w' = w + h(u) − h(v)</code>.", LN.rew);
+    P.edges.forEach((e, i) => {
+      st.wp[i] = e.w + st.h[e.a] - st.h[e.b]; st.es = { [i]: "cur" }; st.rs = { [i]: "cur" }; st.hs = { [e.a]: "cur", [e.b]: "cur" };
+      if (!o.skipReweight) snap(`<code>${e.a}→${e.b}</code>: ${e.w} + h(${e.a}) − h(${e.b}) = ${e.w} + ${pz(st.h[e.a])} − ${pz(st.h[e.b])} = <b>${st.wp[i]}</b>` + (st.h[e.b] === st.h[e.a] + e.w ? ". Tight: this edge is on a shortest path from q, so it becomes 0." : " ≥ 0."), LN.rew, dotE(i));
+    });
+    st.es = {}; st.rs = {}; st.hs = {};
+    R.wp = { ...st.wp };
+    if (!o.skipReweight) snap("Every reweighted edge is ≥ 0 (pink negatives are gone), so Dijkstra is now safe from every source.", LN.rew);
+    // phase 3: Dijkstra from each source
+    st.panel = "matrix"; st.M = {};
+    const adj = {}; for (let v = 1; v <= n; v++) adj[v] = [];
+    P.edges.forEach((e, i) => adj[e.a].push(i));
+    for (let s = 1; s <= n; s++) {
+      const d = {}, settled = {}; for (let v = 1; v <= n; v++) d[v] = INF; d[s] = 0;
+      const par = {}; st.par = par; st.src = s;
+      const pq = [[0, s]]; const detail = (o.detailSrc != null ? o.detailSrc : opts.detailSrc) === s;
+      st.tag = v => "d'=" + f(d[v]);
+      const colour = () => { st.ns = {}; st.es = {}; for (let v = 1; v <= n; v++) { st.ns[v] = settled[v] ? "done" : d[v] < INF ? "active" : "idle"; if (par[v] != null) st.es[par[v]] = settled[v] ? "done" : "active"; } st.ns[s] = settled[s] ? "done" : "cur"; };
+      colour();
+      if (detail) snap(`Dijkstra from <b>${s}</b> on the reweighted graph (labels now show d').`, LN.src);
+      while (pq.length) {
+        pq.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
+        const [du, u] = pq.shift(); if (du !== d[u]) continue;
+        settled[u] = true;
+        const rel = [];
+        for (const i of adj[u]) { const e = P.edges[i], w = st.wp[i]; if (d[u] + w < d[e.b]) { d[e.b] = d[u] + w; par[e.b] = i; pq.push([d[e.b], e.b]); rel.push(i); } }
+        colour(); st.ns[u] = "cur"; rel.forEach(i => st.es[i] = "cur");
+        if (detail) snap(`Settle <code>${u}</code> with d' = ${du}` + (rel.length ? `, relax ${rel.map(i => P.edges[i].a + "→" + P.edges[i].b).join(", ")}.` : "."), [LN.pop, LN.relax]);
+      }
+      colour();
+      st.M[s] = {}; for (let t = 1; t <= n; t++) st.M[s][t] = d[t] === INF ? INF : d[t] - st.h[s] + st.h[t];
+      const ex = (() => { for (let t = n; t >= 1; t--) if (t !== s && d[t] < INF) return t; return null; })();
+      snap(`Source ${s}: undo the shift, <code>d(${s}, t) = d'(${s}, t) − h(${s}) + h(t)</code>` + (ex ? `, e.g. d(${s}, ${ex}) = ${d[ex]} − ${pz(st.h[s])} + ${pz(st.h[ex])} = <b>${st.M[s][ex]}</b>.` : "."), LN.undo);
+    }
+    st.src = null; R.M = st.M;
+    snap("All pairs done: one Bellman–Ford plus n Dijkstras.", LN.undo);
+    return R;
+  };
+  return R;
+}
+const finalR = Recorder(EX, { quiet: true }); finalR.run();
+const H0 = finalR.h, WP = finalR.wp;
+
+/* ---------- scene 1 ---------- */
+const s1 = [
+  { say: "All-pairs shortest paths in a <b>sparse</b> directed graph whose weights may be negative (pink), with no negative cycle.", els: draw(EX, { panel: "edges" }) },
+  { say: "Output the full n × n distance matrix.", els: draw(EX, { panel: "matrix", M: finalR.M }, [{ t: "badge", id: "b", x: 260, y: 410, label: "n ≈ 2000, m ≈ 10^4", s: "cur" }]) }
+];
+
+/* ---------- scene 2 ---------- */
+const s2 = [];
+{
+  const n = 2000, m = 10000;
+  const base = draw(EX, { panel: "edges" });
+  s2.push({ say: "Dijkstra from every vertex would be fast, but negative edges break it.", els: base.concat([{ t: "badge", id: "b1", x: 270, y: 410, label: "n × Dijkstra: wrong with negatives", s: "bad" }]) });
+  s2.push({ say: "Bellman–Ford from every vertex is correct but costs n · (n·m).", hold: 1500, els: base.concat([{ t: "counter", id: "c", x: 270, y: 405, size: 20, prefix: "n²·m = ", from: 0, value: n * n * m, dur: 1400, s: "bad" }]) });
+  s2.push({ say: "Floyd–Warshall ignores sparsity: n³.", hold: 1500, els: base.concat([{ t: "counter", id: "c", x: 270, y: 405, size: 20, prefix: "n³ = ", from: n * n * m, value: n * n * n, dur: 1400, s: "active" }]) });
+  s2.push({ say: "Goal: make every weight non-negative <b>without changing which paths are shortest</b>, then use n Dijkstras: n·m log n.", hold: 1600, els: base.concat([{ t: "counter", id: "c", x: 270, y: 405, size: 20, prefix: "n·m·log n ≈ ", from: n * n * n, value: Math.round(n * m * Math.log2(n)), dur: 1400, s: "done" }]) });
+}
+
+/* ---------- scene 3: telescoping ---------- */
+const s3 = [];
+{
+  // two s→t routes; potentials drawn as heights
+  const T = { n: 5, pos: { 1: [80, 230], 2: [250, 110], 3: [420, 110], 4: [330, 330], 5: [560, 230] },
+    lab: { 1: [0, -34], 2: [0, -34], 3: [0, -34], 4: [0, 34], 5: [0, -34] },
+    edges: [{ a: 1, b: 2, w: 2, bend: 0 }, { a: 2, b: 3, w: -3, bend: 0 }, { a: 3, b: 5, w: 4, bend: 0 }, { a: 1, b: 4, w: 1, bend: 0 }, { a: 4, b: 5, w: 1, bend: 0 }] };
+  const h = { 1: 0, 2: 0, 3: -3, 4: 0, 5: -1 };
+  // h must be feasible: h(b) <= h(a) + w. check: 2: 0<=0+2, 3: -3<=0-3, 5: 0<=-3+4 ok, 4: 0<=0+1, 5: 0<=0+1.
+  const wp = T.edges.map(e => e.w + h[e.a] - h[e.b]);
+  const top = [0, 1, 2], bot = [3, 4];
+  const sum = (ids, W) => ids.reduce((a, i) => a + W[i], 0);
+  const Wo = T.edges.map(e => e.w);
+  const nodes = (s) => { const o = {}; for (let v = 1; v <= 5; v++) o[v] = s; o[1] = "cur"; o[5] = "cur"; return o; };
+  const sumTxt = (W, st) => { const sh = W !== Wo; const lab = ids => sh ? `${sum(ids, Wo)} → ${sum(ids, W)}` : `${sum(ids, Wo)}`; return [{ t: "text", id: "su", x: 690, y: 110, size: 16, label: `top route: ${lab(top)}`, s: st || "active" }, { t: "text", id: "sd", x: 690, y: 150, size: 16, label: `bottom route: ${lab(bot)}`, s: st || "acc" }]; };
+  const es0 = { 0: "active", 1: "active", 2: "active", 3: "acc", 4: "acc" };
+  s3.push({ say: "Two routes from 1 to 5: top 2 − 3 + 4 = 3, bottom 1 + 1 = 2. The bottom wins, and the top uses a negative edge.", els: draw(T, { panel: null, ns: nodes("idle"), es: es0 }, sumTxt(Wo)) });
+  s3.push({ say: "Give every vertex a number h(v), a <b>potential</b> (think: altitude).", els: draw(T, { panel: null, ns: nodes("acc"), es: es0, tag: v => "h=" + h[v], ts: { 1: "acc", 2: "acc", 3: "acc", 4: "acc", 5: "acc" } }, sumTxt(Wo)) });
+  const wpMap = {}; wp.forEach((x, i) => wpMap[i] = x);
+  s3.push({ say: "Reweight each edge: <code>w' = w + h(u) − h(v)</code>. The edge 2→3 becomes −3 + 0 − (−3) = 0. Both totals grow by 1, and the bottom still wins.", els: draw(T, { panel: null, ns: nodes("acc"), es: es0, wp: wpMap, tag: v => "h=" + h[v], ts: { 1: "acc", 2: "acc", 3: "acc", 4: "acc", 5: "acc" } }, sumTxt(wp).concat([{ t: "dot", id: "dot", path: [T.pos[2], T.pos[3]] }])) });
+  s3.push({ say: "Along a route the h terms <b>telescope</b>: (h1 − h2) + (h2 − h3) + (h3 − h5) = h1 − h5. Every 1→5 route shifts by the same h(1) − h(5) = 1.",
+    els: draw(T, { panel: null, ns: nodes("acc"), es: es0, wp: wpMap, tag: v => "h=" + h[v] }, sumTxt(wp, "done").concat([{ t: "para", id: "tp", x: 595, y: 190, w: 195, h: 120, s: "done", html: "w'(P) = w(P) + h(s) − h(t)<br>same shift for every s→t path, so the <b>same winner</b>" }, { t: "dot", id: "dot", path: [T.pos[1], T.pos[2], T.pos[3], T.pos[5]], dur: 1600 }])) });
+  s3.push({ say: "Choose h(v) = dist(q, v) from a virtual source q with 0-edges. The triangle inequality h(v) ≤ h(u) + w says exactly <b>w' ≥ 0</b>. Then Dijkstra works.",
+    els: draw(T, { panel: null, ns: nodes("done"), wp: wpMap, tag: v => "h=" + h[v] }, [{ t: "para", id: "tp", x: 595, y: 190, w: 195, h: 120, s: "cur", html: "h(v) ≤ h(u) + w(u,v)<br>⇔ w + h(u) − h(v) ≥ 0" }]) });
+}
+
+/* ---------- scene 4 ---------- */
+const s4 = [];
+{ const R = Recorder(EX, { detailSrc: 1 }); R.run(); R.frames.forEach(fr => s4.push(fr)); }
+
+/* ---------- scene 5 ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>h is finite and feasible.</b> q reaches every vertex by a 0-edge and there is no negative cycle, so h(v) = δ(q, v) is a finite number ≤ 0, and shortest distances obey h(v) ≤ h(u) + w(u, v).",
+    "<b>w' ≥ 0.</b> That inequality rearranges to w + h(u) − h(v) ≥ 0, so Dijkstra's frontier argument applies to the reweighted graph.",
+    "<b>Telescoping.</b> For any path s = v₀ … v_k = t, w'(P) = Σ (w + h(vᵢ) − h(vᵢ₊₁)) = w(P) + h(s) − h(t).",
+    "<b>Same shortest paths.</b> The shift h(s) − h(t) is the same for every s→t path, so the minimisers coincide and d(s, t) = d'(s, t) − h(s) + h(t). Cycles shift by 0, so negative cycles are exactly what Bellman–Ford from q reports."
+  ];
+  const hst = { panel: "edges", h: H0, tag: v => "h=" + H0[v], ns: { 1: "acc", 2: "acc", 3: "acc", 4: "acc", 5: "acc" } };
+  s5.push({ say: "Claim 1: the potentials are distances from q.", extra: H.claims(claims, 0), els: draw(EX, { ...hst, showQ: true }) });
+  const wpst = { ...hst, wp: WP };
+  s5.push({ say: "Claim 2: every reweighted label is ≥ 0; the tight edges (w' = 0) are exactly those on shortest paths from q.", extra: H.claims(claims, 1), els: draw(EX, wpst) });
+  const path = [1, 5, 4, 3]; // shortest 1 -> 3
+  const pe = { 2: "cur", 8: "cur", 7: "cur" };
+  s5.push({ say: `Claim 3: the shortest path 1→5→4→3 has w = −4 + 6 − 5 = −3 and w' = 0 + 2 + 0 = 2 = −3 + h(1) − h(3) = −3 + 0 − ${pz(H0[3])}.`, extra: H.claims(claims, 2), els: draw(EX, { ...wpst, es: pe }, [{ t: "dot", id: "dot", path: path.map(v => EX.pos[v]), dur: 1600 }]) });
+  s5.push({ say: "Claim 4: undoing the constant shift recovers every true distance.", extra: H.claims(claims, 3), els: draw(EX, { panel: "matrix", M: finalR.M, h: H0, wp: WP, tag: v => "h=" + H0[v] }) });
+  s5.push({ say: "So the matrix equals what Floyd–Warshall would give (checked by the brute force).", extra: H.claims(claims, 4), els: draw(EX, { panel: "matrix", M: finalR.M, h: H0, wp: WP }) });
+}
+
+/* ---------- scene 6 ---------- */
+const s6 = [];
+{
+  const st = { panel: "matrix", M: finalR.M, h: H0, wp: WP };
+  s6.push({ say: "Bellman–Ford from q: at most n rounds over m + n edges: O(n·m).", els: draw(EX, st, [{ t: "badge", id: "b1", x: 470, y: 410, label: "potentials O(n·m)", s: "active" }]) });
+  s6.push({ say: "Then n Dijkstras with a binary heap: n · O(m log n). That term dominates.", els: draw(EX, st, [{ t: "badge", id: "b1", x: 470, y: 410, label: "potentials O(n·m)", s: "done" }, { t: "badge", id: "b2", x: 470, y: 375, label: "n Dijkstras O(n·m log n)", s: "active" }]) });
+  s6.push({ say: "Total O(n·m log n) time and O(n + m) extra memory (plus the n² output). Beats n³ when m is far below n².", els: draw(EX, st, [{ t: "badge", id: "b1", x: 470, y: 410, label: "total O(n·m log n)", s: "done" }, { t: "badge", id: "b2", x: 470, y: 375, label: "dense graph? Floyd n³ is simpler", s: "cur" }]) });
+}
+
+/* ---------- scene 7 ---------- */
+const SMALL = { n: 4, qoff: { 1: [-52, 35], 2: [-58, -36], 3: [52, 35], 4: [-58, 36] }, pos: { 1: [90, 210], 2: [280, 110], 3: [470, 210], 4: [280, 320] }, lab: { 1: [0, -34], 2: [0, -34], 3: [0, -34], 4: [0, 34] },
+  edges: withBends([{ a: 1, b: 2, w: 2 }, { a: 2, b: 3, w: -2 }, { a: 1, b: 4, w: 3 }, { a: 4, b: 3, w: -4 }, { a: 3, b: 1, w: 5 }]) };
+const s7 = [];
+{ const R = Recorder(SMALL, { detailSrc: 1 }); R.run(); R.frames.forEach(fr => s7.push(fr)); }
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>Undo the shift.</b> Printing d' is the classic bug. d = d' − h(s) + h(t), and skip it for unreachable (∞) pairs.",
+  "<b>Start h at 0, not ∞.</b> The 0-edges from q are relaxed implicitly; then n − 1 more rounds suffice, and a change in round n means a negative cycle.",
+  "<b>Overflow.</b> |h| can reach (n − 1)·max|w|; w' adds two of them. Use long long everywhere."
+];
+const trig = [
+  "All pairs on a sparse graph with some negative edges (m ≪ n²)",
+  "Repeated Dijkstra on a graph that has negative edges but a known feasible potential (min-cost flow: reduced costs)",
+  "\"Moving up costs more, moving down gives energy back\": use height as the potential (e.g. ABC237 E)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use potentials / Johnson when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9 ---------- */
+function parseGraph(text, maxN, maxM) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!parts.length) throw new Error("Give edges as \"a b w\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the edge list fits.`);
+  const edges = parts.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > maxN || t[1] > maxN) throw new Error(`Vertices must be 1..${maxN}.`);
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / n; pos[v] = [290 + 210 * Math.cos(ang), 215 + 100 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Edges <code>a b w</code> separated by commas (vertices 1..6, weights −99..99, at most 11 edges). Dijkstra from vertex 1 is shown step by step, the other sources as one row each.",
+  value: "1 2 4, 2 3 -2, 3 4 3, 1 4 6, 4 5 -1, 5 2 2, 1 5 7",
+  tests: ["1 1 0", "1 2 -3", "1 2 1, 2 3 -1, 3 1 -1", "1 2 5, 2 3 -4, 3 4 2, 4 5 -3, 5 6 1, 6 1 4, 2 6 0, 3 5 -1"],
+  run(text) { const P = parseGraph(text, 6, 11); const R = Recorder(P, { detailSrc: 1 }); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Shortest Routes II", url: "https://cses.fi/problemset/task/1672", judge: "CSES", level: "easy", note: "all pairs; compare with Floyd" },
+  { name: "Skiing (ABC237 E)", url: "https://atcoder.jp/contests/abc237/tasks/abc237_e", judge: "AtCoder", level: "medium", note: "height is a ready-made potential" },
+  { name: "All Pairs Shortest Path", url: "https://open.kattis.com/problems/allpairspath", judge: "Kattis", level: "medium", note: "negative cycles too: Floyd for the −∞ part" },
+  { name: "Task Assignment", url: "https://cses.fi/problemset/task/2129", judge: "CSES", level: "hard", note: "min-cost flow: Dijkstra with potentials" },
+  { name: "Build String (237E)", url: "https://codeforces.com/problemset/problem/237/E", judge: "Codeforces", level: "hard", note: "min-cost max-flow, reduced costs" }
+];
+const s10 = [{ say: "Practice, easy to hard. Pure Johnson is rare in contests; the potential trick is everywhere (min-cost flow, height problems).", extra: H.practice(practice), els: draw(EX, { panel: "edges", h: H0, wp: WP, tag: v => "h=" + H0[v] }) }];
+
+const TOPIC = {
+  title: "Johnson's algorithm: reweighting with potentials",
+  subtitle: "One Bellman–Ford from a virtual source gives potentials h. Edges w + h(u) − h(v) are non-negative and every s→t path shifts by the same h(s) − h(t), so n Dijkstras finish the job.",
+  code: CODE,
+  legend: [["done", "settled / reweighted"], ["active", "tentative / improved"], ["cur", "current"], ["acc", "potential h"], ["hi", "negative original edge"], ["bad", "rejected"], ["idle", "untouched"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

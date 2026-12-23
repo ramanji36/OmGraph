@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2-SAT (implication graph + SCC) · CP Atlas</title>
+<meta name="description" content="Each clause (a or b) is two implications, so a formula is unsatisfiable exactly when some x and not x share a strongly connected component.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;2-sat&quot;,&quot;scc&quot;,&quot;kosaraju&quot;,&quot;implication graph&quot;,&quot;boolean constraints&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title 2-SAT (implication graph + SCC)
+// @blurb Each clause (a or b) is two implications, so a formula is unsatisfiable exactly when some x and not x share a strongly connected component.
+// @tags 2-sat, scc, kosaraju, implication graph, boolean constraints
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// literal x_i -> node 2i, not x_i -> node 2i+1 (0-indexed vars)
+int n, m;
+vector<vector<int>> g, rg;                     // implication graph and its reverse
+vector<int> order_, comp;
+vector<bool> vis;
+
+void addClause(int a, int b) {                 // clause (a OR b)
+    g[a ^ 1].push_back(b); rg[b].push_back(a ^ 1);   // not a -> b
+    g[b ^ 1].push_back(a); rg[a].push_back(b ^ 1);   // not b -> a
+}
+void dfs1(int u) {                             // pass 1: record finish order
+    vis[u] = true;
+    for (int v : g[u]) if (!vis[v]) dfs1(v);
+    order_.push_back(u);
+}
+void dfs2(int u, int c) {                      // pass 2: label one SCC
+    comp[u] = c;
+    for (int v : rg[u]) if (comp[v] < 0) dfs2(v, c);
+}
+
+int main() {
+    cin >> n >> m;
+    g.assign(2 * n, {}); rg.assign(2 * n, {});
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b;               // +k means x_k, -k means not x_k
+        int la = a > 0 ? 2 * (a - 1) : 2 * (-a - 1) + 1;
+        int lb = b > 0 ? 2 * (b - 1) : 2 * (-b - 1) + 1;
+        addClause(la, lb);
+    }
+    vis.assign(2 * n, false);
+    for (int u = 0; u < 2 * n; u++) if (!vis[u]) dfs1(u);
+    comp.assign(2 * n, -1);
+    int c = 0;                                 // SCC ids come out in topological order
+    for (int i = 2 * n - 1; i >= 0; i--) {
+        int u = order_[i];
+        if (comp[u] < 0) dfs2(u, c++);
+    }
+    vector<int> val(n);
+    for (int i = 0; i < n; i++) {
+        if (comp[2 * i] == comp[2 * i + 1]) {  // x and not x in one SCC
+            cout << "IMPOSSIBLE\\n"; return 0;
+        }
+        val[i] = comp[2 * i] > comp[2 * i + 1];  // pick the later SCC
+    }
+    for (int i = 0; i < n; i++) cout << val[i] << " \\n"[i + 1 == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  add: L("void addClause"), imp1: L("// not a -> b"), imp2: L("// not b -> a"),
+  d1: L("void dfs1"), d1rec: L("for (int v : g[u]) if (!vis[v]) dfs1(v);"), fin: L("order_.push_back(u);"),
+  d2: L("void dfs2"), d2rec: L("for (int v : rg[u]) if (comp[v] < 0) dfs2(v, c);"), lab: L("comp[u] = c;"),
+  pass2: L("int u = order_[i];"), start2: L("if (comp[u] < 0) dfs2(u, c++);"),
+  same: L("// x and not x in one SCC"), imp: L("IMPOSSIBLE"), pick: L("// pick the later SCC"), out: L("cout << val[i]")
+};
+
+/* ---------- literals: x_i -> 2i, not x_i -> 2i+1 ---------- */
+const litName = u => (u & 1 ? "¬" : "") + "x" + ((u >> 1) + 1);
+const litOf = k => k > 0 ? 2 * (k - 1) : 2 * (-k - 1) + 1;
+const clauseText = ([a, b]) => "(" + litName(litOf(a)) + " ∨ " + litName(litOf(b)) + ")";
+
+function layout(n, cls) {
+  const sp = n > 1 ? Math.min(300, 620 / (n - 1)) : 0, X0 = 400 - sp * (n - 1) / 2;
+  const P = {};
+  for (let i = 0; i < n; i++) { P[2 * i] = [X0 + i * sp, 95]; P[2 * i + 1] = [X0 + i * sp, 262]; }
+  const g = [...Array(2 * n)].map(() => []), rg = [...Array(2 * n)].map(() => []);
+  for (const [a, b] of cls) { g[a ^ 1].push(b); rg[b].push(a ^ 1); g[b ^ 1].push(a); rg[a].push(b ^ 1); }
+  const has = new Set(); g.forEach((vs, u) => vs.forEach(v => has.add(u + "-" + v)));
+  const E = []; const seen = new Set();
+  g.forEach((vs, u) => vs.forEach(v => {
+    const id = "e" + u + "-" + v; if (u === v || seen.has(id)) return; seen.add(id);
+    const [x1, y1] = P[u], [x2, y2] = P[v]; const rev = has.has(v + "-" + u);
+    let bend = 0;
+    if (y1 === y2) {
+      const di = Math.round(Math.abs(x2 - x1) / (sp || 1)), mag = (20 + 22 * (di - 1)) * (rev && u > v ? 0.5 : 1);
+      const sx = Math.sign(x2 - x1); bend = y1 < 200 ? sx * mag : -sx * mag;   // bend inwards, labels stay outside
+    } else if (rev) bend = 16;
+    E.push({ u, v, id, x1, y1, x2, y2, bend });
+  }));
+  return { n, P, g, rg, E, sp };
+}
+/* point at the middle of a (possibly bent) edge, so dots follow the curve */
+function midOf(e, rev) {
+  let [x1, y1, x2, y2] = rev ? [e.x2, e.y2, e.x1, e.y1] : [e.x1, e.y1, e.x2, e.y2]; const b = rev ? -e.bend : e.bend;
+  const dx = x2 - x1, dy = y2 - y1, Ln = Math.hypot(dx, dy) || 1;
+  return [(x1 + x2) / 2 - dy / Ln * b, (y1 + y2) / 2 + dx / Ln * b];
+}
+function dotAlong(G, u, v, rev) {
+  const e = G.E.find(e => rev ? (e.u === v && e.v === u) : (e.u === u && e.v === v));
+  if (!e) return [];
+  return [{ t: "dot", id: "dot", path: [G.P[u], midOf(e, rev), G.P[v]], dur: 900 }];
+}
+
+function draw(G, st) {
+  const els = [];
+  if (st.caption) els.push({ t: "text", id: "cap", x: 400, y: 442, size: 14, label: st.caption, s: st.capS || "plain" });
+  G.E.forEach(e => {
+    const r = st.reversed;
+    els.push({ t: "edge", id: e.id, x1: r ? e.x2 : e.x1, y1: r ? e.y2 : e.y1, x2: r ? e.x1 : e.x2, y2: r ? e.y1 : e.y2, bend: r ? -e.bend : e.bend, r1: 20, r2: 20, dir: true, s: (st.es && st.es[e.id]) || "idle" });
+  });
+  for (let u = 0; u < 2 * G.n; u++) {
+    els.push({ t: "node", id: "n" + u, x: G.P[u][0], y: G.P[u][1], r: 20, label: litName(u), s: (st.ns && st.ns[u]) || "idle", sub: (st.sub && st.sub[u]) || "", subPos: u & 1 ? "bottom" : "top" });
+  }
+  if (st.order) {
+    const w = 40, gap = 6, N = 2 * G.n, x0 = 400 - (N * (w + gap) - gap) / 2;
+    els.push({ t: "text", id: "olab", x: x0 - 10, y: 392, anchor: "end", size: 13, label: "finish order", s: "plain" });
+    st.order.forEach((u, k) => els.push({ t: "cell", id: "o" + u, x: x0 + k * (w + gap) + w / 2, y: 388, w, h: 34, label: litName(u), s: (st.os && st.os[u]) || "done", sub: st.osub && st.osub[u] || "" }));
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames while running the real Kosaraju-based 2-SAT */
+function Recorder(n, cls, opt = {}) {
+  const G = layout(n, cls), N = 2 * n;
+  const st = { ns: {}, es: {}, sub: {}, order: [], os: {}, osub: {}, reversed: false, caption: "", extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, sub: { ...st.sub }, order: st.order.slice(), os: { ...st.os }, osub: { ...st.osub }, extra: (st.extra || []).concat(more || []) }) });
+  const quiet = !!opt.quiet;
+  const vis = Array(N).fill(false), order = [], comp = Array(N).fill(-1);
+  return {
+    G, st, frames, snap, comp,
+    pass1() {
+      st.caption = "pass 1: DFS on the implication graph, record finish order";
+      const dfs1 = (u, from) => {
+        vis[u] = true; st.ns[u] = "active";
+        if (!quiet) snap(from == null ? `Start a DFS at <code>${litName(u)}</code>.` : `Follow <code>${litName(from)} → ${litName(u)}</code>: if ${litName(from)} is true, ${litName(u)} must be true.`, LN.d1rec, from == null ? [] : dotAlong(G, from, u, false));
+        for (const v of G.g[u]) {
+          const id = "e" + u + "-" + v;
+          if (!vis[v]) { st.es[id] = "active"; dfs1(v, u); st.es[id] = "done"; }
+        }
+        order.push(u); st.order.push(u); st.os[u] = "done"; st.ns[u] = "done";
+        if (!quiet) snap(`<code>${litName(u)}</code> has no unvisited successor: it finishes and goes to position ${order.length - 1} of the order.`, LN.fin);
+      };
+      for (let u = 0; u < N; u++) if (!vis[u]) dfs1(u, null);
+      if (quiet) snap("Pass 1 done: every literal has a finish time.", LN.fin);
+    },
+    pass2() {
+      st.ns = {}; st.es = {}; st.reversed = true; st.caption = "pass 2: DFS on the REVERSED graph, latest finisher first";
+      snap("Reverse every arrow. Now take literals by <b>decreasing finish time</b>: each DFS on the reversed graph collects exactly one SCC.", LN.pass2);
+      let c = 0;
+      const dfs2 = (u, c, from) => {
+        comp[u] = c; st.ns[u] = "cur"; st.sub[u] = "C" + c; st.os[u] = "acc"; st.osub[u] = "C" + c;
+        if (!quiet) snap(from == null ? `<code>${litName(u)}</code> is the latest unlabelled finisher: open SCC <b>C${c}</b>.` : `Reverse edge reaches <code>${litName(u)}</code>: it joins <b>C${c}</b>.`, LN.lab, from == null ? [] : dotAlong(G, from, u, true));
+        for (const v of G.rg[u]) if (comp[v] < 0) { st.es["e" + v + "-" + u] = "cur"; dfs2(v, c, u); }
+      };
+      for (let i = N - 1; i >= 0; i--) {
+        const u = order[i];
+        if (comp[u] < 0) {
+          st.os[u] = "cur"; dfs2(u, c, null);
+          for (let w = 0; w < N; w++) if (comp[w] === c) { st.ns[w] = "acc"; }
+          for (const k in st.es) if (st.es[k] === "cur") st.es[k] = "acc";
+          if (!quiet) snap(`SCC <b>C${c}</b> = {${[...Array(N).keys()].filter(w => comp[w] === c).map(litName).join(", ")}} is closed: no reverse edge leaves it to an unlabelled literal. Ids grow in <b>topological order</b>.`, LN.start2);
+          c++;
+        }
+      }
+      if (quiet) snap(`Pass 2 done: ${c} SCC${c === 1 ? "" : "s"}, numbered in topological order of the condensation.`, LN.start2);
+      return c;
+    },
+    assign() {
+      st.reversed = false; st.es = {}; st.caption = "check each pair, then pick the literal in the later SCC";
+      const val = [];
+      for (let i = 0; i < n; i++) {
+        const a = comp[2 * i], b = comp[2 * i + 1];
+        if (a === b) {
+          st.ns[2 * i] = st.ns[2 * i + 1] = "bad"; st.capS = "bad"; st.caption = "x and ¬x share an SCC: unsatisfiable";
+          snap(`<code>x${i + 1}</code> and <code>¬x${i + 1}</code> are both in <b>C${a}</b>: x${i + 1} ⇒ ¬x${i + 1} and ¬x${i + 1} ⇒ x${i + 1}. No value works: <b>IMPOSSIBLE</b>.`, LN.imp, [{ t: "box", id: "pair", x: G.P[2 * i][0] - 34, y: 50, w: 68, h: 258, s: "bad" }]);
+          return null;
+        }
+        val.push(a > b ? 1 : 0);
+        const T = a > b ? 2 * i : 2 * i + 1, F = T ^ 1;
+        st.ns[T] = "done"; st.ns[F] = "idle"; st.sub[T] = "C" + comp[T] + " true"; st.sub[F] = "C" + comp[F] + " false";
+        snap(`<code>comp[x${i + 1}] = ${a}</code>, <code>comp[¬x${i + 1}] = ${b}</code>: different SCCs. Pick the later one, so <b>x${i + 1} = ${val[i] ? "true" : "false"}</b>.`, LN.pick, [{ t: "box", id: "pair", x: G.P[2 * i][0] - 34, y: 50, w: 68, h: 258, s: "cur" }]);
+      }
+      st.caption = "assignment: " + val.map((v, i) => "x" + (i + 1) + "=" + v).join("  ");
+      st.capS = "done";
+      snap(`Output <code>${val.join(" ")}</code>. Every clause holds (proved in scene 5).`, LN.out);
+      return val;
+    }
+  };
+}
+
+/* ---------- the main example ---------- */
+const N0 = 4, C0 = [[3, -4], [4, -2], [2, -1], [-4, 1], [-1, -3]];
+const CL0 = C0.map(([a, b]) => [litOf(a), litOf(b)]);
+const G0 = layout(N0, CL0);
+const formula = C0.map(clauseText).join(" ∧ ");
+
+/* scene 1 */
+const s1 = [
+  { say: "A formula is an AND of clauses, each the OR of <b>two</b> literals.", els: [
+    { t: "text", id: "f", x: 400, y: 170, size: 19, mono: true, label: formula, s: "plain" }] },
+  { say: "Find true/false values for x1..xn that make every clause true, or report that none exist. n, m up to 10<sup>5</sup>.", els: [
+    { t: "text", id: "f", x: 400, y: 170, size: 19, mono: true, label: formula, s: "plain" },
+    ...H.arr("v", ["x1 = ?", "x2 = ?", "x3 = ?", "x4 = ?"], { x: 205, y: 260, w: 80, h: 40, gap: 18, s: "ghost" })] }
+];
+
+/* scene 2: brute force */
+const s2 = [];
+{
+  const sat = v => C0.every(([a, b]) => (a > 0 ? v[a - 1] : !v[-a - 1]) || (b > 0 ? v[b - 1] : !v[-b - 1]));
+  for (let mask = 0; mask < 6; mask++) {
+    const v = [0, 1, 2, 3].map(i => (mask >> (3 - i)) & 1), ok = sat(v);
+    s2.push({ say: mask === 0 ? "Brute force: try every assignment and check all m clauses." : `Assignment ${v.join("")}: ${ok ? "works" : "some clause fails, next"}.`, hold: 800,
+      els: [{ t: "text", id: "f", x: 400, y: 120, size: 17, mono: true, label: formula, s: "plain" },
+        ...H.arr("v", v.map((b, i) => "x" + (i + 1) + "=" + b), { x: 205, y: 220, w: 80, h: 40, gap: 18, s: ok ? "done" : "bad" }),
+        { t: "counter", id: "cnt", x: 400, y: 320, size: 26, prefix: "assignments tried: ", value: mask + 1, s: "active" }] });
+  }
+  s2.push({ say: "With n = 10<sup>5</sup> that is 2<sup>100000</sup> assignments. Backtracking can still blow up, and general SAT (3 literals per clause) is NP-hard.",
+    els: [{ t: "text", id: "f", x: 400, y: 120, size: 17, mono: true, label: formula, s: "plain" },
+      { t: "counter", id: "cnt", x: 400, y: 230, size: 26, prefix: "2^n for n = 60: ", from: 6, value: 1152921504606846976, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 300, label: "O(2^n · m)", s: "bad" },
+      { t: "badge", id: "b2", x: 400, y: 345, label: "two literals per clause changes everything", s: "cur" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const A = [250, 120], B = [550, 120], nA = [250, 300], nB = [550, 300];
+  const nodesAB = s => [
+    { t: "node", id: "ka", x: A[0], y: A[1], label: "a", s: s.a || "idle" }, { t: "node", id: "kb", x: B[0], y: B[1], label: "b", s: s.b || "idle" },
+    { t: "node", id: "kna", x: nA[0], y: nA[1], label: "¬a", s: s.na || "idle" }, { t: "node", id: "knb", x: nB[0], y: nB[1], label: "¬b", s: s.nb || "idle" }];
+  s3.push({ say: "A clause <code>(a ∨ b)</code> says: <b>if a is false, b must be true</b>, and <b>if b is false, a must be true</b>.",
+    els: [{ t: "text", id: "kc", x: 400, y: 40, size: 20, mono: true, label: "(a ∨ b)", s: "cur" }, ...nodesAB({})] });
+  s3.push({ say: "So draw two arrows: <code>¬a → b</code> and <code>¬b → a</code>. An arrow u → v means \"u true forces v true\". Truth flows along arrows.",
+    els: [{ t: "text", id: "kc", x: 400, y: 40, size: 20, mono: true, label: "(a ∨ b)  =  (¬a → b)  ∧  (¬b → a)", s: "cur" }, ...nodesAB({ na: "active", b: "done" }),
+      { t: "edge", id: "k1", x1: nA[0], y1: nA[1], x2: B[0], y2: B[1], r1: 20, r2: 20, dir: true, s: "active" },
+      { t: "edge", id: "k2", x1: nB[0], y1: nB[1], x2: A[0], y2: A[1], r1: 20, r2: 20, dir: true, s: "active" },
+      { t: "dot", id: "dot", path: [nA, B], dur: 1000 }] });
+  // unsat cycle on 2 variables
+  const U = [[1, 2], [-1, 2], [1, -2], [-1, -2]].map(([a, b]) => [litOf(a), litOf(b)]);
+  const GU = layout(2, U); const P = GU.P;
+  const cyc = [0, 2, 1, 3, 0]; // x1 -> x2 -> ¬x1 -> ¬x2 -> x1 ?
+  const base = (s, more) => draw(GU, { ns: s, es: {}, sub: {}, extra: more || [] });
+  s3.push({ say: "Now the whole formula is a directed graph on 2n literals. Here: all four clauses on x1, x2.",
+    els: base({}, [{ t: "text", id: "kc", x: 400, y: 30, size: 15, mono: true, label: "(x1∨x2) ∧ (¬x1∨x2) ∧ (x1∨¬x2) ∧ (¬x1∨¬x2)", s: "plain" }]) });
+  const path = []; const es = {};
+  for (let i = 0; i + 1 < cyc.length; i++) { path.push(P[cyc[i]], midOf(GU.E.find(e => e.u === cyc[i] && e.v === cyc[i + 1]), false)); es["e" + cyc[i] + "-" + cyc[i + 1]] = "bad"; }
+  path.push(P[cyc[cyc.length - 1]]);
+  s3.push({ say: "Follow the arrows: <code>x1 → x2 → ¬x1</code> and <code>¬x1 → ¬x2 → x1</code>. x1 forces ¬x1 and ¬x1 forces x1: <b>x1 and ¬x1 lie on one cycle, so in one SCC</b>. Unsatisfiable.",
+    els: draw(GU, { ns: { 0: "bad", 1: "bad", 2: "acc", 3: "acc" }, es, sub: {}, extra: [{ t: "text", id: "kc", x: 400, y: 30, size: 15, mono: true, label: "(x1∨x2) ∧ (¬x1∨x2) ∧ (x1∨¬x2) ∧ (¬x1∨¬x2)", s: "plain" }, { t: "dot", id: "dot", path, dur: 2600 }] }) });
+  // satisfiable: condensation in topological order
+  const R = Recorder(N0, CL0, { quiet: true }); R.pass1(); R.pass2();
+  const comp = R.comp, ns = {}, sub = {};
+  for (let u = 0; u < 2 * N0; u++) { sub[u] = "C" + comp[u]; ns[u] = comp[u] > comp[u ^ 1] ? "done" : "idle"; }
+  s3.push({ say: "If no pair shares an SCC, number the SCCs in <b>topological order</b> and set each literal true iff its SCC comes <b>later</b> than its negation's. Arrows only run from earlier SCCs to later ones, so truth can never flow into a false literal.",
+    els: draw(G0, { ns, es: {}, sub, extra: [{ t: "text", id: "kc", x: 400, y: 442, size: 14, label: "x = true  iff  comp[x] > comp[¬x]", s: "done" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0, CL0);
+  const base = draw(G0, { ns: {}, es: {}, sub: {} });
+  R.snap("Each clause <code>(a ∨ b)</code> adds <code>¬a → b</code> and <code>¬b → a</code>. Top row: x<sub>i</sub>, bottom row: ¬x<sub>i</sub>.", [LN.imp1, LN.imp2]);
+  R.pass1(); R.pass2(); R.assign();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Truth is closed under arrows.</b> u → v comes from a clause that fails exactly when u is true and v false, so in any satisfying assignment a true literal makes everything reachable from it true.",
+    "<b>Skew symmetry.</b> Every clause adds u → v together with ¬v → ¬u. So the mirror of the graph is its reverse, and the mirror of an SCC is an SCC.",
+    "<b>Same SCC means impossible.</b> If x and ¬x share an SCC, x ⇒ ¬x and ¬x ⇒ x by claim 1: both values of x are contradictory.",
+    "<b>The later-SCC rule never breaks an arrow.</b> Kosaraju ids are topological, so u → v gives comp[u] ≤ comp[v]. Suppose u true and v false: comp[u] ≤ comp[v] < comp[¬v] ≤ comp[¬u] < comp[u] (the middle ≤ is the mirror edge ¬v → ¬u). Contradiction."
+  ];
+  const R = Recorder(N0, CL0, { quiet: true }); R.pass1(); R.pass2(); R.assign();
+  const fin = R.frames[R.frames.length - 1].els.filter(e => e.id !== "pair" && e.id !== "cap");
+  const pick = (u, v) => G0.E.find(e => e.u === u && e.v === v);
+  // claim 1: highlight ¬x3 -> ¬x4? use an edge from a true literal
+  const trueLits = [...Array(8).keys()].filter(u => R.comp[u] > R.comp[u ^ 1]);
+  const eT = G0.E.find(e => trueLits.includes(e.u));
+  s5.push({ say: "Claim 1: an arrow out of a true literal must land on a true literal.", extra: H.claims(claims, 0),
+    els: fin.map(e => e.id === eT.id ? { ...e, s: "cur" } : e).concat([{ t: "dot", id: "dot", path: [G0.P[eT.u], midOf(eT, false), G0.P[eT.v]] }]) });
+  const e1 = G0.E[0], mir = G0.E.find(e => e.u === (e1.v ^ 1) && e.v === (e1.u ^ 1));
+  s5.push({ say: `Claim 2: <code>${litName(e1.u)} → ${litName(e1.v)}</code> always comes with its mirror <code>${litName(mir.u)} → ${litName(mir.v)}</code>. Top SCC {x1, x2, x4} mirrors bottom SCC {¬x1, ¬x2, ¬x4}.`, extra: H.claims(claims, 1),
+    els: fin.map(e => e.id === e1.id || e.id === mir.id ? { ...e, s: "acc" } : e) });
+  const R2 = Recorder(2, [[1, 2], [-1, 2], [1, -2], [-1, -2]].map(([a, b]) => [litOf(a), litOf(b)]), { quiet: true }); R2.pass1(); R2.pass2(); R2.assign();
+  s5.push({ say: "Claim 3: in the four-clause formula on x1, x2 everything is one SCC, so x1 and ¬x1 force each other.", extra: H.claims(claims, 2), els: R2.frames[R2.frames.length - 1].els });
+  s5.push({ say: "Claim 4: true literals (green) all sit in later SCCs than their negations; any arrow goes from an earlier-or-equal SCC to a later one, so it cannot go from green to gray.", extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "So: unsatisfiable iff some pair shares an SCC, and otherwise the later-SCC assignment is a solution.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(N0, CL0, { quiet: true }); R.pass1(); R.pass2(); R.assign();
+  const fin = R.frames[R.frames.length - 1].els.filter(e => e.id !== "cap");
+  s6.push({ say: "The graph has <b>2n</b> vertices and <b>2m</b> edges: one pair of arrows per clause.", els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 442, size: 18, prefix: "vertices + edges = ", from: 0, value: 2 * N0 + 2 * C0.length, s: "cur" }]) });
+  s6.push({ say: "Pass 1 and pass 2 each touch every vertex and edge once; the final check is O(n).", els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 442, size: 18, prefix: "edge visits over both passes = ", from: 0, value: 4 * C0.length, s: "active" }]) });
+  s6.push({ say: "Linear time. Compare with 2<sup>n</sup> for brute force.", els: fin.concat([{ t: "badge", id: "b1", x: 250, y: 436, label: "time O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 550, y: 436, label: "memory O(n + m)", s: "done" }]) });
+}
+
+/* scene 7: code synced (an impossible formula) */
+const s7 = [];
+{
+  const U = [[1, 2], [-1, 2], [1, -2]].map(([a, b]) => [litOf(a), litOf(b)]);
+  const R = Recorder(2, U); R.snap("Three clauses on x1, x2: <code>(x1∨x2) ∧ (¬x1∨x2) ∧ (x1∨¬x2)</code>. Watch the highlighted lines.", LN.add);
+  R.pass1(); R.pass2(); R.assign(); R.frames.forEach(f => s7.push(f));
+  const U2 = [[1, 2], [-1, 2], [1, -2], [-1, -2]].map(([a, b]) => [litOf(a), litOf(b)]);
+  const R2 = Recorder(2, U2, { quiet: true }); R2.snap("Add the fourth clause <code>(¬x1 ∨ ¬x2)</code> and run again.", LN.add); R2.pass1(); R2.pass2(); R2.assign(); R2.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Comparison direction.</b> Kosaraju numbers SCCs in topological order: take comp[x] &gt; comp[¬x]. Tarjan numbers them in reverse: take comp[x] &lt; comp[¬x]. Mixing them up gives wrong answers on satisfiable cases only.",
+  "<b>Literal encoding.</b> Use 2i / 2i+1 so negation is <code>^1</code>. A forced literal x is the clause (x ∨ x), i.e. the edge ¬x → x.",
+  "<b>Recursion depth.</b> 2n can be 2·10<sup>5</sup> nodes in a chain. Recursive DFS may overflow on some judges: raise the stack or go iterative."
+];
+const trig = [
+  "Every item makes one binary choice (on/off, left/right, team A/B)",
+  "Constraints only ever mention two items: \"not both\", \"at least one\", \"if A then B\", \"A xor B\"",
+  "You need an actual assignment, not just a yes/no, in linear time"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for 2-SAT when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | a b, a b, ...</code> with n ≤ 5 variables. Literal <code>k</code> means x<sub>k</sub>, <code>-k</code> means ¬x<sub>k</sub>. Up to 10 clauses.",
+  value: "3 | 1 2, -1 3, -2 -3, -3 1",
+  tests: ["1 | 1 1", "2 | 1 2, -1 2, 1 -2, -1 -2", "5 | 1 -2, 2 3, -3 4, -4 -5, 5 -1, 3 5", "2 | 1 -1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const n = Number(parts[0]);
+    if (!Number.isInteger(n) || n < 1 || n > 5) throw new Error("Start with n, the number of variables (1 to 5).");
+    const cls = (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean).map(c => c.split(/\s+/).map(Number));
+    if (!cls.length) throw new Error("Give at least one clause, e.g. \"1 -2\".");
+    if (cls.length > 10) throw new Error("Use at most 10 clauses so the graph stays readable.");
+    for (const c of cls) if (c.length !== 2 || c.some(k => !Number.isInteger(k) || k === 0 || Math.abs(k) > n)) throw new Error(`Each clause is two literals between -${n} and ${n}, not 0.`);
+    const R = Recorder(n, cls.map(([a, b]) => [litOf(a), litOf(b)]), { quiet: cls.length > 6 });
+    R.snap("Your formula: " + cls.map(clauseText).join(" ∧ "), [LN.imp1, LN.imp2]);
+    R.pass1(); R.pass2(); R.assign();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Giant Pizza", url: "https://cses.fi/problemset/task/1684", judge: "CSES", level: "easy", note: "plain 2-SAT, print the assignment" },
+  { name: "Ring Road 2 (27D)", url: "https://codeforces.com/problemset/problem/27/D", judge: "Codeforces", level: "medium", note: "inside or outside; crossing chords cannot share a side" },
+  { name: "The Road to Berland is Paved With Good Intentions (228E)", url: "https://codeforces.com/problemset/problem/228/E", judge: "Codeforces", level: "medium", note: "each city flipped or not; xor constraints" },
+  { name: "The Door Problem (776D)", url: "https://codeforces.com/problemset/problem/776/D", judge: "Codeforces", level: "medium", note: "two switches per door: equal or different" },
+  { name: "Radio Stations (1215F)", url: "https://codeforces.com/problemset/problem/1215/F", judge: "Codeforces", level: "hard", note: "prefix variables keep the graph linear" }
+];
+const RP = Recorder(N0, CL0, { quiet: true }); RP.pass1(); RP.pass2(); RP.assign();
+const s10 = [{ say: "Practice, easy to hard. The later ones are all about spotting the boolean variables and the pairwise constraints.", extra: H.practice(practice), els: RP.frames[RP.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "2-SAT: implication graph and SCCs",
+  subtitle: "Turn every clause (a ∨ b) into the arrows ¬a → b and ¬b → a. The formula is unsatisfiable iff some x and ¬x share an SCC; otherwise make each literal true iff its SCC is later in topological order.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current"], ["active", "on the DFS stack"], ["done", "finished / true"], ["acc", "SCC labelled"], ["bad", "conflict"], ["idle", "false / untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

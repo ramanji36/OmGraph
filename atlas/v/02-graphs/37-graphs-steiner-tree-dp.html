@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Steiner tree DP (subset merge + Dijkstra) · CP Atlas</title>
+<meta name="description" content="dp[S][v] = cheapest tree joining terminal set S and vertex v; a root either branches (split S into two halves) or hangs on one edge (Dijkstra), giving O(3^k n + 2^k m log n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;steiner tree&quot;,&quot;bitmask dp&quot;,&quot;subset enumeration&quot;,&quot;dijkstra&quot;,&quot;terminals&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Steiner tree DP (subset merge + Dijkstra)
+// @blurb dp[S][v] = cheapest tree joining terminal set S and vertex v; a root either branches (split S into two halves) or hangs on one edge (Dijkstra), giving O(3^k n + 2^k m log n).
+// @tags steiner tree, bitmask dp, subset enumeration, dijkstra, terminals
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+const ll INF = LLONG_MAX / 4;
+
+int main() {
+    int n, m, k; cin >> n >> m >> k;                 // vertices 1..n, k terminals
+    vector<vector<pair<int, ll>>> g(n);
+    for (int i = 0; i < m; i++) {
+        int u, v; ll w; cin >> u >> v >> w;          // undirected, w >= 0
+        --u; --v;
+        g[u].push_back({v, w});
+        g[v].push_back({u, w});
+    }
+    vector<int> term(k);
+    for (auto& t : term) { cin >> t; --t; }
+    int full = (1 << k) - 1;
+    // dp[S][v] = cheapest tree that joins the terminals in S and vertex v
+    vector<vector<ll>> dp(1 << k, vector<ll>(n, INF));
+    for (int i = 0; i < k; i++) dp[1 << i][term[i]] = 0;   // a lone terminal
+    for (int S = 1; S <= full; S++) {
+        // merge: two subtrees for T and S \\ T meet at v
+        for (int T = (S - 1) & S; T > 0; T = (T - 1) & S)
+            for (int v = 0; v < n; v++)
+                if (dp[T][v] < INF && dp[S ^ T][v] < INF)
+                    dp[S][v] = min(dp[S][v], dp[T][v] + dp[S ^ T][v]);
+        // grow: multi-source Dijkstra slides the meeting point along edges
+        priority_queue<pair<ll, int>, vector<pair<ll, int>>, greater<>> pq;
+        for (int v = 0; v < n; v++)
+            if (dp[S][v] < INF) pq.push({dp[S][v], v});
+        while (!pq.empty()) {
+            auto [d, u] = pq.top(); pq.pop();
+            if (d > dp[S][u]) continue;              // stale entry
+            for (auto [v, w] : g[u])
+                if (d + w < dp[S][v]) {
+                    dp[S][v] = d + w;                // relax edge u - v
+                    pq.push({dp[S][v], v});
+                }
+        }
+    }
+    ll ans = *min_element(dp[full].begin(), dp[full].end());
+    cout << (ans >= INF ? -1 : ans) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  dpDecl: L("vector<vector<ll>> dp(1 << k"), leaf: L("// a lone terminal"), outer: L("for (int S = 1; S <= full; S++)"),
+  mergeFor: L("for (int T = (S - 1) & S"), mergeMin: L("dp[S][v] = min(dp[S][v], dp[T][v] + dp[S ^ T][v])"),
+  dij: L("// grow: multi-source"), push: L("if (dp[S][v] < INF) pq.push"), pop: L("auto [d, u] = pq.top()"), relax: L("// relax edge u - v"),
+  ans: L("ll ans = *min_element")
+};
+const INFV = Infinity;
+const letter = i => String.fromCharCode(65 + i);
+const setName = (S, k) => { let s = ""; for (let i = 0; i < k; i++) if (S >> i & 1) s += letter(i); return s; };
+const fmt = x => x === INFV ? "∞" : String(x);
+
+/* ---------- the example ---------- */
+const EX = {
+  n: 7,
+  pos: [[70, 110], [410, 110], [240, 400], [240, 240], [240, 92], [110, 300], [370, 300]],
+  edges: [[0, 3, 3], [1, 3, 3], [2, 3, 3], [0, 5, 2], [5, 2, 3], [1, 6, 2], [6, 2, 3], [0, 4, 3], [4, 1, 3], [4, 3, 2]],
+  terms: [0, 1, 2]
+};
+
+/* ---------- geometry ---------- */
+function layoutTable(n, k) {
+  const rows = (1 << k) - 1, cw = Math.min(38, Math.floor(292 / n) - 3), X0 = 500;
+  const rh = Math.min(34, Math.floor(240 / rows));
+  return { cw, ch: Math.min(28, rh - 5), cx: v => X0 + v * (cw + 3) + cw / 2, ry: S => 92 + (S - 1) * rh, X0, rh };
+}
+
+/* state -> elements. st: {dp, ns, cs, es, rowS, extra} */
+function draw(P, T, st) {
+  const els = [];
+  if (st.rowS) els.push({ t: "box", id: "rowbox", x: T.X0 - 40, y: T.ry(st.rowS) - T.rh / 2 + 1, w: 300 + 38, h: T.rh - 2, s: "active", dash: true });
+  P.edges.forEach((e, i) => {
+    const A = P.pos[e[0]], B = P.pos[e[1]];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, label: String(e[2]), s: (st.es && st.es[i]) || "idle", w: st.es && st.es[i] ? 4 : 2.2 });
+  });
+  for (let v = 0; v < P.n; v++) {
+    const ti = P.terms.indexOf(v);
+    els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), sub: ti >= 0 ? "terminal " + letter(ti) : "", s: (st.ns && st.ns[v]) || (ti >= 0 ? "acc" : "idle") });
+  }
+  if (st.dp) {
+    const k = P.terms.length, full = (1 << k) - 1;
+    for (let v = 0; v < P.n; v++) els.push({ t: "text", id: "h" + v, x: T.cx(v), y: 66, label: String(v), s: "plain", size: 13, mono: true });
+    els.push({ t: "text", id: "hS", x: T.X0 - 8, y: 66, label: "S \\ v", anchor: "end", size: 12 });
+    for (let S = 1; S <= full; S++) {
+      els.push({ t: "text", id: "r" + S, x: T.X0 - 8, y: T.ry(S) + 5, label: setName(S, k), anchor: "end", size: 13, mono: true, bold: S === st.rowS });
+      for (let v = 0; v < P.n; v++) {
+        const val = st.dp[S][v], key = S + "_" + v;
+        els.push({ t: "cell", id: "c" + key, x: T.cx(v), y: T.ry(S), w: T.cw, h: T.ch, label: fmt(val), s: (st.cs && st.cs[key]) || (val === INFV ? "idle" : "done") });
+      }
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real DP, records frames. verb(S) -> "full" | "sum" | "none" decides detail per subset */
+function Recorder(P, verb) {
+  const k = P.terms.length, n = P.n, full = (1 << k) - 1, T = layoutTable(n, k);
+  const adj = [...Array(n)].map(() => []);
+  P.edges.forEach((e, i) => { adj[e[0]].push([e[1], e[2], i]); adj[e[1]].push([e[0], e[2], i]); });
+  const dp = [...Array(1 << k)].map(() => Array(n).fill(INFV));
+  const how = [...Array(1 << k)].map(() => Array(n).fill(null));
+  const frames = [];
+  const snap = (say, line, st) => frames.push({ say, line, els: draw(P, T, { dp: dp.map(r => r.slice()), ...st }) });
+  const treeEdges = (S, v, out, depth) => {             // edges of the tree that realises dp[S][v]
+    out = out || new Set(); if ((depth || 0) > 200) return out;
+    const h = how[S][v]; if (!h) return out;
+    if (h.k === "merge") { treeEdges(h.T, v, out, (depth || 0) + 1); treeEdges(S ^ h.T, v, out, (depth || 0) + 1); }
+    else if (h.k === "edge") { out.add(h.ei); treeEdges(S, h.u, out, (depth || 0) + 1); }
+    return out;
+  };
+  const colour = (set, s, es) => { set.forEach(i => es[i] = s); return es; };
+  const formula = (a, b, s) => [{ t: "text", id: "f1", x: 640, y: 350, label: a, size: 14, mono: true, s: s || "cur" }, { t: "text", id: "f2", x: 640, y: 376, label: b || "", size: 14, mono: true, s: s || "cur" }];
+
+  for (let i = 0; i < k; i++) { dp[1 << i][P.terms[i]] = 0; how[1 << i][P.terms[i]] = { k: "leaf" }; }
+  {
+    const cs = {}, ns = {}; P.terms.forEach((t, i) => { cs[(1 << i) + "_" + t] = "cur"; ns[t] = "cur"; });
+    snap(`Base: a single terminal is already a tree of cost 0, so <code>dp[{${letter(0)}}][${P.terms[0]}] = 0</code> and so on. Everything else starts at ∞.`, LN.leaf, { cs, ns });
+  }
+  for (let S = 1; S <= full; S++) {
+    const vm = verb(S), mode = typeof vm === "string" ? vm : vm.m, gmode = typeof vm === "string" ? vm : vm.g;
+    const name = setName(S, k), single = (S & (S - 1)) === 0;
+    /* merge */
+    const upd = {};
+    for (let Tm = (S - 1) & S; Tm > 0; Tm = (Tm - 1) & S)
+      for (let v = 0; v < n; v++)
+        if (dp[Tm][v] < INFV && dp[S ^ Tm][v] < INFV && dp[Tm][v] + dp[S ^ Tm][v] < dp[S][v]) {
+          dp[S][v] = dp[Tm][v] + dp[S ^ Tm][v]; how[S][v] = { k: "merge", T: Tm }; upd[v] = Tm;
+        }
+    const vs = Object.keys(upd).map(Number);
+    if (!single && mode === "full") {
+      vs.forEach(v => {
+        const Tm = upd[v], A = treeEdges(Tm, v), B = treeEdges(S ^ Tm, v), es = {};
+        colour(A, "acc", es); colour(B, "hi", es);
+        const cs = { [S + "_" + v]: "cur", [Tm + "_" + v]: "acc", [(S ^ Tm) + "_" + v]: "hi" };
+        snap(`Merge at <b>v = ${v}</b>: the best split of <code>${name}</code> is <code>${setName(Tm, k)}</code> (purple) + <code>${setName(S ^ Tm, k)}</code> (pink), two trees that share vertex ${v}.`, LN.mergeMin,
+          { rowS: S, cs, es, ns: { [v]: "cur" }, extra: formula(`dp[${name}][${v}] = dp[${setName(Tm, k)}][${v}] + dp[${setName(S ^ Tm, k)}][${v}]`, `= ${dp[Tm][v]} + ${dp[S ^ Tm][v]} = ${dp[S][v]}`) });
+      });
+    } else if (!single && mode === "sum" && vs.length) {
+      let bv = vs[0]; vs.forEach(v => { if (dp[S][v] < dp[S][bv]) bv = v; });
+      const Tm = upd[bv], es = {}; colour(treeEdges(Tm, bv), "acc", es); colour(treeEdges(S ^ Tm, bv), "hi", es);
+      const cs = {}; vs.forEach(v => cs[S + "_" + v] = "active"); cs[S + "_" + bv] = "cur"; cs[Tm + "_" + bv] = "acc"; cs[(S ^ Tm) + "_" + bv] = "hi";
+      snap(`Row <code>${name}</code>, merge pass: every v takes the best split <code>dp[T][v] + dp[${name}∖T][v]</code> over proper subsets T. Cheapest so far: v = ${bv}, ${setName(Tm, k)} + ${setName(S ^ Tm, k)}.`, LN.mergeMin,
+        { rowS: S, cs, es, ns: { [bv]: "cur" }, extra: formula(`dp[${name}][${bv}] = dp[${setName(Tm, k)}][${bv}] + dp[${setName(S ^ Tm, k)}][${bv}]`, `= ${dp[Tm][bv]} + ${dp[S ^ Tm][bv]} = ${dp[S][bv]}`) });
+    }
+    /* grow: multi-source Dijkstra */
+    const pq = []; for (let v = 0; v < n; v++) if (dp[S][v] < INFV) pq.push([dp[S][v], v]);
+    if (gmode === "full") snap(`Row <code>${name}</code>, grow pass: push every finite <code>dp[${name}][v]</code> as a Dijkstra source. A tree may hang off its root by a single edge, so slide the root along edges.`, LN.push, { rowS: S, extra: formula(`sources: ${pq.length} finite cells`, "") });
+    const grown = {};
+    while (pq.length) {
+      pq.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const [d, u] = pq.shift();
+      if (d > dp[S][u]) continue;
+      const imp = [];
+      for (const [v, w, ei] of adj[u]) if (d + w < dp[S][v]) { dp[S][v] = d + w; how[S][v] = { k: "edge", u, ei }; pq.push([dp[S][v], v]); imp.push([v, ei, w]); grown[v] = 1; }
+      if (gmode === "full" && imp.length) {
+        const cs = { [S + "_" + u]: "acc" }, es = {}, ns = { [u]: "active" };
+        imp.forEach(([v, ei]) => { cs[S + "_" + v] = "cur"; es[ei] = "cur"; ns[v] = "cur"; });
+        const dots = imp.map(([v], j) => ({ t: "dot", id: "dot" + j, path: [P.pos[u], P.pos[v]] }));
+        snap(`Pop <b>u = ${u}</b> (final, ${d}). It improves ${imp.map(([v, , w]) => `<code>dp[${name}][${v}] = ${d} + ${w} = ${dp[S][v]}</code>`).join(", ")}: the same tree plus one edge.`, LN.relax,
+          { rowS: S, cs, es, ns, extra: dots.concat(formula(`dp[${name}][v] = dp[${name}][${u}] + w(${u}, v)`, "")) });
+      }
+    }
+    if (gmode === "full" && !Object.keys(grown).length)
+      snap(`Every pop of row <code>${name}</code> finds nothing cheaper: no tree here is improved by hanging it on an edge, so the merge values are already final.`, LN.pop, { rowS: S });
+    if (gmode === "sum") {
+      const cs = {}; Object.keys(grown).forEach(v => cs[S + "_" + v] = "cur");
+      snap(single ? `Row <code>${name}</code>: Dijkstra from terminal ${name} fills the row with plain shortest distances. A one-terminal "tree" rooted at v is just a path.`
+        : `Row <code>${name}</code>, grow pass: Dijkstra from all cells at once lowers ${Object.keys(grown).length} more cells (cyan) by hanging the tree on an edge.`, LN.relax, { rowS: S, cs });
+    }
+  }
+  let best = INFV, bv = 0; for (let v = 0; v < n; v++) if (dp[full][v] < best) { best = dp[full][v]; bv = v; }
+  const es = {}; const tset = best < INFV ? treeEdges(full, bv) : new Set(); colour(tset, "done", es);
+  const ns = {}; tset.forEach(i => { ns[P.edges[i][0]] = "done"; ns[P.edges[i][1]] = "done"; }); P.terms.forEach(t => ns[t] = "acc"); if (best < INFV) ns[bv] = "cur";
+  snap(best < INFV ? `Answer: <code>min over v of dp[${setName(full, k)}][v] = ${best}</code>, attained at v = ${bv}. The green edges are that tree, rebuilt from how each cell was set.`
+    : "The terminals are not all connected, so the full row stays ∞ and the answer is -1.", LN.ans,
+    { rowS: full, cs: best < INFV ? { [full + "_" + bv]: "cur" } : {}, es, ns, extra: formula(best < INFV ? `answer = ${best}` : "answer = -1", "", best < INFV ? "done" : "bad") });
+  return { frames, dp, how, best, bv, treeEdges, T, full, k };
+}
+
+/* ---------- shared pictures ---------- */
+const T0 = layoutTable(EX.n, 3);
+const FIN = Recorder(EX, () => "none");
+const optSet = FIN.treeEdges(FIN.full, 3);
+const esOf = (set, s) => { const es = {}; set.forEach(i => es[i] = s); return es; };
+const graphOnly = st => draw(EX, T0, st);
+
+/* scene 1 */
+const s1 = [
+  { say: "A weighted undirected graph and <b>k</b> special vertices, the <b>terminals</b> (purple A, B, C).", els: graphOnly({}) },
+  { say: "Find the cheapest set of edges that connects all terminals. It is a tree, and it may use any other vertex (a <b>Steiner point</b>) as a junction.",
+    els: graphOnly({ es: esOf(optSet, "done"), ns: { 3: "cur" } }).concat([{ t: "badge", id: "b1", x: 640, y: 230, label: "cheapest tree joining A, B, C = 9", s: "done" }]) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const sp = new Set([3, 4, 5, 6]);
+  s2.push({ say: "Tempting shortcut: join terminals by shortest paths, then take an MST of those distances. A–C costs 5 (via 5), B–C costs 5 (via 6).",
+    els: graphOnly({ es: esOf(sp, "active"), ns: { 5: "active", 6: "active" } }).concat([{ t: "badge", id: "b1", x: 640, y: 200, label: "metric MST = 5 + 5 = 10", s: "bad" }]) });
+  s2.push({ say: "But the true optimum is 9: a star through vertex 3, which lies on no chosen shortest path. Pairwise paths only give a 2-approximation.",
+    els: graphOnly({ es: esOf(optSet, "done"), ns: { 3: "cur" } }).concat([{ t: "badge", id: "b1", x: 640, y: 200, label: "metric MST = 10", s: "bad" }, { t: "badge", id: "b2", x: 640, y: 245, label: "optimum = 9", s: "done" }]) });
+  const tries = [[3], [4, 5], [3, 6], [3, 4, 5, 6]];
+  tries.forEach((ch, i) => {
+    const ns = {}; ch.forEach(v => ns[v] = "active");
+    s2.push({ say: i === 0 ? "Exact brute force: guess which non-terminals join the tree, then take the MST of the chosen vertices." : `Subset {${ch.join(", ")}}: build its MST, keep the best...`, hold: 1000,
+      els: graphOnly({ ns }).concat([{ t: "counter", id: "cnt", x: 640, y: 210, size: 24, prefix: "subsets tried: ", value: [1, 5, 9, 16][i], from: i ? [1, 5, 9][i - 1] : 0, s: "active" }]) });
+  });
+  s2.push({ say: "That is 2<sup>n−k</sup> MSTs. For n = 60 and k = 8 it is about 4.5·10<sup>15</sup> subsets: hopeless. The number of <b>terminals</b> is small, so the exponent must depend on k only.",
+    els: graphOnly({}).concat([{ t: "counter", id: "cnt", x: 640, y: 210, size: 22, prefix: "subsets ≈ ", from: 16, value: 4503599627370496, dur: 1500, s: "bad" }, { t: "badge", id: "b3", x: 640, y: 260, label: "O(2^(n−k) · m α)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const A = FIN.treeEdges(1, 3), BC = FIN.treeEdges(6, 3);
+  const tab = (cs, rowS, es, ns, extra) => draw(EX, T0, { dp: FIN.dp, cs, rowS, es, ns, extra });
+  s3.push({ say: "State: <code>dp[S][v]</code> = cheapest tree that contains every terminal in S <b>and vertex v</b>. Think of v as the tree's root. One row per subset, one column per vertex.",
+    els: tab({}, 0, {}, {}) });
+  s3.push({ say: "Look at the optimal tree rooted at v = 3. The root <b>branches</b>: cut it into a subtree holding A and a subtree holding B, C. Both still contain 3.",
+    els: tab({ "7_3": "cur", "1_3": "acc", "6_3": "hi" }, 7, { ...esOf(A, "acc"), ...esOf(BC, "hi") }, { 3: "cur" }, [{ t: "text", id: "f1", x: 640, y: 350, label: "dp[ABC][3] = dp[A][3] + dp[BC][3]", size: 14, mono: true, s: "cur" }, { t: "text", id: "f2", x: 640, y: 376, label: "= 3 + 6 = 9", size: 14, mono: true, s: "cur" }]) });
+  const T4 = new Set([...optSet, 9]);
+  s3.push({ say: "Or the root is a <b>leaf</b> hanging on one edge: the tree for (ABC, 4) is the tree for (ABC, 3) plus edge 3–4. Same S, the root just slides. That is a shortest-path step.",
+    els: tab({ "7_4": "cur", "7_3": "acc" }, 7, { ...esOf(optSet, "done"), 9: "cur" }, { 4: "cur", 3: "active" }, [{ t: "dot", id: "dot0", path: [EX.pos[3], EX.pos[4]] }, { t: "text", id: "f1", x: 640, y: 350, label: "dp[ABC][4] = dp[ABC][3] + w(3,4)", size: 14, mono: true, s: "cur" }, { t: "text", id: "f2", x: 640, y: 376, label: "= 9 + 2 = 11", size: 14, mono: true, s: "cur" }]) });
+  s3.push({ say: "Those are the only two shapes a root can have. So: <b>merge</b> over subsets T of S at the same v, then <b>grow</b> with Dijkstra inside row S. Rows go in increasing S, since every T ⊂ S is a smaller number.",
+    els: tab({}, 7, esOf(T4, "done"), {}, [{ t: "badge", id: "bm", x: 640, y: 345, label: "merge: dp[T][v] + dp[S∖T][v]", s: "acc" }, { t: "badge", id: "bg", x: 640, y: 385, label: "grow: dp[S][u] + w(u, v)", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = Recorder(EX, S => S === 7 ? "full" : S === 3 ? { m: "sum", g: "full" } : "sum").frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Shape.</b> With w ≥ 0 we can delete non-terminal leaves for free, so some optimal tree for (S, v) has every leaf in S ∪ {v}.",
+    "<b>Branching root.</b> If v has ≥ 2 children, split them into two groups: two trees through v whose terminal sets T and S∖T are both non-empty. The merge tries every T.",
+    "<b>Leaf root.</b> If v has one child u, removing edge (u, v) leaves a tree for (S, u), so cost = dp[S][u] + w. Following such edges ends at a branching root or a lone terminal: a shortest path from a merge value.",
+    "<b>Order and no undercount.</b> Every T ⊂ S is numerically smaller, so its row is final; inside row S it is multi-source shortest paths with sources = merge values, exactly what Dijkstra computes for w ≥ 0. Every value is the cost of a real connected subgraph, so dp never drops below the optimum."
+  ];
+  const A = FIN.treeEdges(1, 3), BC = FIN.treeEdges(6, 3);
+  const tab = (cs, rowS, es, ns, extra) => draw(EX, T0, { dp: FIN.dp, cs, rowS, es, ns, extra });
+  s5.push({ say: "Claim 1: a tree that also hangs non-terminal 4 on edge 3–4 (red) costs 2 more for nothing. Prune such leaves until every leaf is a terminal.", extra: H.claims(claims, 0), els: tab({}, 0, { ...esOf(optSet, "done"), 9: "bad" }, { 0: "acc", 1: "acc", 2: "acc", 3: "done", 4: "bad" }) });
+  s5.push({ say: "Claim 2: a branching root splits the terminals, both sides non-empty, both sides still contain v.", extra: H.claims(claims, 1), els: tab({ "7_3": "cur", "1_3": "acc", "6_3": "hi" }, 7, { ...esOf(A, "acc"), ...esOf(BC, "hi") }, { 3: "cur" }) });
+  s5.push({ say: "Claim 3: a leaf root peels one edge; the chain of peels is a shortest path.", extra: H.claims(claims, 2), els: tab({ "7_4": "cur", "7_3": "acc" }, 7, { ...esOf(optSet, "done"), 9: "cur" }, { 4: "cur" }, [{ t: "dot", id: "dot0", path: [EX.pos[3], EX.pos[4]] }]) });
+  const done = {}; for (let S = 1; S < 7; S++) for (let v = 0; v < 7; v++) done[S + "_" + v] = "done";
+  for (let v = 0; v < 7; v++) done["7_" + v] = "active";
+  s5.push({ say: "Claim 4: rows 1..S−1 (green) are final before row S (amber) is touched; inside a row it is ordinary Dijkstra.", extra: H.claims(claims, 3), els: tab(done, 7, {}, {}) });
+  s5.push({ say: "Lower bound and upper bound meet: <code>dp[S][v]</code> equals the optimum for every S and v.", extra: H.claims(claims, 4), els: tab({ "7_3": "cur" }, 7, esOf(optSet, "done"), { 3: "cur" }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const tab = (extra, cs) => draw(EX, T0, { dp: FIN.dp, cs: cs || {}, extra });
+  s6.push({ say: "Merge cost: pairs (T, S) with T ⊆ S. Each terminal is either in T, in S∖T, or outside S: <b>3<sup>k</sup></b> choices in total, times n vertices.",
+    els: tab([{ t: "counter", id: "c1", x: 640, y: 350, size: 20, prefix: "pairs (T ⊆ S), k = 3: ", from: 0, value: 27, s: "cur" }]) });
+  s6.push({ say: "Grow cost: one Dijkstra per subset, <b>2<sup>k</sup> · m log n</b>. Memory is the table, 2<sup>k</sup> · n.",
+    els: tab([{ t: "counter", id: "c1", x: 640, y: 350, size: 20, prefix: "Dijkstra runs: ", from: 27, value: 7, s: "active" }]) });
+  s6.push({ say: "For k = 10, n = 1000, m = 5000: 3<sup>10</sup>·1000 ≈ 6·10<sup>7</sup> merges and 1024 Dijkstras ≈ 6·10<sup>7</sup> heap steps. Fast. Doubling n is fine; adding terminals multiplies by 3.",
+    els: draw(EX, T0, { dp: FIN.dp }).concat([{ t: "badge", id: "b1", x: 640, y: 340, label: "merge O(3^k · n)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 375, label: "grow O(2^k · m log n)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 410, label: "memory O(2^k · n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = Recorder(EX, S => S === 1 ? "full" : S === 7 ? "full" : "sum").frames;
+s7.unshift({ say: "Table <code>dp[1 &lt;&lt; k][n]</code>, all ∞. Rows are subsets in increasing order; inside each, merge first, then Dijkstra.", line: LN.dpDecl, els: draw(EX, T0, { dp: [...Array(8)].map(() => Array(7).fill(INFV)) }) });
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Merge before grow, per subset.</b> The grow pass must start from merged values; running Dijkstra first (or only once at the end) misses trees whose root slides after branching.",
+  "<b>Guard ∞ + ∞.</b> Adding two INF sentinels overflows. Skip the merge when either side is INF, and use INF = LLONG_MAX / 4.",
+  "<b>Vertex weights count twice.</b> If vertices cost money (grid version), the junction is in both halves: use dp[T][v] + dp[S∖T][v] − a[v]."
+];
+const trig = [
+  "\"Connect these few special cells / cities / houses at minimum cost\", k ≤ about 10–12",
+  "Sibling checks: k = 2 is a shortest path; all vertices terminals is an MST; tiny n with many terminals is brute force over Steiner points",
+  "A grid with costs on cells (WC2008 style), or a query per extra vertex: reuse dp[full][v] for every v"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Reach for Steiner DP when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>u-v:w u-v:w ... | t1 t2 t3</code>. Vertices 0..7 (at most 8), weights 0..99, 1 to 3 terminals.",
+  value: "0-1:4 1-2:4 0-3:1 3-4:1 4-2:1 3-5:2 5-1:1 4-6:3 | 0 1 2",
+  tests: ["0-1:5 | 0 1", "0-1:1 1-2:1 2-3:1 3-0:1 0-2:1 | 0 2 3", "0-1:2 2-3:2 | 0 3", "0-4:1 1-4:1 2-4:1 3-4:5 0-1:1 | 0 1 2", "0-1:0 1-2:0 2-3:7 3-4:1 4-5:1 5-6:1 6-7:1 7-0:1 | 3 7 0"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write the edges, a bar |, then the terminals.");
+    const edges = [];
+    for (const tok of parts[0].split(/\s+/).filter(Boolean)) {
+      const m = tok.match(/^(\d+)-(\d+):(\d+)$/);
+      if (!m) throw new Error(`Cannot read edge "${tok}". Use u-v:w, for example 0-3:5.`);
+      const e = [+m[1], +m[2], +m[3]];
+      if (e[0] > 7 || e[1] > 7) throw new Error("Use vertices 0..7 so the graph fits.");
+      if (e[2] > 99) throw new Error("Use weights 0..99.");
+      if (e[0] === e[1]) throw new Error("Self-loops never help a tree; leave them out.");
+      edges.push(e);
+    }
+    if (edges.length > 16) throw new Error("At most 16 edges, please.");
+    const terms = parts[1].split(/\s+/).filter(Boolean).map(Number);
+    if (!terms.length || terms.length > 3 || terms.some(t => !Number.isInteger(t) || t < 0 || t > 7)) throw new Error("Give 1 to 3 terminals between 0 and 7.");
+    if (new Set(terms).size !== terms.length) throw new Error("Terminals must be distinct.");
+    let n = 1; edges.forEach(e => n = Math.max(n, e[0] + 1, e[1] + 1)); terms.forEach(t => n = Math.max(n, t + 1));
+    const pos = []; for (let v = 0; v < n; v++) { const a = -Math.PI / 2 + 2 * Math.PI * v / n; pos.push([240 + 165 * Math.cos(a), 245 + 165 * Math.sin(a)]); }
+    const P = { n, pos, edges, terms };
+    const full = (1 << terms.length) - 1;
+    return Recorder(P, S => S === full ? "full" : "sum").frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "P6192 Minimum Steiner tree (template)", url: "https://www.luogu.com.cn/problem/P6192", judge: "Luogu", level: "easy", note: "exactly this code, k ≤ 10" },
+  { name: "Garden (152E)", url: "https://codeforces.com/problemset/problem/152/E", judge: "Codeforces", level: "medium", note: "grid, cell weights, print the tree" },
+  { name: "P4294 [WC2008] Sightseeing plan", url: "https://www.luogu.com.cn/problem/P4294", judge: "Luogu", level: "medium", note: "vertex-weighted merge, subtract a[v]" },
+  { name: "Last Major City (ABC364 G)", url: "https://atcoder.jp/contests/abc364/tasks/abc364_g", judge: "AtCoder", level: "hard", note: "answer for every extra vertex from one table" }
+];
+const s10 = [{ say: "Practice, easy to hard. The template first, then the grid and vertex-weight twists.", extra: H.practice(practice), els: graphOnly({ es: esOf(optSet, "done"), ns: { 3: "cur" } }) }];
+
+const TOPIC = {
+  title: "Steiner tree DP",
+  subtitle: "dp[S][v] is the cheapest tree joining terminal set S and vertex v. Its root either branches (merge two smaller subsets at v) or hangs on one edge (Dijkstra inside the row), so rows in increasing S give the exact optimum in O(3^k n + 2^k m log n).",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "terminal / first half"], ["hi", "second half"], ["cur", "just set"], ["done", "final value / tree edge"], ["active", "current row"], ["idle", "∞ / untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

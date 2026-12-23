@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Subsequence automaton (next-occurrence jumps) · CP Atlas</title>
+<meta name="description" content="Matching each letter at its leftmost possible place never hurts, so the only state is &quot;how much of s is used&quot;: precompute nxt[i][c] right to left and every subsequence test is |t| table lookups, while paths in this DAG count distinct subsequences.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;subsequence&quot;,&quot;automaton&quot;,&quot;next occurrence&quot;,&quot;greedy&quot;,&quot;distinct subsequences&quot;,&quot;dag dp&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Subsequence automaton (next-occurrence jumps)
+// @blurb Matching each letter at its leftmost possible place never hurts, so the only state is "how much of s is used": precompute nxt[i][c] right to left and every subsequence test is |t| table lookups, while paths in this DAG count distinct subsequences.
+// @tags subsequence, automaton, next occurrence, greedy, distinct subsequences, dag dp
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long MOD = 1'000'000'007;
+
+int main() {
+    string s;
+    int q;
+    cin >> s >> q;
+    int n = s.size();
+    // nxt[i][c] = smallest j >= i with s[j] == c, or n if none
+    vector<array<int, 26>> nxt(n + 1);
+    nxt[n].fill(n);                               // end state: no letter follows
+    for (int i = n - 1; i >= 0; i--) {
+        nxt[i] = nxt[i + 1];                      // same as one step to the right
+        nxt[i][s[i] - 'a'] = i;                   // except s[i] itself is here
+    }
+    // f[i] = number of distinct subsequences readable from state i (incl. empty)
+    vector<long long> f(n + 1, 1);
+    for (int i = n - 1; i >= 0; i--)
+        for (int c = 0; c < 26; c++)
+            if (nxt[i][c] < n) f[i] = (f[i] + f[nxt[i][c] + 1]) % MOD;  // edge i -c-> j+1
+    cout << (f[0] - 1 + MOD) % MOD << "\\n";      // distinct non-empty subsequences
+    while (q--) {
+        string t;
+        cin >> t;
+        int i = 0;                                // state: next unread position of s
+        bool ok = true;
+        for (char ch : t) {
+            int j = nxt[i][ch - 'a'];             // leftmost ch at or after i
+            if (j == n) { ok = false; break; }    // no such letter left
+            i = j + 1;                            // jump past it
+        }
+        cout << (ok ? "YES" : "NO") << "\\n";
+    }
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  end: L_("nxt[n].fill(n);"), copy: L_("nxt[i] = nxt[i + 1];"), set: L_("nxt[i][s[i] - 'a'] = i;"),
+  f: L_("f[i] = (f[i] + f[nxt[i][c] + 1])"), fInit: L_("vector<long long> f(n + 1, 1);"), fOut: L_("cout << (f[0] - 1 + MOD)"),
+  qStart: L_("int i = 0;"), look: L_("int j = nxt[i][ch - 'a'];"), fail: L_("if (j == n) { ok = false;"), jump: L_("i = j + 1;"), ans: L_("cout << (ok ? \"YES\"")
+};
+
+/* ---------- the real algorithm (mirrors sol.cpp) ---------- */
+function buildNxt(s, alpha) {             // nxt[i][c] for c in alpha
+  const n = s.length, nxt = [];
+  nxt[n] = {}; alpha.forEach(c => nxt[n][c] = n);
+  for (let i = n - 1; i >= 0; i--) { nxt[i] = { ...nxt[i + 1] }; nxt[i][s[i]] = i; }
+  return nxt;
+}
+function countF(s, alpha, nxt) {
+  const n = s.length, f = new Array(n + 1).fill(1);
+  for (let i = n - 1; i >= 0; i--) alpha.forEach(c => { if (nxt[i][c] < n) f[i] += f[nxt[i][c] + 1]; });
+  return f;
+}
+function bruteDistinct(s) { const set = new Set(); for (let mask = 1; mask < 1 << s.length; mask++) { let t = ""; for (let i = 0; i < s.length; i++) if (mask >> i & 1) t += s[i]; set.add(t); } return set.size; }
+
+/* ---------- drawing ---------- */
+const YS = 130, YP = 176, YH = 212;
+function geo(s, alpha) {
+  const n = s.length, W = Math.min(52, 700 / (n + 1)), X0 = 400 - W * (n + 1) / 2 + 12;
+  const dy = alpha.length <= 3 ? 42 : 36, rowY = alpha.map((c, k) => 238 + k * dy), fY = 238 + alpha.length * dy + 14;
+  return { n, W, X0, x: c => X0 + c * W + W / 2, l: c => X0 + c * W, rowY, fY, alpha };
+}
+const arcPts = (G, i, j) => { // quadratic arc from the boundary before cell i to the top of cell j
+  const ax = G.l(i) + 2, bx = G.x(j), y = YS - 34, b = -Math.min(74, 22 + 11 * (j - i)), mx = (ax + bx) / 2, cy = y + 2 * b;
+  const pts = []; for (let k = 0; k <= 12; k++) { const t = k / 12; pts.push([(1 - t) * (1 - t) * ax + 2 * (1 - t) * t * mx + t * t * bx, (1 - t) * (1 - t) * y + 2 * (1 - t) * t * cy + t * t * y]); }
+  return { ax, bx, y, b, pts };
+};
+/* st: { from (first built column), nxt, hl: {c, i, s}, col, ptr, matched:{}, target, arcs:[{i,j,c,s}], f, fFrom, fHl:{}, text, extra, dot } */
+function drawSA(G, s, st) {
+  const els = [], n = G.n, W = G.W, cw = W - 6;
+  if (st.col != null) els.push({ t: "box", id: "colbox", x: G.l(st.col) + 1, y: YH - 8, w: W - 2, h: (st.f ? G.fY + 22 : G.rowY[G.rowY.length - 1] + 22) - YH + 8, s: "active" });
+  (st.arcs || []).forEach((a, k) => {
+    const A = arcPts(G, a.i, a.j);
+    els.push({ t: "edge", id: "arc" + (a.id || k), x1: A.ax, y1: A.y, x2: A.bx, y2: A.y, bend: A.b, s: a.s || "cur", label: a.c, dir: true });
+  });
+  for (let i = 0; i < n; i++) {
+    let sc = "idle";
+    if (st.ptr != null && i < st.ptr) sc = "ghost";
+    if (st.matched && st.matched[i]) sc = "done";
+    if (st.target === i) sc = "cur";
+    if (st.sHl && st.sHl[i]) sc = st.sHl[i];
+    els.push({ t: "cell", id: "s" + i, x: G.x(i), y: YS, w: cw, h: 40, label: s[i], s: sc, sub: String(i), subPos: "top" });
+  }
+  els.push({ t: "text", id: "endl", x: G.x(n), y: YS, label: "end", size: 13, s: "plain" });
+  if (st.ptr != null) els.push({ t: "node", id: "ptr", x: G.l(st.ptr), y: YP, r: 12, label: String(st.ptr), s: "cur" });
+  if (st.nxt) {
+    for (let i = 0; i <= n; i++) els.push({ t: "text", id: "hd" + i, x: G.x(i), y: YH, label: String(i), size: 12, s: st.col === i ? "cur" : "plain" });
+    G.alpha.forEach((c, k) => els.push({ t: "text", id: "rl" + c, x: G.l(0) - 14, y: G.rowY[k], label: c, size: 15, bold: true, s: "acc", mono: true }));
+    const from = st.from == null ? 0 : st.from;
+    for (let i = from; i <= n; i++) G.alpha.forEach((c, k) => {
+      const v = st.nxt[i][c]; let sc = "idle";
+      if (st.hl && st.hl.i === i && st.hl.c === c) sc = st.hl.s || "cur";
+      els.push({ t: "cell", id: "x" + c + "_" + i, x: G.x(i), y: G.rowY[k], w: cw, h: 32, label: v === n ? "–" : String(v), s: sc });
+    });
+  }
+  if (st.f) {
+    els.push({ t: "text", id: "rlf", x: G.l(0) - 14, y: G.fY, label: "f", size: 15, bold: true, s: "hi", mono: true });
+    const ff = st.fFrom == null ? 0 : st.fFrom;
+    for (let i = ff; i <= n; i++) els.push({ t: "cell", id: "f" + i, x: G.x(i), y: G.fY, w: cw, h: 32, label: String(st.f[i]), s: (st.fHl && st.fHl[i]) || "idle" });
+  }
+  if (st.text) els.push({ t: "text", id: "info", x: 400, y: 438, size: 15, label: st.text, s: st.textS || "cur", mono: true });
+  if (st.dot) els.push({ t: "dot", id: "dot", path: st.dot, dur: 900 });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(s, alpha) {
+  const G = geo(s, alpha), n = s.length, nxt = buildNxt(s, alpha), frames = [];
+  const push = (say, line, st) => frames.push({ say, line, els: drawSA(G, s, st) });
+  return {
+    G, nxt, frames, push,
+    build() {
+      push(`Start at the right end: state <code>${n}</code> has nothing left to read, so every entry is "none" (stored as n, drawn as –).`, LN.end, { nxt, from: n, col: n });
+      for (let i = n - 1; i >= 0; i--) {
+        const k = alpha.indexOf(s[i]);
+        push(i >= n - 2 ? `Column ${i} copies column ${i + 1} (the next occurrences after i are the same) and only <code>nxt[${i}]['${s[i]}'] = ${i}</code> changes, because <code>s[${i}] = '${s[i]}'</code> sits right here.` : `Column ${i}: copy column ${i + 1}, then <code>nxt[${i}]['${s[i]}'] = ${i}</code>.`, [LN.copy, LN.set],
+          { nxt, from: i, col: i, hl: { i, c: s[i] }, sHl: { [i]: "cur" }, dot: [[G.x(i + 1), G.rowY[k]], [G.x(i), G.rowY[k]]] });
+      }
+    },
+    query(t) {
+      let i = 0, ok = true; const matched = {}, arcs = [];
+      push(`Query <code>t = ${t}</code>: start in state 0, nothing of s used yet.`, LN.qStart, { nxt, ptr: 0, col: 0, text: `t = ${t}`, matched });
+      for (let k = 0; k < t.length; k++) {
+        const ch = t[k], j = nxt[i][ch];
+        if (j === n) {
+          ok = false;
+          push(`<code>nxt[${i}]['${ch}'] = n</code>: no <code>'${ch}'</code> remains in <code>s[${i}..]</code>, so <b>${t}</b> is not a subsequence.`, LN.fail,
+            { nxt, ptr: i, col: i, hl: { i, c: ch, s: "bad" }, matched, arcs: arcs.slice(), text: `t = ${t.slice(0, k)}[${ch}]${t.slice(k + 1)}  →  NO`, textS: "bad" });
+          break;
+        }
+        const A = arcPts(G, i, j);
+        arcs.push({ i, j, c: ch, s: "done", id: "q" + k });
+        push(`Read <code>'${ch}'</code>: one lookup <code>nxt[${i}]['${ch}'] = ${j}</code> finds its leftmost copy at or after ${i}. Jump past it to state <b>${j + 1}</b>.`, [LN.look, LN.jump],
+          { nxt, ptr: i, col: i, hl: { i, c: ch }, matched, target: j, arcs: arcs.map((a, q) => q === arcs.length - 1 ? { ...a, s: "cur" } : a), text: `t = ${t.slice(0, k)}[${ch}]${t.slice(k + 1)}`, dot: A.pts });
+        matched[j] = true; i = j + 1;
+      }
+      if (ok) push(`All of <b>${t}</b> was read in ${t.length} lookups, at greedy positions ${Object.keys(matched).join(", ")}: YES.`, LN.ans, { nxt, ptr: i, col: i <= n ? i : null, matched, arcs: arcs.slice(), text: `t = ${t}  →  YES`, textS: "done" });
+      return ok;
+    },
+    count() {
+      const f = countF(s, alpha, nxt);
+      push(`Counting: <code>f[i]</code> = number of distinct strings readable from state i (empty included). <code>f[${n}] = 1</code>.`, LN.fInit, { nxt, f, fFrom: n, col: n });
+      for (let i = n - 1; i >= 0; i--) {
+        const arcs = [], fHl = { [i]: "cur" }, parts = [];
+        alpha.forEach(c => { const j = nxt[i][c]; if (j < n) { arcs.push({ i, j, c, s: "acc", id: "f" + c }); fHl[j + 1] = "acc"; parts.push(`f[${j + 1}]`); } });
+        push(`<code>f[${i}] = 1 + ${parts.join(" + ")} = ${f[i]}</code>: stop here, or take one of the ${parts.length} out-edge${parts.length === 1 ? "" : "s"} (one per distinct next letter).`, LN.f, { nxt, f, fFrom: i, col: i, arcs, fHl });
+      }
+      const b = bruteDistinct(s);
+      push(`<code>f[0] − 1 = ${f[0] - 1}</code> distinct non-empty subsequences; brute force over all 2<sup>${n}</sup> subsets agrees: ${b}.`, LN.fOut, { nxt, f, fHl: { 0: "done" }, text: `distinct subsequences = ${f[0] - 1}`, textS: "done" });
+      return f;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const S = "abcacbab", AL = ["a", "b", "c"], G0 = geo(S, AL), NX = buildNxt(S, AL), N = S.length;
+
+const s1 = [
+  { say: "Given a text <code>s</code> and many queries <code>t</code>: is t a <b>subsequence</b> of s (its letters appear in order, gaps allowed)?", els: drawSA(G0, S, {}) },
+  { say: "Example: <code>cab</code> is a subsequence (positions 2, 3, 5); <code>bbcc</code> is not. We also want the number of <b>distinct</b> subsequences of s.", els: drawSA(G0, S, { sHl: { 2: "done", 3: "done", 5: "done" }, text: "cab → YES      bbcc → NO      distinct subsequences = ?" }) }
+];
+
+const s2 = [];
+{
+  let steps = 0; const t = "cab"; let j = 0;
+  for (let i = 0; i < N && j < t.length; i++) {
+    steps++; const hit = S[i] === t[j];
+    const sHl = {}; for (let q = 0; q < i; q++) sHl[q] = "ghost"; sHl[i] = hit ? "done" : "active";
+    s2.push({ say: i === 0 ? "Two pointers: scan s once, advancing in t on every match." : `Compare <code>s[${i}] = ${S[i]}</code> with <code>t[${j}] = ${t[j]}</code>: ${hit ? "match, advance t" : "skip"}.`, hold: 800,
+      els: drawSA(G0, S, { sHl, text: `t = ${t}`, extra: [{ t: "counter", id: "ops", x: 400, y: 300, size: 26, prefix: "steps on s: ", value: steps, s: "active" }] }) });
+    if (hit) j++;
+  }
+  s2.push({ say: "That is O(n) per query even when t is tiny. With n = q = 10<sup>5</sup> queries it is <b>10<sup>10</sup></b> steps, and counting distinct subsequences by listing subsets is 2<sup>n</sup>.",
+    els: drawSA(G0, S, { extra: [{ t: "counter", id: "ops", x: 400, y: 270, size: 26, prefix: "steps ≈ ", from: steps, value: 10000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 320, label: "two pointers: O(n) per query", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 355, label: "goal: O(|t|) per query", s: "cur" }] }) });
+}
+
+const s3 = [];
+{
+  s3.push({ say: "<b>Greedy is safe.</b> Two embeddings of <code>cab</code>: purple (4, 6, 7) and green (2, 3, 5), each letter at its leftmost possible place. Any embedding can be slid left to the greedy one, and the greedy one leaves the most of s unused.",
+    els: drawSA(G0, S, { sHl: { 4: "acc", 6: "acc", 7: "acc", 2: "done", 3: "done", 5: "done" }, text: "greedy uses less of s" }) });
+  s3.push({ say: "So after reading a prefix of t, all that matters is one number: the <b>state</b> i = first unused position. From state i, letter c jumps to <code>nxt[i][c] + 1</code>.",
+    els: drawSA(G0, S, { ptr: 0, arcs: AL.map(c => ({ i: 0, j: NX[0][c], c, s: "cur", id: "k" + c })) }) });
+  s3.push({ say: "Precompute every jump: an (n + 1) × Σ table. Column i differs from column i + 1 in exactly one entry, the letter <code>s[i]</code>, so it is built right to left in O(nΣ).",
+    els: drawSA(G0, S, { nxt: NX, col: 3, hl: { i: 3, c: S[3] }, sHl: { 3: "cur" }, extra: [{ t: "box", id: "c4", x: G0.l(4) + 1, y: YH - 8, w: G0.W - 2, h: G0.rowY[2] + 22 - YH + 8, s: "acc", dash: true }] }) });
+  s3.push({ say: "Now a query is |t| lookups. Bonus: this is a DAG whose paths from state 0 are exactly the greedy embeddings, one per distinct subsequence, so a DP over states counts them.",
+    els: drawSA(G0, S, { nxt: NX, ptr: 0, arcs: [{ i: 0, j: 2, c: "c", s: "done", id: "q0" }, { i: 3, j: 3, c: "a", s: "done", id: "q1" }, { i: 4, j: 5, c: "b", s: "done", id: "q2" }], matched: { 2: true, 3: true, 5: true }, text: "cab: 3 lookups" }) });
+}
+
+const s4 = [];
+{
+  const R = Recorder(S, AL);
+  R.build(); R.query("cab"); R.query("bbcc"); R.count();
+  R.frames.forEach(f => s4.push(f));
+}
+
+const s5 = [];
+{
+  const claims = [
+    "<b>Greedy leftmost is optimal.</b> If t embeds at j₁ < j₂ < …, replace j₁ by g₁ = nxt[0][t₀] ≤ j₁; the rest still lies after g₁. Repeat with the next letter: by induction the greedy embedding exists whenever any does, and it ends earliest.",
+    "<b>The recurrence is exact.</b> The first c at or after i is i itself if s[i] = c, otherwise the first c at or after i + 1. So nxt[i] = nxt[i + 1] with entry s[i] set to i.",
+    "<b>Queries are correct.</b> The walk simulates the greedy embedding; it fails only when nxt = n, i.e. no copy of the letter is left after the greedy prefix, which by claim 1 means no embedding at all.",
+    "<b>Distinct subsequences = paths.</b> Each distinct t has exactly one greedy path from state 0 (deterministic jumps), and every path spells some subsequence. So f[i] = 1 + Σ f[nxt[i][c] + 1] counts distinct strings, and f[0] − 1 drops the empty one."
+  ];
+  s5.push({ say: "Claim 1: purple can always be pushed left onto green, letter by letter.", extra: H.claims(claims, 0), els: drawSA(G0, S, { sHl: { 4: "acc", 6: "acc", 7: "acc", 2: "done", 3: "done", 5: "done" }, arcs: [{ i: 0, j: 2, c: "c", s: "done", id: "q0" }] }) });
+  s5.push({ say: "Claim 2: column 4 versus column 5. Only row <code>'" + S[4] + "'</code> changed.", extra: H.claims(claims, 1), els: drawSA(G0, S, { nxt: NX, col: 4, hl: { i: 4, c: S[4] }, sHl: { 4: "cur" }, extra: [{ t: "box", id: "c4", x: G0.l(5) + 1, y: YH - 8, w: G0.W - 2, h: G0.rowY[2] + 22 - YH + 8, s: "acc", dash: true }] }) });
+  const R = Recorder(S, AL); R.query("bbcc"); const fail = R.frames[R.frames.length - 1].els;
+  s5.push({ say: "Claim 3: <code>bbcc</code> stops when no <code>'c'</code> is left after state 6.", extra: H.claims(claims, 2), els: fail });
+  const f = countF(S, AL, NX);
+  s5.push({ say: "Claim 4: every distinct subsequence is one path from state 0, so path counting cannot double count.", extra: H.claims(claims, 3), els: drawSA(G0, S, { nxt: NX, f, ptr: 0, arcs: AL.map(c => ({ i: 0, j: NX[0][c], c, s: "acc", id: "k" + c })), fHl: { 0: "cur", 1: "acc", 2: "acc", 3: "acc" } }) });
+  s5.push({ say: "All four hold: lookups decide membership, and the DP counts distinct subsequences exactly.", extra: H.claims(claims, 4), els: drawSA(G0, S, { nxt: NX, f, fHl: { 0: "done" }, text: `distinct subsequences = ${f[0] - 1}`, textS: "done" }) });
+}
+
+const s6 = [];
+{
+  let cells = 0;
+  for (let i = N; i >= 0; i -= 2) {
+    cells = (N - i + 1) * AL.length;
+    s6.push({ say: i === N ? "Build fills (n + 1) · Σ entries, each O(1) (copy a row of Σ ints, set one)." : `${cells} entries so far.`, hold: 700, els: drawSA(G0, S, { nxt: NX, from: i, col: i, extra: [{ t: "counter", id: "cc", x: 400, y: 40, size: 20, prefix: "table entries = ", value: cells, s: "active" }] }) });
+  }
+  cells = (N + 1) * AL.length;
+  s6.push({ say: "For n = 2·10<sup>5</sup> and 26 letters that is 5.2·10<sup>6</sup> ints, about 21 MB: fine. Each query then costs exactly |t| lookups, independent of n.",
+    els: drawSA(G0, S, { nxt: NX, extra: [{ t: "counter", id: "cc", x: 400, y: 40, size: 20, prefix: "table entries = ", from: cells, value: 5200026, s: "done" }] }) });
+  s6.push({ say: "Totals: build and counting O(nΣ), all queries O(Σ|t|). If Σ is huge, store per-letter position lists and binary search instead: O(n) memory, O(log n) per letter.",
+    els: drawSA(G0, S, { nxt: NX, extra: [{ t: "badge", id: "b1", x: 200, y: 40, label: "build O(nΣ)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 40, label: "query O(|t|)", s: "done" }, { t: "badge", id: "b3", x: 600, y: 40, label: "memory O(nΣ)", s: "cur" }] }) });
+}
+
+const s7 = [];
+{
+  const S7 = "abcab", G7 = geo(S7, AL), R = Recorder(S7, AL);
+  R.build(); R.query("ab"); R.query("ca"); R.count();
+  R.frames.forEach(f => s7.push(f));
+}
+
+const pit = [
+  "<b>Jump to j + 1, not j.</b> State j would let the same character be matched again: \"aa\" would wrongly fit in \"a\".",
+  "<b>Sentinel n means none.</b> Row n must be all n, and the table needs n + 1 rows. Test j == n before using j + 1.",
+  "<b>Memory is nΣ.</b> 26 letters and n = 10<sup>6</sup> is 104 MB of ints: use position lists + lower_bound, or nxt only for the letters that occur."
+];
+const trig = [
+  "Many \"is t a subsequence of s?\" queries, or the minimum number of copies of s whose concatenation contains t (walk and wrap)",
+  "Shortest string that is not a subsequence: g[i] = 1 + min over c of g[nxt[i][c] + 1], with g = 1 when some letter is missing",
+  "Counting or ranking distinct subsequences, or a DP that must not count the same subsequence twice"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for it when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+const tryIt = {
+  hint: "Format: <code>s | t1 t2 …</code>, lowercase letters. s has 1 to 12 letters; s and the queries together use at most 4 distinct letters (so the table fits). Up to 3 queries.",
+  value: "babcacba | abc cca bbb",
+  tests: ["a | a aa", "abcd | dcba abcd", "aaaaaaaaaaaa | aaaa", "cbacbacbacba | abc"],
+  run(text) {
+    const parts = text.split("|").map(x => x.trim());
+    const s = (parts[0] || "").toLowerCase();
+    if (!/^[a-z]{1,12}$/.test(s)) throw new Error("s must be 1 to 12 lowercase letters.");
+    const qs = (parts[1] || "").toLowerCase().split(/[\s,]+/).filter(Boolean);
+    if (qs.length > 3) throw new Error("At most 3 queries.");
+    if (qs.some(q => !/^[a-z]{1,10}$/.test(q))) throw new Error("Each query is 1 to 10 lowercase letters.");
+    const alpha = [...new Set((s + qs.join("")).split(""))].sort();
+    if (alpha.length > 4) throw new Error("Use at most 4 distinct letters in s and the queries together.");
+    const R = Recorder(s, alpha);
+    R.build(); qs.forEach(q => R.query(q)); R.count();
+    return R.frames;
+  }
+};
+
+const practice = [
+  { name: "Newspaper Headline (91A)", url: "https://codeforces.com/problemset/problem/91/A", judge: "Codeforces", level: "easy", note: "fewest copies of s1 to cover s2: walk and wrap" },
+  { name: "Obtain The String (1295C)", url: "https://codeforces.com/problemset/problem/1295/C", judge: "Codeforces", level: "easy", note: "same walk, count restarts" },
+  { name: "Shortest Subsequence", url: "https://cses.fi/problemset/task/1087", judge: "CSES", level: "medium", note: "shortest DNA string that is not a subsequence" },
+  { name: "Don't Be a Subsequence (ARC081 E)", url: "https://atcoder.jp/contests/arc081/tasks/arc081_c", judge: "AtCoder", level: "medium", note: "shortest, then lexicographically smallest" },
+  { name: "Intellectual Inquiry (645E)", url: "https://codeforces.com/problemset/problem/645/E", judge: "Codeforces", level: "hard", note: "distinct-subsequence DP under appends" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: drawSA(G0, S, { nxt: NX, f: countF(S, AL, NX) }) }];
+
+const TOPIC = {
+  title: "Subsequence automaton",
+  subtitle: "Greedy leftmost matching is always safe, so the state is just the first unused position. A right-to-left table nxt[i][c] answers every jump in O(1); queries cost |t| and paths from state 0 count distinct subsequences.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current lookup / jump"], ["done", "matched (greedy)"], ["active", "current state column"], ["acc", "other choice / DP terms"], ["ghost", "already used part of s"], ["bad", "no letter left"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

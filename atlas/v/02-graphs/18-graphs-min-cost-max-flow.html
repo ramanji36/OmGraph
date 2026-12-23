@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Min-cost max-flow (successive shortest paths with potentials) · CP Atlas</title>
+<meta name="description" content="Always augment along the cheapest path; potentials turn every residual cost non-negative, so each round is one Dijkstra instead of Bellman-Ford.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;min cost flow&quot;,&quot;mcmf&quot;,&quot;potentials&quot;,&quot;johnson&quot;,&quot;dijkstra&quot;,&quot;reduced costs&quot;,&quot;assignment&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Min-cost max-flow (successive shortest paths with potentials)
+// @blurb Always augment along the cheapest path; potentials turn every residual cost non-negative, so each round is one Dijkstra instead of Bellman-Ford.
+// @tags min cost flow, mcmf, potentials, johnson, dijkstra, reduced costs, assignment
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long INF = LLONG_MAX / 4;
+
+struct MCMF {
+    struct E { int to; long long cap, cost; };
+    int n;
+    vector<E> e;                                // edges 2k and 2k+1 are a pair
+    vector<vector<int>> g;
+    vector<long long> pot, dist;                // pot = potentials
+    vector<int> pe;                             // pe[v] = arc used to reach v
+    MCMF(int n) : n(n), g(n), pot(n), dist(n), pe(n) {}
+    void addEdge(int u, int v, long long cap, long long cost) {
+        g[u].push_back(e.size()); e.push_back({v, cap, cost});
+        g[v].push_back(e.size()); e.push_back({u, 0, -cost});   // reverse arc refunds the cost
+    }
+    void initPotentials(int s) {                // Bellman-Ford: allows negative costs
+        fill(pot.begin(), pot.end(), INF); pot[s] = 0;
+        for (int r = 0; r < n - 1; r++)
+            for (int u = 0; u < n; u++) if (pot[u] < INF)
+                for (int id : g[u])
+                    if (e[id].cap > 0 && pot[u] + e[id].cost < pot[e[id].to])
+                        pot[e[id].to] = pot[u] + e[id].cost;
+        for (auto& p : pot) if (p == INF) p = 0;   // unreachable stays unreachable
+    }
+    bool dijkstra(int s, int t) {
+        fill(dist.begin(), dist.end(), INF); dist[s] = 0;
+        priority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;
+        pq.push({0, s});
+        while (!pq.empty()) {
+            auto [d, u] = pq.top(); pq.pop();
+            if (d != dist[u]) continue;         // stale entry
+            for (int id : g[u]) {
+                int v = e[id].to;
+                long long rc = e[id].cost + pot[u] - pot[v];      // reduced cost >= 0
+                if (e[id].cap > 0 && d + rc < dist[v]) {
+                    dist[v] = d + rc; pe[v] = id;
+                    pq.push({dist[v], v});
+                }
+            }
+        }
+        if (dist[t] == INF) return false;      // no augmenting path left
+        for (int v = 0; v < n; v++)
+            if (dist[v] < INF) pot[v] += dist[v];  // new potentials keep rc >= 0
+        return true;
+    }
+    pair<long long, long long> run(int s, int t) {
+        long long flow = 0, cost = 0;
+        initPotentials(s);
+        while (dijkstra(s, t)) {
+            long long f = INF;
+            for (int v = t; v != s; v = e[pe[v] ^ 1].to) f = min(f, e[pe[v]].cap);  // bottleneck
+            for (int v = t; v != s; v = e[pe[v] ^ 1].to) {
+                e[pe[v]].cap -= f; e[pe[v] ^ 1].cap += f;      // augment
+            }
+            flow += f;
+            cost += f * (pot[t] - pot[s]);      // pot[t] - pot[s] = real path cost
+        }
+        return {flow, cost};
+    }
+};
+
+int main() {
+    int n, m;
+    cin >> n >> m;
+    MCMF mf(n);
+    for (int i = 0; i < m; i++) {
+        int a, b; long long cap, cost;
+        cin >> a >> b >> cap >> cost;
+        mf.addEdge(a - 1, b - 1, cap, cost);
+    }
+    auto [flow, cost] = mf.run(0, n - 1);       // source 1, sink n
+    cout << flow << " " << cost << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  twin: L("// reverse arc refunds the cost"), bf: L("// Bellman-Ford: allows negative costs"), bfRelax: L("pot[e[id].to] = pot[u] + e[id].cost"), bfUnr: L("// unreachable stays unreachable"),
+  dHead: L("bool dijkstra(int s"), stale: L("// stale entry"), rc: L("// reduced cost >= 0"), relax: L("dist[v] = d + rc; pe[v] = id;"),
+  noPath: L("// no augmenting path left"), pot: L("// new potentials keep rc >= 0"), bott: L("// bottleneck"), aug: L("// augment"),
+  cost: L("= real path cost"), runHead: L("initPotentials(s);"), loop: L("while (dijkstra(s, t))"), main: L("int main()")
+};
+const INF = Infinity;
+
+/* ---------- geometry ---------- */
+function distSeg(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1;
+  let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+function mkGraph(n, E, pos, over) {
+  const G = { n, E, P: pos, s: 0, t: n - 1 };
+  G.name = v => v === 0 ? "s" : v === n - 1 ? "t" : String(v + 1);
+  const grp = {};
+  E.forEach(([u, v], i) => { const k = Math.min(u, v) + "," + Math.max(u, v); (grp[k] = grp[k] || []).push(i); });
+  /* co = offset in the canonical direction (low id -> high id); bend for an arc a->b is co if a<b else -co */
+  G.co = E.map(() => 0);
+  for (const k in grp) { const A = grp[k]; A.forEach((i, j) => { G.co[i] = A.length === 1 ? 0 : (j - (A.length - 1) / 2) * 40; }); }
+  E.forEach(([u, v], i) => { if (G.co[i]) return; for (let w = 0; w < n; w++) if (w !== u && w !== v && distSeg(pos[w], pos[u], pos[v]) < 26) { G.co[i] = 44; break; } });
+  if (over) for (const i in over) G.co[i] = over[i];
+  G.coRev = G.co.map(c => c + (c >= 0 ? 46 : -46));
+  return G;
+}
+const bendOf = (co, a, b) => a < b ? co : -co;
+function midOf(P, a, b, bend) {
+  const A = P[a], B = P[b], L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1, ux = (B[0] - A[0]) / L, uy = (B[1] - A[1]) / L;
+  return [(A[0] + B[0]) / 2 - uy * bend, (A[1] + B[1]) / 2 + ux * bend];
+}
+
+/* ---------- recorder: the real successive-shortest-paths run ---------- */
+function Recorder(G, opt = {}) {
+  const n = G.n, s = G.s, t = G.t, e = [], g = Array.from({ length: n }, () => []), nm = G.name;
+  G.E.forEach(([u, v, c, w]) => { g[u].push(e.length); e.push({ to: v, cap: c, cost: w }); g[v].push(e.length); e.push({ to: u, cap: 0, cost: -w }); });
+  const st = { pot: Array(n).fill(0), dist: Array(n).fill(INF), reach: Array(n).fill(true), fin: new Set(), pe: Array(n).fill(-1), view: "flow",
+    cur: -1, hot: new Set(), path: [], flash: new Set(), log: [], round: 0, flow: 0, cost: 0, panel: "", showD: false, potShown: false, tree: true };
+  const frames = [], marks = {}, max = opt.max || 400;
+  const from = id => e[id ^ 1].to;
+  const fc = x => x < 0 ? "−" + (-x) : String(x);
+  const arcName = id => `${nm(from(id))}→${nm(e[id].to)}` + (id & 1 ? " (refund)" : "");
+  const rcOf = id => e[id].cost + st.pot[from(id)] - st.pot[e[id].to];
+  const fmt = x => x === INF ? "∞" : String(x);
+  function arcGeom(id) {
+    const i = id >> 1, [u, v] = G.E[i], a = from(id), b = e[id].to;
+    const co = id & 1 ? G.coRev[i] : G.co[i]; const bend = bendOf(co, a, b);
+    return { a, b, bend, m: midOf(G.P, a, b, bend) };
+  }
+  const arcPts = id => { const q = arcGeom(id); return [G.P[q.a], q.m, G.P[q.b]]; };
+  function arcState(id) {
+    if (st.path.includes(id)) return "cur";
+    if (st.flash.has(id)) return "done";
+    if (st.hot.has(id)) return "active";
+    if (st.view !== "flow" && st.tree && st.fin.has(e[id].to) && st.pe[e[id].to] === id && e[id].to !== s) return "acc";
+    return "idle";
+  }
+  function label(id) {
+    const i = id >> 1, [, , c, w] = G.E[i], fl = e[2 * i + 1].cap;
+    if (st.view === "flow") return id & 1 ? "$" + fc(-w) : `${fl}/${c} $` + fc(w);
+    if (e[id].cap <= 0) return id & 1 ? "" : "full";
+    if (!st.reach[from(id)]) return "";
+    if (st.view === "raw") return "$" + fc(e[id].cost);
+    return "rc " + fc(rcOf(id));
+  }
+  function draw(more) {
+    const P = G.P, els = [];
+    G.E.forEach(([u, v], i) => {
+      const fw = 2 * i, q = arcGeom(fw);
+      els.push({ t: "edge", id: "e" + i, x1: P[u][0], y1: P[u][1], x2: P[v][0], y2: P[v][1], r1: 21, r2: 21, dir: true, bend: q.bend, s: arcState(fw), label: label(fw) });
+      if (e[fw + 1].cap > 0) { const r = arcGeom(fw + 1); els.push({ t: "edge", id: "r" + i, x1: P[v][0], y1: P[v][1], x2: P[u][0], y2: P[u][1], r1: 21, r2: 21, dir: true, bend: r.bend, s: arcState(fw + 1) === "idle" ? "hi" : arcState(fw + 1), label: label(fw + 1), w: 1.6 }); }
+    });
+    for (let v = 0; v < n; v++) {
+      let s_ = "idle";
+      if (st.view !== "flow") s_ = v === st.cur ? "cur" : st.fin.has(v) ? "done" : st.dist[v] < INF ? "active" : "idle";
+      else if (v === s || v === t) s_ = "done";
+      const sub = !st.potShown ? "" : st.showD ? `π=${fc(st.pot[v])} d=${fmt(st.dist[v])}` : `π=${fc(st.pot[v])}`;
+      els.push({ t: "node", id: "n" + v, x: P[v][0], y: P[v][1], r: 21, label: nm(v), s: s_, sub, subPos: P[v][1] < 225 || v === s || v === t ? "top" : undefined });
+    }
+    els.push({ t: "text", id: "hud", x: 16, y: 24, anchor: "start", size: 14, label: st.round ? `round ${st.round}` : "", s: "plain" });
+    els.push({ t: "counter", id: "cf", x: 784, y: 22, anchor: "end", size: 15, prefix: "flow = ", value: st.flow, s: "cur" });
+    els.push({ t: "counter", id: "cc", x: 784, y: 44, anchor: "end", size: 15, prefix: "cost = ", value: st.cost, s: "active" });
+    if (st.panel) els.push({ t: "text", id: "panel", x: 400, y: 432, size: 14, mono: true, label: st.panel, s: "cur" });
+    return els.concat(more || []);
+  }
+  function snap(say, line, more, mark) {
+    if (frames.length >= max) { R.truncated = true; return; }
+    frames.push({ say, line, els: draw(more) }); if (mark) marks[mark] = frames.length - 1;
+  }
+  const R = {
+    G, st, e, g, frames, marks, snap, draw, arcPts, truncated: false,
+    initPotentials(verbose = true) {
+      st.pot.fill(INF); st.pot[s] = 0;
+      for (let r = 0; r < n - 1; r++) for (let u = 0; u < n; u++) if (st.pot[u] < INF)
+        for (const id of g[u]) if (e[id].cap > 0 && st.pot[u] + e[id].cost < st.pot[e[id].to]) st.pot[e[id].to] = st.pot[u] + e[id].cost;
+      st.reach = st.pot.map(p => p < INF);
+      st.pot = st.pot.map(p => p === INF ? 0 : p);
+      st.potShown = true; st.view = "rc";
+      if (verbose) snap(`One Bellman–Ford pass from s sets <b>π(v)</b> = cheapest cost to reach v (negative costs allowed). Now every arc's reduced cost <code>rc = cost + π(u) − π(v)</code> is ≥ 0.`, LN.bf, null, "bf");
+    },
+    dijkstra(verbose = true) {
+      st.round++; st.dist.fill(INF); st.dist[s] = 0; st.pe.fill(-1); st.fin = new Set(); st.path = []; st.hot = new Set(); st.flash = new Set(); st.cur = -1; st.showD = true; st.view = "rc"; st.panel = "";
+      if (verbose) snap(`Round ${st.round}: Dijkstra from s on <b>reduced costs</b> (labels). Every label is ≥ 0, so Dijkstra is valid even though reverse arcs carry negative real costs.`, LN.dHead, null, "dij" + st.round);
+      const pq = [[0, s]];
+      while (pq.length) {
+        let bi = 0; for (let k = 1; k < pq.length; k++) if (pq[k][0] < pq[bi][0] || pq[k][0] === pq[bi][0] && pq[k][1] < pq[bi][1]) bi = k;
+        const [d, u] = pq.splice(bi, 1)[0];
+        if (d !== st.dist[u]) continue;
+        st.fin.add(u); st.cur = u; st.hot = new Set(); const rel = [];
+        for (const id of g[u]) {
+          const v = e[id].to, rc = rcOf(id);
+          if (e[id].cap > 0 && d + rc < st.dist[v]) { st.dist[v] = d + rc; st.pe[v] = id; pq.push([st.dist[v], v]); st.hot.add(id); rel.push([id, rc]); }
+        }
+        if (rel.length) { const [id0, rc0] = rel[0]; st.panel = `rc(${arcName(id0)}) = ${e[id0].cost} + ${st.pot[from(id0)]} − ${st.pot[e[id0].to]} = ${rc0}`; }
+        else st.panel = "";
+        if (verbose && rel.length) snap(`Pop <b>${nm(u)}</b> with d = ${d}. ` + (rel.length ? "Relax " + rel.map(([id, rc]) => `${arcName(id)} (rc ${rc}) → d(${nm(e[id].to)}) = ${st.dist[e[id].to]}`).join("; ") + "." : "Nothing improves."), rel.length ? LN.relax : LN.rc, rel.map(([id], k) => ({ t: "dot", id: "dd" + k, path: arcPts(id) })));
+      }
+      st.cur = -1; st.hot = new Set(); st.panel = "";
+      if (st.dist[t] === INF) { st.showD = false; st.view = "flow"; snap(`t is unreachable in the residual graph: the flow is maximum, and every round was a cheapest augmentation, so the cost is minimum. Answer: flow ${st.flow}, cost ${st.cost}.`, LN.noPath, null, "end"); return false; }
+      st.path = []; for (let v = t; v !== s; v = from(st.pe[v])) st.path.unshift(st.pe[v]);
+      const realCost = st.path.reduce((a, id) => a + e[id].cost, 0);
+      st.log.push({ d: st.dist[t], potT: st.pot[t] - st.pot[s], real: realCost });
+      if (verbose) snap(`Cheapest path found: ${[s].concat(st.path.map(id => e[id].to)).map(nm).join("→")}. Its reduced length is d(t) = ${st.dist[t]}.`, LN.noPath, [{ t: "dot", id: "dp", path: [G.P[s]].concat(...st.path.map(id => arcPts(id).slice(1))), dur: 1500 }], "path" + st.round);
+      st.reach = st.dist.map(x => x < INF);
+      for (let v = 0; v < n; v++) if (st.dist[v] < INF) st.pot[v] += st.dist[v];
+      st.panel = `π(t) − π(s) = ${st.pot[t]} − ${st.pot[s]} = ${st.pot[t] - st.pot[s]} = real cost of the path`;
+      if (verbose) snap(`Add d to the potentials: <code>π(v) += d(v)</code>. Every arc of the path now has rc 0 (tight), and all others stay ≥ 0. π(t) − π(s) is the real path cost: ${realCost}.` + (st.dist[t] === 0 && st.round === 1 ? " (Round 1: d is 0 on the cheapest paths because Bellman–Ford already made π exact.)" : ""), LN.pot, null, "pot" + st.round);
+      st.showD = false;
+      return true;
+    },
+    augment(verbose = true) {
+      let f = INF; for (const id of st.path) f = Math.min(f, e[id].cap);
+      const pc = st.pot[t] - st.pot[s], revs = st.path.filter(id => id & 1);
+      for (const id of st.path) { e[id].cap -= f; e[id ^ 1].cap += f; }
+      st.flow += f; st.cost += f * pc; st.flash = new Set(st.path); st.path = []; st.panel = `cost += ${f} × ${pc}`;
+      if (verbose) snap(`Bottleneck <b>${f}</b>. Push it: cost += ${f} × ${pc}. New reverse arcs (pink) have rc 0 as well, so the next Dijkstra is still safe.` + (revs.length ? ` This path used reverse arc${revs.length > 1 ? "s" : ""} ${revs.map(arcName).join(", ")}: it <b>refunds</b> that cost and reroutes old flow.` : ""), [LN.bott, LN.aug, LN.cost], null, "aug" + st.round);
+      st.view = "flow"; st.panel = "";
+      if (verbose) snap(`Flow view after round ${st.round}: flow ${st.flow}, cost ${st.cost}.`, LN.cost, null, "flow" + st.round);
+      st.flash = new Set();
+    },
+    run(verbose = true) { R.initPotentials(verbose); while (R.dijkstra(verbose)) R.augment(verbose); return [st.flow, st.cost]; }
+  };
+  return R;
+}
+
+/* ---------- the example ---------- */
+const EX_E = [[0, 1, 2, 4], [0, 2, 1, 2], [1, 3, 3, 1], [2, 4, 1, 5], [3, 5, 2, 2], [4, 5, 1, 6], [2, 1, 2, 3], [2, 3, 2, 2]];
+const EX_P = [[70, 225], [290, 115], [290, 335], [510, 115], [510, 335], [730, 225]];
+const GX = mkGraph(6, EX_E, EX_P);
+const EX_TXT = "6 8\n1 2 2 4\n1 3 1 2\n2 4 3 1\n3 5 1 5\n4 6 2 2\n5 6 1 6\n3 2 2 3\n3 4 2 2";
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(GX);
+  s1.push({ say: "Every arc has a capacity and a cost per unit (label = flow/cap $cost). Send the <b>maximum</b> flow from s to t, and among all maximum flows pick the <b>cheapest</b>.", els: R.draw() });
+  const R2 = Recorder(GX); R2.run(false); R2.st.view = "flow"; R2.st.potShown = false; R2.st.round = 0;
+  s1.push({ say: "Answer here: 3 units for total cost 27 (one unit costs 13, two cost 7 each). Assignment, transport and \"k cheapest disjoint routes\" are all this problem.", els: R2.draw() });
+}
+
+/* scene 2: why naive is slow */
+const s2 = [];
+{
+  const P = { s: [150, 250], a: [420, 120], b: [420, 380] };
+  const tri = (sa, labA, labB, more, cur) => [
+    { t: "edge", id: "x1", x1: P.s[0], y1: P.s[1], x2: P.a[0], y2: P.a[1], r1: 21, r2: 21, dir: true, label: "$1", s: cur === 1 ? "cur" : "idle" },
+    { t: "edge", id: "x2", x1: P.s[0], y1: P.s[1], x2: P.b[0], y2: P.b[1], r1: 21, r2: 21, dir: true, label: "$3", s: cur === 2 ? "cur" : "idle" },
+    { t: "edge", id: "x3", x1: P.b[0], y1: P.b[1], x2: P.a[0], y2: P.a[1], r1: 21, r2: 21, dir: true, label: "$−3", s: "bad" },
+    { t: "node", id: "xs", x: P.s[0], y: P.s[1], label: "s", s: "done", sub: "d=0" },
+    { t: "node", id: "xa", x: P.a[0], y: P.a[1], label: "a", s: sa, sub: labA, subPos: "top" },
+    { t: "node", id: "xb", x: P.b[0], y: P.b[1], label: "b", s: "idle", sub: labB }].concat(more || []);
+  s2.push({ say: "After the first augmentation, reverse arcs appear with <b>negative</b> cost (they refund). A residual graph like this one: b→a costs −3.", els: tri("idle", "d=∞", "d=∞") });
+  s2.push({ say: "Dijkstra pops <b>a</b> with d = 1 and freezes it...", els: tri("done", "d=1 (final?)", "d=3", [{ t: "dot", id: "xd", path: [P.s, P.a] }], 1) });
+  s2.push({ say: "...but s→b→a costs 3 − 3 = 0 &lt; 1. A frozen distance was wrong: Dijkstra breaks on negative arcs.", els: tri("bad", "d=1, true 0", "d=3", [{ t: "dot", id: "xd", path: [P.s, P.b, P.a] }], 2) });
+  s2.push({ say: "The safe fallback is Bellman–Ford in every round: O(VE) per augmentation, up to F augmentations.",
+    els: tri("bad", "d=0", "d=3", [{ t: "counter", id: "ops", x: 640, y: 200, size: 22, prefix: "ops ≈ ", from: 0, value: 1000 * 5000 * 1000, dur: 1600, s: "bad" }, { t: "badge", id: "bb", x: 640, y: 250, label: "Bellman–Ford each round: O(F · V E)", s: "bad" }]) });
+  s2.push({ say: "Goal: keep Dijkstra by making every cost non-negative without changing which path is cheapest.",
+    els: tri("idle", "d=0", "d=3", [{ t: "badge", id: "bb", x: 640, y: 250, label: "goal: O(F · E log V)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(GX); R.initPotentials(false); R.dijkstra(false); R.augment(false); R.dijkstra(false); R.augment(false);
+  const st = R.st; st.round = 0; st.flash = new Set(); st.path = []; st.showD = false; st.fin = new Set(); st.dist.fill(INF);
+  st.view = "raw"; st.potShown = false;
+  s3.push({ say: "The residual graph after two rounds, with <b>real</b> costs. The pink reverse arcs refund: 4→3 costs −2, 4→2 costs −1. Dijkstra cannot run on this.", els: R.draw() });
+  st.potShown = true;
+  s3.push({ say: "Give every vertex a potential π(v): its distance from s found by the last Dijkstra (shown at the nodes). Think of π as a height.", els: R.draw() });
+  st.view = "rc";
+  s3.push({ say: "Relabel each arc with <code>rc = cost + π(u) − π(v)</code>. Triangle inequality π(v) ≤ π(u) + cost makes every label ≥ 0. Any s→v path changes by exactly π(s) − π(v): the cheapest path stays the cheapest.", els: R.draw() });
+  const tight = []; for (let id = 0; id < R.e.length; id++) if (R.e[id].cap > 0 && st.reach[R.e[id ^ 1].to] && R.e[id].cost + st.pot[R.e[id ^ 1].to] - st.pot[R.e[id].to] === 0) tight.push(id);
+  st.flash = new Set(tight);
+  s3.push({ say: "Shortest-path arcs are <b>tight</b> (rc 0, green). Augmenting creates only reverses of tight arcs, and the reverse of an rc-0 arc also has rc 0. So after <code>π += d</code> each round, nothing is ever negative.", els: R.draw() });
+}
+
+/* scene 4: full run */
+const R4 = Recorder(GX);
+R4.snap("The network, all flows 0. Labels: flow/capacity and cost per unit.", LN.main);
+R4.run(true);
+const s4 = R4.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Same shortest paths.</b> For any path P from s to v, rc(P) = cost(P) + π(s) − π(v) (the π terms telescope). So Dijkstra on rc finds a really cheapest path, and its real cost is d(t) + π(t) − π(s).",
+    "<b>rc stays ≥ 0.</b> With π' = π + d: d(v) ≤ d(u) + rc(u,v) gives rc'(u,v) ≥ 0. Path arcs have equality, rc' = 0, so the reverse arcs the augmentation creates also get rc' = 0.",
+    "<b>Each flow is cheapest for its value.</b> A flow is min-cost iff its residual graph has no negative cycle. Around any cycle rc sum = real cost sum (π cancels), and all rc ≥ 0, so no negative cycle exists after any round.",
+    "<b>It stops at the max flow.</b> Every round adds ≥ 1 unit; the loop ends when t is unreachable, which by max-flow min-cut means the flow is maximum. With claim 3 it is a min-cost max-flow."
+  ];
+  const F = R4.frames, M = R4.marks;
+  const lg = R4.st.log[2];
+  s5.push({ say: `Claim 1: round 3's reduced length d(t) = ${lg.d}, plus π(t) − π(s) = ${lg.potT} from before the update, gives the real cost ${lg.real}.`, extra: H.claims(claims, 0), els: F[M.path3].els });
+  s5.push({ say: "Claim 2: after the potential update, the whole round-3 path is tight (rc 0).", extra: H.claims(claims, 1), els: F[M.pot3].els });
+  s5.push({ say: "Claim 3: after round 3's push, every residual arc reachable from s still has rc ≥ 0, so no cycle can be negative.", extra: H.claims(claims, 2), els: F[M.aug3].els });
+  s5.push({ say: "Claim 4: t is cut off from s; 3 units is the maximum, at cost 27.", extra: H.claims(claims, 3), els: F[M.end].els });
+  s5.push({ say: "So successive shortest paths with potentials returns a min-cost max-flow.", extra: H.claims(claims, 4), els: F[M.end].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = R4.frames[R4.marks.end].els.filter(x => x.t !== "dot");
+  const costs = R4.st.log.map(x => x.real);
+  const row = (k, s) => costs.slice(0, k).map((c, i) => ({ t: "cell", id: "pc" + i, x: 330 + i * 70, y: 418, w: 56, h: 30, label: "$" + c, s: s || "done", sub: i === 0 ? "" : "" }));
+  s6.push({ say: "One Bellman–Ford at the start: O(VE). Then each round is one Dijkstra with a binary heap: O(E log V).",
+    els: fin.concat([{ t: "badge", id: "b1", x: 200, y: 418, label: "init O(VE)", s: "done" }, { t: "badge", id: "b2", x: 600, y: 418, label: "round O(E log V)", s: "active" }]) });
+  s6.push({ say: "Each round pushes at least 1 unit, so at most F rounds (F = max flow value). Here F = 3.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 418, size: 20, prefix: "rounds = ", from: 0, value: 3, s: "cur" }]) });
+  s6.push({ say: "The cost of the cheapest path never decreases from round to round (" + costs.join(", ") + "): the cost of k units is convex in k. To send exactly K units, just stop early.",
+    els: fin.concat(row(3)).concat([{ t: "text", id: "lbl", x: 280, y: 418, anchor: "end", size: 13, label: "unit costs:", s: "plain" }]) });
+  s6.push({ say: "Total <b>O(VE + F · E log V)</b>. Pseudo-polynomial in F, which is fine when F is the number of tasks, people or routes.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 400, y: 418, label: "O(V E + F · E log V)", s: "done" }]) });
+}
+
+/* scene 7: code synced on a tiny assignment */
+const s7 = [];
+{
+  const G7 = mkGraph(6, [[0, 1, 1, 0], [0, 2, 1, 0], [1, 3, 1, 6], [1, 4, 1, 2], [2, 3, 1, 3], [2, 4, 1, 1], [3, 5, 1, 0], [4, 5, 1, 0]],
+    [[70, 225], [290, 150], [290, 300], [510, 85], [510, 365], [730, 225]]);
+  const R = Recorder(G7);
+  R.snap("Assignment as a flow: workers 2, 3 on the left, jobs 4, 5 on the right, cost = how long the job takes. Follow the code.", LN.main);
+  R.run(true);
+  R.frames.forEach(f => s7.push(f));
+  s7.push({ say: "Round 2 rerouted through the refund arc 5→3: worker 3 hands job 5 to worker 2 and takes job 4. Total 2 + 3 = 5 beats the greedy 1 + 6 = 7.", line: LN.cost, els: R.frames[R.marks.end].els });
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Negative costs need a real start.</b> π = 0 only works if all costs are ≥ 0. Otherwise run Bellman–Ford (or a DAG DP) once. A negative cycle needs cycle cancelling instead.",
+  "<b>Cost of the path is π(t) − π(s)</b>, not dist[t]: dist is the reduced length. Or sum the real costs along pe[].",
+  "<b>Skip unreachable vertices</b> when doing π += d (d = INF would overflow). They can never be reached again. Use long long and INF = LLONG_MAX / 4."
+];
+const trig = [
+  "Assignment / matching with weights: \"n workers, n jobs, minimise total time\"",
+  "\"k disjoint routes of minimum total length\" or \"each resource used ≤ c times\"",
+  "Convex per-unit costs: split into unit arcs with increasing costs; or exactly K units: source arc of capacity K"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for min-cost flow when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function autoLayout(n, E) {
+  const lv = Array(n).fill(-1); lv[0] = 0; const q = [0];
+  while (q.length) { const u = q.shift(); E.forEach(([a, b, c]) => { if (a === u && c > 0 && lv[b] < 0) { lv[b] = lv[u] + 1; q.push(b); } }); }
+  let mx = 0; for (let v = 1; v < n - 1; v++) mx = Math.max(mx, lv[v]);
+  const col = lv.map((l, v) => v === 0 ? 0 : l > 0 ? l : Math.max(1, mx));
+  col[n - 1] = n === 2 ? 1 : Math.max(1, ...col.slice(1, n - 1)) + 1;
+  const ncol = col[n - 1], P = [], byCol = {};
+  for (let v = 0; v < n; v++) (byCol[col[v]] = byCol[col[v]] || []).push(v);
+  for (const k in byCol) { const A = byCol[k], x = 70 + k * 660 / ncol, gap = A.length > 1 ? Math.min(220, 290 / (A.length - 1)) : 0; A.forEach((v, j) => P[v] = [x, 225 + (j - (A.length - 1) / 2) * gap]); }
+  return P;
+}
+const tryIt = {
+  hint: "Same input as the C++: <code>n m</code>, then m lines <code>a b cap cost</code>. Source 1, sink n. Up to 7 vertices, 12 arcs, capacity 0..9, cost −9..20. Negative costs must not form a cycle.",
+  value: EX_TXT,
+  tests: ["2 1\n1 2 3 5", "4 5\n1 2 1 0\n1 3 1 0\n2 4 1 4\n3 4 1 1\n2 3 1 -2", "6 8\n1 2 1 0\n1 3 1 0\n2 4 1 6\n2 5 1 2\n3 4 1 3\n3 5 1 1\n4 6 1 0\n5 6 1 0", "4 2\n1 2 3 1\n3 4 3 1"],
+  run(text) {
+    const a = text.trim().split(/\s+/).filter(Boolean).map(Number);
+    if (a.length < 2 || a.some(x => !Number.isInteger(x))) throw new Error("Start with two integers: n m.");
+    const [n, m] = a;
+    if (n < 2 || n > 7) throw new Error("Use 2 to 7 vertices so the drawing fits.");
+    if (m < 0 || m > 12) throw new Error("Use at most 12 arcs.");
+    if (a.length !== 2 + 4 * m) throw new Error(`Expected ${m} lines of "a b cap cost" after "n m".`);
+    const E = [];
+    for (let i = 0; i < m; i++) {
+      const [u, v, c, w] = a.slice(2 + 4 * i, 6 + 4 * i);
+      if (u < 1 || u > n || v < 1 || v > n) throw new Error(`Arc ${i + 1}: vertices must be between 1 and ${n}.`);
+      if (u === v) throw new Error(`Arc ${i + 1} is a self-loop; leave it out.`);
+      if (c < 0 || c > 9) throw new Error(`Arc ${i + 1}: capacity must be 0..9.`);
+      if (w < -9 || w > 20) throw new Error(`Arc ${i + 1}: cost must be −9..20.`);
+      E.push([u - 1, v - 1, c, w]);
+    }
+    /* reject negative cycles (Bellman-Ford from every vertex via a virtual source) */
+    const d = Array(n).fill(0);
+    for (let r = 0; r <= n; r++) { let ch = false; for (const [u, v, c, w] of E) if (c > 0 && d[u] + w < d[v]) { d[v] = d[u] + w; ch = true; } if (r === n && ch) throw new Error("These costs contain a negative cycle; successive shortest paths needs none."); if (!ch) break; }
+    const G = mkGraph(n, E, autoLayout(n, E));
+    const R = Recorder(G, { max: 300 });
+    R.snap("Your network. Source 1 is <b>s</b>, sink " + n + " is <b>t</b>.", LN.main);
+    const [f, c] = R.run(true);
+    if (R.truncated) R.frames.push({ say: `Long run: the animation stopped after 300 steps; the algorithm finished with flow ${f}, cost ${c}.`, line: LN.cost, els: R.draw() });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Task Assignment", url: "https://cses.fi/problemset/task/2129", judge: "CSES", level: "easy", note: "assignment, print the pairs" },
+  { name: "Distinct Routes II", url: "https://cses.fi/problemset/task/2130", judge: "CSES", level: "medium", note: "k cheapest disjoint routes" },
+  { name: "Build String (237E)", url: "https://codeforces.com/problemset/problem/237/E", judge: "Codeforces", level: "medium", note: "letters as flow, cost per source string" },
+  { name: "Binary Tree on Plane (277E)", url: "https://codeforces.com/problemset/problem/277/E", judge: "Codeforces", level: "hard", note: "each node: ≤ 2 children, 1 parent" },
+  { name: "Almost Permutation (863F)", url: "https://codeforces.com/problemset/problem/863/F", judge: "Codeforces", level: "hard", note: "convex costs as unit arcs 1, 3, 5, ..." }
+];
+const s10 = [{ say: "Practice, easy to hard. Most of the work is building the network.", extra: H.practice(practice), els: R4.frames[R4.marks.end].els }];
+
+const TOPIC = {
+  title: "Min-cost max-flow: successive shortest paths with potentials",
+  subtitle: "Augment along the cheapest residual path every round. Potentials π make every reduced cost non-negative, so Dijkstra works even with refund arcs of negative cost.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current vertex / chosen path"], ["active", "just relaxed / in the heap"], ["done", "finalised / tight / pushed"], ["acc", "shortest-path tree"], ["hi", "reverse (refund) arc"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

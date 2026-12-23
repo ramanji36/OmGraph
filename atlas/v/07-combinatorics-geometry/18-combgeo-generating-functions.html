@@ -1,0 +1,298 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Generating functions (OGF vs EGF) · CP Atlas</title>
+<meta name="description" content="Multiply power series to combine parts: an OGF product just adds sizes, an EGF product also chooses which labels go to which part, so 1/j! turns bag counts into word counts.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;generating functions&quot;,&quot;ogf&quot;,&quot;egf&quot;,&quot;polynomial multiplication&quot;,&quot;combinatorics&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Generating functions (OGF vs EGF)
+// @blurb Multiply power series to combine parts: an OGF product just adds sizes, an EGF product also chooses which labels go to which part, so 1/j! turns bag counts into word counts.
+// @tags generating functions, ogf, egf, polynomial multiplication, combinatorics
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 998244353;
+
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+int main() {
+    int k, n; cin >> k >> n;                    // k letters, lengths 0..n
+    vector<int> c(k);                           // letter i may appear at most c[i] times
+    for (auto& x : c) cin >> x;
+    vector<long long> fact(n + 1, 1), invf(n + 1, 1);
+    for (int i = 1; i <= n; i++) fact[i] = fact[i - 1] * i % MOD;
+    invf[n] = power(fact[n], MOD - 2);
+    for (int i = n; i > 0; i--) invf[i - 1] = invf[i] * i % MOD;
+
+    vector<long long> ogf(n + 1, 0), egf(n + 1, 0);
+    ogf[0] = egf[0] = 1;                        // the empty bag / empty word
+    for (int i = 0; i < k; i++) {               // multiply in one factor per letter
+        vector<long long> no(n + 1, 0), ne(n + 1, 0);
+        for (int m = 0; m <= n; m++)
+            for (int j = 0; j <= min(c[i], m); j++) {     // j copies of letter i
+                no[m] = (no[m] + ogf[m - j]) % MOD;             // OGF factor: x^j
+                ne[m] = (ne[m] + egf[m - j] * invf[j]) % MOD;   // EGF factor: x^j / j!
+            }
+        ogf = no; egf = ne;
+    }
+    for (int m = 0; m <= n; m++) cout << ogf[m] << " \\n"[m == n];           // bags of size m
+    for (int m = 0; m <= n; m++) cout << egf[m] * fact[m] % MOD << " \\n"[m == n]; // words: m! [x^m]
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  fact: L("fact[i] = fact[i - 1] * i"), invf: L("invf[n] = power(fact[n]"), invf2: L("invf[i - 1] = invf[i] * i"),
+  init: L("ogf[0] = egf[0] = 1"), letter: L("for (int i = 0; i < k; i++)"), jloop: L("int j = 0; j <= min(c[i], m)"),
+  ogfL: L("no[m] = (no[m] + ogf[m - j])"), egfL: L("ne[m] = (ne[m] + egf[m - j] * invf[j])"), swap: L("ogf = no; egf = ne;"),
+  outO: L("// bags of size m"), outE: L("// words: m! [x^m]")
+};
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+const xp = m => "x" + String(m).split("").map(d => SUP[+d]).join("");
+const LET = "abcdefgh";
+function binom(n, r) { let x = 1; for (let i = 1; i <= r; i++) x = x * (n - r + i) / i; return Math.round(x); }
+
+/* ---------- drawing: OGF on the left half, EGF on the right half ---------- */
+function geo(n) {
+  const cnt = n + 1, P = Math.min(52, 320 / cnt), w = P - 6;
+  return { P, w, oX: 75, eX: 465, yB: 150, yF: 225, yA: 300, cx: (x0, m) => x0 + m * P + P / 2 };
+}
+/* st: { n, c, i, before:{o,e}, after:{o,e}, m, js:[j...], doneUpTo, title, sayO, sayE, phase } */
+function draw(G, st) {
+  const els = [], n = st.n;
+  els.push({ t: "text", id: "ttl", x: 400, y: 40, label: st.title || "", s: "cur", size: 16 });
+  els.push({ t: "text", id: "hO", x: G.oX, y: 92, label: "OGF  ·  bags", s: "acc", size: 15, anchor: "start", bold: true });
+  els.push({ t: "text", id: "hE", x: G.eX, y: 92, label: "EGF  ·  words (shown as m!·[xᵐ])", s: "acc", size: 15, anchor: "start", bold: true });
+  [["before", G.yB], ["factor", G.yF], ["after", G.yA]].forEach(([lbl, y]) => {
+    els.push({ t: "text", id: "lo" + lbl, x: G.oX - 8, y: y + 5, label: lbl, s: "idle", size: 13, anchor: "end" });
+    els.push({ t: "text", id: "le" + lbl, x: G.eX - 8, y: y + 5, label: lbl, s: "idle", size: 13, anchor: "end" });
+  });
+  const ci = st.i != null && st.i < st.c.length ? st.c[st.i] : -1;
+  for (let m = 0; m <= n; m++) {
+    const used = st.js && st.m != null && st.js.includes(st.m - m);
+    const bS = used ? "active" : "idle";
+    els.push({ t: "cell", id: "ob" + m, x: G.cx(G.oX, m), y: G.yB, w: G.w, h: 38, label: String(st.before.o[m]), s: bS, sub: xp(m), subPos: "top" });
+    els.push({ t: "cell", id: "eb" + m, x: G.cx(G.eX, m), y: G.yB, w: G.w, h: 38, label: String(st.before.e[m]), s: bS, sub: xp(m), subPos: "top" });
+    const inF = ci >= 0 && m <= ci, fUsed = st.js && st.js.includes(m);
+    const fS = ci < 0 ? "ghost" : fUsed ? "acc" : inF ? "idle" : "idle";
+    els.push({ t: "cell", id: "of" + m, x: G.cx(G.oX, m), y: G.yF, w: G.w, h: 38, label: ci < 0 ? "" : inF ? "1" : "0", s: fS });
+    els.push({ t: "cell", id: "ef" + m, x: G.cx(G.eX, m), y: G.yF, w: G.w, h: 38, label: ci < 0 ? "" : inF ? (m < 2 ? "1" : "1/" + m + "!") : "0", s: fS, size: inF && m >= 2 ? 12 : 15 });
+    const has = st.after && st.after.o[m] != null;
+    const aS = !has ? "ghost" : st.m === m ? "cur" : "done";
+    els.push({ t: "cell", id: "oa" + m, x: G.cx(G.oX, m), y: G.yA, w: G.w, h: 38, label: has ? String(st.after.o[m]) : "", s: aS });
+    els.push({ t: "cell", id: "ea" + m, x: G.cx(G.eX, m), y: G.yA, w: G.w, h: 38, label: has ? String(st.after.e[m]) : "", s: aS });
+  }
+  if (st.sayO) els.push({ t: "para", id: "pO", x: 20, y: 345, w: 370, h: 90, html: st.sayO, s: "active" });
+  if (st.sayE) els.push({ t: "para", id: "pE", x: 410, y: 345, w: 375, h: 90, html: st.sayE, s: "active" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Recorder: the exact loops of sol.cpp, exact integers ---------- */
+function Recorder(c, n, opts) {
+  opts = opts || {};
+  const G = geo(n), k = c.length, frames = [];
+  let o = new Array(n + 1).fill(0), W = new Array(n + 1).fill(0); o[0] = W[0] = 1;   // W[m] = m! * egf[m]
+  const lettersTxt = c.map((x, i) => LET[i] + " ≤ " + x).join(", ");
+  frames.push({ say: `Letters ${lettersTxt}; lengths up to n = ${n}. Start from the series <b>1</b>: one empty bag and one empty word.`, line: LN.init,
+    els: draw(G, { n, c, i: null, before: { o, e: W }, after: null, title: "start: 1" }) });
+  for (let i = 0; i < k; i++) {
+    const no = new Array(n + 1).fill(null), nW = new Array(n + 1).fill(null);
+    for (let m = 0; m <= n; m++) {
+      const js = []; let so = 0, sw = 0; const tO = [], tE = [];
+      for (let j = 0; j <= Math.min(c[i], m); j++) {
+        js.push(j); so += o[m - j]; sw += binom(m, j) * W[m - j];
+        tO.push(String(o[m - j])); tE.push(`C(${m},${j})·${W[m - j]}`);
+      }
+      no[m] = so; nW[m] = sw;
+      const st = { n, c, i, m, js, before: { o, e: W }, after: { o: no.slice(), e: nW.slice() }, title: `letter ${LET[i]}: at most ${c[i]} cop${c[i] === 1 ? "y" : "ies"}   (factor ${i + 1} of ${k})`,
+        sayO: `${xp(m)}: <b>${tO.join(" + ")} = ${so}</b> bags (${js.length} choices for how many ${LET[i]}'s)`,
+        sayE: `${xp(m)}: <b>${tE.join(" + ")} = ${sw}</b> words`,
+        extra: [{ t: "dot", id: "dotO", path: js.map(j => [G.cx(G.oX, m - j), G.yB]).concat([[G.cx(G.oX, m), G.yA]]), s: "active" },
+                { t: "dot", id: "dotE", path: js.map(j => [G.cx(G.eX, m - j), G.yB]).concat([[G.cx(G.eX, m), G.yA]]), s: "active" }] };
+      const say = m === 0 ? `Multiply by letter ${LET[i]}'s factor. Coefficient ${xp(m)} of the product: use j = 0 copies of ${LET[i]}.`
+        : `${xp(m)}: take j ≤ ${Math.min(c[i], m)} copies of <b>${LET[i]}</b> plus an object of size ${m} − j from before. OGF just adds these; EGF weights each by <code>C(${m}, j)</code>, the ways to pick the positions of the ${LET[i]}'s.`;
+      if (!opts.quiet || m === n) frames.push({ say, line: [LN.jloop, LN.ogfL, LN.egfL], els: draw(G, st) });
+    }
+    o = no; W = nW;
+    if (!opts.quiet) frames.push({ say: `Factor ${LET[i]} done: <b>after</b> becomes the new <b>before</b>.`, line: LN.swap, els: draw(G, { n, c, i: null, before: { o, e: W }, after: null, title: `after ${i + 1} of ${k} letters` }) });
+  }
+  frames.push({ say: `Done. Bags of size 0..${n}: <b>${o.join(", ")}</b>. Words of length 0..${n}: <b>${W.join(", ")}</b>. The code prints <code>m!·egf[m]</code> for the words.`, line: [LN.outO, LN.outE],
+    els: draw(G, { n, c, i: null, before: { o, e: W }, after: null, title: "answers", extra: [] }).map(e => (e.id.startsWith("ob") || e.id.startsWith("eb")) ? { ...e, s: "done" } : e) });
+  return { frames, o, W, G };
+}
+
+/* ---------- main example ---------- */
+const C0 = [2, 1, 1], N0 = 4;
+const G0 = geo(N0);
+const R0 = (() => { const R = Recorder(C0, N0); return R; })();
+const finalEls = R0.frames[R0.frames.length - 1].els;
+
+/* letter-cell helper for scenes 1-3 */
+const lc = (id, x, y, ch, s, sub) => ({ t: "cell", id, x, y, w: 40, h: 40, label: ch, s: s || "idle", sub });
+
+/* scene 1 */
+const s1 = [
+  { say: "Letters with limits: <b>a</b> at most 2 times, <b>b</b> and <b>c</b> at most once. Two questions for every length m.",
+    els: [lc("la", 300, 120, "a", "acc", "≤ 2"), lc("lb", 400, 120, "b", "acc", "≤ 1"), lc("lc", 500, 120, "c", "acc", "≤ 1")] },
+  { say: "How many <b>bags</b> (multisets) of size 3? And how many <b>words</b> (strings) of length 3? Bag {a, a, b} is one bag but three words.",
+    els: [lc("la", 300, 120, "a", "acc", "≤ 2"), lc("lb", 400, 120, "b", "acc", "≤ 1"), lc("lc", 500, 120, "c", "acc", "≤ 1"),
+      { t: "text", id: "q1", x: 200, y: 215, label: "bags of size 3", s: "plain", size: 16 }, { t: "text", id: "q2", x: 600, y: 215, label: "words of length 3", s: "plain", size: 16 },
+      lc("b0", 155, 270, "a", "done"), lc("b1", 200, 270, "a", "done"), lc("b2", 245, 270, "b", "done"),
+      ...["aab", "aba", "baa"].flatMap((w, r) => w.split("").map((ch, q) => lc("w" + r + q, 555 + q * 45, 260 + r * 50, ch, "cur"))),
+      { t: "text", id: "ans", x: 400, y: 430, label: "answers: 3 bags, 12 words", s: "cur", size: 16 }] }
+];
+
+/* scene 2: naive enumeration of all k^m words (real counts) */
+const s2 = [];
+{
+  const m = 4, k = 3, marks = [1, 27, 60, 81]; let idx = 0, valid = 0; const snaps = [];
+  for (let code = 0; code < 81; code++) {
+    const w = []; let x = code; for (let q = 0; q < m; q++) { w.unshift(x % k); x = Math.floor(x / k); }
+    idx++; const ok = [0, 1, 2].every(l => w.filter(y => y === l).length <= C0[l]); if (ok) valid++;
+    if (marks.includes(idx)) snaps.push({ idx, valid, w, ok });
+  }
+  snaps.forEach((sn, t) => s2.push({ say: t === 0 ? "Brute force: list all k<sup>m</sup> strings and test the limits. Here m = 4, k = 3: 81 strings." : t < 3 ? `String ${sn.idx}: ${sn.ok ? "valid" : "breaks a limit"}.` : `All 81 checked: <b>${sn.valid}</b> valid words of length 4. Bags need deduplication on top.`, hold: t < 3 ? 1000 : 1700,
+    els: sn.w.map((l, q) => lc("nw" + q, 310 + q * 60, 150, LET[l], sn.ok ? "done" : "bad")).concat([
+      { t: "counter", id: "cnt", x: 400, y: 250, size: 26, prefix: "strings tried ", value: sn.idx, from: t ? snaps[t - 1].idx : 0, s: "active" },
+      { t: "counter", id: "ok", x: 400, y: 295, size: 20, prefix: "valid ", value: sn.valid, from: t ? snaps[t - 1].valid : 0, s: "done" }]) }));
+  s2.push({ say: "With 20 letters and length 20 that is 20<sup>20</sup> strings. Every count we want is a sum over compositions; we need algebra that does the bookkeeping.",
+    els: [{ t: "counter", id: "cnt", x: 400, y: 200, size: 26, prefix: "strings ≈ ", from: 81, value: 1.048576e26, s: "bad", dur: 1400 },
+      { t: "badge", id: "b1", x: 400, y: 260, label: "O(k^n) strings", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 305, label: "goal: O(k · n²) or better", s: "cur" }] });
+}
+
+/* scene 3: the key picture */
+const s3 = [];
+{
+  const ogfEq = { t: "text", id: "eqO", x: 200, y: 330, label: "x² · x¹ = 1 · x³", s: "done", size: 18, mono: true };
+  const egfEq = { t: "text", id: "eqE", x: 600, y: 400, label: "x²/2! · x¹/1! = 3 · x³/3!", s: "cur", size: 17, mono: true };
+  s3.push({ say: "Combine a part of size 2 (two a's) with a part of size 1 (one b). As <b>unlabelled</b> pieces there is exactly one way: the bag {a, a, b}. Sizes add, counts multiply: that is the OGF product.",
+    els: [{ t: "text", id: "hO", x: 200, y: 80, label: "OGF: pieces are unlabelled", s: "acc", size: 16, bold: true },
+      lc("pa0", 120, 150, "a", "acc"), lc("pa1", 165, 150, "a", "acc"), { t: "text", id: "plus", x: 215, y: 156, label: "+", s: "plain", size: 22 }, lc("pb0", 265, 150, "b", "acc"),
+      lc("r0", 155, 250, "a", "done"), lc("r1", 200, 250, "a", "done"), lc("r2", 245, 250, "b", "done"),
+      { t: "dot", id: "d1", path: [[143, 150], [200, 250]] }, ogfEq] });
+  const words = ["aab", "aba", "baa"];
+  const wEls = []; words.forEach((w, r) => w.split("").forEach((ch, q) => wEls.push(lc("w" + r + q, 540 + q * 50, 140 + r * 70, ch, ch === "a" ? "acc" : "hi", r === 0 ? "pos " + (q + 1) : undefined))));
+  s3.push({ say: "As <b>labelled</b> objects the 3 positions are labels: we must also choose which 2 of the 3 positions the a's take. C(3, 2) = 3 words. In EGF terms x²/2! · x/1! = 3 · x³/3!.",
+    els: [{ t: "text", id: "hO", x: 200, y: 80, label: "OGF: pieces are unlabelled", s: "acc", size: 16, bold: true },
+      lc("r0", 155, 250, "a", "done"), lc("r1", 200, 250, "a", "done"), lc("r2", 245, 250, "b", "done"), ogfEq,
+      { t: "text", id: "hE", x: 600, y: 80, label: "EGF: positions are labels", s: "acc", size: 16, bold: true }, ...wEls,
+      { t: "dot", id: "d2", path: [[540, 140], [590, 210], [640, 280]], s: "hi" }, egfEq] });
+  s3.push({ say: "<b>The whole trick:</b> one factor per independent part, then multiply. OGF when parts are just stacked (bags, coin sums, partitions); EGF when the atoms carry labels that get shuffled between parts (words, permutations, labelled graphs).",
+    els: [{ t: "para", id: "k1", x: 40, y: 90, w: 340, h: 200, s: "done", html: "<b>OGF</b> A(x) = Σ a<sub>m</sub> x<sup>m</sup><br>[x<sup>m</sup>] A·B = Σ a<sub>i</sub> b<sub>m−i</sub><br><br>letter a ≤ 2 gives 1 + x + x²<br>bags = [x<sup>m</sup>] ∏ (1 + x + … + x<sup>c</sup>)" },
+      { t: "para", id: "k2", x: 420, y: 90, w: 340, h: 200, s: "cur", html: "<b>EGF</b> A(x) = Σ a<sub>m</sub> x<sup>m</sup>/m!<br>m!·[x<sup>m</sup>] A·B = Σ C(m,i) a<sub>i</sub> b<sub>m−i</sub><br><br>letter a ≤ 2 gives 1 + x + x²/2!<br>words = m!·[x<sup>m</sup>] ∏ Σ<sub>j≤c</sub> x<sup>j</sup>/j!" },
+      { t: "text", id: "fin", x: 400, y: 340, label: "same factors, one 1/j! apart:  3 bags  vs  12 words  at size 3", s: "cur", size: 16 }] });
+}
+
+/* scene 4: run */
+const s4 = R0.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>OGF product.</b> A size-m object made of an A-part and a B-part with nothing else to choose: Σ<sub>i</sub> a<sub>i</sub> b<sub>m−i</sub> = [x<sup>m</sup>] A(x)B(x). For bags, the number of copies of each letter is chosen independently.",
+    "<b>EGF product.</b> If the m atoms are labelled, also choose which i labels form the A-part: Σ C(m,i) a<sub>i</sub> b<sub>m−i</sub>, and C(m,i) = m!/(i!(m−i)!) is exactly what x<sup>i</sup>/i! · x<sup>m−i</sup>/(m−i)! leaves after multiplying by m!.",
+    "<b>Factors.</b> A single letter used j ≤ c times is 1 bag and 1 word (aa…a), so its OGF is Σ x<sup>j</sup> and its EGF is Σ x<sup>j</sup>/j!. A word is the shuffle of its letter-runs, hence the EGF product.",
+    "<b>Truncation is exact.</b> Degrees only add, so coefficients above n never influence those ≤ n: keep n + 1 terms."
+  ];
+  const box = (id, x, y, w, h, label, s) => ({ t: "box", id, x, y, w, h, s: s || "cur", label, dash: true });
+  const W1 = (N0 + 1) * G0.P + 10;
+  s5.push({ say: "Claim 1: the left half is an ordinary convolution.", extra: H.claims(claims, 0), els: finalEls.concat([box("bx", G0.oX - 5, 120, W1, 205, "OGF: convolution")]) });
+  s5.push({ say: "Claim 2: the right half is a binomial convolution, which is an EGF product.", extra: H.claims(claims, 1), els: finalEls.concat([box("bx", G0.eX - 5, 120, W1, 205, "EGF: binomial convolution")]) });
+  s5.push({ say: "Claim 3: each letter contributes its own factor; the product over letters is the answer series.", extra: H.claims(claims, 2), els: finalEls.concat([box("bx", G0.oX - 5, G0.yF - 25, G0.eX - G0.oX + W1, 50, "one factor per letter", "active")]) });
+  s5.push({ say: "Claim 4: nothing beyond x⁴ was ever needed.", extra: H.claims(claims, 3), els: finalEls.concat([box("bx", G0.oX - 5 + N0 * G0.P, 120, G0.P + 10, 205, "", "done"), box("bx2", G0.eX - 5 + N0 * G0.P, 120, G0.P + 10, 205, "", "done")]) });
+  s5.push({ say: "So bags = [xᵐ] ∏ OGF factors and words = m! [xᵐ] ∏ EGF factors.", extra: H.claims(claims, 4), els: finalEls });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  let iters = 0; for (const ci of C0) for (let m = 0; m <= N0; m++) iters += Math.min(ci, m) + 1;
+  s6.push({ say: "Count the inner-loop steps in our run: Σ over letters and m of (min(c, m) + 1).", els: finalEls.concat([{ t: "counter", id: "c1", x: 400, y: 450 - 18, size: 18, prefix: "inner steps = ", from: 0, value: iters, s: "cur" }]).filter(e => e.id !== "ttl") });
+  s6.push({ say: "In general that is O(k · n²) for k letters and length n, against k<sup>n</sup> strings.", els: finalEls.filter(e => e.id !== "ttl").concat([{ t: "badge", id: "b1", x: 230, y: 40, label: "naive product: O(k · n²)", s: "done" }, { t: "badge", id: "b2", x: 570, y: 40, label: "brute force: O(k^n)", s: "bad" }]) });
+  s6.push({ say: "With NTT each product is O(n log n); multiplying k factors by divide and conquer costs O(n log n log k) when the degrees sum to O(n).", els: finalEls.filter(e => e.id !== "ttl").concat([{ t: "badge", id: "b1", x: 230, y: 40, label: "naive product: O(k · n²)", s: "done" }, { t: "badge", id: "b3", x: 570, y: 40, label: "D&C + NTT: O(n log n log k)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a smaller run */
+const s7 = (() => {
+  const R = Recorder([1, 2], 3);
+  const first = R.frames[0].els;
+  return [{ say: "Precompute factorials and inverse factorials: <code>invf[n]</code> by Fermat, then downwards since 1/(i−1)! = i · 1/i!.", line: [LN.fact, LN.invf, LN.invf2], els: first }].concat(R.frames);
+})();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Wrong series type.</b> Words, permutations, labelled graphs: EGF. Bags, coin change, partitions: OGF. Using the OGF for words loses the C(m, j) shuffles.",
+  "<b>Forgetting the m!.</b> The EGF coefficient is count / m!. Multiply back by m! (mod p) before printing.",
+  "<b>Modulus and size.</b> 1/j! needs a prime p > n. Truncate every product at degree n, and switch to NTT (p = 998244353) once n·k is large."
+];
+const trig = [
+  "\"How many strings / arrangements with letter limits\": product of Σ x<sup>j</sup>/j!",
+  "\"Pick amounts from groups, total m\" or coin change: product of OGF factors",
+  "Labelled structures built from smaller ones (cycles → permutations, connected → all graphs): EGF exp / log"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a generating function when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>limits | n</code>. Limits are the max copies of a, b, c, … (1 to 4 letters, each 0..6); n is the max length (0..6).",
+  value: "2 1 1 | 4",
+  tests: ["1 | 3", "3 3 | 6", "0 2 1 1 | 5", "6 | 0"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write the limits, a bar, then n. Example: 2 1 1 | 4");
+    const c = parts[0].split(/[\s,]+/).filter(Boolean).map(Number), n = Number(parts[1]);
+    if (!c.length || c.length > 4 || c.some(x => !Number.isInteger(x) || x < 0 || x > 6)) throw new Error("Give 1 to 4 limits, each an integer 0..6.");
+    if (!Number.isInteger(n) || n < 0 || n > 6) throw new Error("n must be an integer 0..6.");
+    return Recorder(c, n).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Distributing Apples", url: "https://cses.fi/problemset/task/1716", judge: "CSES", level: "easy", note: "OGF: [x^m] (1/(1−x))^n" },
+  { name: "Creating Strings II", url: "https://cses.fi/problemset/task/1715", judge: "CSES", level: "easy", note: "EGF of words = multinomial" },
+  { name: "Lightsabers (hard) (958F3)", url: "https://codeforces.com/problemset/problem/958/F3", judge: "Codeforces", level: "hard", note: "exactly the bags product, D&C + NTT" },
+  { name: "The Child and Binary Tree (438E)", url: "https://codeforces.com/problemset/problem/438/E", judge: "Codeforces", level: "hard", note: "OGF equation, sqrt and inverse" },
+  { name: "Lust (891E)", url: "https://codeforces.com/problemset/problem/891/E", judge: "Codeforces", level: "hard", note: "EGF over the steps" }
+];
+const s10 = [{ say: "Practice, easy to hard. 958F3 is this very computation with thousands of factors.", extra: H.practice(practice), els: finalEls }];
+
+const TOPIC = {
+  title: "Generating functions: OGF vs EGF",
+  subtitle: "Encode each independent part as a power series and multiply. OGF products add sizes (bags), EGF products also shuffle labels (words): the only difference is a 1/j! in every factor.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "computed coefficient"], ["active", "terms being summed"], ["acc", "factor terms used"], ["cur", "coefficient being computed"], ["idle", "not computed yet (dashed)"], ["bad", "invalid"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

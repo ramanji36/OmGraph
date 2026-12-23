@@ -1,0 +1,440 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kirchhoff matrix-tree theorem · CP Atlas</title>
+<meta name="description" content="Delete one row and column of the Laplacian D − A; its determinant counts spanning trees, because L = B·Bᵀ and every (n−1)-edge minor of B is ±1 for a tree and 0 otherwise.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;matrix-tree&quot;,&quot;kirchhoff&quot;,&quot;laplacian&quot;,&quot;determinant&quot;,&quot;spanning trees&quot;,&quot;cauchy-binet&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Kirchhoff matrix-tree theorem
+// @blurb Delete one row and column of the Laplacian D − A; its determinant counts spanning trees, because L = B·Bᵀ and every (n−1)-edge minor of B is ±1 for a tree and 0 otherwise.
+// @tags matrix-tree, kirchhoff, laplacian, determinant, spanning trees, cauchy-binet
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1'000'000'007;
+
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    for (; e; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+// determinant mod a prime by Gaussian elimination
+long long det(vector<vector<long long>> a) {
+    int k = a.size();
+    long long res = 1;
+    for (int c = 0; c < k; c++) {
+        int p = c;
+        while (p < k && a[p][c] == 0) p++;               // find a nonzero pivot
+        if (p == k) return 0;                             // singular: graph is disconnected
+        if (p != c) { swap(a[p], a[c]); res = (MOD - res) % MOD; }  // a swap flips the sign
+        res = res * a[c][c] % MOD;                        // det *= pivot
+        long long inv = power(a[c][c], MOD - 2);
+        for (int r = c + 1; r < k; r++) {
+            long long f = a[r][c] * inv % MOD;            // row r -= f * row c
+            for (int j = c; j < k; j++)
+                a[r][j] = (a[r][j] - f * a[c][j] % MOD + MOD) % MOD;
+        }
+    }
+    return res;
+}
+
+int main() {
+    int n, m;
+    cin >> n >> m;
+    vector<vector<long long>> L(n, vector<long long>(n, 0));
+    for (int i = 0; i < m; i++) {
+        int u, v;
+        cin >> u >> v; --u; --v;
+        if (u == v) continue;                             // a self-loop is never in a tree
+        L[u][u]++; L[v][v]++;                             // degrees on the diagonal
+        L[u][v]--; L[v][u]--;                             // minus adjacency (parallel edges add up)
+    }
+    // delete row 0 and column 0: any such cofactor of L counts spanning trees
+    vector<vector<long long>> M(n - 1, vector<long long>(n - 1));
+    for (int i = 1; i < n; i++)
+        for (int j = 1; j < n; j++) M[i - 1][j - 1] = (L[i][j] % MOD + MOD) % MOD;
+    cout << det(M) << "\\n";
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  self: L_("self-loop is never"), deg: L_("degrees on the diagonal"), adj: L_("minus adjacency"),
+  del: L_("delete row 0"), copy: L_("M[i - 1][j - 1] ="), find: L_("find a nonzero pivot"), sing: L_("singular:"),
+  swap: L_("a swap flips"), mul: L_("det *= pivot"), row: L_("row r -= f"), upd: L_("a[r][j] = (a[r][j]"),
+  ret: L_("return res;"), out: L_("cout << det(M)"), detHead: L_("long long det(")
+};
+
+/* ---------- exact fractions (the visual runs the same elimination over Q; the C++ does it mod p) ---------- */
+const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) { [a, b] = [b, a % b]; } return a || 1; };
+const F = (n, d = 1) => { if (n === 0) return { n: 0, d: 1 }; if (d < 0) { n = -n; d = -d; } const g = gcd(n, d); return { n: n / g, d: d / g }; };
+const fsub = (a, b) => F(a.n * b.d - b.n * a.d, a.d * b.d), fmul = (a, b) => F(a.n * b.n, a.d * b.d), fdiv = (a, b) => F(a.n * b.d, a.d * b.n);
+const fstr = a => a.d === 1 ? String(a.n) : a.n + "/" + a.d;
+const fz = a => a.n === 0;
+function detQ(rows) { /* plain determinant over Q, used for the minors in scene 5 */
+  const a = rows.map(r => r.map(x => F(x))); const k = a.length; let res = F(1);
+  for (let c = 0; c < k; c++) { let p = c; while (p < k && fz(a[p][c])) p++; if (p === k) return F(0);
+    if (p !== c) { [a[p], a[c]] = [a[c], a[p]]; res = F(-res.n, res.d); } res = fmul(res, a[c][c]);
+    for (let r = c + 1; r < k; r++) { const f = fdiv(a[r][c], a[c][c]); for (let j = c; j < k; j++) a[r][j] = fsub(a[r][j], fmul(f, a[c][j])); } }
+  return res;
+}
+
+/* ---------- brute force: every (n-1)-edge subset that is acyclic is a spanning tree ---------- */
+function isTree(n, edges, idx) {
+  const p = [...Array(n).keys()]; const f = x => p[x] === x ? x : (p[x] = f(p[x]));
+  for (const i of idx) { const [u, v] = edges[i]; const a = f(u), b = f(v); if (a === b) return false; p[a] = b; }
+  return idx.length === n - 1;
+}
+function combos(m, k) { const out = [], cur = []; (function rec(s) { if (cur.length === k) { out.push(cur.slice()); return; } for (let i = s; i < m; i++) { cur.push(i); rec(i + 1); cur.pop(); } })(0); return out; }
+
+/* ---------- layout ---------- */
+const GX = 175, GY = 175;
+function layoutGraph(n, edges, fixed) {
+  const pos = fixed || [...Array(n).keys()].map(i => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [GX + (n === 1 ? 0 : 118 * Math.cos(a)), GY + (n === 1 ? 0 : 118 * Math.sin(a))]; });
+  const groups = {}; const bend = [];
+  edges.forEach(([u, v], i) => { const k = Math.min(u, v) + "-" + Math.max(u, v); (groups[k] = groups[k] || []).push(i); });
+  for (const k in groups) groups[k].forEach((i, t) => { bend[i] = (t - (groups[k].length - 1) / 2) * 26; });
+  return { pos, bend };
+}
+function mpos(n) { /* matrix cell centre for row/col display index */
+  const pitch = Math.min(56, 392 / n), w = pitch - 6, x0 = 590 - pitch * n / 2;
+  return { w, h: 32, cx: c => x0 + c * pitch + pitch / 2, cy: r => 88 + r * 40 };
+}
+
+function drawGraph(G, edges, st) {
+  const els = [];
+  edges.forEach(([u, v], i) => { if (u === v) return; const a = Math.min(u, v), b = Math.max(u, v);
+    els.push({ t: "edge", id: "ge" + i, x1: G.pos[a][0], y1: G.pos[a][1], x2: G.pos[b][0], y2: G.pos[b][1], r1: 18, r2: 18, bend: G.bend[i], s: (st.es && st.es[i]) || "idle", dir: st.dirEdges, w: st.es && st.es[i] && st.es[i] !== "idle" ? 3.4 : 2.2 }); });
+  G.pos.forEach((p, v) => els.push({ t: "node", id: "gv" + v, x: p[0], y: p[1], r: 18, label: String(v + 1), s: (st.ns && st.ns[v]) || "idle" }));
+  return els;
+}
+function thumbs(n, edges, G, trees, states) {
+  const els = [];
+  trees.forEach((idx, t) => { const cx = 58 + t * 97, cy = 398, sc = 0.3;
+    const P = v => [cx + (G.pos[v][0] - GX) * sc, cy + (G.pos[v][1] - GY) * sc];
+    idx.forEach(i => { const [u, v] = edges[i]; const A = P(Math.min(u, v)), B = P(Math.max(u, v)); els.push({ t: "edge", id: "th" + t + "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 4, r2: 4, s: (states && states[t]) || "done", w: 2.4 }); });
+    for (let v = 0; v < n; v++) { const p = P(v); els.push({ t: "node", id: "th" + t + "v" + v, x: p[0], y: p[1], r: 4, label: "", s: (states && states[t]) || "done" }); }
+  });
+  return els;
+}
+
+/* ---------- the recorder: runs build + cofactor + Gaussian elimination and snapshots every step ---------- */
+function Recorder(n, edges, fixedPos) {
+  const G = layoutGraph(n, edges, fixedPos);
+  const frames = [];
+  const L = [...Array(n)].map(() => Array(n).fill(0));
+  const st = { es: {}, ns: {}, cs: {}, phase: "full", M: null, rowId: null, detTxt: "", info: "", extra: [] };
+  const matEls = () => {
+    const els = [];
+    if (st.phase === "full") {
+      const P = mpos(n);
+      for (let i = 0; i < n; i++) {
+        els.push({ t: "text", id: "hr" + i, x: P.cx(0) - P.w / 2 - 12, y: P.cy(i) + 5, label: String(i + 1), s: "idle", size: 13, anchor: "end" });
+        els.push({ t: "text", id: "hc" + i, x: P.cx(i), y: P.cy(0) - 26, label: String(i + 1), s: "idle", size: 13 });
+        for (let j = 0; j < n; j++) els.push({ t: "cell", id: "c" + i + "_" + j, x: P.cx(j), y: P.cy(i), w: P.w, h: P.h, label: String(L[i][j]), s: st.cs["c" + i + "_" + j] || (L[i][j] ? "acc" : "idle") });
+      }
+      els.push({ t: "text", id: "mname", x: P.cx(0) - P.w / 2, y: P.cy(0) - 48, label: "L = D − A", s: "plain", size: 15, anchor: "start", bold: true });
+    } else {
+      const k = n - 1, P = mpos(n);
+      for (let r = 0; r < k; r++) {
+        const id = st.rowId[r];
+        els.push({ t: "text", id: "hr" + id, x: P.cx(0) - P.w / 2 - 12, y: P.cy(r) + 5, label: String(id + 1), s: "idle", size: 13, anchor: "end" });
+        for (let c = 0; c < k; c++) { const cid = "c" + id + "_" + (c + 1); els.push({ t: "cell", id: cid, x: P.cx(c), y: P.cy(r), w: P.w, h: P.h, label: fstr(st.M[r][c]), s: st.cs[cid] || "idle" }); }
+      }
+      for (let c = 0; c < k; c++) els.push({ t: "text", id: "hc" + (c + 1), x: P.cx(c), y: P.cy(0) - 26, label: String(c + 2), s: "idle", size: 13 });
+      els.push({ t: "text", id: "mname", x: P.cx(0) - P.w / 2, y: P.cy(0) - 48, label: "L with row 1, column 1 deleted", s: "plain", size: 15, anchor: "start", bold: true });
+    }
+    return els;
+  };
+  const snap = (say, line, more) => {
+    const els = drawGraph(G, edges, st).concat(matEls());
+    if (st.detTxt) els.push({ t: "text", id: "dett", x: 790, y: 404, label: st.detTxt, s: "cur", size: 16, anchor: "end", mono: true });
+    if (st.info) els.push({ t: "text", id: "info", x: 790, y: 434, label: st.info, s: "idle", size: 13, anchor: "end" });
+    frames.push({ say, line, els: els.concat(st.extra || [], more || []) });
+  };
+  const P = mpos(n);
+  const cellXY = (r, c) => [P.cx(c), P.cy(r)];
+  return {
+    G, st, frames, snap, L,
+    build(verbose = true) {
+      edges.forEach(([u, v], i) => {
+        if (u === v) { if (verbose) snap(`Edge ${i + 1} is a self-loop at <code>${u + 1}</code>: it can never be in a tree, so it is skipped.`, LN.self); return; }
+        L[u][u]++; L[v][v]++; L[u][v]--; L[v][u]--;
+        st.cs = {}; [[u, u], [v, v]].forEach(([a, b]) => st.cs["c" + a + "_" + b] = "done"); [[u, v], [v, u]].forEach(([a, b]) => st.cs["c" + a + "_" + b] = "bad");
+        st.es[i] = "cur";
+        if (verbose) snap(`Edge <code>${u + 1}–${v + 1}</code>: both degrees go up (<b>+1</b> on the diagonal), and <code>L[${u + 1}][${v + 1}]</code>, <code>L[${v + 1}][${u + 1}]</code> go down by 1.${G.bend[i] ? " Parallel edges simply add up." : ""}`, [LN.deg, LN.adj],
+          [{ t: "dot", id: "dot", path: [G.pos[u], G.pos[v]] }]);
+        st.es[i] = "done";
+      });
+      st.cs = {};
+    },
+    reduce(verbose = true) {
+      for (let j = 0; j < n; j++) { st.cs["c0_" + j] = "bad"; st.cs["c" + j + "_0"] = "bad"; }
+      st.ns[0] = "bad";
+      if (verbose) snap("Every row of L sums to 0, so L itself is singular. Delete <b>row 1 and column 1</b> (any one vertex works) and take the determinant of what is left.", LN.del);
+      st.ns[0] = "idle"; st.cs = {}; st.phase = "red";
+      st.M = []; for (let i = 1; i < n; i++) st.M.push(L[i].slice(1).map(x => F(x)));
+      st.rowId = []; for (let i = 1; i < n; i++) st.rowId.push(i);
+      if (verbose) snap(`The ${n - 1}×${n - 1} matrix slides into place. Its determinant is the answer.`, LN.copy);
+    },
+    det() {
+      const k = n - 1, M = st.M; let res = F(1); const piv = [];
+      const id = (r, c) => "c" + st.rowId[r] + "_" + (c + 1);
+      const showDet = () => { st.detTxt = "det = " + (piv.length ? piv.join(" · ") + (piv.length > 1 || res.d !== 1 ? " = " + fstr(res) : "") : "1"); };
+      if (k === 0) { st.detTxt = "det of a 0×0 matrix = 1"; snap("One vertex: the empty matrix has determinant 1, the single tree with no edges.", LN.ret); return 1; }
+      showDet();
+      for (let c = 0; c < k; c++) {
+        let p = c; while (p < k && fz(M[p][c])) p++;
+        if (p === k) {
+          for (let r = c; r < k; r++) st.cs[id(r, c)] = "bad";
+          st.info = "column " + (c + 2) + " has no pivot";
+          snap(`Column ${c + 2} has no nonzero entry on or below the diagonal: the matrix is singular, the graph is <b>disconnected</b>, and there are <b>0</b> spanning trees.`, [LN.sing]);
+          st.detTxt = "det = 0"; snap("Answer: 0.", LN.ret); return 0;
+        }
+        if (p !== c) {
+          st.cs[id(c, c)] = "bad"; st.cs[id(p, c)] = "cur";
+          snap(`The diagonal entry is 0; the row of vertex ${st.rowId[p] + 1} below has a nonzero entry.`, LN.find);
+          [M[p], M[c]] = [M[c], M[p]]; [st.rowId[p], st.rowId[c]] = [st.rowId[c], st.rowId[p]]; res = F(-res.n, res.d); piv.push("(−1)");
+          showDet(); delete st.cs[id(p, c)];
+          snap("Swap the two rows (they slide). A swap multiplies the determinant by −1.", LN.swap);
+        }
+        for (let j = c; j < k; j++) st.cs[id(c, j)] = "acc";
+        st.cs[id(c, c)] = "cur";
+        res = fmul(res, M[c][c]); piv.push(fstr(M[c][c])); showDet(); st.info = "pivot column " + (c + 1) + " of " + k;
+        snap(`Pivot <b>${fstr(M[c][c])}</b>. The determinant of a triangular matrix is the product of its diagonal, so multiply it in now.`, LN.mul);
+        for (let r = c + 1; r < k; r++) {
+          const f = fdiv(M[r][c], M[c][c]);
+          if (fz(f)) continue;
+          const old = M[r][c];
+          for (let j = c; j < k; j++) M[r][j] = fsub(M[r][j], fmul(f, M[c][j]));
+          for (let j = c + 1; j < k; j++) st.cs[id(r, j)] = "active";
+          st.cs[id(r, c)] = "done";
+          snap(`Row of vertex ${st.rowId[r] + 1} −= (${fstr(old)} / ${fstr(M[c][c])}) · row of vertex ${st.rowId[c] + 1}, i.e. <b>${fstr(f)}</b> times it. The entry under the pivot becomes 0; adding a multiple of another row keeps the determinant.`, [LN.row, LN.upd],
+            [{ t: "dot", id: "dot", path: [cellXY(c, c), cellXY(r, c)] }]);
+          for (let j = c + 1; j < k; j++) delete st.cs[id(r, j)];
+        }
+        for (let j = c; j < k; j++) delete st.cs[id(c, j)];
+        st.cs[id(c, c)] = "done"; for (let r = c + 1; r < k; r++) st.cs[id(r, c)] = "done";
+      }
+      st.info = "upper triangular: det = product of the pivots";
+      snap(`Upper triangular. <code>det = ${fstr(res)}</code>: this graph has <b>${fstr(res)}</b> spanning trees.`, LN.ret);
+      return res.n / res.d;
+    }
+  };
+}
+
+/* ---------- the running example: a kite, K4 minus one edge ---------- */
+const N0 = 4, E0 = [[0, 1], [0, 2], [1, 2], [1, 3], [2, 3]];
+const POS0 = [[80, 175], [180, 85], [180, 265], [280, 175]];
+const G0 = layoutGraph(N0, E0, POS0);
+const ALL0 = combos(E0.length, N0 - 1), TREES0 = ALL0.filter(s => isTree(N0, E0, s));
+const graphOnly = st => drawGraph(G0, E0, st || {});
+
+/* scene 1 */
+const s1 = [
+  { say: "Given an undirected multigraph on <b>n</b> vertices, count its <b>spanning trees</b>: sets of n − 1 edges that connect everything with no cycle (answer mod p).", els: graphOnly() },
+  { say: "Here is one of them. How many are there in total, and can we count them without listing them?",
+    els: graphOnly({ es: { 0: "done", 1: "done", 3: "done" } }).concat([{ t: "text", id: "q", x: 560, y: 175, label: "how many like this?", s: "cur", size: 22 }]) }
+];
+
+/* scene 2: try every subset */
+const s2 = [];
+{
+  let checked = 0, found = [];
+  ALL0.forEach((S, t) => {
+    checked++; const ok = isTree(N0, E0, S); if (ok) found.push(S);
+    const es = {}; S.forEach(i => es[i] = ok ? "done" : "bad");
+    s2.push({ say: t === 0 ? "The direct way: try every set of n − 1 = 3 edges and keep the ones with no cycle." : ok ? `{${S.map(i => E0[i].map(x => x + 1).join("–")).join(", ")}} is a tree.` : `{${S.map(i => E0[i].map(x => x + 1).join("–")).join(", ")}} closes a triangle: rejected.`,
+      hold: 850, els: graphOnly({ es }).concat(thumbs(N0, E0, G0, found), [
+        { t: "counter", id: "chk", x: 560, y: 130, size: 22, prefix: "subsets tried: ", value: checked, s: "active" },
+        { t: "counter", id: "fnd", x: 560, y: 175, size: 22, prefix: "trees found: ", value: found.length, s: "done" }]) });
+  });
+  s2.push({ say: "That is C(m, n − 1) subsets. Already for K<sub>10</sub> (m = 45) it is C(45, 9) ≈ 8.9·10<sup>8</sup>, and K<sub>n</sub> has n<sup>n−2</sup> trees, so even listing the answers is hopeless.",
+    els: graphOnly().concat(thumbs(N0, E0, G0, found), [
+      { t: "counter", id: "chk", x: 560, y: 130, size: 22, prefix: "K10: subsets = ", from: 10, value: 886163135, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 560, y: 190, label: "O(C(m, n−1) · n): exponential", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(N0, E0, POS0); R.build(false); R.st.es = {};
+  R.snap("Write the <b>Laplacian</b> L = D − A: degrees on the diagonal, −(number of edges between u and v) off it. Every row sums to 0.", LN.adj, thumbs(N0, E0, G0, TREES0, TREES0.map(() => "idle")));
+  for (let j = 0; j < N0; j++) { R.st.cs["c0_" + j] = "bad"; R.st.cs["c" + j + "_0"] = "bad"; }
+  R.snap("Cross out the row and column of any one vertex, here vertex 1.", LN.del, thumbs(N0, E0, G0, TREES0, TREES0.map(() => "idle")));
+  R.st.cs = {}; R.st.phase = "red"; R.st.M = [1, 2, 3].map(i => R.L[i].slice(1).map(x => F(x))); R.st.rowId = [1, 2, 3];
+  R.snap("The 3×3 determinant is <b>8</b>, and there are exactly 8 spanning trees. The theorem: <b>any</b> cofactor of L counts spanning trees.", LN.out,
+    thumbs(N0, E0, G0, TREES0).concat([{ t: "text", id: "d3", x: 562, y: 240, label: "det = 3·5 + 1·(−3) − 1·4 = 8", s: "cur", size: 16, mono: true }]));
+  R.snap("Why: L = B·Bᵀ for the signed incidence matrix B (one ±1 column per edge). Cauchy–Binet expands det into a sum over (n − 1)-edge sets S of det(B[S])², and that square is <b>1 for a tree, 0 otherwise</b>.", LN.out,
+    thumbs(N0, E0, G0, TREES0).concat([{ t: "para", id: "why", x: 395, y: 250, w: 395, h: 92, s: "cur", html: "det L<sub>1</sub> = Σ<sub>|S| = n−1</sub> det(B<sub>1</sub>[S])²<br>= Σ<sub>trees</sub> (±1)² + Σ<sub>cycles</sub> 0² = <b>#trees</b>" }]));
+  R.frames.forEach(f => s3.push(f));
+}
+
+/* scene 4: run it */
+const s4 = [];
+{
+  const R = Recorder(N0, E0, POS0);
+  R.snap("Build L edge by edge, exactly as the code does.", LN.deg);
+  R.build(); R.reduce(); R.det();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof via incidence matrix */
+const s5 = [];
+{
+  const claims = [
+    "<b>L = B·Bᵀ.</b> Orient each edge; its column in B has +1 at the tail, −1 at the head. (BBᵀ)<sub>uu</sub> = deg u and (BBᵀ)<sub>uv</sub> = −#edges(u, v).",
+    "<b>Cauchy–Binet.</b> Deleting row r of B deletes row and column r of L: L<sub>r</sub> = B<sub>r</sub>B<sub>r</sub>ᵀ, so det L<sub>r</sub> = Σ<sub>|S| = n−1</sub> det(B<sub>r</sub>[S])².",
+    "<b>A cycle gives 0.</b> Walking around a cycle and adding its columns with ±1 signs gives the zero vector, so those columns are dependent.",
+    "<b>A tree gives ±1.</b> A non-root leaf's row has exactly one nonzero (±1) in S. Expand along it, delete the leaf and its edge, repeat.",
+    "<b>Sum.</b> n − 1 edges with no cycle are a spanning tree, so the sum counts each tree once: det L<sub>r</sub> = #spanning trees."
+  ];
+  const m = E0.length, Bm = [...Array(N0)].map(() => Array(m).fill(0));
+  E0.forEach(([u, v], i) => { Bm[u][i] = 1; Bm[v][i] = -1; });
+  const bx = c => 470 + c * 50, by = r => 92 + r * 40;
+  const drawB = (cs, delRow) => {
+    const els = [{ t: "text", id: "bname", x: 445, y: 40, label: "B (rows = vertices, columns = edges)", s: "plain", size: 14, anchor: "start", bold: true }];
+    for (let c = 0; c < m; c++) els.push({ t: "text", id: "bh" + c, x: bx(c), y: by(0) - 26, label: E0[c].map(x => x + 1).join("→"), s: "idle", size: 12 });
+    for (let r = 0; r < N0; r++) { els.push({ t: "text", id: "br" + r, x: bx(0) - 36, y: by(r) + 5, label: String(r + 1), s: "idle", size: 13, anchor: "end" });
+      for (let c = 0; c < m; c++) els.push({ t: "cell", id: "b" + r + "_" + c, x: bx(c), y: by(r), w: 44, h: 32, label: Bm[r][c] > 0 ? "+1" : Bm[r][c] < 0 ? "−1" : "0", s: (delRow && r === 0) ? "bad" : (cs && cs[r + "_" + c]) || (Bm[r][c] ? "acc" : "idle") }); }
+    return els;
+  };
+  const colStates = (S, s, delRow) => { const cs = {}; S.forEach(c => { for (let r = delRow ? 1 : 0; r < N0; r++) cs[r + "_" + c] = s; }); return cs; };
+  const minor = S => detQ([1, 2, 3].map(r => S.map(c => Bm[r][c])));
+  /* claim 1: B and L */
+  const Lm = [...Array(N0)].map((_, i) => [...Array(N0)].map((_, j) => Bm[i].reduce((s, x, c) => s + x * Bm[j][c], 0)));
+  const smallL = []; smallL.push({ t: "text", id: "lname", x: 445, y: 290, label: "B·Bᵀ =", s: "plain", size: 15, anchor: "start", bold: true });
+  for (let i = 0; i < N0; i++) for (let j = 0; j < N0; j++) smallL.push({ t: "cell", id: "sl" + i + "_" + j, x: 560 + j * 44, y: 290 + i * 36, w: 38, h: 28, label: String(Lm[i][j]), s: i === j ? "done" : Lm[i][j] ? "bad" : "idle" });
+  s5.push({ say: "Claim 1: multiply B by its transpose and the Laplacian appears.", extra: H.claims(claims, 0), els: drawGraph(G0, E0, { dirEdges: true }).concat(drawB(), smallL) });
+  /* claim 2 */
+  const T = [0, 1, 3];
+  s5.push({ say: "Claim 2: drop row 1. The determinant becomes a sum over every choice S of n − 1 = 3 columns of the squared 3×3 minor.", extra: H.claims(claims, 1),
+    els: drawGraph(G0, E0, { dirEdges: true }).concat(drawB(colStates(T, "cur", true), true), [{ t: "para", id: "cb", x: 445, y: 270, w: 345, h: 70, s: "cur", html: "det(B<sub>1</sub>B<sub>1</sub>ᵀ) = Σ<sub>S</sub> det(B<sub>1</sub>[S])²<br>(10 choices of S here)" }]) });
+  /* claim 3: cycle */
+  const C = [0, 1, 2], dC = minor(C);
+  s5.push({ say: `Claim 3: S = {1→2, 1→3, 2→3} is the triangle 1-2-3. Column(1→2) − column(1→3) + column(2→3) = 0 on rows 2..4, so the minor is <b>${fstr(dC)}</b>.`, extra: H.claims(claims, 2),
+    els: drawGraph(G0, E0, { dirEdges: true, es: { 0: "bad", 1: "bad", 2: "bad" } }).concat(drawB(colStates(C, "bad", true), true), [{ t: "text", id: "md", x: 445, y: 300, label: "det B₁[S] = " + fstr(dC), s: "bad", size: 18, anchor: "start", mono: true }]) });
+  /* claim 4: tree, leaf peeling */
+  const Tr = [0, 3, 4], dT = minor(Tr);
+  const cs4 = colStates(Tr, "done", true); cs4["2_4"] = "cur";
+  s5.push({ say: `Claim 4: S = {1→2, 2→4, 3→4} is a path, a tree. Leaf 3 has a single ±1 in its row (cyan). Expanding peels it off, then leaf 4, then 2: the minor is <b>${fstr(dT)}</b>.`, extra: H.claims(claims, 3),
+    els: drawGraph(G0, E0, { dirEdges: true, es: { 0: "done", 3: "done", 4: "done" }, ns: { 2: "cur" } }).concat(drawB(cs4, true), [{ t: "text", id: "md", x: 445, y: 300, label: "det B₁[S] = " + fstr(dT), s: "done", size: 18, anchor: "start", mono: true }]) });
+  const sq = ALL0.map(S => fstr(fmul(minor(S), minor(S))));
+  s5.push({ say: `Claim 5: the 10 squared minors are ${sq.join(", ")}. They sum to <b>8</b> = the number of spanning trees.`, extra: H.claims(claims, 4),
+    els: drawGraph(G0, E0, {}).concat(drawB(null, true), thumbs(N0, E0, G0, TREES0), [{ t: "counter", id: "md", x: 445, y: 300, prefix: "Σ det² = ", from: 0, value: 8, size: 18, s: "done", anchor: "start" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const ops = k => { let s = 0; for (let c = 0; c < k; c++) s += (k - c - 1) * (k - c); return s; };
+  const base = graphOnly();
+  s6.push({ say: "Building L is O(n² + m). Elimination: column c updates (k − c − 1) rows of (k − c) entries each, k = n − 1.", els: base.concat([
+    { t: "counter", id: "c1", x: 560, y: 130, size: 20, prefix: "n = 4:  ", value: ops(3), suffix: " row-entry updates", s: "cur" }]) });
+  s6.push({ say: "That sums to about k³/3. For n = 500 it is about 4·10<sup>7</sup> multiply-adds, plus one modular inverse (log p) per pivot.", els: base.concat([
+    { t: "counter", id: "c1", x: 560, y: 130, size: 20, prefix: "n = 500:  ", from: ops(3), value: ops(499), dur: 1400, suffix: " updates", s: "active" }]) });
+  s6.push({ say: "Final bounds. No enumeration at all: the determinant does the counting.", els: base.concat([
+    { t: "counter", id: "c1", x: 560, y: 130, size: 20, prefix: "n = 500:  ", value: ops(499), suffix: " updates", s: "done" },
+    { t: "badge", id: "b1", x: 560, y: 200, label: "build L: O(n² + m)", s: "done" },
+    { t: "badge", id: "b2", x: 560, y: 240, label: "determinant: O(n³ + n log p)", s: "done" },
+    { t: "badge", id: "b3", x: 560, y: 280, label: "memory O(n²)", s: "cur" }]) });
+}
+
+/* scene 7: code synced, a multigraph and a disconnected graph */
+const s7 = [];
+{
+  const E = [[0, 1], [0, 1], [1, 2], [2, 3], [0, 3], [1, 3]];
+  const R = Recorder(4, E, POS0);
+  R.snap("A multigraph with a doubled edge 1–2. Watch each code line as it runs.", LN.deg);
+  R.build(); R.reduce(); R.det();
+  R.frames.forEach(f => s7.push(f));
+  const E2 = [[0, 1], [2, 3]];
+  const R2 = Recorder(4, E2, POS0);
+  R2.build(false); R2.reduce(false);
+  R2.snap("Now a disconnected graph: {1, 2} and {3, 4}. Elimination will run out of pivots.", LN.detHead);
+  R2.det(); R2.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Delete the same row and column.</b> Row r with column s ≠ r gives ±(count) by the all-minors version, sign included; mixing them up is a classic wrong answer.",
+  "<b>Mod p needs pivot search.</b> Over Q the reduced L is positive definite (no zero pivots if connected), but mod p a pivot can vanish. For a non-prime modulus use Euclid-style row reduction instead of inverses.",
+  "<b>Directed graphs differ.</b> Out-trees rooted at r: L = D<sub>in</sub> − A, delete row and column r. Self-loops are dropped; parallel edges count with multiplicity."
+];
+const trig = [
+  "\"Count spanning trees\" or \"in how many ways can the network stay connected with n − 1 links\"",
+  "Sum over spanning trees of the product of edge weights: put weights into L instead of 1s",
+  "Count trees with exactly k special edges: weight special edges by x, evaluate det at n points, interpolate"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for the matrix-tree theorem when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u-v u-v ...</code> with vertices 1..n (n ≤ 7, at most 16 edges). Parallel edges are allowed.",
+  value: "5 | 1-2 2-3 3-4 4-5 5-1 1-3 2-4",
+  tests: ["1 |", "2 | 1-2 1-2 1-2", "4 | 1-2 3-4", "7 | 1-2 1-3 1-4 1-5 1-6 1-7 2-3 3-4 4-5 5-6 6-7 7-2", "3 | 1-1 1-2 2-3"],
+  run(text) {
+    const parts = text.split("|");
+    const n = Number((parts[0] || "").trim());
+    if (!Number.isInteger(n) || n < 1 || n > 7) throw new Error("Start with n between 1 and 7, then | and the edges.");
+    const toks = (parts[1] || "").split(/[\s,]+/).filter(Boolean);
+    if (toks.length > 16) throw new Error("Use at most 16 edges so the picture stays readable.");
+    const E = toks.map(t => { const m = t.match(/^(\d+)-(\d+)$/); if (!m) throw new Error(`"${t}" is not an edge like 2-5.`);
+      const u = +m[1] - 1, v = +m[2] - 1; if (u < 0 || v < 0 || u >= n || v >= n) throw new Error(`Edge ${t} uses a vertex outside 1..${n}.`); return [u, v]; });
+    const R = Recorder(n, E);
+    R.snap("Your graph. Building its Laplacian…", LN.deg);
+    R.build(E.length <= 9);
+    if (E.length > 9) R.snap("Laplacian built (one frame per edge skipped for big inputs).", LN.adj);
+    R.reduce(); const d = R.det();
+    const good = E.map((e, i) => i).filter(i => E[i][0] !== E[i][1]);
+    let cnt = 0; if (n >= 1) for (const S of combos(good.length, n - 1)) if (isTree(n, E, S.map(i => good[i]))) cnt++;
+    R.st.info = ""; R.snap(`Cross-check by brute force over all ${n - 1}-edge subsets: <b>${cnt}</b> spanning tree${cnt === 1 ? "" : "s"}. ${Math.round(d) === cnt ? "They agree." : "Mismatch!"}`, LN.out,
+      [{ t: "badge", id: "bf", x: 600, y: 434, label: "brute force: " + cnt + " trees", s: Math.round(d) === cnt ? "done" : "bad" }]);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "SPOJ HIGH: Highways", url: "https://www.spoj.com/problems/HIGH/", judge: "SPOJ", level: "easy", note: "plain count, exact integers" },
+  { name: "Counting Spanning Tree (Undirected)", url: "https://judge.yosupo.jp/problem/counting_spanning_tree_undirected", judge: "Library Checker", level: "easy", note: "multigraph, mod 998244353" },
+  { name: "Counting Spanning Tree (Directed)", url: "https://judge.yosupo.jp/problem/counting_spanning_tree_directed", judge: "Library Checker", level: "medium", note: "out-trees: in-degree Laplacian" },
+  { name: "Stranger Trees (917D)", url: "https://codeforces.com/problemset/problem/917/D", judge: "Codeforces", level: "hard", note: "weight tree edges by x, interpolate" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one turns the determinant into a polynomial in x.", extra: H.practice(practice), els: graphOnly({ es: { 0: "done", 1: "done", 3: "done" } }).concat(thumbs(N0, E0, G0, TREES0)) }];
+
+const TOPIC = {
+  title: "Kirchhoff matrix-tree theorem",
+  subtitle: "Write the Laplacian L = D − A, delete any one row and the same column, and take the determinant: that number is the count of spanning trees, in O(n³).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

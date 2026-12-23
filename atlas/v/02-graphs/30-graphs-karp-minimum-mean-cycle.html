@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Karp minimum mean cycle (the d_k(v) table) · CP Atlas</title>
+<meta name="description" content="Fill d_k(v), the cheapest walk with exactly k edges into v; then the minimum cycle mean is min over v of max over k of (d_n(v) - d_k(v)) / (n - k), exactly, in O(nm).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;minimum mean cycle&quot;,&quot;karp&quot;,&quot;bellman-ford&quot;,&quot;cycles&quot;,&quot;fractions&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Karp minimum mean cycle (the d_k(v) table)
+// @blurb Fill d_k(v), the cheapest walk with exactly k edges into v; then the minimum cycle mean is min over v of max over k of (d_n(v) - d_k(v)) / (n - k), exactly, in O(nm).
+// @tags minimum mean cycle, karp, bellman-ford, cycles, fractions
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long INF = LLONG_MAX / 4;
+
+int main() {
+    int n, m; cin >> n >> m;                          // vertices 1..n
+    vector<array<long long, 3>> e(m);
+    for (auto& [a, b, w] : e) cin >> a >> b >> w;     // directed a -> b, any sign
+    // d[k][v] = min weight of a walk with exactly k edges that ends at v (any start)
+    vector<vector<long long>> d(n + 1, vector<long long>(n + 1, INF));
+    vector<vector<int>> par(n + 1, vector<int>(n + 1, -1));
+    for (int v = 1; v <= n; v++) d[0][v] = 0;         // 0 edges: start anywhere
+    for (int k = 1; k <= n; k++)
+        for (int i = 0; i < m; i++) {
+            auto [a, b, w] = e[i];
+            if (d[k - 1][a] < INF && d[k - 1][a] + w < d[k][b]) {
+                d[k][b] = d[k - 1][a] + w;            // best k-edge walk into b
+                par[k][b] = i;
+            }
+        }
+    // mu = min over v of  max over k < n of  (d[n][v] - d[k][v]) / (n - k)
+    long long bp = 0, bq = 0; int bv = -1;            // best fraction bp / bq at vertex bv
+    for (int v = 1; v <= n; v++) {
+        if (d[n][v] >= INF) continue;                 // no n-edge walk ends at v
+        long long p = 0, q = 0;                       // max ratio for this v
+        for (int k = 0; k < n; k++) {
+            if (d[k][v] >= INF) continue;
+            long long np = d[n][v] - d[k][v], nq = n - k;
+            if (q == 0 || np * q > p * nq) p = np, q = nq;      // np/nq > p/q
+        }
+        if (bv == -1 || p * bq < bp * q) bp = p, bq = q, bv = v; // p/q < bp/bq
+    }
+    if (bv == -1) { cout << "no cycle\\n"; return 0; }
+    long long g = gcd(llabs(bp), bq);
+    cout << bp / g << "/" << bq / g << "\\n";
+    // the n-edge walk into bv repeats a vertex; its first repeat is a min mean cycle
+    vector<int> walk(n + 1);
+    walk[n] = bv;
+    for (int k = n; k > 0; k--) walk[k - 1] = e[par[k][walk[k]]][0];
+    vector<int> seen(n + 1, -1);
+    for (int k = 0; k <= n; k++) {
+        if (seen[walk[k]] != -1) {                    // walk[seen..k-1] is a simple cycle
+            for (int j = seen[walk[k]]; j < k; j++) cout << walk[j] << " ";
+            cout << "\\n";
+            break;
+        }
+        seen[walk[k]] = k;
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("d[0][v] = 0;"), loopK: L("for (int k = 1; k <= n; k++)"), cond: L("if (d[k - 1][a] < INF && d[k - 1][a] + w < d[k][b])"), set: L("// best k-edge walk into b"),
+  skipV: L("// no n-edge walk ends at v"), term: L("long long np = d[n][v] - d[k][v]"), maxk: L("// np/nq > p/q"), minv: L("// p/q < bp/bq"),
+  out: L("cout << bp / g"), walk: L("walk[k - 1] = e[par[k][walk[k]]][0];"), cyc: L("// walk[seen..k-1] is a simple cycle")
+};
+const INF = Infinity;
+
+/* ---------- exact fractions ---------- */
+const gcd = (a, b) => { a = Math.abs(a); b = Math.abs(b); while (b) [a, b] = [b, a % b]; return a || 1; };
+const F = (p, q) => { if (q < 0) { p = -p; q = -q; } const g = gcd(p, q); return { p: p / g, q: q / g }; };
+const fs = f => f.q === 1 ? String(f.p) : f.p + "/" + f.q;
+const less = (a, b) => a.p * b.q < b.p * a.q;
+const fmt = x => x === INF ? "∞" : String(x);
+
+/* ---------- graph helpers ---------- */
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    if (e.bend != null) return { ...e };
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (g.length === 1 || e.a === e.b) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 30;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let q = 0; q <= 12; q++) { const t = q / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+// a self-loop is drawn as a small polygon above the vertex
+function loopPts(P) { const [x, y] = P; const pts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * 0.5 + 2 * Math.PI * i / 14; pts.push([x + 16 * Math.cos(a), y - 34 + 16 * Math.sin(a)]); } return pts; }
+
+/* ---------- the example graphs ---------- */
+const EX = {
+  n: 4,
+  pos: { 1: [70, 190], 2: [210, 70], 3: [345, 190], 4: [210, 315] },
+  edges: withBends([
+    { a: 1, b: 2, w: 2 }, { a: 2, b: 3, w: -1 }, { a: 3, b: 1, w: 4, bend: 45 }, { a: 3, b: 4, w: 1 },
+    { a: 4, b: 2, w: 1 }, { a: 4, b: 3, w: 2 }, { a: 1, b: 4, w: 3 }
+  ])
+};
+const SMALL = {
+  n: 3,
+  pos: { 1: [80, 190], 2: [250, 80], 3: [250, 300] },
+  edges: withBends([{ a: 1, b: 2, w: 3 }, { a: 2, b: 3, w: -2 }, { a: 3, b: 2, w: 4 }, { a: 3, b: 1, w: 1 }])
+};
+
+/* ---------- layout of the table ---------- */
+function geo(P) {
+  const n = P.n, cw = Math.min(72, 330 / n), dy = Math.min(46, 270 / (n + 1));
+  return { col: v => 470 + (v - 1) * cw + cw / 2 - 30, row: k => 82 + k * dy, cw, dy, ratioY: 82 + (n + 1) * dy + 22 };
+}
+
+/* state -> element list */
+function draw(P, st, more) {
+  const els = [], G = geo(P), n = P.n;
+  if (st.colBox) { const v = st.colBox; els.push({ t: "box", id: "colbox", x: G.col(v) - G.cw / 2 + 2, y: G.row(0) - G.dy / 2, w: G.cw - 4, h: (n + 1) * G.dy + 2, s: "active", dash: true }); }
+  if (st.rowBox != null) { const k = st.rowBox; els.push({ t: "box", id: "rowbox", x: G.col(1) - G.cw / 2 - 2, y: G.row(k) - G.dy / 2 + 1, w: n * G.cw + 4, h: G.dy - 2, s: "cur", dash: true }); }
+  P.edges.forEach((e, i) => {
+    const s = (st.es && st.es[i]) || "idle", lab = st.elab ? st.elab(e) : String(e.w);
+    if (e.a === e.b) { els.push({ t: "poly", id: "e" + i, pts: loopPts(P.pos[e.a]), closed: false, s }); els.push({ t: "text", id: "el" + i, x: P.pos[e.a][0] + 26, y: P.pos[e.a][1] - 46, size: 12, label: lab, s: "idle" }); return; }
+    const A = P.pos[e.a], B = P.pos[e.b];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, dir: true, bend: e.bend, label: lab, s });
+  });
+  for (let v = 1; v <= n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+  if (!st.noTable) {
+    els.push({ t: "text", id: "tt", x: G.col(1) - G.cw / 2, y: 30, size: 13, anchor: "start", label: "d[k][v]: cheapest walk with exactly k edges into v", s: "idle" });
+    for (let v = 1; v <= n; v++) els.push({ t: "text", id: "ch" + v, x: G.col(v), y: 54, size: 13, bold: true, label: "v=" + v, s: "idle" });
+    for (let k = 0; k <= n; k++) {
+      els.push({ t: "text", id: "rk" + k, x: G.col(1) - G.cw / 2 - 8, y: G.row(k) + 5, size: 13, anchor: "end", bold: k === n, label: k === n ? "k=n" : "k=" + k, s: k === n ? "acc" : "idle" });
+      for (let v = 1; v <= n; v++) {
+        const x = st.d[k] ? st.d[k][v] : undefined;
+        const cs = st.cs && st.cs[k + "_" + v];
+        els.push({ t: "cell", id: "c" + k + "_" + v, x: G.col(v), y: G.row(k), w: G.cw - 8, h: G.dy - 8, label: x === undefined ? "" : fmt(x), s: cs || (x === undefined ? "ghost" : x === INF ? "idle" : "done") });
+      }
+    }
+    if (st.ratio) {
+      els.push({ t: "text", id: "rlab", x: G.col(1) - G.cw / 2 - 8, y: G.ratioY + 5, size: 12, anchor: "end", label: "max over k", s: "active" });
+      for (let v = 1; v <= n; v++) if (st.ratio[v] !== undefined) {
+        const r = st.ratio[v];
+        els.push({ t: "cell", id: "r" + v, x: G.col(v), y: G.ratioY, w: G.cw - 8, h: 30, label: r === null ? "skip" : fs(r), s: (st.rs && st.rs[v]) || (r === null ? "idle" : "active") });
+      }
+    }
+  }
+  if (st.terms) {
+    els.push({ t: "text", id: "tl", x: 18, y: 372, size: 13, anchor: "start", label: st.termsLabel || "", s: "active" });
+    st.terms.forEach((t, i) => els.push({ t: "cell", id: "t" + t.k, x: 50 + i * 78, y: 405, w: 70, h: 30, label: t.f === null ? "∞" : fs(t.f), s: t.s || (t.f === null ? "idle" : "active"), sub: "k=" + t.k }));
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (same loop order as the C++) and records frames */
+function Recorder(P, opts = {}) {
+  const n = P.n, m = P.edges.length, quiet = !!opts.quiet;
+  const st = { d: [], cs: {}, es: {}, ns: {}, ratio: null, rs: {}, colBox: null, rowBox: null, terms: null };
+  const par = []; const frames = [];
+  const clone = () => ({ ...st, d: st.d.map(r => r ? { ...r } : r), cs: { ...st.cs }, es: { ...st.es }, ns: { ...st.ns }, ratio: st.ratio ? { ...st.ratio } : null, rs: { ...st.rs }, terms: st.terms ? st.terms.map(t => ({ ...t })) : null });
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(P, clone(), more) }); };
+  const dotE = (i, id) => { const e = P.edges[i]; return { t: "dot", id: id || "dot", path: e.a === e.b ? loopPts(P.pos[e.a]) : edgePath(P.pos[e.a], P.pos[e.b], e.bend), dur: 900 }; };
+  const res = { mu: null, bv: -1, cycle: null, walk: null };
+  return {
+    st, frames, snap, clone, res, par,
+    run(o = {}) {
+      st.d[0] = {}; for (let v = 1; v <= n; v++) st.d[0][v] = 0;
+      for (let v = 1; v <= n; v++) st.cs["0_" + v] = "cur";
+      snap("Row 0: a walk with 0 edges can <b>start anywhere</b>, so <code>d[0][v] = 0</code> for every v (a virtual source with 0-weight edges to all vertices).", LN.init);
+      st.cs = {};
+      for (let k = 1; k <= n; k++) {
+        st.d[k] = {}; par[k] = {}; for (let v = 1; v <= n; v++) st.d[k][v] = INF;
+        // the C++ loop: every edge in input order
+        P.edges.forEach((e, i) => { const x = st.d[k - 1][e.a]; if (x < INF && x + e.w < st.d[k][e.b]) { st.d[k][e.b] = x + e.w; par[k][e.b] = i; } });
+        const row = { ...st.d[k] }; for (let v = 1; v <= n; v++) st.d[k][v] = undefined;
+        if (o.rowFrames) {
+          for (let v = 1; v <= n; v++) st.d[k][v] = row[v];
+          st.rowBox = k; const es = {}, dots = [];
+          P.edges.forEach((e, i) => { if (st.d[k - 1][e.a] < INF) { es[i] = par[k][e.b] === i ? "cur" : "active"; if (par[k][e.b] === i) dots.push(dotE(i, "dd" + i)); } });
+          st.es = es;
+          snap(`Row ${k}: every edge a→b offers <code>d[${k - 1}][a] + w</code> to <code>d[${k}][b]</code>; keep the minimum (cyan edges win).`, [LN.cond, LN.set], dots);
+          st.rowBox = null; st.es = {}; continue;
+        }
+        for (let v = 1; v <= n; v++) {
+          st.d[k][v] = row[v];
+          const cand = []; const es = {};
+          P.edges.forEach((e, i) => { if (e.b === v) { const x = st.d[k - 1][e.a]; if (x < INF) { cand.push(`${x} + ${e.w < 0 ? "(" + e.w + ")" : e.w}`); es[i] = "active"; } else es[i] = "bad"; } });
+          st.cs = { [k + "_" + v]: "cur" };
+          let say, more = [];
+          if (row[v] === INF) say = `<code>d[${k}][${v}] = ∞</code>: no in-edge of ${v} starts at a vertex with a ${k - 1}-edge walk.`;
+          else {
+            const i = par[k][v], e = P.edges[i]; es[i] = "cur"; st.cs[(k - 1) + "_" + e.a] = "acc"; more.push(dotE(i));
+            say = `<code>d[${k}][${v}] = min(${cand.join(", ")}) = ${row[v]}</code>: the best ${k - 1}-edge walk into ${e.a}, plus edge ${e.a}→${v}.`;
+          }
+          st.es = es; st.ns = { [v]: "cur" };
+          snap(say, [LN.cond, LN.set], more);
+          st.cs = {}; st.es = {}; st.ns = {};
+        }
+      }
+      // evaluation
+      st.ratio = {}; let best = null, bv = -1;
+      for (let v = 1; v <= n; v++) {
+        st.colBox = v; st.ns = { [v]: "cur" };
+        if (st.d[n][v] === INF) {
+          st.ratio[v] = null; st.terms = null;
+          snap(`<code>d[n][${v}] = ∞</code>: no walk with n edges ends at ${v}, so ${v} is skipped.`, LN.skipV); continue;
+        }
+        let mx = null, mk = -1; const terms = [];
+        for (let k = 0; k < n; k++) {
+          if (st.d[k][v] === INF) { terms.push({ k, f: null }); continue; }
+          const f = F(st.d[n][v] - st.d[k][v], n - k); terms.push({ k, f });
+          if (mx === null || less(mx, f)) { mx = f; mk = k; }
+        }
+        terms.forEach(t => { if (t.k === mk) t.s = "cur"; });
+        st.terms = terms; st.termsLabel = `v = ${v}: (d[n][${v}] − d[k][${v}]) / (n − k)`;
+        st.ratio[v] = mx; st.rs = { [v]: "cur" };
+        const cs = { [n + "_" + v]: "acc" }; if (mk >= 0) cs[mk + "_" + v] = "cur"; st.cs = cs;
+        snap(`Column ${v}: the largest term is <b>${fs(mx)}</b> (k = ${mk}). So v = ${v} scores ${fs(mx)}: its <b>maximum</b> over k.`, [LN.term, LN.maxk]);
+        if (best === null || less(mx, best)) { best = mx; bv = v; }
+        st.rs = {}; st.cs = {};
+      }
+      st.colBox = null; st.terms = null; st.ns = {};
+      if (bv === -1) { snap("Every <code>d[n][v]</code> is ∞: no walk has n edges, so the graph has <b>no cycle</b>.", LN.out); return res; }
+      st.rs = { [bv]: "done" };
+      snap(`Minimum over v: <b>μ = ${fs(best)}</b>, attained at v = ${bv}. That is the minimum mean of any cycle.`, [LN.minv, LN.out], [{ t: "badge", id: "mu", x: 620, y: 412, label: `μ = min over v = ${fs(best)}`, s: "done" }]);
+      // recover: the n-edge walk into bv, then its first repeated vertex
+      const walk = new Array(n + 1), wedge = new Array(n + 1); walk[n] = bv;
+      for (let k = n; k > 0; k--) { wedge[k] = par[k][walk[k]]; walk[k - 1] = P.edges[wedge[k]].a; }
+      const seen = {}; let cyc = null, ce = [];
+      for (let k = 0; k <= n; k++) { if (seen[walk[k]] !== undefined) { const s0 = seen[walk[k]]; cyc = walk.slice(s0, k); for (let j = s0 + 1; j <= k; j++) ce.push(wedge[j]); break; } seen[walk[k]] = k; }
+      let pts = [P.pos[walk[0]]]; for (let k = 1; k <= n; k++) { const e = P.edges[wedge[k]]; pts = pts.concat((e.a === e.b ? loopPts(P.pos[e.a]) : edgePath(P.pos[e.a], P.pos[e.b], e.bend)).slice(1)); }
+      const es = {}; for (let k = 1; k <= n; k++) es[wedge[k]] = "active"; st.es = es;
+      const cs = {}; for (let k = 0; k <= n; k++) cs[k + "_" + walk[k]] = "acc"; st.cs = cs;
+      snap(`Recover a cycle: follow parents back from <code>d[n][${bv}]</code>. The n-edge walk is <code>${walk.join("→")}</code>; with n edges it must repeat a vertex.`, LN.walk, [{ t: "dot", id: "dot", path: pts, dur: 700 * n }]);
+      const es2 = {}; ce.forEach(i => es2[i] = "done"); st.es = es2; st.cs = {}; const ns = {}; cyc.forEach(v => ns[v] = "done"); st.ns = ns;
+      let cpts = [P.pos[cyc[0]]]; ce.forEach(i => { const e = P.edges[i]; cpts = cpts.concat((e.a === e.b ? loopPts(P.pos[e.a]) : edgePath(P.pos[e.a], P.pos[e.b], e.bend)).slice(1)); });
+      const sum = ce.reduce((s, i) => s + P.edges[i].w, 0);
+      snap(`The first repeat closes the cycle <code>${cyc.concat([cyc[0]]).join("→")}</code>: weight ${sum} over ${cyc.length} edge${cyc.length > 1 ? "s" : ""}, mean <b>${fs(F(sum, cyc.length))}</b> = μ.`, LN.cyc,
+        [{ t: "dot", id: "dot", path: cpts, dur: 900 * cyc.length, loop: true }, { t: "badge", id: "mu", x: 620, y: 412, label: `μ = ${fs(best)}`, s: "done" }]);
+      Object.assign(res, { mu: best, bv, cycle: cyc, cedges: ce, walk, wedge });
+      return res;
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const fin = Recorder(EX, { quiet: true }); const FR = fin.run();
+const s1 = [];
+{
+  const base = { d: [], noTable: true };
+  s1.push({ say: "A directed graph with weights of any sign. The <b>mean</b> of a cycle is its total weight divided by its number of edges.", els: draw(EX, base) });
+  const cycles = [{ vs: [3, 4, 3], ed: [3, 5], txt: "3→4→3: (1 + 2) / 2 = 3/2" }, { vs: [1, 2, 3, 1], ed: [0, 1, 2], txt: "1→2→3→1: (2 − 1 + 4) / 3 = 5/3" }, { vs: [2, 3, 4, 2], ed: [1, 3, 4], txt: "2→3→4→2: (−1 + 1 + 1) / 3 = 1/3" }];
+  cycles.forEach((c, i) => {
+    const es = {}; c.ed.forEach(x => es[x] = i === 2 ? "done" : "active");
+    let pts = [EX.pos[c.vs[0]]]; c.ed.forEach(x => { const e = EX.edges[x]; pts = pts.concat(edgePath(EX.pos[e.a], EX.pos[e.b], e.bend).slice(1)); });
+    s1.push({ say: i < 2 ? `Cycle ${c.txt}.` : `Cycle ${c.txt}: the smallest. Find this <b>minimum mean</b> μ exactly (and a cycle achieving it), for n ≤ ~3000, m ≤ ~10<sup>4</sup>.`,
+      els: draw(EX, { ...base, es }, [{ t: "dot", id: "dot", path: pts, dur: 1500, loop: true }, { t: "text", id: "ct", x: 600, y: 200, size: 17, label: c.txt, s: i === 2 ? "done" : "active" }]), hold: 2000 });
+  });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  // number of simple cycles in the complete digraph on n vertices: sum C(n,k) (k-1)!
+  const cnt = n => { let s = 0; for (let k = 2; k <= n; k++) { let c = 1; for (let i = 0; i < k; i++) c = c * (n - i) / (i + 1); let f = 1; for (let i = 2; i < k; i++) f *= i; s += c * f; } return Math.round(s); };
+  const base = { d: [], noTable: true };
+  [4, 8, 12, 16].forEach((nn, i) => s2.push({ say: i === 0 ? "Naive: list every simple cycle and average it. How many cycles can a dense graph have?" : `n = ${nn}: the count explodes like (n − 1)!.`, hold: 1000,
+    els: draw(EX, base, [{ t: "counter", id: "cc", x: 600, y: 180, size: 20, prefix: `cycles in K${nn}: `, from: i ? cnt([4, 8, 12, 16][i - 1]) : 0, value: cnt(nn), s: i < 2 ? "active" : "bad" }]) }));
+  s2.push({ say: "The usual alternative is to <b>binary search μ</b>: a cycle with mean < λ exists iff weights w − λ have a negative cycle (Bellman–Ford). That works but costs a log factor and lands on a real number, not an exact fraction.",
+    els: draw(EX, base, [{ t: "badge", id: "b1", x: 600, y: 160, label: "enumerate: exponential", s: "bad" }, { t: "badge", id: "b2", x: 600, y: 200, label: "binary search: O(nm log(W/ε))", s: "active" }, { t: "badge", id: "b3", x: 600, y: 240, label: "goal: exact, O(nm)", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const full = fin.clone(); full.ratio = null; full.cs = {}; full.es = {}; full.ns = {};
+  // pick one interesting entry and show its walk
+  const k0 = 3, v0 = 2; const wv = [v0], we = []; for (let k = k0; k > 0; k--) { const i = fin.par[k][wv[0]]; we.unshift(i); wv.unshift(EX.edges[i].a); }
+  let pts = [EX.pos[wv[0]]]; we.forEach(i => { const e = EX.edges[i]; pts = pts.concat(edgePath(EX.pos[e.a], EX.pos[e.b], e.bend).slice(1)); });
+  const es = {}; we.forEach(i => es[i] = "cur");
+  s3.push({ say: `Build one table: <code>d[k][v]</code> = cheapest walk with <b>exactly k</b> edges ending at v, starting anywhere. Example: <code>d[3][2] = ${full.d[3][2]}</code> is the walk ${wv.join("→")}. Each row is one Bellman–Ford round from the row above.`,
+    els: draw(EX, { ...full, es, cs: { "3_2": "cur" } }, [{ t: "dot", id: "dot", path: pts, dur: 1600 }]), hold: 2600 });
+  // shift trick
+  const mu = FR.mu, sh = e => fs(F(e.w * mu.q - mu.p, mu.q));
+  const es2 = {}; FR.cedges.forEach(i => es2[i] = "done");
+  s3.push({ say: `<b>Shift trick.</b> Subtract μ = ${fs(mu)} from every edge. Every cycle mean drops by μ, and so does every (d[n][v] − d[k][v]) / (n − k), since both walks lose μ per edge. Now the best cycle weighs <b>0</b> and no cycle is negative.`,
+    els: draw(EX, { d: [], noTable: true, es: es2, elab: sh }, [{ t: "text", id: "ct", x: 600, y: 170, size: 16, label: "w' = w − " + fs(mu), s: "acc" }, { t: "text", id: "ct2", x: 600, y: 205, size: 16, label: "best cycle: −4/3 + 2/3 + 2/3 = 0", s: "done" }]), hold: 2800 });
+  // schematic: shortest walk + zero laps
+  const S = { s: [60, 250], p: [170, 250], u: [290, 250], c1: [420, 150], c2: [420, 350] };
+  const sn = (id, lab, s) => ({ t: "node", id: "z" + id, x: S[id][0], y: S[id][1], label: lab, s });
+  const se = (id, a, b, lab, s) => ({ t: "edge", id: "z" + id, x1: S[a][0], y1: S[a][1], x2: S[b][0], y2: S[b][1], r1: 20, r2: 20, dir: true, label: lab, s });
+  const sch = (s1_, s2_, extra) => [sn("s", "", "idle"), sn("p", "", "idle"), sn("u", "u", s1_), sn("c1", "x", s2_), sn("c2", "", "idle"),
+    se("e1", "s", "p", "", "acc"), se("e2", "p", "u", "", "acc"), se("e3", "u", "c1", "", "done"), se("e4", "c1", "c2", "", "done"), se("e5", "c2", "u", "", "done"),
+    { t: "text", id: "zt1", x: 175, y: 290, size: 13, label: "shortest walk to u (< n edges)", s: "acc" }, { t: "text", id: "zt2", x: 470, y: 255, size: 13, anchor: "start", label: "cycle C, weight 0", s: "done" }].concat(extra || []);
+  const lap = [S.s, S.p, S.u, S.c1, S.c2, S.u, S.c1];
+  s3.push({ say: "Why the formula reaches 0: take a vertex u on the zero cycle C. Walk a shortest walk to u, then go round C until the walk has <b>exactly n</b> edges, stopping at some x. The laps add 0, so this n-edge walk is still a shortest walk to x: <code>d[n][x] = δ(x) ≤ d[k][x]</code> for every k.",
+    els: sch("cur", "cur", [{ t: "dot", id: "zd", path: lap, dur: 3000 }, { t: "counter", id: "zc", x: 640, y: 120, size: 18, prefix: "edges: ", from: 0, value: 6, suffix: " = n (say n = 6)", s: "cur" }, { t: "para", id: "zpara", x: 560, y: 300, w: 230, h: 95, s: "done", html: "at x every term (d[n] − d[k]) / (n − k) ≤ 0, so <b>max over k ≤ 0</b>" }]), hold: 3400 });
+  s3.push({ say: "Every other vertex: no negative cycles means the shortest walk to v uses &lt; n edges, so some k has <code>d[k][v] = δ(v) ≤ d[n][v]</code>: that term is ≥ 0. So min over v of max over k is exactly 0 = μ (shifted). Shift back: the formula equals μ.",
+    els: sch("idle", "done", [{ t: "para", id: "zpara", x: 560, y: 300, w: 230, h: 95, s: "done", html: "every v: max over k ≥ 0<br>x: max over k = 0<br>⇒ min over v = 0" }, { t: "badge", id: "zb", x: 400, y: 425, label: "μ = min over v  max over k<n  (d[n][v] − d[k][v]) / (n − k)", s: "cur" }]), hold: 3000 });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Shift invariance.</b> Replace w by w − c. Every k-edge walk loses kc, so d[k][v] becomes d[k][v] − kc and each ratio (d[n][v] − d[k][v]) / (n − k) loses exactly c; every cycle mean loses c too. So prove the formula only when μ = 0.",
+    "<b>Lower bound (μ = 0).</b> No cycle is negative, so a shortest walk from the virtual source can drop cycles and use &lt; n edges: δ(v) = min over k &lt; n of d[k][v]. Since d[n][v] ≥ δ(v), the k that attains δ(v) gives a term ≥ 0, so every v has max ≥ 0.",
+    "<b>Upper bound (μ = 0).</b> Let C be a zero cycle, u on C. Along C, δ(next) = δ(cur) + w (≤ by walking, ≥ because the rest of C back to u weighs the negative of this part). Extend a shortest walk to u around C to exactly n edges, ending at x: d[n][x] = δ(x) ≤ d[k][x], so every term at x is ≤ 0.",
+    "<b>Recovering the cycle.</b> The minimising v has d[n][v] = δ(v). Its n-edge walk repeats a vertex; cutting out that closed part leaves a walk, still ≥ δ(v), so the part weighs ≤ 0, hence exactly 0 (shifted): a minimum mean cycle."
+  ];
+  const full = fin.clone(); full.ratio = null; full.cs = {}; full.es = {}; full.ns = {}; full.terms = null; full.colBox = null;
+  const mu = FR.mu, sh = e => fs(F(e.w * mu.q - mu.p, mu.q));
+  s5.push({ say: "Claim 1: shifting all weights by the same c moves the answer and the formula together.", extra: H.claims(claims, 0), els: draw(EX, { d: [], noTable: true, elab: sh }, [{ t: "text", id: "ct", x: 600, y: 190, size: 16, label: "w' = w − " + fs(mu), s: "acc" }]) });
+  // claims 2-3 use the shifted table d'[k][v] = d[k][v] - k*mu (exact fractions)
+  const n = EX.n, sd = [], sv = [];
+  for (let k = 0; k <= n; k++) { sd.push({}); sv.push({}); for (let v = 1; v <= n; v++) { const f = F(full.d[k][v] * mu.q - k * mu.p, mu.q); sv[k][v] = f; sd[k][v] = fs(f); } }
+  const cs2 = {}; for (let v = 1; v <= n; v++) { let bk = 0; for (let k = 1; k < n; k++) if (less(sv[k][v], sv[bk][v])) bk = k; cs2[bk + "_" + v] = "cur"; cs2[n + "_" + v] = "acc"; }
+  const shTitle = { t: "text", id: "tt", x: 440, y: 30, size: 13, anchor: "start", label: "after the shift: d'[k][v] = d[k][v] − k·" + fs(mu), s: "acc" };
+  s5.push({ say: "Claim 2: the table after the shift. In each column the cyan cell (smallest of rows 0..n−1) is δ(v), and the purple row-n cell is never smaller, so that term is ≥ 0.", extra: H.claims(claims, 1), els: draw(EX, { ...full, d: sd, cs: cs2, elab: sh }).filter(e => e.id !== "tt").concat([shTitle]) });
+  const es3 = {}; FR.cedges.forEach(i => es3[i] = "done"); const ns3 = {}; FR.cycle.forEach(v => ns3[v] = "done");
+  let cpts = [EX.pos[FR.cycle[0]]]; FR.cedges.forEach(i => { const e = EX.edges[i]; cpts = cpts.concat(edgePath(EX.pos[e.a], EX.pos[e.b], e.bend).slice(1)); });
+  const x = FR.bv, cs3 = {}; for (let k = 0; k < n; k++) cs3[k + "_" + x] = less(sv[n][x], sv[k][x]) ? "active" : "cur"; cs3[n + "_" + x] = "acc";
+  s5.push({ say: `Claim 3: column ${x}. Its n-edge walk laps the zero cycle, so row n equals δ(${x}) = ${sd[n][x]}: no row is smaller, every term is ≤ 0, and the cyan tie gives exactly 0.`, extra: H.claims(claims, 2),
+    els: draw(EX, { ...full, d: sd, es: es3, ns: ns3, cs: cs3, colBox: x, elab: sh }, [{ t: "dot", id: "dot", path: cpts, dur: 2400, loop: true }]).filter(e => e.id !== "tt").concat([shTitle]) });
+  const last = Recorder(EX); last.run(); const lf = last.frames[last.frames.length - 1];
+  s5.push({ say: "Claim 4: the cycle cut out of the n-edge walk is a minimum mean cycle.", extra: H.claims(claims, 3), els: lf.els });
+  s5.push({ say: "Together: min over v of max over k equals μ exactly, and the parents give a cycle that attains it.", extra: H.claims(claims, 4), els: lf.els });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const R = Recorder(EX); R.run({ rowFrames: true });
+  const n = EX.n, m = EX.edges.length;
+  const end = R.frames[R.frames.length - 3].els.filter(e => e.id !== "mu");
+  s6.push({ say: `Filling row k scans all m edges once, and there are n rows: n·m = ${n}·${m} = ${n * m} relaxations here.`, els: R.frames[EX.n].els.filter(e => !/^dd/.test(e.id)).concat([{ t: "counter", id: "k1", x: 200, y: 412, size: 17, prefix: "relaxations: ", from: 0, value: n * m, suffix: " = n·m", s: "active" }]) });
+  s6.push({ say: "Evaluating the formula reads each of the n columns once over n rows: O(n²) ≤ O(nm) for a graph where every vertex has an edge. The table and parents take O(n²) memory.", els: end.concat([{ t: "counter", id: "k1", x: 200, y: 412, size: 17, prefix: "relaxations: ", value: n * m, suffix: " = n·m", s: "done" }]) });
+  s6.push({ say: "Total <b>O(n·m)</b> time, exact rational answer. For n = 3000, m = 10<sup>4</sup> that is 3·10<sup>7</sup> relaxations. Binary search + Bellman–Ford pays an extra log factor; Howard's policy iteration is often faster in practice but has no such clean bound.",
+    els: end.concat([{ t: "badge", id: "b1", x: 200, y: 395, label: "time O(n·m)", s: "done" }, { t: "badge", id: "b2", x: 200, y: 428, label: "memory O(n²)", s: "done" }]) });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{ const R = Recorder(SMALL); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Row 0 is all zeros.</b> d[0][v] = 0 for every v (start anywhere). Seeding a single source only sees cycles reachable from it.",
+  "<b>Max over k, then min over v.</b> Skip k with d[k][v] = ∞ and skip v with d[n][v] = ∞; never subtract infinities. Swapping min and max gives a wrong number.",
+  "<b>Compare fractions exactly.</b> Cross-multiply with positive denominators in long long (values ≤ 2nW·n). Doubles can tie wrongly when two cycles have close means."
+];
+const trig = [
+  "\"Minimum (or maximum) average weight per edge of a cycle\" in a directed graph; for maximum, negate the weights",
+  "Long-run average cost of an infinite walk: it ends up looping the best mean cycle",
+  "Ratio cycles sum(a)/sum(b): binary search λ and test for a negative cycle in a − λb. Karp is the exact special case b = 1"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use Karp when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseGraph(text) {
+  const items = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!items.length) throw new Error("Give edges as \"a b w\" separated by commas.");
+  if (items.length > 10) throw new Error("Use at most 10 edges so the picture stays readable.");
+  const edges = items.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > 5 || t[1] > 5) throw new Error("Vertices must be 1..5.");
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / Math.max(n, 2); pos[v] = [205 + 150 * Math.cos(ang), 190 + 125 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Directed edges <code>a b w</code> separated by commas: vertices 1..5, weights -99..99 (any sign), at most 10 edges.",
+  value: "1 2 4, 2 3 -2, 3 1 1, 3 4 3, 4 5 -1, 5 3 0, 5 1 6",
+  tests: ["1 1 -3", "1 2 5, 2 3 1", "1 2 1, 2 1 1, 2 3 -5, 3 2 7", "1 2 0, 2 3 0, 3 4 0, 4 5 0, 5 1 0, 1 1 1"],
+  run(text) { const P = parseGraph(text); const R = Recorder(P); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Cycle Finding", url: "https://cses.fi/problemset/task/1197", judge: "CSES", level: "easy", note: "negative cycle: the test inside the binary-search sibling" },
+  { name: "[HNOI2009] Minimum Cycle (P3199)", url: "https://www.luogu.com.cn/problem/P3199", judge: "Luogu", level: "medium", note: "minimum mean cycle, print the real value" },
+  { name: "Word Rings", url: "http://poj.org/problem?id=2949", judge: "POJ", level: "medium", note: "maximum mean cycle on 26·26 letter pairs" },
+  { name: "Sightseeing Cows", url: "http://poj.org/problem?id=3621", judge: "POJ", level: "hard", note: "ratio cycle: binary search + negative cycle" }
+];
+const s10 = [{ say: "Practice, easy to hard. The ratio-cycle problems need the binary-search sibling; plain mean cycles fall to Karp exactly.", extra: H.practice(practice), els: (() => { const R = Recorder(EX); R.run(); return R.frames[R.frames.length - 1].els; })() }];
+
+const TOPIC = {
+  title: "Karp minimum mean cycle",
+  subtitle: "Fill d[k][v], the cheapest walk with exactly k edges into v. Then μ = min over v of max over k of (d[n][v] − d[k][v]) / (n − k): an exact fraction in O(nm), and the parents give the cycle.",
+  code: CODE,
+  legend: [["done", "known value / best cycle"], ["active", "candidate / term"], ["cur", "being computed / winner"], ["acc", "source cell / row n"], ["idle", "∞ (no walk)"], ["ghost", "not filled yet"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

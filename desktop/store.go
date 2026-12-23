@@ -4,8 +4,10 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"sync"
 	"time"
@@ -26,7 +28,18 @@ type Store struct {
 	Epoch int `json:"-"` // bumped when nodes were renumbered and the window must reload
 
 	unsaved bool // memory is ahead of the file
+	size    int  // bytes of the file as last loaded or saved
+	limit   int  // most bytes the file may reach; 0 means no limit
+	used    time.Time
 }
+
+var (
+	errFull = errors.New("graph is full")
+
+	stampRe = regexp.MustCompile(`^(0|\d{13}-\d{5}-[A-Za-z0-9]{1,12}~*)$`)
+	idRe    = regexp.MustCompile(`^(@|[A-Za-z0-9]{1,32})$`)
+	fieldRe = regexp.MustCompile(`^[a-z]{1,12}$`)
+)
 
 type Req struct {
 	Srv   string `json:"srv"`
@@ -77,9 +90,11 @@ func openStore(dir string) (*Store, error) {
 			return nil, err
 		}
 		*s = Store{dir: dir}
+		b = nil
 	} else if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
+	s.size = len(b)
 	if s.State == nil {
 		s.State = State{}
 	}
@@ -95,14 +110,21 @@ func stampOf(c Cell) string {
 	return s
 }
 
+// wins reports whether a cell is well formed and newer than the one in dst.
+func wins(dst State, id, f string, c Cell) bool {
+	stamp := stampOf(c)
+	if len(c[1]) == 0 || !stampRe.MatchString(stamp) || !idRe.MatchString(id) || !fieldRe.MatchString(f) {
+		return false
+	}
+	old, ok := dst[id][f]
+	return !ok || stamp > stampOf(old)
+}
+
 func merge(dst, src State) bool {
 	changed := false
 	for id, fields := range src {
 		for f, c := range fields {
-			if len(c[1]) == 0 || stampOf(c) == "" {
-				continue
-			}
-			if old, ok := dst[id][f]; ok && stampOf(c) <= stampOf(old) {
+			if !wins(dst, id, f, c) {
 				continue
 			}
 			if dst[id] == nil {
@@ -115,6 +137,22 @@ func merge(dst, src State) bool {
 	return changed
 }
 
+// full reports whether a patch would change the graph but not fit in it.
+func (s *Store) full(p State) bool {
+	if s.limit == 0 {
+		return false
+	}
+	for id, fields := range p {
+		for f, c := range fields {
+			if wins(s.State, id, f, c) {
+				b, err := json.Marshal(p)
+				return err != nil || s.size+len(b) > s.limit
+			}
+		}
+	}
+	return false
+}
+
 func (s *Store) save() error {
 	b, err := json.Marshal(s)
 	if err != nil {
@@ -123,6 +161,7 @@ func (s *Store) save() error {
 	if err := writeAtomic(filepath.Join(s.dir, "graph.json"), b); err != nil {
 		return err
 	}
+	s.size = len(b)
 	// One backup per day, last 14 kept.
 	bdir := filepath.Join(s.dir, "backups")
 	day := filepath.Join(bdir, "graph-"+time.Now().Format("2006-01-02")+".json")
@@ -144,6 +183,9 @@ func (s *Store) Exchange(q Req) ([]byte, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	behind := q.Srv != s.Srv || q.Rev != s.Rev
+	if q.Srv == s.Srv && s.full(q.Patch) {
+		return nil, errFull
+	}
 	// A caller that last synced elsewhere must read this graph before it writes to it.
 	if q.Srv == s.Srv && merge(s.State, q.Patch) {
 		s.Rev++

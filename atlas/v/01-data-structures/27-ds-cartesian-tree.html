@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cartesian tree (build with a stack, RMQ = LCA) · CP Atlas</title>
+<meta name="description" content="Plot a[i] at (i, a[i]): hanging the tree from the minimum gives a BST on index and a heap on value, and the right spine is exactly a monotonic stack, so it builds in O(n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;cartesian tree&quot;,&quot;monotonic stack&quot;,&quot;rmq&quot;,&quot;lca&quot;,&quot;divide and conquer on the minimum&quot;,&quot;treap&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Cartesian tree (build with a stack, RMQ = LCA)
+// @blurb Plot a[i] at (i, a[i]): hanging the tree from the minimum gives a BST on index and a heap on value, and the right spine is exactly a monotonic stack, so it builds in O(n).
+// @tags cartesian tree, monotonic stack, rmq, lca, divide and conquer on the minimum, treap
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+
+    // min-Cartesian tree: in-order = array order, parent value <= child value
+    vector<int> par(n, -1), L(n, -1), R(n, -1), st;   // st = right spine, root at the bottom
+    for (int i = 0; i < n; i++) {
+        int last = -1;
+        while (!st.empty() && a[st.back()] > a[i]) {  // strictly bigger: leaves the spine
+            last = st.back();
+            st.pop_back();
+        }
+        if (last != -1) { L[i] = last; par[last] = i; }               // popped chain hangs left of i
+        if (!st.empty()) { R[st.back()] = i; par[i] = st.back(); }    // i hangs right of the new top
+        st.push_back(i);
+    }
+    int root = st[0];                                  // bottom of the spine = global min
+
+    // subtree of v = maximal interval [lo, hi] on which a[v] is the minimum
+    vector<int> order = {root}, lo(n), hi(n);          // BFS order, then children before parents
+    for (int k = 0; k < (int)order.size(); k++) {
+        int v = order[k];
+        if (L[v] != -1) order.push_back(L[v]);
+        if (R[v] != -1) order.push_back(R[v]);
+    }
+    long long best = 0;                                // largest rectangle under the histogram
+    for (int k = n - 1; k >= 0; k--) {
+        int v = order[k];
+        lo[v] = L[v] == -1 ? v : lo[L[v]];
+        hi[v] = R[v] == -1 ? v : hi[R[v]];
+        best = max(best, a[v] * (hi[v] - lo[v] + 1));
+    }
+
+    for (int i = 0; i < n; i++) cout << par[i] << " \\n"[i == n - 1];
+    cout << best << "\\n";
+    while (q--) {                                      // position of the leftmost min of a[l..r]
+        int l, r; cin >> l >> r;
+        int v = root;                                  // = LCA(l, r): walk down until v is inside
+        while (v < l || v > r) v = (v < l) ? R[v] : L[v];
+        cout << v << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bHead: L("// min-Cartesian tree"), bWhile: L("a[st.back()] > a[i]"), bPop: L("last = st.back();"), bLeft: L("// popped chain hangs left of i"),
+  bRight: L("// i hangs right of the new top"), bPush: L("        st.push_back(i);"), bRoot: L("int root = st[0];"),
+  iHead: L("// subtree of v = maximal interval"), iLo: L("lo[v] = L[v] == -1"), iHi: L("hi[v] = R[v] == -1"), iBest: L("best = max(best, a[v]"),
+  qHead: L("// position of the leftmost min"), qStart: L("int v = root;"), qWalk: L("while (v < l || v > r)"), qOut: L("cout << v << ")
+};
+
+/* ---------- geometry: x = index, y = value (small on top) ---------- */
+const NR = 17;
+function layout(a) {
+  const n = a.length, W = Math.min(80, 700 / n), X0 = 400 - W * n / 2;
+  const mn = Math.min(...a), mx = Math.max(...a);
+  return { n, W, X0, cx: i => X0 + i * W + W / 2, y: v => 72 + (mx === mn ? 0.5 : (v - mn) / (mx - mn)) * 232, cw: Math.min(46, W - 6) };
+}
+
+/* state -> elements */
+function draw(G, a, st, more) {
+  const els = [], n = a.length, k = st.k == null ? n : st.k;
+  if (st.q) { const [l, r] = st.q; els.push({ t: "box", id: "qb", x: G.cx(l) - G.W / 2 + 3, y: 48, w: (r - l + 1) * G.W - 6, h: 357, s: "hi", dash: true, label: `query [${l}, ${r}]` }); }
+  if (st.iv) { const v = st.iv; els.push({ t: "box", id: "ivb", x: G.cx(v.lo) - G.W / 2 + 2, y: 362, w: (v.hi - v.lo + 1) * G.W - 4, h: 46, s: v.s || "cur", label: v.label || "" }); }
+  if (st.cut != null) els.push({ t: "poly", id: "cut", pts: [[G.cx(st.cut), 44], [G.cx(st.cut), 340]], closed: false, dash: true, s: "hi" });
+  for (let i = 0; i < k; i++) els.push({ t: "poly", id: "gd" + i, pts: [[G.cx(i), G.y(a[i]) + NR], [G.cx(i), 364]], closed: false, dash: true, s: "idle" });
+  for (let i = 0; i < k; i++) if (st.par[i] >= 0) { const p = st.par[i]; els.push({ t: "edge", id: "e" + i, x1: G.cx(p), y1: G.y(a[p]), x2: G.cx(i), y2: G.y(a[i]), r1: NR, r2: NR, s: (st.es && st.es[i]) || "done" }); }
+  for (let i = 0; i < k; i++) els.push({ t: "node", id: "n" + i, x: G.cx(i), y: G.y(a[i]), r: NR, label: String(a[i]), s: (st.ns && st.ns[i]) || st.def || "done" });
+  for (let i = 0; i < n; i++) els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: 385, w: G.cw, h: 34, label: String(a[i]), sub: String(i), s: (st.cs && st.cs[i]) || (i < k ? "done" : "idle") });
+  if (st.spine) els.push({ t: "text", id: "sp", x: 20, y: 22, anchor: "start", size: 13, mono: true, label: "stack = right spine: [" + st.spine.join(", ") + "]", s: "active" });
+  if (st.eq) els.push({ t: "text", id: "eq", x: 400, y: 440, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* the real algorithm, recording frames */
+function Recorder(a) {
+  const G = layout(a), n = a.length;
+  const st = { k: 0, par: Array(n).fill(-1), ns: {}, es: {}, cs: {}, spine: [], eq: "", q: null, iv: null, cut: null, def: null };
+  const Lc = Array(n).fill(-1), Rc = Array(n).fill(-1);
+  let root = -1, quiet = false;
+  const frames = [];
+  const copy = () => ({ ...st, par: st.par.slice(), ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, spine: st.spine && st.spine.slice(), q: st.q && st.q.slice(), iv: st.iv && { ...st.iv } });
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(G, a, copy(), more) }); };
+  const P = i => [G.cx(i), G.y(a[i])];
+  const dot = (path, s) => ({ t: "dot", id: "dot", path, s: s || "cur" });
+  const R = {
+    G, st, frames, snap, Lc, Rc, get root() { return root; },
+    loud(on) { quiet = !on; },
+    build() {
+      const stack = [];
+      st.spine = []; st.eq = "build: insert left to right";
+      snap("Build: insert the points left to right. The newest point is always the last in-order node, so it must land on the <b>right spine</b> (amber), which we keep as a stack.", LN.bHead);
+      for (let i = 0; i < n; i++) {
+        st.k = i + 1; st.ns = {}; stack.forEach(j => st.ns[j] = "active"); st.ns[i] = "cur"; st.es = {}; st.cs = { [i]: "cur" };
+        let last = -1, popped = [];
+        while (stack.length && a[stack[stack.length - 1]] > a[i]) {
+          last = stack.pop(); popped.push(last); st.ns[last] = "acc"; st.spine = stack.slice();
+          st.eq = `pop ${last}`;
+          snap(`a[${last}] = ${a[last]} &gt; a[${i}] = ${a[i]}: point ${i} is lower, so ${last} cannot stay on the right spine (it would sit above a smaller value to its right). Pop it.`,
+            [LN.bWhile, LN.bPop], [dot([P(i), P(last)])]);
+        }
+        const oldParLast = last >= 0 ? st.par[last] : -1;
+        if (last !== -1) { Lc[i] = last; st.par[last] = i; st.es[last] = "cur"; }
+        const t = stack.length ? stack[stack.length - 1] : -1;
+        if (t !== -1) { if (Rc[t] !== -1 && Rc[t] === last) {} Rc[t] = i; st.par[i] = t; st.es[i] = "cur"; } else st.par[i] = -1;
+        stack.push(i); st.spine = stack.slice();
+        let say;
+        if (last === -1 && t !== -1) say = `a[${t}] = ${a[t]} ≤ a[${i}] = ${a[i]}: nothing to pop. Point ${i} becomes the <b>right child</b> of ${t} and the new end of the spine.`;
+        else if (last === -1) say = `Stack is empty: point ${i} is the first point, the root so far.`;
+        else {
+          say = `Rewire: the popped chain (${popped.join(", ")}) is everything between ${t === -1 ? "the start" : "point " + t} and ${i}, and its top, <b>${last}</b>, becomes the <b>left child</b> of ${i}` + (oldParLast >= 0 && oldParLast !== i ? ` (its edge swings from ${oldParLast} to ${i})` : "") + ". ";
+          say += t === -1 ? `The stack is empty, so ${i} is the new root.` : `${i} hangs as the <b>right child</b> of ${t}, the new top.`;
+        }
+        st.ns = {}; stack.forEach(j => st.ns[j] = "active"); st.ns[i] = "cur"; popped.forEach(j => st.ns[j] = "done");
+        st.eq = `push ${i}   ·   spine ${stack.join(" ")}`;
+        const lines = [last !== -1 ? LN.bLeft : null, t !== -1 ? LN.bRight : null, LN.bPush].filter(x => x != null);
+        snap(say, lines, t !== -1 ? [dot([P(t), P(i)], "done")] : []);
+      }
+      root = stack[0]; st.ns = {}; st.es = {}; st.cs = {}; st.ns[root] = "cur"; st.spine = stack.slice();
+      st.eq = `root = ${root} (a = ${a[root]})`; st.eqS = "done";
+      snap(`Done. The bottom of the stack, ${root}, is the global minimum and the root. Every point hangs below a smaller (or equal) value, and reading the tree in-order gives back the array.`, LN.bRoot);
+      st.eqS = null; st.ns = {}; st.spine = null; st.eq = "";
+      return root;
+    },
+    intervals(verbose) {
+      const order = [root], lo = Array(n), hi = Array(n);
+      for (let k = 0; k < order.length; k++) { const v = order[k]; if (Lc[v] !== -1) order.push(Lc[v]); if (Rc[v] !== -1) order.push(Rc[v]); }
+      let best = 0, bv = -1;
+      for (let k = n - 1; k >= 0; k--) {
+        const v = order[k]; lo[v] = Lc[v] === -1 ? v : lo[Lc[v]]; hi[v] = Rc[v] === -1 ? v : hi[Rc[v]];
+        const area = a[v] * (hi[v] - lo[v] + 1), better = area > best; if (better) { best = area; bv = v; }
+        if (verbose) {
+          st.ns = { [v]: "cur" }; if (Lc[v] !== -1) st.ns[Lc[v]] = "acc"; if (Rc[v] !== -1) st.ns[Rc[v]] = "acc";
+          st.iv = { lo: lo[v], hi: hi[v], s: "cur", label: `${a[v]} × ${hi[v] - lo[v] + 1} = ${area}` };
+          st.eq = `node ${v}: [${lo[v]}, ${hi[v]}]   best = ${best}`;
+          snap(`Node ${v} (children first): its subtree covers <code>[${lo[v]}, ${hi[v]}]</code>, the widest range where a[${v}] = ${a[v]} is the minimum. Rectangle ${a[v]} × ${hi[v] - lo[v] + 1} = <b>${area}</b>${better ? " (new best)" : ""}.`, [LN.iLo, LN.iHi, LN.iBest]);
+        }
+      }
+      st.ns = { [bv]: "cur" }; st.iv = { lo: lo[bv], hi: hi[bv], s: "done", label: `${a[bv]} × ${hi[bv] - lo[bv] + 1} = ${best}` }; st.eq = `largest rectangle = ${best}`; st.eqS = "done";
+      snap(`Every node is the lowest bar of exactly one maximal rectangle: its subtree's interval. The best is node ${bv}: <b>${best}</b>, the same answer the monotonic stack gives.`, LN.iBest);
+      st.ns = {}; st.iv = null; st.eq = ""; st.eqS = null;
+      return { lo, hi, best };
+    },
+    query(l, r) {
+      st.q = [l, r]; st.cs = {}; for (let i = l; i <= r; i++) st.cs[i] = "hi"; st.def = "idle"; st.ns = {}; st.es = {};
+      let v = root, prev = -1, steps = 0;
+      st.ns[v] = "cur"; st.eq = `min of a[${l}..${r}]: start at the root ${v}`;
+      snap(`Query: leftmost minimum of <code>a[${l}..${r}]</code>. Start at the root and walk down until the node's index falls inside [${l}, ${r}].`, [LN.qStart]);
+      while (v < l || v > r) {
+        const nx = v < l ? Rc[v] : Lc[v];
+        st.ns[v] = "acc"; st.ns[nx] = "cur"; st.es[nx] = "cur"; steps++;
+        st.eq = `at ${v}: go ${v < l ? "right" : "left"} to ${nx}`;
+        snap(`Node ${v} is ${v < l ? `left of ${l}` : `right of ${r}`}: the whole query range sits in its ${v < l ? "right" : "left"} subtree. Go ${v < l ? "right" : "left"} to <b>${nx}</b>.`, LN.qWalk, [dot([P(v), P(nx)])]);
+        prev = v; v = nx;
+      }
+      st.ns[v] = "done"; st.cs[v] = "done"; st.eq = `argmin a[${l}..${r}] = ${v}   (value ${a[v]})`; st.eqS = "done";
+      snap(`Node <b>${v}</b> is inside [${l}, ${r}]. Its subtree interval contains the whole query, and it is the minimum there, so a[${v}] = ${a[v]} is the answer. This node is LCA(${l}, ${r}).`, LN.qOut);
+      st.q = null; st.def = null; st.ns = {}; st.es = {}; st.cs = {}; st.eq = ""; st.eqS = null;
+      return v;
+    }
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const A = [5, 2, 7, 4, 8, 1, 6, 3];
+const G0 = layout(A);
+function built(a) { const R = Recorder(a); R.loud(false); R.build(); R.loud(true); return R; }
+function pic(R, a, o = {}, more) { return draw(R.G, a, { k: o.k, par: o.par || R.st.par, ns: o.ns || {}, es: o.es || {}, cs: o.cs || {}, spine: o.spine, eq: o.eq, eqS: o.eqS, q: o.q, iv: o.iv, cut: o.cut, def: o.def }, more); }
+const B = built(A);
+
+/* scene 1 */
+const s1 = [
+  { say: "Given an array, build the <b>Cartesian tree</b>: the root is the minimum, its left subtree is the Cartesian tree of the part before it, its right subtree of the part after it.",
+    els: pic(B, A, { par: Array(A.length).fill(-1), def: "idle" }).filter(e => e.t === "cell" || e.t === "node") },
+  { say: "Here it is for a = [5, 2, 7, 4, 8, 1, 6, 3]. Goal: build it in <b>O(n)</b>, then use it: range minimum = LCA, and each node's subtree is the widest range where it is the minimum.",
+    els: pic(B, A, {}) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const S = [1, 2, 3, 4, 5, 6, 7, 8], RS = built(S); let work = 0;
+  for (let d = 0; d < S.length; d++) {
+    work += S.length - d; const par = S.map((_, i) => (i <= d && i > 0) ? i - 1 : -1), ns = {}, cs = {};
+    for (let i = 0; i < S.length; i++) { ns[i] = i < d ? "done" : i === d ? "cur" : "idle"; cs[i] = i >= d ? "active" : "done"; }
+    s2.push({ say: d === 0 ? "Naive: scan the range for its minimum, make it the root, recurse on both sides. On a sorted array the minimum is always the first element…" : d < S.length - 1 ? `…so each level scans ${S.length - d} cells and peels off one node…` : "…and the tree is a path of depth n.", hold: 800,
+      els: pic(RS, S, { par, ns, cs }, [{ t: "counter", id: "wk", x: 690, y: 110, size: 20, prefix: "cells scanned: ", value: work, s: "active" }]) });
+  }
+  s2.push({ say: "Total n + (n−1) + … + 1 = n(n+1)/2: for n = 2·10<sup>5</sup> about 2·10<sup>10</sup>. Even a random array costs O(n log n) this way. We want O(n), with no recursion.",
+    els: pic(RS, S, { ns: Object.fromEntries(S.map((_, i) => [i, "bad"])) }, [{ t: "counter", id: "wk", x: 690, y: 110, size: 20, prefix: "≈ ", from: 36, value: 20000000000, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 690, y: 150, label: "O(n²) worst case", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const none = Array(A.length).fill(-1);
+  s3.push({ say: "Plot every element as a point: <b>x = index, y = value</b>, smaller values higher up. The tree is already hiding in this picture.", els: pic(B, A, { par: none, def: "idle" }) });
+  const root = B.root;
+  s3.push({ say: `The highest point (value 1, index ${root}) is the root. The vertical line through it splits the array: indices left of it form the left subtree, right of it the right subtree.`,
+    els: pic(B, A, { par: none, def: "idle", ns: { [root]: "cur" }, cut: root }) });
+  const lv2 = [B.Lc[root], B.Rc[root]];
+  const par2 = none.slice(); lv2.forEach(c => par2[c] = root);
+  s3.push({ say: `Recurse: the highest point on each side (values ${a2(lv2)}) hangs below the root. Same rule, all the way down.`,
+    els: pic(B, A, { par: par2, def: "idle", ns: { [root]: "done", [lv2[0]]: "cur", [lv2[1]]: "cur" } }) });
+  function a2(l) { return l.map(i => A[i]).join(" and "); }
+  s3.push({ say: "Result: in-order (left to right) is the array, and every parent is smaller than its children. A <b>BST on index, heap on value</b>: a treap whose keys are positions.",
+    els: pic(B, A, {}) });
+  const v = 3;
+  s3.push({ say: "Each node's subtree is a contiguous interval: the <b>widest range where it is the minimum</b>. Node 3 (value 4) owns [2, 4], bounded by the smaller values 2 and 1.",
+    els: pic(B, A, { ns: { 2: "acc", 3: "cur", 4: "acc", 1: "idle", 5: "idle" }, iv: { lo: 2, hi: 4, s: "cur", label: "where 4 is the min" } }) });
+  s3.push({ say: "So <b>min of a[l..r] = LCA(l, r)</b>: the first node on the root path that falls inside [l, r]. Here min(a[0..3]) is node 1 (value 2).",
+    els: pic(B, A, { q: [0, 3], ns: { 5: "acc", 1: "cur" }, es: { 1: "cur" }, cs: { 0: "hi", 1: "done", 2: "hi", 3: "hi" } }) });
+  s3.push({ say: "How to build it fast: insert points left to right. The new point is the <b>last</b> in-order, so it lands on the <b>right spine</b>. And the right spine, read top-down, has increasing values: it is a <b>monotonic stack</b>.",
+    els: pic(B, A, { k: 5, par: (() => { const R = Recorder(A.slice(0, 5)); R.loud(false); R.build(); return R.st.par.concat(Array(3).fill(-1)); })(), ns: { 1: "active", 3: "active", 4: "active", 0: "done", 2: "done" }, spine: [1, 3, 4] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.build();
+  R.query(2, 4);
+  R.frames.forEach(f => s4.push(f));
+  const Q = built(A); Q.intervals(false); s4.push(Q.frames[Q.frames.length - 1]);
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Unique tree.</b> Root = leftmost minimum, sides recurse. Breaking ties to the left (pop only on &gt;) means the leftmost of equal values is the ancestor, so the tree is well defined.",
+    "<b>Stack = right spine.</b> The right spine of the tree of a[0..i] is the chain of suffix minima: j is on it iff a[j] ≤ every later a[k]. Popping exactly the values &gt; a[i] keeps that set.",
+    "<b>Rewiring is right.</b> Let t be the new top. Everything strictly between t and i is &gt; a[i] (popped spine nodes and their left subtrees), so i is the min of (t, i]: right child of t. Its left part (t, i) has the last popped node as its min: left child of i.",
+    "<b>Linear time.</b> Each index is pushed once and popped at most once: ≤ 2n stack operations, then one O(n) pass for intervals.",
+    "<b>LCA = argmin.</b> The descent stops at the first node v inside [l, r]. v's subtree interval contains [l, r] (every node above it was outside), and v is its leftmost minimum, so it is the answer."
+  ];
+  s5.push({ say: "Claim 1: the leftmost minimum is the root, and the rule recurses on both sides.", extra: H.claims(claims, 0), els: pic(B, A, { ns: { [B.root]: "cur" }, cut: B.root }) });
+  const R5 = Recorder(A.slice(0, 6)); R5.loud(false); R5.build();
+  const pr = R5.st.par.concat([-1, -1]);
+  s5.push({ say: "Claim 2: after i = 5 the spine is just [5] (value 1 is below everything). After i = 4 it was [1, 3, 4]: values 2, 4, 8, each ≤ everything after it.", extra: H.claims(claims, 1),
+    els: pic(B, A, { k: 6, par: pr, ns: { 5: "active" }, spine: [5] }) });
+  s5.push({ say: "Claim 3: inserting 1 popped 4, 3 and 1 (values 8, 4, 2). Everything in (−1, 5) is &gt; 1, so the whole prefix tree, rooted at the last popped node 1, becomes the left child of 5.", extra: H.claims(claims, 2),
+    els: pic(B, A, { k: 6, par: pr, ns: { 5: "cur", 1: "acc" }, es: { 1: "cur" }, iv: { lo: 0, hi: 4, s: "acc", label: "all > 1" } }) });
+  s5.push({ say: "Claim 4: 8 pushes and 6 pops on this array. One push can trigger many pops, but each index is popped once at most.", extra: H.claims(claims, 3),
+    els: pic(B, A, {}, [{ t: "badge", id: "lin", x: 690, y: 60, label: "≤ 2n stack ops", s: "done" }]) });
+  s5.push({ say: "Claim 5: query [2, 4] walks 5 → 1 → 3. Nodes 5 and 1 lie outside, node 3 is the first inside, and its interval [2, 4] contains the query.", extra: H.claims(claims, 4),
+    els: pic(B, A, { q: [2, 4], ns: { 5: "acc", 1: "acc", 3: "done" }, es: { 1: "cur", 3: "cur" }, iv: { lo: 2, hi: 4, s: "done", label: "subtree of 3" } }) });
+  s5.push({ say: "All five hold: the stack builds the unique Cartesian tree in O(n), and walking down from the root answers range-minimum queries.", extra: H.claims(claims, 5), els: pic(B, A, {}) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  s6.push({ say: "Build: 8 pushes, 6 pops. The interval pass touches each node once. Both O(n), no recursion.",
+    els: pic(B, A, {}, [{ t: "counter", id: "c6", x: 690, y: 60, size: 20, prefix: "stack ops: ", from: 0, value: 14, s: "cur" }]) });
+  const S = [1, 2, 3, 4, 5, 6, 7, 8], RS = built(S);
+  s6.push({ say: "But the tree can be a path: on sorted input the depth is n, so the simple walk-down query is <b>O(depth)</b>, up to O(n) per query.",
+    els: pic(RS, S, { q: [7, 7], ns: { 0: "acc", 1: "acc", 2: "acc", 3: "acc", 4: "acc", 5: "acc", 6: "acc", 7: "done" } }, [{ t: "counter", id: "c6", x: 470, y: 100, size: 20, prefix: "depth: ", from: 0, value: 7, s: "bad" }]) });
+  s6.push({ say: "For O(1) queries: Euler tour + sparse table on depths (LCA), or skip the tree and use a sparse table directly. Random values give expected depth O(log n), exactly like a treap.",
+    els: pic(B, A, {}).filter(e => e.t === "cell").concat([{ t: "badge", id: "b1", x: 400, y: 110, label: "build O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 150, label: "intervals O(n)", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 190, label: "walk-down query O(depth)", s: "active" }, { t: "badge", id: "b4", x: 400, y: 230, label: "with LCA tables: O(1)", s: "cur" }, { t: "badge", id: "b5", x: 400, y: 270, label: "memory O(n)", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([3, 1, 4, 2]); R.build(); R.intervals(true); R.query(2, 3);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Ties.</b> Pop on &gt; makes the leftmost equal value the ancestor (and the descent returns the leftmost argmin). Pop on ≥ gives the rightmost. Mixing them breaks LCA = argmin and double counts in contribution sums.",
+  "<b>Depth can be n.</b> Sorted input gives a path. A recursive DFS over the tree overflows the stack at 2·10<sup>5</sup>: use the BFS order trick (children before parents) or an explicit stack.",
+  "<b>Max or min?</b> A max-Cartesian tree just flips the comparison. Write down which one the problem needs before coding; \"subarrays where a[i] is the maximum\" wants the max version."
+];
+const trig = [
+  "\"Split at the minimum (maximum) and recurse\": divide and conquer on the extreme element, merged smaller-to-larger",
+  "\"For each i, the range where a[i] is the min / max\": subtree intervals, sums over all subarrays",
+  "Range minimum ↔ LCA reductions, and building a treap from sorted keys in O(n)"
+];
+const sib = [
+  "<b>Only need the two walls of each element?</b> A plain monotonic stack gives previous / next smaller directly.",
+  "<b>Only range-min queries?</b> Sparse table: O(1) query, no tree.",
+  "<b>Array changes?</b> Implicit treap (a Cartesian tree on random priorities) or a segment tree."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 90, w: 230, h: 270, html: p, s: "bad" })) },
+  { say: "Think Cartesian tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 90, w: 230, h: 270, html: p, s: "done" })) },
+  { say: "When a sibling is simpler.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 90, w: 230, h: 270, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>values | l r</code>. Values are integers 0..99, at most 10 of them. The query part is optional (0-indexed, l ≤ r).",
+  value: "6 9 2 7 5 8 3 4 | 3 6",
+  tests: ["5", "1 2 3 4 5 6", "4 4 4 4 | 1 2", "9 8 7 6 5 4 3 2 1 0 | 0 9", "3 1 3 1 3 | 2 2"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length > 2) throw new Error("Use at most one | (then l r).");
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length) throw new Error("Type at least one value.");
+    if (a.some(x => !Number.isInteger(x) || x < 0 || x > 99)) throw new Error("Values must be integers from 0 to 99.");
+    if (a.length > 10) throw new Error("Use at most 10 values so the tree fits.");
+    let q = null;
+    if (parts[1]) {
+      q = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+      if (q.length !== 2 || q.some(x => !Number.isInteger(x)) || q[0] < 0 || q[1] >= a.length || q[0] > q[1]) throw new Error(`The query must be "l r" with 0 <= l <= r <= ${a.length - 1}.`);
+    }
+    const R = Recorder(a); R.build(); R.intervals(a.length <= 6); if (q) R.query(q[0], q[1]);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Cartesian Tree", url: "https://judge.yosupo.jp/problem/cartesian_tree", judge: "Library Checker", level: "easy", note: "print the parent array" },
+  { name: "Advertisement", url: "https://cses.fi/problemset/task/1142", judge: "CSES", level: "easy", note: "max over nodes of a[v] · subtree size" },
+  { name: "Array Collapse (1913D)", url: "https://codeforces.com/problemset/problem/1913/D", judge: "Codeforces", level: "medium", note: "DP over the minimum's left and right parts" },
+  { name: "Gardener Alex (1220F)", url: "https://codeforces.com/problemset/problem/1220/F", judge: "Codeforces", level: "hard", note: "depth of the Cartesian tree under every cyclic shift" },
+  { name: "Yet Another Array Counting Problem (1748E)", url: "https://codeforces.com/problemset/problem/1748/E", judge: "Codeforces", level: "hard", note: "count arrays with the same max-Cartesian tree" }
+];
+const s10 = [{ say: "Practice, easy to hard. The Codeforces ones are DP or counting on the tree's shape.", extra: H.practice(practice), els: pic(B, A, {}) }];
+
+const TOPIC = {
+  title: "Cartesian tree: build with a stack, RMQ = LCA",
+  subtitle: "Root = minimum, left and right parts recurse. In-order is the array and values form a heap, so the right spine is a monotonic stack: build in O(n). Every subtree is the widest range where its root is the minimum, and min(a[l..r]) is LCA(l, r).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "in the tree"], ["active", "right spine (stack)"], ["cur", "new / current node"], ["acc", "popped / passed"], ["hi", "query range / split line"], ["idle", "not inserted"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

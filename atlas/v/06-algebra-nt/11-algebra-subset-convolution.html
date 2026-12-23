@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Subset convolution (ranked zeta transform) · CP Atlas</title>
+<meta name="description" content="Tag every set with its size: union of T and U has size |T| + |U| exactly when they are disjoint, so OR-convolve layer by layer and read layer |S|.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;subset convolution&quot;,&quot;zeta transform&quot;,&quot;mobius&quot;,&quot;sos dp&quot;,&quot;bitmask&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Subset convolution (ranked zeta transform)
+// @blurb Tag every set with its size: union of T and U has size |T| + |U| exactly when they are disjoint, so OR-convolve layer by layer and read layer |S|.
+// @tags subset convolution, zeta transform, mobius, sos dp, bitmask
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+const ll MOD = 998244353;
+
+// c[S] = sum over T subset of S of a[T] * b[S \\ T]   (disjoint pairs only)
+vector<ll> subsetConvolution(const vector<ll>& a, const vector<ll>& b, int n) {
+    int N = 1 << n;
+    vector<vector<ll>> A(n + 1, vector<ll>(N, 0)), B = A, C = A;
+    for (int S = 0; S < N; S++) {                      // split by rank |S|
+        A[__builtin_popcount(S)][S] = a[S];
+        B[__builtin_popcount(S)][S] = b[S];
+    }
+    auto zeta = [&](vector<ll>& f, int sign) {         // subset sums (sign = -1: Mobius)
+        for (int bit = 0; bit < n; bit++)
+            for (int S = 0; S < N; S++)
+                if (S >> bit & 1) f[S] = (f[S] + sign * f[S ^ (1 << bit)] + MOD) % MOD;
+    };
+    for (int k = 0; k <= n; k++) { zeta(A[k], 1); zeta(B[k], 1); }   // ranked zeta
+    for (int k = 0; k <= n; k++)                       // product of polynomials in the rank
+        for (int i = 0; i <= k; i++)
+            for (int S = 0; S < N; S++)
+                C[k][S] = (C[k][S] + A[i][S] * B[k - i][S]) % MOD;
+    for (int k = 0; k <= n; k++) zeta(C[k], -1);       // Mobius inside each layer
+    vector<ll> c(N);
+    for (int S = 0; S < N; S++) c[S] = C[__builtin_popcount(S)][S];  // keep rank = |S|
+    return c;
+}
+
+int main() {
+    int n; cin >> n;                                   // arrays of length 2^n
+    int N = 1 << n;
+    vector<ll> a(N), b(N);
+    for (auto& x : a) { cin >> x; x %= MOD; }
+    for (auto& x : b) { cin >> x; x %= MOD; }
+    vector<ll> c = subsetConvolution(a, b, n);
+    for (int S = 0; S < N; S++) cout << c[S] << " \\n"[S == N - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("vector<ll> subsetConvolution("), rank: L("// split by rank |S|"), zeta: L("auto zeta = [&]"),
+  zstep: L("if (S >> bit & 1) f[S]"), rz: L("// ranked zeta"), prod: L("// product of polynomials in the rank"),
+  pacc: L("C[k][S] = (C[k][S] + A[i][S]"), mob: L("// Mobius inside each layer"), read: L("// keep rank = |S|")
+};
+const fmt = v => String(v).replace("-", "−");
+const pc = S => S.toString(2).split("1").length - 1;
+const bin = (S, n) => n ? S.toString(2).padStart(n, "0") : "∅";
+const list = v => "(" + v.map(fmt).join(", ") + ")";
+const SUBD = "₀₁₂₃₄₅₆₇₈₉";
+
+/* ---------- the real algorithm on exact integers, same loops as the C++ ---------- */
+function zetaStep(f, bit, sign) { const g = f.slice(); for (let S = 0; S < g.length; S++) if (S >> bit & 1) g[S] = g[S] + sign * g[S ^ (1 << bit)]; return g; }
+function brute(a, b) { return a.map((_, S) => { let c = 0; for (let T = S; ; T = (T - 1) & S) { c += a[T] * b[S ^ T]; if (!T) break; } return c; }); }
+
+/* ---------- geometry: two ranked grids on top, the product grid below ---------- */
+function lay(n) {
+  const N = 1 << n, pw = 44, cw = 40;
+  const gx = { A: 58, B: 436, C: 400 - N * pw / 2 }, gy = { A: 82, B: 82, C: 272 };
+  return { n, N, pw, cw, cx: (g, S) => gx[g] + S * pw + cw / 2, ry: (g, k) => gy[g] + k * 33, gx, gy };
+}
+function grid(G, g, M, st) {
+  const els = [];
+  for (let k = 0; k <= G.n; k++) for (let S = 0; S < G.N; S++)
+    els.push({ t: "cell", id: g + k + "_" + S, x: G.cx(g, S), y: G.ry(g, k), w: G.cw, h: 29, label: M ? fmt(M[k][S]) : "", s: st(k, S), size: 13 });
+  return els;
+}
+function frame(G, title) {
+  const els = [];
+  for (const g of ["A", "B", "C"]) for (let S = 0; S < G.N; S++) els.push({ t: "text", id: "h" + g + S, x: G.cx(g, S), y: G.gy[g] - 24, label: bin(S, G.n), size: 12, s: "idle", mono: true });
+  for (let k = 0; k <= G.n; k++) {
+    els.push({ t: "text", id: "rA" + k, x: G.gx.A - 6, y: G.ry("A", k) + 5, anchor: "end", label: "r" + k, size: 12, s: "idle" });
+    els.push({ t: "text", id: "rC" + k, x: G.gx.C - 6, y: G.ry("C", k) + 5, anchor: "end", label: "r" + k, size: 12, s: "idle" });
+  }
+  els.push({ t: "text", id: "tA", x: G.gx.A, y: 30, anchor: "start", label: title.A, size: 14, bold: true, s: "plain" },
+    { t: "text", id: "tB", x: G.gx.B, y: 30, anchor: "start", label: title.B, size: 14, bold: true, s: "plain" },
+    { t: "text", id: "tC", x: G.gx.C + G.N * G.pw + 8, y: G.ry("C", 0) + 5, anchor: "start", label: title.C, size: 14, bold: true, s: "plain" });
+  return els;
+}
+
+function Recorder(a, b) {
+  const N = a.length, n = Math.round(Math.log2(N)), G = lay(n), frames = [], mark = {};
+  const push = (tag, say, line, els) => { frames.push({ say, line, els }); if (tag) mark[tag] = frames.length - 1; };
+  const zero = () => [...Array(n + 1)].map(() => Array(N).fill(0));
+  let A = zero(), B = zero(), C = null, Cfinal = null;
+  for (let S = 0; S < N; S++) { A[pc(S)][S] = a[S]; B[pc(S)][S] = b[S]; }
+  const title = { A: "â[r][S]", B: "b̂[r][S]", C: "ĉ[r][S]" };
+  let stA = (k, S) => (k === pc(S) ? "active" : "idle"), stB = stA, stC = () => "ghost";
+  const snap = (tag, say, line, extra) => push(tag, say, line, frame(G, title).concat(grid(G, "A", A, stA), grid(G, "B", B, stB), grid(G, "C", C, stC), extra || []));
+  snap("rank", `Split by size: <code>â[r][S] = a[S]</code> if <code>|S| = r</code>, else 0. Each column S has one nonzero entry, in row r = popcount(S). Same for b.`, LN.rank);
+  for (let bit = 0; bit < n; bit++) {
+    const nA = A.map(r => zetaStep(r, bit, 1)), nB = B.map(r => zetaStep(r, bit, 1));
+    const chA = (k, S) => (nA[k][S] !== A[k][S] ? "active" : nA[k][S] ? "done" : "idle"), chB = (k, S) => (nB[k][S] !== B[k][S] ? "active" : nB[k][S] ? "done" : "idle");
+    A = nA; B = nB; stA = chA; stB = chB;
+    const S0 = (N - 1), k0 = Math.min(n, 1);
+    snap("z" + bit, `Zeta, bit ${bit}, inside every row separately: for each S containing bit ${bit}, add the entry of <code>S − {${bit}}</code>. Rows never mix: the rank r is carried along untouched.`, [LN.rz, LN.zstep],
+      [{ t: "dot", id: "zd", path: [[G.cx("A", S0 ^ (1 << bit)), G.ry("A", k0)], [G.cx("A", S0), G.ry("A", k0)]], s: "active", dur: 900 }]);
+  }
+  stA = stB = (k, S) => (A[k][S] ? "done" : "idle");
+  if (n === 0) snap("z", "No bits: the zeta transform is the identity.", LN.rz);
+  C = zero(); stC = () => "ghost";
+  for (let k = 0; k <= n; k++) {
+    for (let i = 0; i <= k; i++) for (let S = 0; S < N; S++) C[k][S] += A[i][S] * B[k - i][S];
+    const kk = k;
+    stA = (r, S) => (r <= kk ? "acc" : "idle"); stB = stA; stC = (r) => (r < kk ? "done" : r === kk ? "cur" : "ghost");
+    const S0 = N - 1, terms = [...Array(k + 1).keys()].map(i => `${fmt(A[i][S0])}·${fmt(B[k - i][S0])}`).join(" + ");
+    snap("m" + k, `Row ${k} of ĉ: for each S, <code>ĉ[${k}][S] = Σ_{i+j=${k}} â[i][S]·b̂[j][S]</code>, the z<sup>${k}</sup> coefficient of a product of two polynomials in z. For S = ${bin(S0, n)}: ${terms} = ${fmt(C[k][S0])}.`, [LN.prod, LN.pacc],
+      [{ t: "dot", id: "md", path: [[G.cx("A", S0), G.ry("A", 0)], [G.cx("A", S0), G.ry("A", k) + 10], [G.cx("C", S0), G.ry("C", k)]], s: "cur", dur: 1000 }]);
+  }
+  stA = stB = () => "idle";
+  for (let bit = 0; bit < n; bit++) {
+    const nC = C.map(r => zetaStep(r, bit, -1));
+    const ch = (k, S) => (nC[k][S] !== C[k][S] ? "active" : "done"); C = nC; stC = ch;
+    snap("u" + bit, `Möbius, bit ${bit}, inside each row of ĉ: subtract the entry of <code>S − {${bit}}</code>. This undoes the zeta: row r becomes a sum over pairs with <code>T ∪ U = S</code> exactly and <code>|T| + |U| = r</code>.`, [LN.mob, LN.zstep]);
+  }
+  Cfinal = C.map(r => r.slice());
+  stC = (k, S) => (k === pc(S) ? "cur" : k > pc(S) ? "bad" : "idle");
+  snap("diag", `Now <b>row r = |S|</b> (cyan) counts only disjoint pairs. Red cells above it hold overlapping pairs (|T| + |U| &gt; |S|); cells below are 0, since a union cannot be bigger than the two sizes added.`, LN.read);
+  const c = [...Array(N).keys()].map(S => C[pc(S)][S]), ok = brute(a, b).every((x, i) => x === c[i]);
+  const cy = 424, cx = S => G.cx("C", S);
+  const row = c.map((v, S) => ({ t: "cell", id: "c" + S, x: cx(S), y: cy, w: G.cw, h: 29, label: fmt(v), s: "done", size: 13 }));
+  stC = (k, S) => (k === pc(S) ? "done" : "idle");
+  snap("end", `Read the staircase: <code>c = ${list(c)}</code>. ${ok ? "The direct 3<sup>n</sup> loop over all submasks T ⊆ S agrees." : "MISMATCH with brute force!"}`, LN.read,
+    row.concat([{ t: "text", id: "lc", x: G.gx.C - 6, y: cy + 5, anchor: "end", label: "c", size: 15, bold: true }],
+      c.map((_, S) => ({ t: "dot", id: "rd" + S, path: [[cx(S), G.ry("C", pc(S))], [cx(S), cy]], s: "done", dur: 900 }))));
+  return { frames, mark, G, Cfinal, c };
+}
+
+/* ---------- scenes ---------- */
+const A0 = [1, 2, 0, 1, 3, 1, 2, 1], B0 = [2, 1, 1, 0, 1, 2, 0, 1];
+const MR = Recorder(A0, B0);
+const fr = t => H.clone(MR.frames[MR.mark[t]].els);
+
+/* bit pictures for T, U, S */
+function bits(id, x, y, mask, n, st, name) {
+  const els = [{ t: "text", id: id + "n", x: x - 10, y: y + 5, anchor: "end", label: name, size: 15, bold: true }];
+  for (let i = n - 1, p = 0; i >= 0; i--, p++) els.push({ t: "cell", id: id + i, x: x + p * 44 + 20, y, w: 40, h: 34, label: mask >> i & 1 ? "1" : "0", s: typeof st === "function" ? st(i) : (mask >> i & 1 ? st : "idle") });
+  return els;
+}
+
+/* scene 1 */
+const s1 = [
+  { say: "For every mask S, sum <code>a[T]·b[U]</code> over the ways to cut S into two <b>disjoint</b> parts T and U = S − T.",
+    els: bits("S", 330, 120, 7, 3, "cur", "S").concat(bits("T", 330, 200, 5, 3, "active", "T"), bits("U", 330, 270, 2, 3, "acc", "U"),
+      [{ t: "text", id: "f", x: 400, y: 360, label: "c[S] = Σ over T ⊆ S of a[T] · b[S − T]", size: 20, s: "cur" }]) },
+  { say: "Typical use: <code>dp[S] = Σ f(T)·g(S − T)</code> over partitions, with n ≤ 20. The 2<sup>n</sup>·2<sup>n</sup> pairs are mostly useless: only disjoint ones count.",
+    els: [{ t: "text", id: "f", x: 400, y: 160, label: "c[S] = Σ over T ⊆ S of a[T] · b[S − T]", size: 20, s: "cur" },
+      { t: "badge", id: "bd", x: 400, y: 240, label: "n ≤ 20, all 2^n values of S at once", s: "active" }] }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  let cnt = 0; const subs = [];
+  for (let S = 0; S < 8; S++) { cnt += 1 << pc(S); subs.push(cnt); }
+  [1, 3, 5, 7].forEach(S => s2.push({ say: S === 1 ? "Directly: for each S enumerate its submasks T. S has 2<sup>|S|</sup> of them." : `S = ${bin(S, 3)} has ${1 << pc(S)} submasks. Running total grows.`, hold: 800,
+    els: [...Array(8).keys()].map(x => ({ t: "cell", id: "s" + x, x: 132 + x * 76, y: 180, w: 66, h: 38, label: bin(x, 3), s: x < S ? "done" : x === S ? "cur" : "idle", sub: (1 << pc(x)) + " subs" }))
+      .concat([{ t: "counter", id: "ops", x: 400, y: 290, size: 26, prefix: "pairs: ", value: subs[S], s: "active" }]) }));
+  s2.push({ say: "Σ 2<sup>|S|</sup> = 3<sup>n</sup> (each element is in T, in U, or outside S). For n = 20 that is 3.5·10<sup>9</sup>.",
+    els: [...Array(8).keys()].map(x => ({ t: "cell", id: "s" + x, x: 132 + x * 76, y: 180, w: 66, h: 38, label: bin(x, 3), s: "bad", sub: (1 << pc(x)) + " subs" }))
+      .concat([{ t: "counter", id: "ops", x: 400, y: 290, size: 26, prefix: "n = 20: ", from: 27, value: 3486784401, dur: 1500, s: "bad" }, { t: "badge", id: "bd", x: 400, y: 345, label: "naive O(3^n)", s: "bad" }]) });
+  s2.push({ say: "The OR convolution (zeta, multiply, Möbius) is only O(n·2<sup>n</sup>), but it sums over <code>T ∪ U = S</code>, overlaps included. We must forbid overlaps.",
+    els: [{ t: "badge", id: "bd", x: 400, y: 170, label: "naive O(3^n)", s: "bad" }, { t: "badge", id: "bd2", x: 400, y: 215, label: "OR convolution O(n 2^n): wrong answer", s: "bad" }, { t: "badge", id: "bd3", x: 400, y: 270, label: "goal: O(n² 2^n) and disjoint only", s: "cur" }] });
+}
+
+/* scene 3 */
+const s3 = [];
+{
+  const pairPic = bits("S", 120, 110, 7, 3, "cur", "S").concat(bits("T", 120, 170, 3, 3, "active", "T"), bits("U", 120, 230, 4, 3, "acc", "U"),
+    bits("X", 520, 110, 7, 3, "cur", "S"), bits("Y", 520, 170, 3, 3, i => (i === 1 ? "bad" : 3 >> i & 1 ? "active" : "idle"), "T"), bits("Z", 520, 230, 6, 3, i => (i === 1 ? "bad" : 6 >> i & 1 ? "acc" : "idle"), "U"),
+    [{ t: "text", id: "q1", x: 186, y: 300, label: "|T| + |U| = 2 + 1 = 3 = |S|", s: "done", size: 15 }, { t: "text", id: "q2", x: 586, y: 300, label: "|T| + |U| = 2 + 2 = 4 > |S|", s: "bad", size: 15 },
+      { t: "text", id: "q3", x: 186, y: 60, label: "disjoint: wanted", s: "done", size: 16, bold: true }, { t: "text", id: "q4", x: 586, y: 60, label: "overlap: OR counts it too", s: "bad", size: 16, bold: true }]);
+  s3.push({ say: "OR convolution counts both pairs: their unions are S. But sizes tell them apart: <code>|T ∪ U| = |T| + |U| − |T ∩ U|</code>, so the pair is disjoint <b>exactly when |T| + |U| = |S|</b>.", els: pairPic });
+  s3.push({ say: "So carry the size along: replace a[T] by <code>a[T]·z^{|T|}</code>. Products then add sizes in the exponent of z. Do the OR convolution with polynomials in z as values, and keep the coefficient of <code>z^{|S|}</code>.",
+    els: pairPic.concat([{ t: "text", id: "q5", x: 400, y: 380, label: "a[T] · z^|T|  ×  b[U] · z^|U|  =  a[T] b[U] · z^(|T|+|U|)", s: "cur", size: 18 }]) });
+  s3.push({ say: "In the grid: row r = power of z. After zeta, per-S polynomial product and Möbius, the cyan staircase <b>r = |S|</b> is the subset convolution. Red rows above it are the overlapping pairs we throw away.",
+    els: fr("diag").filter(e => e.id[0] === "C" || e.id[0] === "h" && e.id[1] === "C" || e.id === "tC" || e.id.startsWith("rC"))
+      .concat([{ t: "text", id: "q5", x: 400, y: 120, label: "keep ĉ[|S|][S]", s: "cur", size: 22, bold: true }, { t: "text", id: "q6", x: 400, y: 170, label: "zeta and Möbius act inside rows, so they commute with the product in z", s: "plain", size: 15 }]) });
+}
+
+/* scene 4 */
+const s4 = MR.frames.map(f => H.clone(f));
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Ranked zeta.</b> After the zeta in row i: â[i][S] = Σ a[T] over T ⊆ S with |T| = i. Rows are transformed independently.",
+    "<b>Product per S.</b> ĉ[k][S] = Σ_{i+j=k} â[i][S] b̂[j][S] = Σ a[T]b[U] over T, U ⊆ S with |T| + |U| = k (overlaps allowed).",
+    "<b>Möbius per row.</b> Row k is the subset-sum (zeta) of f_k(X) = Σ a[T]b[U] over T ∪ U = X, |T| + |U| = k; Möbius inverts zeta, leaving f_k(S).",
+    "<b>Disjointness.</b> If T ∪ U = S then |T| + |U| = |S| + |T ∩ U| ≥ |S|, with equality iff T ∩ U = ∅. So c[S] = f_{|S|}(S), rows below are 0, rows above are overlaps."
+  ];
+  s5.push({ say: "Claim 1: each row of â is an ordinary subset-sum, restricted to sets of one size.", extra: H.claims(claims, 0), els: fr("z" + (MR.G.n - 1)) });
+  s5.push({ say: "Claim 2: for a fixed S, the column of ĉ is the product of two polynomials in z.", extra: H.claims(claims, 1), els: fr("m" + MR.G.n) });
+  s5.push({ say: "Claim 3: Möbius inside a row exactly undoes the zeta of that row.", extra: H.claims(claims, 2), els: fr("u" + (MR.G.n - 1)) });
+  s5.push({ say: "Claim 4: the size identity picks out the disjoint pairs: the staircase.", extra: H.claims(claims, 3), els: fr("diag") });
+  s5.push({ say: "All four together: c[S] = ĉ[|S|][S] is exactly the subset convolution.", extra: H.claims(claims, 4), els: fr("end") });
+}
+
+/* scene 6 */
+const s6 = [
+  { say: "Zeta and Möbius: 3(n + 1) rows, each n·2<sup>n−1</sup> additions. The product: about n²/2 · 2<sup>n</sup> multiplications. Both O(n²·2<sup>n</sup>).", line: LN.prod,
+    els: fr("m3").concat([{ t: "counter", id: "cn", x: 620, y: 432, size: 18, prefix: "n = 3: ~", from: 0, value: 3 * 4 * 3 * 4 + 10 * 8, suffix: " ops", s: "cur" }]) },
+  { say: "For n = 20: about 4·10<sup>8</sup> simple operations against 3.5·10<sup>9</sup>, and memory (n + 1)·2<sup>n</sup> per array.",
+    els: [{ t: "counter", id: "cn", x: 400, y: 150, size: 24, prefix: "ranked: n² 2^n ≈ ", from: 0, value: 419430400, s: "done" },
+      { t: "counter", id: "cn2", x: 400, y: 210, size: 24, prefix: "naive: 3^n = ", from: 0, value: 3486784401, s: "bad" },
+      { t: "badge", id: "bd1", x: 400, y: 275, label: "time O(n² · 2^n)", s: "done" }, { t: "badge", id: "bd2", x: 400, y: 315, label: "memory O(n · 2^n)", s: "done" }] }
+];
+
+/* scene 7: code synced, n = 2 */
+const CR = Recorder([3, 1, 2, 5], [1, 2, 4, 1]);
+const s7 = CR.frames.map(f => H.clone(f));
+
+/* scene 8 */
+const pit = [
+  "<b>Read row |S| only.</b> Summing all rows of ĉ[·][S] gives the OR convolution (overlaps included), not the subset convolution.",
+  "<b>Never zeta across rows.</b> Transforms run inside each rank row; ranks only mix in the product step.",
+  "<b>Memory and speed at n = 20.</b> 3 × 21 × 2<sup>20</sup> long longs is ~500 MB: store int mod p, and do the product per S on a small local array for cache."
+];
+const trig = [
+  "dp over sets with transitions \"split S into two disjoint parts\": Σ f(T)·g(S − T)",
+  "n ≤ 20 and 3<sup>n</sup> submask enumeration TLEs",
+  "Counting set partitions / covers by disjoint blocks (exp and log of set power series build on this)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 190, html: p, s: "bad" })) },
+  { say: "Use subset convolution when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 190, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>a values | b values</code>, same length 1, 2, 4 or 8 (indexed by masks), integers between −5 and 5.",
+  value: "2 1 0 3 1 2 1 1 | 1 2 1 0 3 1 0 2",
+  tests: ["1 1 | 1 1", "4 | -3", "3 1 2 5 | 1 2 4 1", "-5 5 -5 5 -5 5 -5 5 | 5 5 5 5 5 5 5 5"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Give two arrays separated by |.");
+    const nums = s => s.split(/[\s,]+/).filter(Boolean).map(Number);
+    const a = nums(parts[0]), b = nums(parts[1]);
+    if (![1, 2, 4, 8].includes(a.length) || a.length !== b.length) throw new Error("Both arrays need the same length: 1, 2, 4 or 8.");
+    if (a.concat(b).some(x => !Number.isInteger(x) || Math.abs(x) > 5)) throw new Error("Use integers between -5 and 5 so the grids stay readable.");
+    return Recorder(a, b).frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Compatible Numbers (165E)", url: "https://codeforces.com/problemset/problem/165/E", judge: "Codeforces", level: "easy", note: "plain subset zeta (SOS) warm-up" },
+  { name: "Subset Convolution", url: "https://judge.yosupo.jp/problem/subset_convolution", judge: "Library Checker", level: "medium", note: "n = 20, exactly this algorithm" },
+  { name: "Sum the Fibonacci (914G)", url: "https://codeforces.com/problemset/problem/914/G", judge: "Codeforces", level: "hard", note: "subset + XOR + AND convolutions together" },
+  { name: "Little C Loves 3 III (1034E)", url: "https://codeforces.com/problemset/problem/1034/E", judge: "Codeforces", level: "hard", note: "rank trick done with powers of 4 mod 2^64" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: fr("end") }];
+
+const TOPIC = {
+  title: "Subset convolution: the ranked zeta transform",
+  subtitle: "Tag each set with z^|T|. A union T ∪ U = S has |T| + |U| = |S| exactly when T and U are disjoint, so OR-convolve with polynomials in z and keep the z^|S| coefficient: O(n² 2^n) instead of 3^n.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

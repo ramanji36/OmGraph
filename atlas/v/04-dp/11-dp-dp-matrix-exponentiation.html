@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DP + matrix exponentiation (transition matrix, repeated squaring) · CP Atlas</title>
+<meta name="description" content="When one DP step is the same linear map M on a small state vector, N steps are M^N, and M^N takes about 2 log N matrix products by repeated squaring.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;matrix exponentiation&quot;,&quot;linear recurrence&quot;,&quot;binary exponentiation&quot;,&quot;dp&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title DP + matrix exponentiation (transition matrix, repeated squaring)
+// @blurb When one DP step is the same linear map M on a small state vector, N steps are M^N, and M^N takes about 2 log N matrix products by repeated squaring.
+// @tags matrix exponentiation, linear recurrence, binary exponentiation, dp
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+using Mat = vector<vector<ll>>;
+const ll MOD = 1'000'000'007;
+
+Mat mul(const Mat& A, const Mat& B) {
+    int k = A.size();
+    Mat C(k, vector<ll>(k, 0));
+    for (int i = 0; i < k; i++)
+        for (int t = 0; t < k; t++)
+            for (int j = 0; j < k; j++)
+                C[i][j] = (C[i][j] + A[i][t] * B[t][j]) % MOD;  // reduce every step
+    return C;
+}
+
+Mat power(Mat B, ll e) {
+    int k = B.size();
+    Mat R(k, vector<ll>(k, 0));
+    for (int i = 0; i < k; i++) R[i][i] = 1;    // R = identity
+    while (e > 0) {                             // invariant: R * B^e = M^N
+        if (e & 1) R = mul(R, B);               // lowest bit set: take this power
+        B = mul(B, B);                          // B = M^(2^j) becomes M^(2^(j+1))
+        e >>= 1;
+    }
+    return R;
+}
+
+int main() {
+    int k; ll N; cin >> k >> N;                 // a[n] = c1 a[n-1] + ... + ck a[n-k]
+    vector<ll> c(k), a(k);
+    for (auto& x : c) { cin >> x; x %= MOD; }
+    for (auto& x : a) { cin >> x; x %= MOD; }   // a[0..k-1]
+    // state v_i = (a[i+k-1], ..., a[i+1], a[i]);  one step: v_{i+1} = M v_i
+    Mat M(k, vector<ll>(k, 0));
+    for (int j = 0; j < k; j++) M[0][j] = c[j]; // first row: the recurrence
+    for (int i = 1; i < k; i++) M[i][i - 1] = 1; // other rows: shift
+    Mat P = power(M, N);                        // v_N = M^N v_0
+    ll ans = 0;                                 // a[N] is the last entry of v_N
+    for (int j = 0; j < k; j++) ans = (ans + P[k - 1][j] * a[k - 1 - j]) % MOD;
+    cout << ans << "\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  mulHead: L("Mat mul(const Mat& A"), mulIn: L("C[i][j] = (C[i][j] + A[i][t] * B[t][j]) % MOD;"),
+  id: L("R[i][i] = 1;"), loop: L("while (e > 0)"), take: L("if (e & 1) R = mul(R, B);"), sq: L("B = mul(B, B);"), shr: L("e >>= 1;"),
+  row0: L("M[0][j] = c[j];"), shift: L("M[i][i - 1] = 1;"), call: L("Mat P = power(M, N);"), ans: L("ans = (ans + P[k - 1][j]")
+};
+const P = 1000000007n;
+const SUP = s => String(s).replace(/\d/g, d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]);
+const GY = 222, CH = 34;
+
+/* ---------- matrix helpers (BigInt, mod P) ---------- */
+const zero = k => [...Array(k)].map(() => new Array(k).fill(0n));
+const ident = k => { const A = zero(k); for (let i = 0; i < k; i++) A[i][i] = 1n; return A; };
+function mul(A, B) { const k = A.length, C = zero(k); for (let i = 0; i < k; i++) for (let t = 0; t < k; t++) for (let j = 0; j < k; j++) C[i][j] = (C[i][j] + A[i][t] * B[t][j]) % P; return C; }
+function companion(c) { const k = c.length, M = zero(k); for (let j = 0; j < k; j++) M[0][j] = BigInt(c[j]) % P; for (let i = 1; i < k; i++) M[i][i - 1] = 1n; return M; }
+function seq(c, a, n) { const s = a.map(x => BigInt(x) % P); while (s.length <= n) { let v = 0n; for (let j = 0; j < c.length; j++) v += BigInt(c[j]) * s[s.length - 1 - j]; s.push(v % P); } return s; }
+
+/* grid of cells for a matrix */
+function grid(pre, A, cx, cy, w, sOf, label, labS) {
+  const k = A.length, W = k * (w + 4) - 4, x0 = cx - W / 2, y0 = cy - (k * (CH + 4) - 4) / 2;
+  const els = [{ t: "text", id: pre + "L", x: cx, y: y0 - 18, label, s: labS || "plain", size: 15 }];
+  for (let i = 0; i < k; i++) for (let j = 0; j < k; j++)
+    els.push({ t: "cell", id: pre + i + "_" + j, x: x0 + j * (w + 4) + w / 2, y: y0 + i * (CH + 4) + CH / 2, w, h: CH, label: String(A[i][j]), s: (sOf && sOf(i, j)) || "idle" });
+  return els;
+}
+
+/* runs the real binary exponentiation and records frames */
+function Recorder(c, a, N, opt = {}) {
+  const k = c.length, M = companion(c);
+  N = BigInt(N);
+  const bits = []; for (let e = N; e > 0n; e >>= 1n) bits.push(Number(e & 1n));
+  /* pre-pass: widest number that will be shown */
+  let wid = 1; { let R = ident(k), B = M, e = N; const see = X => X.forEach(r => r.forEach(v => wid = Math.max(wid, String(v).length)));
+    see(M); while (e > 0n) { if (e & 1n) { R = mul(R, B); see(R); } B = mul(B, B); see(B); e >>= 1n; } }
+  a.forEach(x => wid = Math.max(wid, String(BigInt(x) % P).length));
+  const w = Math.min(Math.max(46, wid * 7.6 + 14), 360 / k - 4);
+  const nb = Math.max(1, bits.length), bw = Math.min(40, 640 / nb);
+  const st = { R: ident(k), B: M, rE: 0n, bE: 1n, e: N, j: -1, rS: null, bS: null, extra: [], inv: true };
+  const frames = [];
+  const bitEls = () => {
+    const els = [{ t: "text", id: "nl", x: 400, y: 22, label: `N = ${N} = ${bits.slice().reverse().join("") || "0"} in binary`, s: "plain", size: 14 }];
+    for (let j = 0; j < bits.length; j++) {
+      const s = j < st.j ? (bits[j] ? "done" : "idle") : j === st.j ? "cur" : "ghost";
+      els.push({ t: "cell", id: "bit" + j, x: 400 + (nb / 2 - 1 - j) * bw + bw / 2, y: 62, w: bw - 6, h: 30, label: String(bits[j]), s, sub: nb <= 8 ? "2" + SUP(j) : undefined });
+    }
+    return els;
+  };
+  const els = more => {
+    const out = bitEls();
+    out.push(...grid("r", st.R, 205, GY, w, st.rS, `R = M${SUP(st.rE)}`, "done"));
+    out.push(...grid("b", st.B, 595, GY, w, st.bS, `B = M${SUP(st.bE)}`, "acc"));
+    if (st.inv) out.push({ t: "text", id: "inv", x: 400, y: GY + 120, label: `R · Bᵉ = M${SUP(st.rE)} · (M${SUP(st.bE)})${SUP(st.e)} = M${SUP(st.rE + st.bE * st.e)}`, s: "cur", size: 16 });
+    return out.concat(st.extra || [], more || []);
+  };
+  const snap = (say, line, more) => frames.push({ say, line, els: els(more) });
+  const flow = (from, to, s) => [{ t: "dot", id: "dot", path: [[from, GY], [(from + to) / 2, GY - 120], [to, GY]], s }];
+  return {
+    frames, snap, k, M, bits, w,
+    run(verbose = true) {
+      if (verbose) snap(`Start: <code>R = I</code> (M⁰), <code>B = M</code>, <code>e = N = ${N}</code>. Invariant: <b>R · B<sup>e</sup> = M<sup>N</sup></b>.`, LN.id);
+      let e = N, j = 0;
+      while (e > 0n) {
+        st.j = j;
+        if (e & 1n) {
+          st.R = mul(st.R, st.B); st.rE += st.bE; st.e = e - 1n; st.rS = () => "cur";
+          if (verbose) snap(`Bit ${j} of N is <b>1</b>: multiply it in, <code>R = R · B</code>. R is now M${SUP(st.rE)}.`, LN.take, flow(595, 205, "done"));
+        } else if (verbose) snap(`Bit ${j} of N is <b>0</b>: M${SUP(st.bE)} is not part of N, leave R alone.`, LN.take);
+        st.rS = null;
+        e >>= 1n; j++; st.e = e; st.j = j;
+        if (e > 0n) {
+          st.B = mul(st.B, st.B); st.bE *= 2n; st.bS = () => "cur";
+          if (verbose) snap(`Square: <code>B = B · B</code> = M${SUP(st.bE)}. One product doubles the exponent.`, LN.sq, [{ t: "dot", id: "dot", path: [[540, GY + 70], [595, GY + 95], [650, GY + 70]], s: "acc" }]);
+          st.bS = null;
+        }
+      }
+      st.j = bits.length; st.e = 0n;
+      return st.R;
+    },
+    finish(verbose = true) {
+      const v0 = a.map(x => BigInt(x) % P).reverse(), Rk = st.R[k - 1];
+      let ans = 0n; for (let j = 0; j < k; j++) ans = (ans + Rk[j] * v0[j]) % P;
+      st.rS = (i) => i === k - 1 ? "cur" : "idle"; st.inv = false;
+      const vx0 = 400 - (k * (w + 4)) / 2;
+      st.extra = [{ t: "text", id: "vl", x: vx0 - 10, y: 395, anchor: "end", label: "v₀ =", s: "plain", size: 15 },
+        ...v0.map((v, i) => ({ t: "cell", id: "v" + i, x: vx0 + i * (w + 4) + w / 2, y: 395, w, h: CH, label: String(v), s: "active", sub: "a[" + (k - 1 - i) + "]" }))];
+      if (N <= 3000n && seq(c, a, Number(N))[Number(N)] !== ans) throw new Error("internal check failed");
+      if (verbose) snap(`Now R = M<sup>N</sup>. Since v<sub>N</sub> = M<sup>N</sup> v<sub>0</sub> and a[N] is the last entry of v<sub>N</sub>: last row of R · v₀ = <b>${ans}</b>.`, LN.ans,
+        [{ t: "badge", id: "ans", x: 690, y: 395, label: `a[${N}] = ${ans}`, s: "done" }]);
+      return ans;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const C3 = [1, 1, 1], A3 = [1, 1, 2], N3 = 13;
+const S3 = seq(C3, A3, 13).map(String);
+const RW = (sOf, more, upto) => (more || []).concat(H.arr("d", S3.map((v, i) => i <= (upto ?? 13) ? v : ""), { x: 36, y: 120, w: 48, gap: 6 }).map((e, i) => ({ ...e, s: sOf ? sOf(i) : "idle", sub: "a[" + i + "]" })));
+
+/* scene 1 */
+const s1 = [
+  { say: "Ways to climb n stairs taking 1, 2 or 3 at a time: <code>a[n] = a[n−1] + a[n−2] + a[n−3]</code>, with a[0] = a[1] = 1, a[2] = 2.", els: RW(i => i < 3 ? "done" : "idle", [], 13) },
+  { say: "We want <b>a[N] mod 10<sup>9</sup>+7 for N up to 10<sup>18</sup></b>. Any fixed-order linear recurrence, or any DP whose step is a fixed linear map, has the same shape.",
+    els: RW(i => i === 13 ? "cur" : "idle", [{ t: "text", id: "q", x: 400, y: 250, label: "a[10¹⁸] mod 1 000 000 007 = ?", s: "cur", size: 22 }], 13) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const x = i => 36 + i * 54 + 24;
+  for (let n = 3; n <= 13; n++) {
+    s2.push({ say: n === 3 ? "The direct loop slides a window of the last 3 values and writes the next one." : `a[${n}] = ${S3[n - 1]} + ${S3[n - 2]} + ${S3[n - 3]} = ${S3[n]}.`, hold: 750,
+      els: RW(i => i === n ? "cur" : i < n ? "done" : "idle", [{ t: "box", id: "win", x: x(n - 3) - 26, y: 96, w: 3 * 54 - 2, h: 48, s: "active" },
+        { t: "counter", id: "c", x: 400, y: 260, size: 24, prefix: "steps: ", value: n - 2, s: "active" }], n) });
+  }
+  s2.push({ say: "One step per n. For N = 10<sup>18</sup> that is 10<sup>18</sup> steps: centuries.",
+    els: RW(i => "done", [{ t: "counter", id: "c", x: 400, y: 260, size: 24, prefix: "steps ≈ ", from: 11, value: 1e18, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 320, label: "O(N · k)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const M = companion(C3), x = i => 36 + i * 54 + 24;
+  const col = (pre, vals, cx, s, lab) => [{ t: "text", id: pre + "L", x: cx, y: 228, label: lab, s: "plain", size: 14 }].concat(vals.map((v, i) => ({ t: "cell", id: pre + i, x: cx, y: 268 + i * 38, w: 52, h: CH, label: String(v), s })));
+  const Mg = grid("m", M, 330, 306, 46, (i) => i === 0 ? "active" : "acc", "M", "plain");
+  s3.push({ say: "The window <b>v = (a[4], a[3], a[2])</b> is all the next step needs. The step maps it to (a[5], a[4], a[3]) and is <b>the same linear map M</b> every time.",
+    els: RW(i => i >= 2 && i <= 4 ? "active" : i < 5 ? "done" : "idle", [{ t: "box", id: "win", x: x(2) - 26, y: 96, w: 3 * 54 - 2, h: 48, s: "active" },
+      ...Mg, { t: "text", id: "dotm", x: 420, y: 306, label: "·", s: "plain", size: 26 }, ...col("vi", [7, 4, 2], 470, "active", "v₄"),
+      { t: "text", id: "eq", x: 530, y: 306, label: "=", s: "plain", size: 22 }, ...col("vo", ["?", "?", "?"], 600, "ghost", "v₅")], 4) });
+  s3.push({ say: "Row 1 of M is the recurrence (1·7 + 1·4 + 1·2 = 13); the other rows just shift the window down. Same picture as the window sliding one step right.",
+    els: RW(i => i >= 3 && i <= 5 ? "cur" : i < 6 ? "done" : "idle", [{ t: "box", id: "win", x: x(3) - 26, y: 96, w: 3 * 54 - 2, h: 48, s: "cur" },
+      ...Mg, { t: "text", id: "dotm", x: 420, y: 306, label: "·", s: "plain", size: 26 }, ...col("vi", [7, 4, 2], 470, "active", "v₄"),
+      { t: "text", id: "eq", x: 530, y: 306, label: "=", s: "plain", size: 22 }, ...col("vo", [13, 7, 4], 600, "cur", "v₅")], 5) });
+  const pw = [1, 2, 4, 8], bit = [1, 0, 1, 1];
+  const chain = pw.map((p, i) => ({ t: "cell", id: "pw" + i, x: 160 + i * 150, y: 230, w: 80, h: 40, label: "M" + SUP(p), s: bit[i] ? "done" : "idle", sub: "bit " + i + " = " + bit[i] }));
+  const sq = pw.slice(0, 3).map((p, i) => ({ t: "edge", id: "sq" + i, x1: 200 + i * 150, y1: 230, x2: 270 + (i) * 150, y2: 230, dir: true, s: "acc", label: "square" }));
+  s3.push({ say: "So v<sub>N</sub> = M<sup>N</sup> v<sub>0</sub>. Matrix products are associative, so square: M → M² → M⁴ → M⁸, one product each.",
+    els: [{ t: "text", id: "t1", x: 400, y: 120, label: "v₁₃ = M¹³ · v₀", s: "cur", size: 22 }, ...chain.map(e => ({ ...e, s: "acc" })), ...sq] });
+  s3.push({ say: "13 = 1101 in binary = 8 + 4 + 1, so <b>M¹³ = M⁸ · M⁴ · M¹</b>: 3 squarings + 3 multiplies instead of 13 steps. For N = 10<sup>18</sup>: about 120 products.",
+    els: [{ t: "text", id: "t1", x: 400, y: 120, label: "M¹³ = M⁸ · M⁴ · M¹", s: "done", size: 22 }, ...chain, ...sq,
+      { t: "dot", id: "dot", path: [[160, 255], [160, 300], [460, 300], [460, 255], [460, 300], [610, 300], [610, 255]], s: "done", dur: 2000 },
+      { t: "badge", id: "bd", x: 400, y: 380, label: "≈ 2 log₂N matrix products", s: "cur" }] });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(C3, A3, N3); R.run(true); R.finish(true); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>One step is M.</b> Row 0 of M · v<sub>i</sub> is c₁a[i+k−1] + … + c<sub>k</sub>a[i] = a[i+k]; row r ≥ 1 copies entry r − 1. So v<sub>i+1</sub> = M v<sub>i</sub>.",
+    "<b>N steps are M<sup>N</sup>.</b> By induction v<sub>N</sub> = M<sup>N</sup> v<sub>0</sub>, and a[N] is its last entry (also for N &lt; k).",
+    "<b>Loop invariant R · B<sup>e</sup> = M<sup>N</sup>.</b> e odd: R·B<sup>e</sup> = (R·B)·B<sup>e−1</sup>. Then B<sup>e−1</sup> = (B²)<sup>(e−1)/2</sup>. At e = 0, R = M<sup>N</sup>.",
+    "<b>Mod is safe.</b> Reduction commutes with + and ×. Reducing after every multiply-add keeps each term below p² + p &lt; 9.2·10<sup>18</sup>, inside signed 64-bit."
+  ];
+  const M = companion(C3);
+  const v4 = [7n, 4n, 2n], v5 = [13n, 7n, 4n];
+  const vc = (pre, v, cx, s) => v.map((x, i) => ({ t: "cell", id: pre + i, x: cx, y: 178 + i * 38, w: 52, h: CH, label: String(x), s }));
+  s5.push({ say: "Claim 1: multiply it out: row 0 gives 13, rows 1 and 2 copy 7 and 4.", extra: H.claims(claims, 0),
+    els: [...grid("m", M, 300, 216, 46, i => i === 0 ? "active" : "acc", "M", "plain"), ...vc("vi", v4, 440, "active"), { t: "text", id: "eq", x: 500, y: 216, label: "=", s: "plain", size: 22 }, ...vc("vo", v5, 560, "cur")] });
+  s5.push({ say: "Claim 2: applying M thirteen times to v₀ = (2, 1, 1) lands on v₁₃ = (a[15], a[14], a[13]).", extra: H.claims(claims, 1),
+    els: RW(i => i === 13 ? "cur" : i < 3 ? "active" : "done", [{ t: "dot", id: "dot", path: [[36 + 24, 160], [36 + 13 * 54 + 24, 160]], s: "cur" }], 13) });
+  const R = Recorder(C3, A3, N3); R.run(true);
+  const mid = R.frames.find(f => /= M⁸\. One product/.test(f.say));
+  s5.push({ say: "Claim 3: mid-run R = M⁵, B = M⁸ and the remaining exponent is e = 1: 5 + 8·1 = 13. The product R · B<sup>e</sup> stays M¹³ the whole time.", extra: H.claims(claims, 2),
+    els: mid.els });
+  s5.push({ say: "Claim 4: each term A[i][t]·B[t][j] is below p² ≈ 10<sup>18</sup>; reducing at once keeps the sum in range.", extra: H.claims(claims, 3),
+    els: [{ t: "text", id: "o1", x: 400, y: 150, label: "(p − 1)² + (p − 1) ≈ 1.0·10¹⁸", s: "done", size: 20, mono: true },
+      { t: "text", id: "o2", x: 400, y: 200, label: "LLONG_MAX ≈ 9.2·10¹⁸", s: "plain", size: 20, mono: true },
+      { t: "text", id: "o3", x: 400, y: 260, label: "summing k unreduced products overflows once k ≥ 10", s: "bad", size: 16 }] });
+  s5.push({ say: "So the program returns exactly a[N] mod p.", extra: H.claims(claims, 4), els: s4[s4.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  s6.push({ say: "One product of k×k matrices costs k³ multiply-adds. The loop does one squaring per bit and one extra product per set bit: at most 2·⌈log₂N⌉ products.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "N = 13: products = ", from: 0, value: 6, s: "cur" }, { t: "text", id: "t2", x: 400, y: 200, label: "3 squarings + 3 takes, each 3³ = 27 multiply-adds", s: "plain", size: 15 }] });
+  s6.push({ say: "Dice with 6 faces (k = 6), N = 10<sup>18</sup>: 60 bits, ≤ 120 products of 216 multiply-adds: about 26 000 operations.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "k = 6, N = 10¹⁸: ", from: 6, value: 25920, suffix: " mult-adds", s: "done" },
+      { t: "badge", id: "b1", x: 400, y: 240, label: "time O(k³ log N)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 280, label: "memory O(k²)", s: "cur" }, { t: "badge", id: "b3", x: 400, y: 320, label: "vs naive O(N · k)", s: "bad" }] });
+}
+
+/* scene 7: code synced (Fibonacci) */
+const s7 = [];
+{
+  const R = Recorder([1, 1], [0, 1], 10);
+  R.snap("Fibonacci: k = 2, c = (1, 1), a[0] = 0, a[1] = 1, N = 10. Build M: first row is c, then the shift row.", [LN.row0, LN.shift]);
+  R.snap("<code>power(M, 10)</code> runs binary exponentiation; mul() is the plain triple loop.", LN.call);
+  R.run(true); R.finish(true); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Overflow.</b> Reduce after every multiply-add. Summing k raw products of residues (each ~10<sup>18</sup>) overflows long long.",
+  "<b>Wrong state.</b> The vector must hold all the next step needs: k previous values, a constant 1 for \"+ c\", a running sum for prefix sums.",
+  "<b>k too big.</b> k³ log N dies for k ≈ 500 or many queries. Precompute M<sup>2<sup>j</sup></sup> and push a vector (k² per bit), or use Kitamasa."
+];
+const trig = [
+  "N up to 10<sup>18</sup> and the transition does not depend on n",
+  "Count walks of length exactly N in a small graph: adjacency matrix to the N",
+  "Shortest / longest walk with exactly N edges: the same squaring over (min, +)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Use matrix exponentiation when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>c₁ … c_k | a[0] … a[k−1] | N</code> for a[n] = c₁a[n−1] + … + c_k a[n−k], with k ≤ 4, values 0..10<sup>9</sup> and N ≤ 10<sup>9</sup>. Answers are mod 10<sup>9</sup>+7.",
+  value: "1 1 | 0 1 | 25",
+  tests: ["2 | 3 | 0", "1 1 1 | 1 1 2 | 13", "1 0 0 1 | 1 1 1 1 | 1000000000", "1000000000 | 1000000000 | 7"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 3) throw new Error("Give three parts separated by |: coefficients, first k values, N.");
+    const num = s => s.split(/[\s,]+/).filter(Boolean).map(Number);
+    const c = num(parts[0]), a = num(parts[1]), Nn = num(parts[2]);
+    if (!c.length || c.length > 4) throw new Error("Use between 1 and 4 coefficients.");
+    if (a.length !== c.length) throw new Error(`Give exactly ${c.length} starting values, one per coefficient.`);
+    if (c.concat(a).some(x => !Number.isInteger(x) || x < 0 || x > 1e9)) throw new Error("Coefficients and values must be integers from 0 to 10^9.");
+    if (Nn.length !== 1 || !Number.isInteger(Nn[0]) || Nn[0] < 0 || Nn[0] > 1e9) throw new Error("N must be one integer from 0 to 10^9.");
+    const R = Recorder(c, a, Nn[0]);
+    if (Nn[0] === 0) R.snap("N = 0: the loop never runs, R stays the identity.", LN.loop);
+    R.run(true); R.finish(true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Fibonacci Numbers", url: "https://cses.fi/problemset/task/1722", judge: "CSES", level: "easy", note: "k = 2" },
+  { name: "Throwing Dice", url: "https://cses.fi/problemset/task/1096", judge: "CSES", level: "easy", note: "k = 6, N up to 10¹⁸" },
+  { name: "Graph Paths I", url: "https://cses.fi/problemset/task/1723", judge: "CSES", level: "medium", note: "adjacency matrix power" },
+  { name: "Magic Gems (1117D)", url: "https://codeforces.com/problemset/problem/1117/D", judge: "Codeforces", level: "medium", note: "a[n] = a[n−1] + a[n−M], M ≤ 100" },
+  { name: "Graph Paths II", url: "https://cses.fi/problemset/task/1724", judge: "CSES", level: "hard", note: "(min, +) squaring" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one swaps (+, ×) for (min, +) and keeps the squaring.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "DP + matrix exponentiation",
+  subtitle: "If one DP step is a fixed linear map M on a small state vector, then N steps are M<sup>N</sup>, and M<sup>N</sup> costs about 2 log N matrix products by repeated squaring.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "R: product so far"], ["acc", "B: current power M^(2^j)"], ["cur", "just changed / current bit"], ["active", "input values"], ["idle", "untouched / bit 0"], ["bad", "too slow"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

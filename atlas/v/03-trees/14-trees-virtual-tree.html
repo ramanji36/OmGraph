@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Virtual tree (auxiliary tree of k key vertices) · CP Atlas</title>
+<meta name="description" content="Sort the k key vertices by entry time; their LCAs are exactly the LCAs of tin-neighbours, so a stack builds a compressed tree of at most 2k − 1 vertices on which any per-query tree DP runs in O(k log n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;virtual tree&quot;,&quot;auxiliary tree&quot;,&quot;lca&quot;,&quot;euler tour&quot;,&quot;stack&quot;,&quot;tree dp&quot;,&quot;trees&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Virtual tree (auxiliary tree of k key vertices)
+// @blurb Sort the k key vertices by entry time; their LCAs are exactly the LCAs of tin-neighbours, so a stack builds a compressed tree of at most 2k − 1 vertices on which any per-query tree DP runs in O(k log n).
+// @tags virtual tree, auxiliary tree, lca, euler tour, stack, tree dp, trees
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+// Each query lists k key vertices. Build their virtual tree, then print
+// (1) the number of edges of the smallest subtree connecting the keys and
+// (2) the sum of distances over all pairs of keys.
+int n, LOG = 1;
+vector<vector<int>> g, up;
+vector<int> tin, dep, isKey, cnt;
+vector<vector<pair<int, int>>> vt;           // virtual tree: (child, edge length)
+
+int lca(int a, int b) {
+    if (dep[a] < dep[b]) swap(a, b);
+    for (int j = LOG - 1; j >= 0; j--) if (dep[a] - (1 << j) >= dep[b]) a = up[j][a];
+    if (a == b) return a;
+    for (int j = LOG - 1; j >= 0; j--) if (up[j][a] != up[j][b]) a = up[j][a], b = up[j][b];
+    return up[0][a];
+}
+
+// returns the root; nodes receives every vertex of the virtual tree
+int buildVirtual(vector<int> keys, vector<int>& nodes) {
+    sort(keys.begin(), keys.end(), [](int a, int b) { return tin[a] < tin[b]; });
+    keys.erase(unique(keys.begin(), keys.end()), keys.end());
+    nodes = keys;
+    auto addEdge = [](int p, int c) { vt[p].push_back({c, dep[c] - dep[p]}); };
+    vector<int> stk = {keys[0]};             // stk = a root-to-leaf chain of the virtual tree
+    for (size_t i = 1; i < keys.size(); i++) {
+        int v = keys[i], l = lca(v, stk.back());
+        while (stk.size() >= 2 && dep[stk[stk.size() - 2]] >= dep[l]) {
+            addEdge(stk[stk.size() - 2], stk.back());   // top's parent is the element below it
+            stk.pop_back();
+        }
+        if (stk.back() != l) {               // l is a new branching point
+            addEdge(l, stk.back());
+            stk.back() = l;
+            nodes.push_back(l);
+        }
+        stk.push_back(v);
+    }
+    while (stk.size() >= 2) {                // close the remaining chain
+        addEdge(stk[stk.size() - 2], stk.back());
+        stk.pop_back();
+    }
+    return stk[0];
+}
+
+int main() {
+    cin >> n;
+    g.assign(n + 1, {});
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    while ((1 << LOG) < n) LOG++;
+    up.assign(LOG, vector<int>(n + 1, 1));
+    tin.assign(n + 1, 0); dep.assign(n + 1, 0);
+    vector<int> st = {1}; int timer = 0;
+    while (!st.empty()) {                    // iterative DFS: preorder tin
+        int v = st.back(); st.pop_back();
+        tin[v] = timer++;
+        for (int c : g[v]) if (c != up[0][v]) { up[0][c] = v; dep[c] = dep[v] + 1; st.push_back(c); }
+    }
+    for (int j = 1; j < LOG; j++)
+        for (int v = 1; v <= n; v++) up[j][v] = up[j - 1][up[j - 1][v]];
+    vt.assign(n + 1, {}); isKey.assign(n + 1, 0); cnt.assign(n + 1, 0);
+    int q; cin >> q;
+    while (q--) {
+        int k; cin >> k;
+        vector<int> keys(k), nodes;
+        for (int& x : keys) cin >> x;
+        buildVirtual(keys, nodes);
+        for (int x : keys) isKey[x] = 1;
+        long long total = 0;                 // distinct key count
+        for (int x : nodes) total += isKey[x];
+        sort(nodes.begin(), nodes.end(), [](int a, int b) { return tin[a] > tin[b]; });
+        long long steiner = 0, pairs = 0;
+        for (int v : nodes) {                // children (larger tin) come first
+            cnt[v] += isKey[v];
+            for (auto [c, len] : vt[v]) {
+                cnt[v] += cnt[c];
+                steiner += len;              // the whole compressed path is needed
+                pairs += (long long)len * cnt[c] * (total - cnt[c]);
+            }
+        }
+        cout << steiner << " " << pairs << "\\n";
+        for (int v : nodes) { vt[v].clear(); isKey[v] = 0; cnt[v] = 0; }   // O(k) reset
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  sort: L("sort(keys.begin(), keys.end(), [](int a, int b) { return tin[a] < tin[b]; });"), stk0: L("// stk = a root-to-leaf chain"),
+  loop: L("for (size_t i = 1; i < keys.size(); i++)"), lca: L("int v = keys[i], l = lca(v, stk.back());"),
+  popW: L("while (stk.size() >= 2 && dep[stk[stk.size() - 2]] >= dep[l])"), popE: L("// top's parent is the element below it"),
+  newL: L("// l is a new branching point"), repl: L("stk.back() = l;"), push: L("stk.push_back(v);"),
+  close: L("// close the remaining chain"), root: L("return stk[0];"),
+  dp: L("// children (larger tin) come first"), dpE: L("pairs += (long long)len * cnt[c] * (total - cnt[c]);"), out: L("cout << steiner"),
+  reset: L("// O(k) reset"), build: L("buildVirtual(keys, nodes);")
+};
+
+/* ---------- geometry of the real tree ---------- */
+function layoutT(par) {
+  const n = par.length, T = H.tree(par, { x: 28, x1: 465, y: 44 });
+  const dep = new Array(n).fill(0); for (let v = 1; v < n; v++) dep[v] = dep[par[v]] + 1;   // parents come first
+  const maxd = Math.max(...dep), dy = Math.min(56, 220 / Math.max(1, maxd)), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [T.pos[v][0], 44 + dep[v] * dy];
+  const tin = new Array(n), order = []; (function dfs(v) { tin[v] = order.length; order.push(v); T.ch[v].forEach(dfs); })(0);
+  const top = []; for (let v = 0; v < n; v++) {   // where the tin label goes: below, above, or beside on a vertical chain
+    const below = T.ch[v].some(c => Math.abs(pos[c][0] - pos[v][0]) < 2), above = par[v] >= 0 && Math.abs(pos[par[v]][0] - pos[v][0]) < 2;
+    top[v] = !below ? "" : above ? "side" : "top";
+  }
+  const euler = []; (function walk(v) { euler.push(pos[v]); T.ch[v].forEach(c => { walk(c); euler.push(pos[v]); }); })(0);
+  return { n, par, ch: T.ch, dep, pos, tin, order, top, euler, r: n > 13 ? 14 : 16 };
+}
+function lcaOf(G, a, b) { while (G.dep[a] > G.dep[b]) a = G.par[a]; while (G.dep[b] > G.dep[a]) b = G.par[b]; while (a !== b) { a = G.par[a]; b = G.par[b]; } return a; }
+function upPath(G, c, p) { const out = [c]; while (c !== p) { c = G.par[c]; out.push(c); } return out; }   // c up to its ancestor p
+
+/* pure algorithm (same as the C++): returns edges in the order they are added */
+function buildVT(G, keys) {
+  const ks = [...new Set(keys)].sort((a, b) => G.tin[a] - G.tin[b]);
+  const edges = [], nodes = ks.slice(), stk = [ks[0]];
+  for (let i = 1; i < ks.length; i++) {
+    const v = ks[i], l = lcaOf(G, v, stk[stk.length - 1]);
+    while (stk.length >= 2 && G.dep[stk[stk.length - 2]] >= G.dep[l]) { edges.push([stk[stk.length - 2], stk[stk.length - 1]]); stk.pop(); }
+    if (stk[stk.length - 1] !== l) { edges.push([l, stk[stk.length - 1]]); stk[stk.length - 1] = l; nodes.push(l); }
+    stk.push(v);
+  }
+  const lastStack = stk.slice();
+  while (stk.length >= 2) { edges.push([stk[stk.length - 2], stk[stk.length - 1]]); stk.pop(); }
+  return { ks, edges, nodes, root: stk[0], lastStack };
+}
+function layoutV(G, B) {   // final virtual tree drawn on the right
+  const idx = {}; const sorted = B.nodes.slice().sort((a, b) => G.tin[a] - G.tin[b]); sorted.forEach((v, i) => idx[v] = i);
+  const vp = sorted.map(() => -1); B.edges.forEach(([p, c]) => vp[idx[c]] = idx[p]);
+  const T = H.tree(vp, { x: 528, x1: 728, y: 60 });
+  const vd = sorted.map(() => 0); sorted.forEach((v, i) => { let d = 0, x = i; while (vp[x] >= 0) { x = vp[x]; d++; } vd[i] = d; });
+  const md = Math.max(...vd), dy = Math.min(64, 200 / Math.max(1, md)), vpos = {};
+  sorted.forEach((v, i) => vpos[v] = [T.pos[i][0], 60 + vd[i] * dy]);
+  return vpos;
+}
+
+function draw(G, st, more) {
+  const els = [];
+  for (let v = 1; v < G.n; v++) els.push({ t: "edge", id: "e" + v, x1: G.pos[G.par[v]][0], y1: G.pos[G.par[v]][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || "idle" });
+  for (let v = 0; v < G.n; v++) {
+    const s = (st.ns && st.ns[v]) || (st.key && st.key[v] ? "hi" : st.isL && st.isL[v] ? "acc" : st.dim && st.dim[v] ? "ghost" : "idle");
+    const sub = st.noTin ? "" : "t" + G.tin[v], side = G.top[v] === "side";
+    els.push({ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label: String(v + 1), s, sub: side ? "" : sub, subPos: G.top[v] === "top" ? "top" : undefined });
+    if (side && sub) els.push({ t: "text", id: "n" + v + "t", x: G.pos[v][0] + G.r + 4, y: G.pos[v][1] + 4, label: sub, size: 11, anchor: "start", s: "plain" });
+  }
+  if (st.vpos) {
+    els.push({ t: "text", id: "vth", x: 650, y: 24, label: "virtual tree (edge = length)", size: 13, s: "acc" });
+    (st.vedges || []).forEach(([p, c]) => els.push({ t: "edge", id: "ve" + c, x1: st.vpos[p][0], y1: st.vpos[p][1], x2: st.vpos[c][0], y2: st.vpos[c][1], r1: 15, r2: 15, label: String(G.dep[c] - G.dep[p]), s: (st.ves && st.ves[c]) || "acc" }));
+    (st.vnodes || []).forEach(v => {
+      els.push({ t: "node", id: "v" + v, x: st.vpos[v][0], y: st.vpos[v][1], r: 15, label: String(v + 1), s: (st.vns && st.vns[v]) || (st.key[v] ? "hi" : "acc") });
+      if (st.cnt && st.cnt[v] != null) els.push({ t: "text", id: "vc" + v, x: st.vpos[v][0] + 18, y: st.vpos[v][1] + 4, anchor: "start", size: 12, bold: true, label: "cnt " + st.cnt[v], s: "done" });
+    });
+  }
+  if (st.keysRow) {
+    els.push({ t: "text", id: "lk", x: 18, y: 330, anchor: "start", size: 13, label: st.keysLabel || "keys", s: "plain" });
+    st.keysRow.forEach((v, i) => els.push({ t: "cell", id: "k" + v, x: 140 + i * 50, y: 330, w: 44, h: 36, label: String(v + 1), sub: "t" + G.tin[v], s: (st.kcs && st.kcs[v]) || "hi" }));
+  }
+  if (st.stk) {
+    els.push({ t: "text", id: "ls", x: 18, y: 405, anchor: "start", size: 13, label: "stack", s: "plain" });
+    st.stk.forEach((v, i) => els.push({ t: "cell", id: "s" + v, x: 140 + i * 50, y: 405, w: 44, h: 36, label: String(v + 1), sub: i === st.stk.length - 1 ? "top" : "", s: (st.scs && st.scs[v]) || (i === st.stk.length - 1 ? "cur" : "active") }));
+  }
+  (st.info || []).forEach((t, i) => els.push({ t: "text", id: "inf" + i, x: 785, y: 330 + i * 28, anchor: "end", size: 15, label: typeof t === "string" ? t : t.label, s: typeof t === "string" ? (i === 0 ? "cur" : "done") : t.s }));
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real construction + DP and records frames */
+function Recorder(par, keys, opt = {}) {
+  const G = layoutT(par), B = buildVT(G, keys), vpos = layoutV(G, B);
+  const key = new Array(G.n).fill(false); B.ks.forEach(v => key[v] = true);
+  const st = { key, isL: new Array(G.n).fill(false), vpos, vnodes: [], vedges: [], keysRow: [...new Set(keys)], stk: null, info: [] };
+  const frames = [];
+  const snap = (say, line, o = {}, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, isL: st.isL.slice(), vnodes: st.vnodes.slice(), vedges: st.vedges.slice(), stk: st.stk && st.stk.slice(), keysRow: st.keysRow && st.keysRow.slice(), info: (o.info || st.info).slice(), ns: o.ns, es: o.es, vns: o.vns, ves: o.ves, kcs: o.kcs, scs: o.scs, cnt: o.cnt, keysLabel: st.keysLabel }, more) });
+  const pathEs = (c, p, s) => { const es = {}; upPath(G, c, p).slice(0, -1).forEach(x => es[x] = s); return es; };
+  return {
+    G, B, st, frames, snap,
+    build() {
+      snap(`${B.ks.length} key vertices (pink). The small grey labels are DFS entry times <code>tin</code>.`, LN.build);
+      st.keysRow = B.ks.slice(); st.keysLabel = "keys by tin";
+      snap(`Sort the keys by <code>tin</code>${B.ks.length < keys.length ? " and drop duplicates" : ""}: ${B.ks.map(v => v + 1).join(", ")}. This is the order a DFS meets them.`, LN.sort);
+      st.stk = [B.ks[0]]; st.vnodes = [B.ks[0]];
+      snap(`Push the first key ${B.ks[0] + 1}. Invariant: the stack is the chain from the current virtual root down to the last key, depths increasing.`, LN.stk0, { kcs: { [B.ks[0]]: "done" } });
+      const doneK = { [B.ks[0]]: "done" }; let curV = -1;
+      const addEdge = (p, c, say, line) => {
+        st.vedges.push([p, c]); if (!st.vnodes.includes(p)) st.vnodes.push(p);
+        snap(say, line, { kcs: curV >= 0 ? { ...doneK, [curV]: "cur" } : { ...doneK }, es: pathEs(c, p, "acc"), ves: { [c]: "cur" } }, [{ t: "dot", id: "dot", path: upPath(G, c, p).map(x => G.pos[x]) }], 2000);
+      };
+      for (let i = 1; i < B.ks.length; i++) {
+        const v = B.ks[i], top = st.stk[st.stk.length - 1], l = lcaOf(G, v, top); curV = v;
+        const ns = { [v]: "cur", [l]: "active" };
+        st.info = [`lca(${v + 1}, ${top + 1}) = ${l + 1}`];
+        snap(l === top ? `Next key <b>${v + 1}</b>. <code>l = lca(${v + 1}, top ${top + 1}) = ${l + 1}</code> is the top itself: ${v + 1} lies below the chain, nothing branches, nothing is popped.`
+          : `Next key <b>${v + 1}</b>. <code>l = lca(${v + 1}, top ${top + 1}) = ${l + 1}</code>: the point where ${v + 1} branches off the current chain.`, LN.lca, { ns, kcs: { ...doneK, [v]: "cur" } }, [], 1900);
+        while (st.stk.length >= 2 && G.dep[st.stk[st.stk.length - 2]] >= G.dep[l]) {
+          const c = st.stk[st.stk.length - 1], p = st.stk[st.stk.length - 2];
+          addEdge(p, c, `The element under the top, ${p + 1} (depth ${G.dep[p]}), is at least as deep as l = ${l + 1} (depth ${G.dep[l]}). So no later key can land below ${c + 1}: it is finished, with virtual parent <b>${p + 1}</b>. Edge of length ${G.dep[c] - G.dep[p]}, pop.`, LN.popE);
+          st.stk.pop();
+        }
+        const top2 = st.stk[st.stk.length - 1];
+        if (top2 !== l) {
+          st.isL[l] = true;
+          addEdge(l, top2, `Top ${top2 + 1} is strictly below l, so <b>${l + 1}</b> is a new branching point: hang ${top2 + 1} under it (length ${G.dep[top2] - G.dep[l]}) and replace the top by ${l + 1}.`, LN.newL);
+          st.stk[st.stk.length - 1] = l;
+          snap(`Stack top is now ${l + 1}, the branching point.`, LN.repl, { kcs: { ...doneK, [v]: "cur" }, ns: { [l]: "acc" } }, [], 1300);
+        }
+        st.stk.push(v); st.vnodes.push(v); doneK[v] = "done";
+        snap(`Push <b>${v + 1}</b>. Stack = ${st.stk.map(x => x + 1).join(" → ")}, a chain going down.`, LN.push, { kcs: { ...doneK }, ns: { [v]: "cur" } });
+      }
+      st.info = []; curV = -1;
+      while (st.stk.length >= 2) {
+        const c = st.stk[st.stk.length - 1], p = st.stk[st.stk.length - 2];
+        addEdge(p, c, `No keys left: close the chain. ${c + 1} hangs under ${p + 1} (length ${G.dep[c] - G.dep[p]}).`, LN.close);
+        st.stk.pop();
+      }
+      snap(`Done. Virtual root <b>${B.root + 1}</b>; ${B.nodes.length} vertices for ${B.ks.length} keys (≤ 2k − 1 = ${2 * B.ks.length - 1}). Every other vertex lies inside a compressed edge.`, LN.root, { kcs: { ...doneK } }, [], 2200);
+    },
+    dp() {
+      const k = B.ks.length, cnt = {}, ord = B.nodes.slice().sort((a, b) => G.tin[b] - G.tin[a]);
+      let steiner = 0, pairs = 0;
+      const ch = {}; B.edges.forEach(([p, c]) => (ch[p] = ch[p] || []).push(c));
+      st.info = ["steiner edges = 0", "pair distance sum = 0"]; st.stk = null;
+      snap(`DP over the virtual tree only, children first (decreasing tin). <code>cnt[v]</code> = keys in v's virtual subtree.`, LN.dp, { cnt: {} });
+      for (const v of ord) {
+        cnt[v] = key[v] ? 1 : 0; const parts = [];
+        for (const c of ch[v] || []) { const len = G.dep[c] - G.dep[v]; cnt[v] += cnt[c]; steiner += len; pairs += len * cnt[c] * (k - cnt[c]); parts.push(`${len}·${cnt[c]}·${k - cnt[c]}`); }
+        st.info = [`steiner edges = ${steiner}`, `pair distance sum = ${pairs}`];
+        const ves = {}; (ch[v] || []).forEach(c => ves[c] = "cur");
+        if (opt.dpAll || (ch[v] || []).length) snap((ch[v] || []).length
+          ? `At <b>${v + 1}</b>: cnt = ${cnt[v]}. A child edge adds len · cnt[c] · (k − cnt[c]): every key pair split by it pays its whole length. + ${parts.join(" + ")}.`
+          : `Leaf key <b>${v + 1}</b>: cnt = 1.`, (ch[v] || []).length ? LN.dpE : LN.dp, { cnt: { ...cnt }, vns: { [v]: "cur" }, ves, es: Object.assign({}, ...(ch[v] || []).map(c => pathEs(c, v, "cur"))) }, [], 1900);
+      }
+      snap(`Answer: <b>${steiner} ${pairs}</b>. Only ${B.nodes.length} of ${G.n} vertices were touched, then reset.`, LN.out, { cnt: { ...cnt } }, [], 2000);
+      return [steiner, pairs];
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const EXP = [-1, 0, 0, 1, 1, 2, 2, 3, 4, 5, 5, 6, 7, 7, 11];   // labels in BFS order, so tin order differs from label order
+const KEYS = [14, 12, 6, 8, 13];                              // vertices 15, 13, 7, 9, 14
+const G0 = layoutT(EXP);
+const R0 = Recorder(EXP, KEYS); R0.build();
+const B0 = R0.B, VP0 = layoutV(G0, B0);
+const keyArr = (() => { const a = new Array(G0.n).fill(false); B0.ks.forEach(v => a[v] = true); return a; })();
+const lArr = (() => { const a = new Array(G0.n).fill(false); B0.nodes.forEach(v => { if (!keyArr[v]) a[v] = true; }); return a; })();
+const plain = (o, more) => draw(G0, Object.assign({ key: keyArr, isL: new Array(G0.n).fill(false) }, o), more);
+const fullV = { vpos: VP0, vnodes: B0.nodes, vedges: B0.edges };
+
+/* scene 1 */
+const s1 = [
+  { say: "A fixed tree. Each query hands us a small set of <b>key vertices</b> (pink).", els: plain({ noTin: true }) },
+  { say: "Answer something about the keys, here the number of edges of the smallest subtree connecting them and the sum of all pairwise distances. Many queries, but <b>Σk</b> is small.",
+    els: plain({ noTin: true, es: (() => { const es = {}; for (let v = 1; v < G0.n; v++) { let c = 0; const sub = x => { c += keyArr[x] ? 1 : 0; G0.ch[x].forEach(sub); }; sub(v); if (c > 0 && c < B0.ks.length) es[v] = "cur"; } return es; })(), info: ["steiner edges = ?", "pair distance sum = ?"] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let work = 0;
+  for (let i = 0; i < 4; i++) {
+    const ns = {}; G0.order.slice(0, Math.round((i + 1) * G0.n / 4)).forEach(v => ns[v] = keyArr[v] ? "hi" : "active"); work += Math.round(G0.n / 4);
+    s2.push({ say: i === 0 ? "Naive: run the tree DP over all n vertices for every query." : "Every vertex is visited even though only a few matter.", hold: 800, els: plain({ noTin: true, ns }, [{ t: "counter", id: "w", x: 400, y: 380, size: 22, prefix: "vertices visited: ", value: work, s: "active" }]) });
+  }
+  s2.push({ say: "q queries × n vertices: with n = q = 2·10<sup>5</sup> that is 4·10<sup>10</sup>, although Σk might be only 2·10<sup>5</sup>.",
+    els: plain({ noTin: true }, [{ t: "counter", id: "w", x: 400, y: 380, size: 22, prefix: "total ≈ ", from: work, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b", x: 400, y: 425, label: "O(n) per query  →  O(n·q)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const ks = B0.ks;
+  s3.push({ say: "Most vertices are boring: a vertex with no key below it, or one that just passes a single branch down, adds nothing new. Only the <b>keys</b> and the vertices where their paths <b>branch</b> matter.",
+    els: plain({ dim: Object.fromEntries([...Array(G0.n).keys()].filter(v => !keyArr[v] && !lArr[v]).map(v => [v, 1])), isL: lArr }) });
+  const adj = []; for (let i = 0; i + 1 < ks.length; i++) adj.push([ks[i], ks[i + 1], lcaOf(G0, ks[i], ks[i + 1])]);
+  const dfsPath = G0.euler;
+  s3.push({ say: `Sort keys by DFS entry time: ${ks.map(v => v + 1).join(", ")}. A DFS (dot) meets them in that order.`, hold: 4600,
+    els: plain({ keysRow: ks, keysLabel: "keys by tin" }, [{ t: "dot", id: "dot", path: dfsPath, dur: 4200 }]) });
+  s3.push({ say: `Branching points are exactly the LCAs of <b>tin-neighbours</b>: ${adj.map(([a, b, l]) => `lca(${a + 1}, ${b + 1}) = ${l + 1}`).join(", ")}. The LCA of any two keys is the shallowest of the neighbour-LCAs between them, like an RMQ.`, hold: 3000,
+    els: plain({ keysRow: ks, keysLabel: "keys by tin", isL: lArr, info: adj.map(([a, b, l]) => ({ label: `lca(${a + 1}, ${b + 1}) = ${l + 1}`, s: "acc" })).slice(0, 4) }) });
+  s3.push({ say: `Keep keys + those LCAs, connect each to its nearest kept ancestor, and give the edge the depth difference as its length. ${B0.nodes.length} ≤ 2k − 1 vertices; any tree DP now runs on this <b>virtual tree</b>.`, hold: 2600,
+    els: plain({ isL: lArr, ...fullV, dim: Object.fromEntries([...Array(G0.n).keys()].filter(v => !keyArr[v] && !lArr[v]).map(v => [v, 1])) }) });
+  s3.push({ say: `Build it in one pass over the sorted keys with a <b>stack</b> holding the current root-to-key chain (here the final one, ${B0.lastStack.map(v => v + 1).join(" → ")}): when a new key branches off at l, everything on the chain deeper than l is finished and gets popped with its parent edge.`,
+    els: plain({ isL: lArr, ...fullV, stk: B0.lastStack }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EXP, KEYS); R.build(); R.dp();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Closed under LCA.</b> For keys a<sub>1</sub>..a<sub>k</sub> sorted by tin and i &lt; j, lca(a<sub>i</sub>, a<sub>j</sub>) is the shallowest lca(a<sub>t</sub>, a<sub>t+1</sub>), t in [i, j): all of them lie in its subtree (a tin interval), and where the sequence crosses from one child subtree of it to another, the neighbour LCA is exactly it.",
+    "<b>Size.</b> At most k − 1 extra vertices, so the virtual tree has ≤ 2k − 1 vertices and the stack loop does O(k) pushes and pops.",
+    "<b>Stack = right spine.</b> The stack is the chain from the root to the last key. A later key has a larger tin, so once a key leaves a vertex's tin interval no later key enters it again: popped vertices are finished and their parent is the element below.",
+    "<b>Edges compress paths.</b> A virtual edge p → c is a real path of dep[c] − dep[p] edges with no key and no branching inside, so every key pair crosses all of it or none of it: weight len · cnt · (k − cnt)."
+  ];
+  const fr = R0.frames;
+  const lf = fr.filter(f => f.line === LN.lca);
+  s5.push({ say: "Claim 1: the LCAs of neighbours in tin order (purple) are the only branching points.", extra: H.claims(claims, 0), els: plain({ keysRow: B0.ks, keysLabel: "keys by tin", isL: lArr, ...fullV }) });
+  s5.push({ say: `Claim 2: here ${B0.nodes.length} vertices for k = ${B0.ks.length}.`, extra: H.claims(claims, 1), els: fr[fr.length - 1].els });
+  s5.push({ say: "Claim 3: the stack is always a downward chain; a branch off it at l closes everything below l.", extra: H.claims(claims, 2), els: (lf[lf.length - 1] || fr[0]).els });
+  const longE = B0.edges.reduce((b, e) => (G0.dep[e[1]] - G0.dep[e[0]]) > (G0.dep[b[1]] - G0.dep[b[0]]) ? e : b, B0.edges[0]);
+  const es = {}; upPath(G0, longE[1], longE[0]).slice(0, -1).forEach(x => es[x] = "cur");
+  s5.push({ say: `Claim 4: the edge ${longE[0] + 1} → ${longE[1] + 1} stands for ${G0.dep[longE[1]] - G0.dep[longE[0]]} real edges, all crossed by the same key pairs.`, extra: H.claims(claims, 3), els: plain({ isL: lArr, ...fullV, es, ves: { [longE[1]]: "cur" } }) });
+  s5.push({ say: "So the virtual tree preserves every branching and every distance between kept vertices: any DP over keys gives the same answer on it.", extra: H.claims(claims, 4), els: plain({ isL: lArr, ...fullV }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = plain({ isL: lArr, ...fullV });
+  s6.push({ say: "Per query: sort k keys, k − 1 LCA calls, each vertex pushed and popped once, DP over ≤ 2k − 1 vertices.", els: base.concat([{ t: "counter", id: "c1", x: 250, y: 340, size: 20, prefix: "vertices touched: ", from: 0, value: B0.nodes.length, s: "cur" }, { t: "counter", id: "c2", x: 250, y: 375, size: 20, prefix: "instead of n = ", from: 0, value: G0.n, s: "idle" }]) });
+  s6.push({ say: "Summed over all queries the work depends on Σk, not on n·q. Preprocessing (tin, depth, binary lifting) is done once.",
+    els: base.concat([{ t: "badge", id: "b1", x: 250, y: 330, label: "query O(k log n)", s: "done" }, { t: "badge", id: "b2", x: 250, y: 366, label: "total O(n log n + Σk log n)", s: "done" }, { t: "badge", id: "b3", x: 250, y: 402, label: "memory O(n log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced, smaller query */
+const s7 = [];
+{
+  const R = Recorder(EXP, [10, 6, 13, 3]); R.build(); R.dp();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Reset only what you touched.</b> Clearing arrays of size n per query is O(nq). Clear vt, cnt, isKey for the virtual nodes only.",
+  "<b>Sort by tin, dedupe, and remember which vertices are keys.</b> Added LCAs are not keys; the root of the virtual tree may be an added LCA.",
+  "<b>A virtual edge is a whole path.</b> If the DP needs path data (min edge weight to cut, like SDOI2011), precompute it with binary lifting; length = dep[c] − dep[p]."
+];
+const trig = [
+  "\"Σk ≤ 2·10<sup>5</sup>\" over many queries, each a set of vertices, with a tree DP that only cares about those vertices",
+  "Per-colour problems: build one virtual tree per colour class, total size O(n)",
+  "Other way to build: sort keys ∪ neighbour LCAs by tin, dedupe, and set parent(b<sub>i+1</sub>) = lca(b<sub>i</sub>, b<sub>i+1</sub>). If one query has k ≈ n, the plain O(n) DP is just as good."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "bad" })) },
+  { say: "Use a virtual tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>parents of 2..n | keys</code>. Up to 16 vertices, parent of vertex i smaller than i, depth at most 5, 1 to 8 keys.",
+  value: "1 1 2 2 3 3 4 5 6 6 7 8 8 12 | 15 13 7 9 14",
+  tests: ["| 1", "1 | 2 2", "1 1 1 1 1 1 | 2 3 4 5 6 7", "1 2 3 4 5 1 7 8 9 10 | 6 11 3", "1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 | 16 9 12 15 5 1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const ps = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ps.length > 15) throw new Error("Use at most 16 vertices (15 parents).");
+    const par = [-1], dep = [0];
+    for (let i = 0; i < ps.length; i++) {
+      if (!Number.isInteger(ps[i]) || ps[i] < 1 || ps[i] > i + 1) throw new Error(`Parent of vertex ${i + 2} must be between 1 and ${i + 1}.`);
+      par.push(ps[i] - 1); dep.push(dep[ps[i] - 1] + 1);
+    }
+    if (Math.max(...dep) > 5) throw new Error("Keep the depth at most 5 so the tree fits.");
+    const ks = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!ks.length || ks.length > 8) throw new Error("After the bar list 1 to 8 key vertices.");
+    if (ks.some(x => !Number.isInteger(x) || x < 1 || x > par.length)) throw new Error(`Keys must be vertices 1..${par.length}.`);
+    const R = Recorder(par, ks.map(x => x - 1)); R.build(); R.dp();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Passable Paths, hard version (1702G2)", url: "https://codeforces.com/problemset/problem/1702/G2", judge: "Codeforces", level: "easy", note: "is the set one path? check the virtual tree's shape" },
+  { name: "SDOI2011 Consumption War (P2495)", url: "https://www.luogu.com.cn/problem/P2495", judge: "Luogu", level: "medium", note: "the classic: min cut cost with path minima on edges" },
+  { name: "Count Paths (1923E)", url: "https://codeforces.com/problemset/problem/1923/E", judge: "Codeforces", level: "medium", note: "one virtual tree per colour" },
+  { name: "Kingdom and its Cities (613D)", url: "https://codeforces.com/problemset/problem/613/D", judge: "Codeforces", level: "hard", note: "greedy DP on the virtual tree" },
+  { name: "Treeland and Viruses (1320E)", url: "https://codeforces.com/problemset/problem/1320/E", judge: "Codeforces", level: "hard", note: "multi-source Dijkstra on the virtual tree" }
+];
+const s10 = [{ say: "Practice, easy to hard. 613D is the problem that made this technique famous on Codeforces.", extra: H.practice(practice), els: plain({ isL: lArr, ...fullV }) }];
+
+const TOPIC = {
+  title: "Virtual tree",
+  subtitle: "Keep only the k key vertices and the LCAs of tin-neighbours, link each to its nearest kept ancestor with the depth difference as length, and run the per-query DP on at most 2k − 1 vertices.",
+  code: CODE,
+  tryIt,
+  legend: [["hi", "key vertex"], ["acc", "added LCA / virtual edge"], ["cur", "current"], ["active", "on the stack / lca"], ["done", "processed"], ["ghost", "compressed away"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Max flow: Ford–Fulkerson / Edmonds–Karp · CP Atlas</title>
+<meta name="description" content="Keep pushing flow along s-t paths in the residual graph, where every unit sent adds a reverse edge that can undo it; BFS paths make it O(VE²).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;max flow&quot;,&quot;ford-fulkerson&quot;,&quot;edmonds-karp&quot;,&quot;residual graph&quot;,&quot;augmenting path&quot;,&quot;bfs&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Max flow: Ford–Fulkerson / Edmonds–Karp
+// @blurb Keep pushing flow along s-t paths in the residual graph, where every unit sent adds a reverse edge that can undo it; BFS paths make it O(VE²).
+// @tags max flow, ford-fulkerson, edmonds-karp, residual graph, augmenting path, bfs
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Edge { int to; long long cap; };        // cap = residual capacity
+vector<Edge> E;                                // edge i and i^1 are a pair
+vector<vector<int>> adj;
+
+void addEdge(int u, int v, long long c) {
+    adj[u].push_back(E.size()); E.push_back({v, c});   // forward
+    adj[v].push_back(E.size()); E.push_back({u, 0});   // reverse, starts empty
+}
+
+long long maxflow(int s, int t) {
+    long long flow = 0;
+    int n = adj.size();
+    while (true) {
+        vector<int> par(n, -1);                // edge used to reach each vertex
+        queue<int> q; q.push(s); par[s] = -2;
+        while (!q.empty() && par[t] == -1) {   // BFS = shortest augmenting path
+            int u = q.front(); q.pop();
+            for (int id : adj[u])
+                if (E[id].cap > 0 && par[E[id].to] == -1) {
+                    par[E[id].to] = id; q.push(E[id].to);
+                }
+        }
+        if (par[t] == -1) return flow;         // t unreachable: flow is maximum
+        long long b = LLONG_MAX;               // bottleneck along the path
+        for (int v = t; v != s; v = E[par[v] ^ 1].to) b = min(b, E[par[v]].cap);
+        for (int v = t; v != s; v = E[par[v] ^ 1].to) {
+            E[par[v]].cap -= b;                // use residual capacity
+            E[par[v] ^ 1].cap += b;            // allow undoing it later
+        }
+        flow += b;
+    }
+}
+
+int main() {
+    int n, m, s, t; cin >> n >> m >> s >> t;
+    adj.assign(n + 1, {});
+    for (int i = 0; i < m; i++) {
+        int u, v; long long c; cin >> u >> v >> c;
+        addEdge(u, v, c);
+    }
+    cout << maxflow(s, t) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  add: L("void addEdge"), fwd: L("// forward"), rev: L("// reverse, starts empty"), bfs: L("// BFS = shortest augmenting path"),
+  scan: L("if (E[id].cap > 0 && par[E[id].to] == -1)"), stop: L("// t unreachable"), bott: L("// bottleneck along the path"),
+  use: L("// use residual capacity"), aug: L("// allow undoing it later"), add2: L("flow += b;")
+};
+/* ---------- flow network drawing + the real Edmonds-Karp, shared shape with sol.cpp ---------- */
+function flowNet(n, edges, P, names) {
+  const cnt = {};
+  const es = edges.map(([u, v, c], i) => {
+    const k = Math.min(u, v) + "-" + Math.max(u, v); const j = cnt[k] = (cnt[k] || 0) + 1;
+    const bend = j === 1 ? 0 : (j % 2 ? -1 : 1) * 26 * Math.floor(j / 2) * (u < v ? 1 : -1);
+    return { u, v, c, i, bend, rbend: bend >= 0 ? Math.max(26, bend + 26) : -(26 - bend) };
+  });
+  return { n, P, names: names || null, edges: es };
+}
+const nm = (G, v) => G.names ? G.names[v] : String(v);
+function bentMid(x1, y1, x2, y2, b) { const dx = x2 - x1, dy = y2 - y1, Ln = Math.hypot(dx, dy) || 1; return [(x1 + x2) / 2 - dy / Ln * b, (y1 + y2) / 2 + dx / Ln * b]; }
+function flowDraw(G, st) {
+  const els = [];
+  if (st.cut) els.push(...st.cut);
+  G.edges.forEach(e => {
+    const f = st.f[e.i], [x1, y1] = G.P[e.u], [x2, y2] = G.P[e.v];
+    const def = f === 0 ? "idle" : f === e.c ? "hi" : "done";
+    els.push({ t: "edge", id: "e" + e.i, x1, y1, x2, y2, bend: e.bend, r1: 21, r2: 21, dir: true, label: f + "/" + e.c, s: (st.es && st.es[e.i]) || def, w: f > 0 ? 3 : 2.2 });
+    if (st.showRev && f > 0) els.push({ t: "edge", id: "r" + e.i, x1: x2, y1: y2, x2: x1, y2: y1, bend: e.rbend, r1: 21, r2: 21, dir: true, label: String(f), s: (st.rs && st.rs[e.i]) || "acc", w: 1.6 });
+  });
+  for (let v = 1; v <= G.n; v++) els.push({ t: "node", id: "n" + v, x: G.P[v][0], y: G.P[v][1], r: 21, label: nm(G, v), s: (st.ns && st.ns[v]) || "idle", sub: (st.sub && st.sub[v]) || "", subPos: G.P[v][1] < 225 ? "top" : "bottom" });
+  if (st.flowVal != null) els.push({ t: "counter", id: "fv", x: 20, y: 24, anchor: "start", size: 17, prefix: "flow = ", value: st.flowVal, s: "done" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+function FlowRec(G, s, t, opt = {}) {
+  const quiet = !!opt.quiet, LNs = opt.lines || {};
+  const E = [], adj = [...Array(G.n + 1)].map(() => []);
+  G.edges.forEach(e => { adj[e.u].push(E.length); E.push({ to: e.v, cap: e.c, orig: e.i, rev: false }); adj[e.v].push(E.length); E.push({ to: e.u, cap: 0, orig: e.i, rev: true }); });
+  const st = { f: G.edges.map(() => 0), es: {}, rs: {}, ns: {}, sub: {}, showRev: opt.showRev !== false, flowVal: 0, extra: [], cut: null };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: flowDraw(G, { ...st, f: st.f.slice(), es: { ...st.es }, rs: { ...st.rs }, ns: { ...st.ns }, sub: { ...st.sub }, extra: (st.extra || []).concat(more || []) }) });
+  const pathPts = ids => { const pts = [G.P[s]]; ids.forEach(id => { const e = G.edges[E[id].orig]; const from = E[id ^ 1].to, to = E[id].to; const b = E[id].rev ? e.rbend : e.bend; pts.push(bentMid(...G.P[from], ...G.P[to], b), G.P[to]); }); return pts; };
+  let flow = 0, rounds = 0, par = [];
+  const R = {
+    G, st, frames, snap, E,
+    reach: () => { const r = []; for (let v = 1; v <= G.n; v++) if (par[v] !== -1) r.push(v); return r; },
+    resetMarks() { st.es = {}; st.rs = {}; st.ns = {}; st.sub = {}; },
+    bfs() {   // same order as sol.cpp; stops once t is reached
+      par = Array(G.n + 1).fill(-1); par[s] = -2; const dist = Array(G.n + 1).fill(-1); dist[s] = 0;
+      const q = [s]; let h = 0;
+      while (h < q.length && (opt.fullBfs || par[t] === -1)) { const u = q[h++]; for (const id of adj[u]) if (E[id].cap > 0 && par[E[id].to] === -1) { par[E[id].to] = id; dist[E[id].to] = dist[u] + 1; q.push(E[id].to); } }
+      return dist;
+    },
+    step() {
+      R.resetMarks(); rounds++;
+      const dist = R.bfs();
+      const maxd = Math.max(...dist);
+      for (let k = 0; k <= maxd; k++) {
+        for (let v = 1; v <= G.n; v++) if (dist[v] >= 0 && dist[v] <= k) { st.ns[v] = dist[v] === k ? "active" : "acc"; st.sub[v] = "d=" + dist[v]; }
+        for (let v = 1; v <= G.n; v++) if (dist[v] === k && k > 0) { const id = par[v]; if (E[id].rev) st.rs[E[id].orig] = "active"; else st.es[E[id].orig] = "active"; }
+        if (!quiet) snap(k === 0 ? `Round ${rounds}: BFS from <b>${nm(G, s)}</b> in the residual graph (edges with spare capacity, plus purple undo edges).` : `BFS layer ${k}: ${[...Array(G.n + 1).keys()].filter(v => dist[v] === k).map(v => nm(G, v)).join(", ")}.${dist[t] === k ? " <b>" + nm(G, t) + " reached</b>." : ""}`, LNs.bfs);
+      }
+      if (par[t] === -1) {
+        R.resetMarks(); for (let v = 1; v <= G.n; v++) if (par[v] !== -1) { st.ns[v] = "done"; }
+        st.ns[t] = "bad";
+        snap(`BFS cannot reach <b>${nm(G, t)}</b>: no augmenting path is left, so the flow <b>${flow}</b> is maximum.`, LNs.stop);
+        return false;
+      }
+      const ids = []; for (let v = t; v !== s; v = E[par[v] ^ 1].to) ids.unshift(par[v]);
+      let b = Infinity; ids.forEach(id => b = Math.min(b, E[id].cap));
+      R.resetMarks();
+      ids.forEach(id => { if (E[id].rev) st.rs[E[id].orig] = "cur"; else st.es[E[id].orig] = "cur"; st.ns[E[id].to] = "cur"; }); st.ns[s] = "cur";
+      const names = [s].concat(ids.map(id => E[id].to)).map(v => nm(G, v)).join(" → ");
+      const usesRev = ids.some(id => E[id].rev);
+      snap(`Shortest augmenting path <code>${names}</code> (${ids.length} edges). Bottleneck = min residual = <b>${b}</b>.${usesRev ? " It walks a <b>purple undo edge</b>: that cancels flow sent earlier." : ""}`, LNs.bott, [{ t: "dot", id: "dot", path: pathPts(ids), dur: 400 + 380 * ids.length }, { t: "badge", id: "bn", x: 680, y: 24, label: "bottleneck " + b, s: "cur" }]);
+      ids.forEach(id => { E[id].cap -= b; E[id ^ 1].cap += b; st.f[E[id].orig] += E[id].rev ? -b : b; });
+      flow += b; st.flowVal = flow;
+      R.resetMarks(); ids.forEach(id => { if (E[id].rev) st.rs[E[id].orig] = "cur"; else st.es[E[id].orig] = "cur"; });
+      snap(`Push ${b}: forward residuals drop by ${b}, the matching reverse edges grow by ${b}.${usesRev ? " The cancelled edge's flow went <b>down</b>." : ""} Flow is now <b>${flow}</b>.`, LNs.aug);
+      return true;
+    },
+    run() { while (R.step()); return flow; },
+    get flow() { return flow; }
+  };
+  return R;
+}
+/* layered layout for user graphs: column = BFS distance from s, t in the last column */
+function autoLayout(n, edges, s, t) {
+  const g = [...Array(n + 1)].map(() => []); edges.forEach(([u, v]) => g[u].push(v));
+  const d = Array(n + 1).fill(-1); d[s] = 0; const q = [s];
+  for (let h = 0; h < q.length; h++) for (const v of g[q[h]]) if (d[v] < 0) { d[v] = d[q[h]] + 1; q.push(v); }
+  let mx = 0; for (let v = 1; v <= n; v++) if (v !== t && d[v] > mx) mx = d[v];
+  const col = []; for (let v = 1; v <= n; v++) col[v] = v === t ? 0 : d[v] < 0 ? mx + 1 : d[v];
+  let last = Math.max(...col.slice(1)); col[t] = Math.max(last + 1, 1); if (col[t] < 2 && n > 2) col[t] = 2;
+  const C = col[t], by = {}; for (let v = 1; v <= n; v++) (by[col[v]] = by[col[v]] || []).push(v);
+  const P = {};
+  for (const k in by) { const vs = by[k]; vs.forEach((v, j) => { P[v] = [60 + (680 * k) / C, vs.length === 1 ? 225 : 85 + (290 * j) / (vs.length - 1) + (k % 2 ? 18 : 0)]; }); }
+  return P;
+}
+
+
+/* ---------- main example ---------- */
+const NAMES = [null, "s", "a", "b", "c", "d", "t"];
+const P0 = { 1: [60, 225], 2: [260, 95], 3: [540, 95], 4: [260, 355], 5: [540, 355], 6: [740, 225] };
+const E0 = [[1, 2, 5], [1, 4, 8], [2, 5, 4], [2, 3, 11], [4, 5, 9], [5, 6, 8], [3, 6, 4]];
+const G0 = flowNet(6, E0, P0, NAMES);
+const LINES = { bfs: LN.bfs, stop: LN.stop, bott: LN.bott, aug: LN.aug };
+const zero = (G, more) => flowDraw(G, { f: G.edges.map(() => 0), extra: more || [] });
+
+/* scene 1 */
+const s1 = [
+  { say: "A directed network: edge labels are <code>flow/capacity</code>. Send as much as possible from <b>s</b> to <b>t</b>.", els: zero(G0) },
+  { say: "Rules: each edge carries at most its capacity, and every vertex other than s, t passes on exactly what it receives. Maximise the total leaving s.", els: zero(G0, [
+    { t: "dot", id: "d1", path: [P0[1], P0[2], P0[3], P0[6]], dur: 1800, loop: true }, { t: "dot", id: "d2", path: [P0[1], P0[4], P0[5], P0[6]], dur: 2100, loop: true }]) }
+];
+
+/* scene 2: DFS-order Ford-Fulkerson on the classic bad graph */
+const s2 = [];
+{
+  const BIG = 1000000000, Pb = { 1: [80, 225], 2: [400, 85], 3: [400, 365], 4: [720, 225] };
+  const Gb = flowNet(4, [[1, 2, BIG], [1, 3, BIG], [2, 3, 1], [2, 4, BIG], [3, 4, BIG]], Pb, [null, "s", "a", "b", "t"]);
+  const fr = (f, say, path, cnt, more) => s2.push({ say, hold: 1500, els: flowDraw(Gb, { f, showRev: true, extra: [{ t: "counter", id: "cnt", x: 20, y: 24, anchor: "start", size: 17, prefix: "augmentations: ", value: cnt, s: "active" }].concat(path ? [{ t: "dot", id: "dot", path: path.map(v => Pb[v]), dur: 1200 }] : []).concat(more || []) }) });
+  fr([0, 0, 0, 0, 0], "Plain Ford–Fulkerson augments along <b>any</b> path. Capacities 10<sup>9</sup>, except the middle edge with capacity 1.", null, 0);
+  fr([1, 0, 1, 0, 1], "An unlucky DFS takes <code>s → a → b → t</code>: bottleneck 1.", [1, 2, 3, 4], 1);
+  fr([1, 1, 0, 1, 1], "Next it takes <code>s → b → a → t</code> through the undo edge b → a: bottleneck 1 again.", [1, 3, 2, 4], 2);
+  fr([2, 1, 1, 1, 2], "And again <code>s → a → b → t</code>. Each round gains only 1.", [1, 2, 3, 4], 3);
+  s2.push({ say: "It alternates for <b>2·10<sup>9</sup></b> rounds. Running time depends on the answer's value, not the graph size.", els: flowDraw(Gb, { f: [BIG, BIG, 0, BIG, BIG], extra: [
+    { t: "counter", id: "cnt", x: 20, y: 24, anchor: "start", size: 17, prefix: "augmentations: ", from: 3, value: 2 * BIG, dur: 1600, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 225, label: "DFS Ford–Fulkerson: O(E · f)", s: "bad" }] }) });
+  s2.push({ say: "Edmonds–Karp picks the <b>shortest</b> path by BFS: <code>s → a → t</code>, then <code>s → b → t</code>. Two rounds, done.", els: flowDraw(Gb, { f: [BIG, BIG, 0, BIG, BIG], extra: [
+    { t: "counter", id: "cnt", x: 20, y: 24, anchor: "start", size: 17, prefix: "augmentations: ", value: 2, s: "done" }, { t: "badge", id: "b1", x: 400, y: 225, label: "BFS: O(V · E²), independent of f", s: "done" },
+    { t: "dot", id: "dot", path: [Pb[1], Pb[2], Pb[4]], dur: 1200 }, { t: "dot", id: "dot2", path: [Pb[1], Pb[3], Pb[4]], dur: 1200 }] }) });
+}
+
+/* scene 3: why reverse edges */
+const s3 = [];
+{
+  const Pd = { 1: [100, 225], 2: [400, 85], 3: [400, 365], 4: [700, 225] };
+  const Gd = flowNet(4, [[1, 2, 1], [1, 3, 1], [2, 3, 1], [2, 4, 1], [3, 4, 1]], Pd, [null, "s", "a", "b", "t"]);
+  const D = (f, o) => flowDraw(Gd, Object.assign({ f, flowVal: f[0] + f[1] }, o));
+  s3.push({ say: "All capacities 1, so the answer is 2. A greedy first path <code>s → a → b → t</code> is legal…", els: D([1, 0, 1, 0, 1], { es: { 0: "cur", 2: "cur", 4: "cur" }, extra: [{ t: "dot", id: "dot", path: [Pd[1], Pd[2], Pd[3], Pd[4]], dur: 1500 }] }) });
+  s3.push({ say: "…but now <code>s → b</code> and <code>a → t</code> cannot be joined: every s-t path is blocked. Greedy is <b>stuck at 1</b>.", els: D([1, 0, 1, 0, 1], { es: { 1: "bad", 3: "bad" } }) });
+  s3.push({ say: "Fix: the <b>residual graph</b>. Each unit sent on u → v adds a purple edge v → u meaning \"I can take that unit back\".", els: D([1, 0, 1, 0, 1], { showRev: true, rs: { 2: "cur" } }) });
+  s3.push({ say: "Now <code>s → b → a → t</code> exists. Walking b → a <b>cancels</b> the unit on a → b: b now gets its unit straight from s, and a sends its unit to t instead.", els: D([1, 0, 1, 0, 1], { showRev: true, rs: { 2: "cur" }, es: { 1: "cur", 3: "cur" }, extra: [{ t: "dot", id: "dot", path: [Pd[1], Pd[3], bentMid(...Pd[3], ...Pd[2], Gd.edges[2].rbend), Pd[2], Pd[4]], dur: 1800 }] }) });
+  s3.push({ say: "Result: <code>s→a→t</code> and <code>s→b→t</code>, flow 2. Any mistake can be undone later, so <b>augment until no s-t path is left in the residual graph</b>.", els: D([1, 1, 0, 1, 1], { showRev: true }) });
+}
+
+/* scene 4 */
+const s4 = [];
+{ const R = FlowRec(G0, 1, 6, { lines: LINES }); R.snap("Every edge starts at 0 flow. Each round: BFS for the shortest path, push its bottleneck, repeat.", LN.add); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Augmenting keeps a valid flow.</b> b ≤ every residual on the path, so capacities hold; each inner vertex gains b in and b out (or cancels b on both sides), so conservation holds. The value grows by b.",
+    "<b>Stopping means maximum.</b> When t is unreachable, let S = vertices reachable from s. Every edge S → T is full and every T → S edge is empty, so flow = cap(S, T) ≥ any flow. (See the min-cut explainer.)",
+    "<b>BFS distances never shrink.</b> Augmenting a shortest path only adds reverse edges from distance k+1 back to k, which can never create a shorter s-v path.",
+    "<b>O(VE) rounds.</b> Each round saturates a bottleneck edge u → v with d(v) = d(u)+1. It can be used again only after v → u is on a shortest path, so d(u) grows by 2 in between: at most V/2 times per edge."
+  ];
+  const R = FlowRec(G0, 1, 6, { lines: LINES }); R.run();
+  const fr = R.frames; const augF = fr.find(f => /Push/.test(f.say)), stopF = fr[fr.length - 1], bfsF = fr.filter(f => /layer/.test(f.say)).slice(-1)[0], pathF = fr.filter(f => /Shortest/.test(f.say)).slice(-1)[0];
+  s5.push({ say: "Claim 1: after a push every edge still fits and every inner vertex balances.", extra: H.claims(claims, 0), els: augF.els });
+  s5.push({ say: "Claim 2: green = reachable from s at the end. Every edge out of the green set is full.", extra: H.claims(claims, 1), els: stopF.els });
+  s5.push({ say: "Claim 3: the d= labels from BFS are non-decreasing from round to round.", extra: H.claims(claims, 2), els: bfsF.els });
+  s5.push({ say: "Claim 4: each round's bottleneck edge becomes full (critical); it must wait for its distance to grow before it can be critical again.", extra: H.claims(claims, 3), els: pathF.els.filter(e => e.t !== "dot") });
+  s5.push({ say: "So Edmonds–Karp ends after O(VE) rounds with a maximum flow.", extra: H.claims(claims, 4), els: stopF.els });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  const R = FlowRec(G0, 1, 6, { lines: LINES, quiet: true }); R.run(); const fin = R.frames[R.frames.length - 1].els;
+  const rounds = R.frames.filter(f => /Push/.test(f.say)).length;
+  s6.push({ say: "Here only " + rounds + " augmentations were needed.", els: fin.concat([{ t: "counter", id: "c", x: 400, y: 440, size: 18, prefix: "augmentations = ", from: 0, value: rounds, s: "cur" }]) });
+  s6.push({ say: "In general at most V·E/2 rounds (claim 4), each a BFS costing O(E).", els: fin.concat([{ t: "counter", id: "c", x: 400, y: 440, size: 18, prefix: "bound V·E/2 = ", from: rounds, value: 6 * E0.length / 2, s: "active" }]) });
+  s6.push({ say: "Total O(V·E²), independent of the capacities. Dinic improves this to O(V²E) and is the usual contest choice for bigger graphs.", els: fin.concat([{ t: "badge", id: "b1", x: 250, y: 440, label: "Edmonds–Karp O(V·E²)", s: "done" }, { t: "badge", id: "b2", x: 560, y: 440, label: "memory O(V + E)", s: "done" }]) });
+}
+
+/* scene 7: code synced on the diamond */
+const s7 = [];
+{
+  const Pd = { 1: [100, 225], 2: [400, 85], 3: [400, 365], 4: [700, 225] };
+  const Gd = flowNet(4, [[1, 2, 1], [1, 3, 1], [2, 3, 1], [2, 4, 1], [3, 4, 1]], Pd, [null, "s", "a", "b", "t"]);
+  const R = FlowRec(Gd, 1, 4, { lines: LINES });
+  R.snap("<code>addEdge</code> stores each edge and its reverse side by side, so <code>id ^ 1</code> is the partner.", [LN.fwd, LN.rev]);
+  R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Pair the edges.</b> Push forward and reverse together so the partner is <code>id ^ 1</code>. An undirected edge of capacity c is one pair with c on both sides.",
+  "<b>Overflow.</b> Flows and capacities summed over many edges exceed int: use <code>long long</code>, and LLONG_MAX as the initial bottleneck.",
+  "<b>Model first.</b> Several sources or sinks: add a super source / sink. Vertex capacities: split v into v_in → v_out."
+];
+const trig = [
+  "\"Maximum number of edge- or vertex-disjoint paths\" or a bipartite matching",
+  "Assign items to slots with capacities (teams, rooms, shifts)",
+  "Graphs with V ≲ 500 and E ≲ 5000 where capacities can be huge"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for max flow when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+function parseNet(text) {
+  const parts = text.split("|").map(x => x.trim());
+  const h = parts[0].split(/\s+/).map(Number);
+  if (h.length !== 3 || h.some(x => !Number.isInteger(x))) throw new Error("Start with \"n s t\", e.g. \"4 1 4\".");
+  const [n, s, t] = h;
+  if (n < 2 || n > 8) throw new Error("Use 2 to 8 vertices.");
+  if (s < 1 || s > n || t < 1 || t > n || s === t) throw new Error(`s and t must be different vertices in 1..${n}.`);
+  const es = (parts[1] || "").split(",").map(x => x.trim()).filter(Boolean).map(x => x.split(/\s+/).map(Number));
+  if (!es.length) throw new Error("Give at least one edge \"u v c\".");
+  if (es.length > 14) throw new Error("Use at most 14 edges so labels stay readable.");
+  for (const e of es) if (e.length !== 3 || e.some(x => !Number.isInteger(x)) || e[0] < 1 || e[0] > n || e[1] < 1 || e[1] > n || e[0] === e[1] || e[2] < 0 || e[2] > 99) throw new Error(`Each edge is "u v c" with u ≠ v in 1..${n} and 0 ≤ c ≤ 99.`);
+  return { n, s, t, es };
+}
+const tryIt = {
+  hint: "Format: <code>n s t | u v c, u v c, ...</code> with n ≤ 8, up to 14 directed edges, capacities 0..99.",
+  value: "5 1 5 | 1 2 3, 1 3 2, 2 3 1, 2 4 2, 3 4 3, 4 5 4, 3 5 1",
+  tests: ["2 1 2 | 1 2 5", "4 1 4 | 1 2 1, 1 3 1, 2 3 1, 2 4 1, 3 4 1", "4 1 4 | 1 2 5, 3 4 5", "6 1 6 | 1 2 5, 1 4 8, 2 5 4, 2 3 11, 4 5 9, 5 6 8, 3 6 4", "3 3 1 | 3 2 4, 2 1 3, 1 2 2, 2 3 1"],
+  run(text) {
+    const { n, s, t, es } = parseNet(text);
+    const G = flowNet(n, es, autoLayout(n, es, s, t));
+    const R = FlowRec(G, s, t, { lines: LINES, quiet: es.length > 9 });
+    R.snap(`Your network, source ${s}, sink ${t}.`, LN.add);
+    R.run(); return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Download Speed", url: "https://cses.fi/problemset/task/1694", judge: "CSES", level: "easy", note: "plain max flow" },
+  { name: "School Dance", url: "https://cses.fi/problemset/task/1696", judge: "CSES", level: "easy", note: "bipartite matching as flow" },
+  { name: "Distinct Routes", url: "https://cses.fi/problemset/task/1711", judge: "CSES", level: "medium", note: "edge-disjoint paths, then walk the flow" },
+  { name: "Soldier and Traveling (546E)", url: "https://codeforces.com/problemset/problem/546/E", judge: "Codeforces", level: "medium", note: "split cities into left and right copies" },
+  { name: "Police Chase", url: "https://cses.fi/problemset/task/1695", judge: "CSES", level: "hard", note: "needs the min cut, not just the value" }
+];
+const RP = FlowRec(G0, 1, 6, { lines: LINES, quiet: true }); RP.run();
+const s10 = [{ say: "Practice, easy to hard. Most of the work is building the right network.", extra: H.practice(practice), els: RP.frames[RP.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Max flow: Ford–Fulkerson and Edmonds–Karp",
+  subtitle: "Augment along s-t paths in the residual graph, where every unit of flow adds a reverse edge that can cancel it. Choosing shortest paths with BFS bounds the number of rounds by O(VE).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "augmenting path"], ["active", "BFS frontier"], ["done", "carries flow"], ["hi", "saturated"], ["acc", "undo edge / visited"], ["idle", "empty"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

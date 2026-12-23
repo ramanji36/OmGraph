@@ -1,0 +1,521 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simplex method (pivoting, Bland's rule) · CP Atlas</title>
+<meta name="description" content="The optimum of a linear program sits at a vertex; a pivot swaps one tight constraint for another and walks along an edge while the objective rises.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;simplex&quot;,&quot;linear programming&quot;,&quot;pivoting&quot;,&quot;bland's rule&quot;,&quot;optimization&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Simplex method (pivoting, Bland's rule)
+// @blurb The optimum of a linear program sits at a vertex; a pivot swaps one tight constraint for another and walks along an edge while the objective rises.
+// @tags simplex, linear programming, pivoting, bland's rule, optimization
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const double EPS = 1e-9;
+// maximize c.x  subject to  A x <= b,  x >= 0
+// dictionary rows i < m:  x[B[i]] = D[i][rhs] - sum_j D[i][j] * x[N[j]]
+// row m holds -c (phase 2), row m+1 holds the phase 1 objective "maximize -x0"
+struct Simplex {
+    int m, n, rhs;
+    vector<int> B, N;                            // basic / nonbasic variable ids
+    vector<vector<double>> D;
+    Simplex(const vector<vector<double>>& A, const vector<double>& b, const vector<double>& c)
+        : m(b.size()), n(c.size()), rhs(n + 1), B(m), N(n + 1), D(m + 2, vector<double>(n + 2)) {
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) D[i][j] = A[i][j];
+            D[i][n] = -1;                        // artificial x0 appears in every row
+            D[i][rhs] = b[i];
+            B[i] = n + i;                        // slack variables start basic
+        }
+        for (int j = 0; j < n; j++) { N[j] = j; D[m][j] = -c[j]; }
+        N[n] = n + m;                            // x0 gets the largest id
+        D[m + 1][n] = 1;                         // phase 1: maximize -x0
+    }
+    void pivot(int r, int s) {                   // x[N[s]] enters, x[B[r]] leaves
+        double inv = 1 / D[r][s];
+        for (int j = 0; j <= rhs; j++) if (j != s) D[r][j] *= inv;   // solve row r for the entering var
+        D[r][s] = inv;
+        for (int i = 0; i < m + 2; i++) {        // substitute it into every other row
+            if (i == r || fabs(D[i][s]) < EPS) continue;
+            double f = D[i][s];
+            for (int j = 0; j <= rhs; j++) if (j != s) D[i][j] -= f * D[r][j];
+            D[i][s] = -f * inv;
+        }
+        swap(B[r], N[s]);
+    }
+    bool run(int obj) {                          // false if the objective is unbounded
+        while (true) {
+            int s = -1;                          // Bland: improving column with the smallest id
+            for (int j = 0; j <= n; j++) {
+                if (obj == m && N[j] == n + m) continue;           // x0 stays 0 in phase 2
+                if (D[obj][j] < -EPS && (s < 0 || N[j] < N[s])) s = j;
+            }
+            if (s < 0) return true;              // no improving column: optimal
+            int r = -1;                          // ratio test, ties by smallest id
+            for (int i = 0; i < m; i++) {
+                if (D[i][s] < EPS) continue;
+                if (r < 0) { r = i; continue; }
+                double a = D[i][rhs] / D[i][s], cur = D[r][rhs] / D[r][s];
+                if (a < cur - EPS || (a < cur + EPS && B[i] < B[r])) r = i;
+            }
+            if (r < 0) return false;             // nothing blocks the entering var: unbounded
+            pivot(r, s);
+        }
+    }
+    double solve(vector<double>& x) {            // -inf infeasible, +inf unbounded
+        int r = 0;
+        for (int i = 1; i < m; i++) if (D[i][rhs] < D[r][rhs]) r = i;
+        if (m > 0 && D[r][rhs] < -EPS) {         // origin infeasible: phase 1
+            pivot(r, n);                         // x0 enters, every rhs becomes >= 0
+            run(m + 1);
+            if (D[m + 1][rhs] < -EPS) return -INFINITY;            // x0 cannot reach 0
+            for (int i = 0; i < m; i++) if (B[i] == n + m) {      // x0 basic at 0: pivot it out
+                int s = -1;
+                for (int j = 0; j <= n; j++) if (fabs(D[i][j]) > EPS && (s < 0 || N[j] < N[s])) s = j;
+                if (s >= 0) pivot(i, s);
+            }
+        }
+        bool bounded = run(m);
+        x.assign(n, 0);
+        for (int i = 0; i < m; i++) if (B[i] < n) x[B[i]] = D[i][rhs];
+        return bounded ? D[m][rhs] : INFINITY;
+    }
+};
+
+int main() {
+    int n, m;
+    cin >> n >> m;                               // n variables, m constraints
+    vector<double> c(n), b(m);
+    vector<vector<double>> A(m, vector<double>(n));
+    for (auto& v : c) cin >> v;
+    for (int i = 0; i < m; i++) {
+        for (auto& v : A[i]) cin >> v;
+        cin >> b[i];
+    }
+    vector<double> x;
+    double z = Simplex(A, b, c).solve(x);
+    if (z == -INFINITY) cout << "INFEASIBLE\\n";
+    else if (z == INFINITY) cout << "UNBOUNDED\\n";
+    else cout << fixed << setprecision(6) << z << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  ctor: L("Simplex(const vector"), pivHead: L("void pivot(int r, int s)"), pivRow: L("// solve row r for the entering var"), pivSub: L("// substitute it into every other row"), pivSwap: L("swap(B[r], N[s]);"),
+  enter: L("// Bland: improving column"), opt: L("// no improving column: optimal"), ratio: L("// ratio test, ties"), unb: L("// nothing blocks the entering var"), doPiv: L("            pivot(r, s);"),
+  ph1: L("// origin infeasible: phase 1"), ph1piv: L("// x0 enters, every rhs"), ph1run: L("run(m + 1);"), infeas: L("// x0 cannot reach 0"), ph1out: L("// x0 basic at 0"), ph2: L("bool bounded = run(m);"), ret: L("return bounded ? D[m][rhs]")
+};
+const EPS = 1e-9;
+const fr = v => {
+  if (Math.abs(v) < 1e-9) return "0";
+  for (let q = 1; q <= 24; q++) { const p = Math.round(v * q); if (Math.abs(p / q - v) < 1e-7) return (q === 1 ? String(p) : p + "/" + q).replace("-", "−"); }
+  return v.toFixed(2).replace("-", "−");
+};
+
+/* ---------- the real algorithm, step by step ---------- */
+function makeLP(A, b, c) {
+  const m = b.length, n = c.length, rhs = n + 1;
+  const D = [...Array(m + 2)].map(() => Array(n + 2).fill(0)), B = [], N = [];
+  for (let i = 0; i < m; i++) { for (let j = 0; j < n; j++) D[i][j] = A[i][j]; D[i][n] = -1; D[i][rhs] = b[i]; B[i] = n + i; }
+  for (let j = 0; j < n; j++) { N[j] = j; D[m][j] = -c[j]; }
+  N[n] = n + m; D[m + 1][n] = 1;
+  return { m, n, rhs, D, B, N, ART: n + m };
+}
+function pivot(T, r, s) {
+  const { D, m, rhs } = T, inv = 1 / D[r][s];
+  for (let j = 0; j <= rhs; j++) if (j !== s) D[r][j] *= inv;
+  D[r][s] = inv;
+  for (let i = 0; i < m + 2; i++) {
+    if (i === r || Math.abs(D[i][s]) < EPS) continue;
+    const f = D[i][s];
+    for (let j = 0; j <= rhs; j++) if (j !== s) D[i][j] -= f * D[r][j];
+    D[i][s] = -f * inv;
+  }
+  [T.B[r], T.N[s]] = [T.N[s], T.B[r]];
+}
+const cloneT = T => ({ ...T, D: T.D.map(r => r.slice()), B: T.B.slice(), N: T.N.slice() });
+function chooseEnter(T, obj) { let s = -1; for (let j = 0; j <= T.n; j++) { if (obj === T.m && T.N[j] === T.ART) continue; if (T.D[obj][j] < -EPS && (s < 0 || T.N[j] < T.N[s])) s = j; } return s; }
+function chooseLeave(T, s) {
+  let r = -1; const { D, rhs } = T;
+  for (let i = 0; i < T.m; i++) {
+    if (D[i][s] < EPS) continue;
+    if (r < 0) { r = i; continue; }
+    const a = D[i][rhs] / D[i][s], cur = D[r][rhs] / D[r][s];
+    if (a < cur - EPS || (a < cur + EPS && T.B[i] < T.B[r])) r = i;
+  }
+  return r;
+}
+const pointOf = T => { const x = Array(T.n).fill(0); for (let i = 0; i < T.m; i++) if (T.B[i] < T.n) x[T.B[i]] = T.D[i][T.rhs]; return x; };
+
+/* ---------- geometry of a 2-variable LP ---------- */
+const PX0 = 52, PX1 = 392, PY0 = 34, PY1 = 404;
+function clipLine(a1, a2, bv, X, Y) {        // segment of a1 x + a2 y = bv inside [0,X] x [0,Y]
+  const pts = [];
+  if (Math.abs(a2) > 1e-12) { [0, X].forEach(x => { const y = (bv - a1 * x) / a2; if (y >= -1e-9 && y <= Y + 1e-9) pts.push([x, y]); }); }
+  if (Math.abs(a1) > 1e-12) { [0, Y].forEach(y => { const x = (bv - a2 * y) / a1; if (x >= -1e-9 && x <= X + 1e-9) pts.push([x, y]); }); }
+  if (pts.length < 2) return null;
+  pts.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  return [pts[0], pts[pts.length - 1]];
+}
+function clipPoly(poly, a1, a2, bv) {        // keep a1 x + a2 y <= bv
+  const out = [], f = p => a1 * p[0] + a2 * p[1] - bv;
+  for (let k = 0; k < poly.length; k++) {
+    const P = poly[k], Q = poly[(k + 1) % poly.length], fp = f(P), fq = f(Q);
+    if (fp <= 1e-9) out.push(P);
+    if ((fp < -1e-9 && fq > 1e-9) || (fp > 1e-9 && fq < -1e-9)) { const t = fp / (fp - fq); out.push([P[0] + t * (Q[0] - P[0]), P[1] + t * (Q[1] - P[1])]); }
+  }
+  return out;
+}
+function makeGeo(A, b, c, extraPts) {
+  const lines = A.map((a, i) => [a[0], a[1], b[i]]).concat([[-1, 0, 0], [0, -1, 0]]);
+  let X = 1, Y = 1;
+  const feas = p => A.every((a, i) => a[0] * p[0] + a[1] * p[1] <= b[i] + 1e-7) && p[0] >= -1e-7 && p[1] >= -1e-7;
+  for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+    const [a1, a2, b1] = lines[i], [c1, c2, b2] = lines[j], det = a1 * c2 - a2 * c1;
+    if (Math.abs(det) < 1e-12) continue;
+    const p = [(b1 * c2 - a2 * b2) / det, (a1 * b2 - b1 * c1) / det];
+    if (feas(p)) { X = Math.max(X, p[0]); Y = Math.max(Y, p[1]); }
+  }
+  (extraPts || []).forEach(p => { X = Math.max(X, p[0]); Y = Math.max(Y, p[1]); });
+  A.forEach((a, i) => { if (a[0] > 0 && a[1] <= 0) X = Math.max(X, b[i] / a[0]); if (a[1] > 0 && a[0] <= 0) Y = Math.max(Y, b[i] / a[1]); });
+  X *= 1.25; Y *= 1.25;
+  let reg = [[0, 0], [X, 0], [X, Y], [0, Y]];
+  A.forEach((a, i) => { if (reg.length) reg = clipPoly(reg, a[0], a[1], b[i]); });
+  const mx = x => PX0 + x / X * (PX1 - PX0), my = y => PY1 - y / Y * (PY1 - PY0);
+  return { A, b, c, X, Y, reg, mx, my, P: p => [mx(p[0]), my(p[1])] };
+}
+const vname = (T, id) => id < T.n ? (T.n === 2 ? ["x", "y"][id] : "x" + (id + 1)) : id === T.ART ? "x0" : "s" + (id - T.n + 1);
+function consText(a, bv) {
+  let s = ""; [[a[0], "x"], [a[1], "y"]].forEach(([k, v]) => {
+    if (!k) return; const sg = k < 0 ? "−" : "+", ab = Math.abs(k);
+    s += (s ? " " + sg + " " : (k < 0 ? "−" : "")) + (ab === 1 ? "" : ab) + v;
+  });
+  return (s || "0") + " ≤ " + String(bv).replace("-", "−");
+}
+/* plot: region, constraint lines (tight ones purple), level line, current vertex */
+function plotEls(G, T, o) {
+  o = o || {};
+  const els = [{ t: "edge", id: "axh", x1: PX0, y1: PY1, x2: PX1 + 6, y2: PY1, s: T && T.N.includes(1) ? "acc" : "idle", w: T && T.N.includes(1) ? 3 : 2.2 },
+    { t: "edge", id: "axv", x1: PX0, y1: PY1, x2: PX0, y2: PY0 - 6, s: T && T.N.includes(0) ? "acc" : "idle", w: T && T.N.includes(0) ? 3 : 2.2 },
+    { t: "text", id: "axxl", x: PX1 + 4, y: PY1 + 16, size: 13, label: "x", s: "plain" }, { t: "text", id: "axyl", x: PX0 - 14, y: PY0, size: 13, label: "y", s: "plain" }];
+  if (G.reg.length >= 3) els.push({ t: "poly", id: "reg", pts: G.reg.map(G.P), s: o.regS || "done", filled: true });
+  G.A.forEach((a, i) => {
+    const seg = clipLine(a[0], a[1], G.b[i], G.X, G.Y); if (!seg) return;
+    const tight = T && T.N.includes(T.n + i);
+    els.push({ t: "poly", id: "ln" + i, pts: seg.map(G.P), closed: false, s: tight ? "acc" : "idle", dash: !tight });
+    const p = G.P([seg[0][0] + 0.72 * (seg[1][0] - seg[0][0]), seg[0][1] + 0.72 * (seg[1][1] - seg[0][1])]);
+    els.push({ t: "text", id: "lt" + i, x: Math.min(PX1 - 8, p[0] + 14), y: p[1] - 8, size: 13, label: "s" + (i + 1), s: tight ? "acc" : "plain" });
+  });
+  // objective direction, perpendicular to level lines on screen
+  const kx = (PX1 - PX0) / G.X, ky = (PY1 - PY0) / G.Y, dx = G.c[0] / kx, dy = -G.c[1] / ky, dl = Math.hypot(dx, dy) || 1;
+  els.push({ t: "edge", id: "cdir", x1: PX1 - 40, y1: PY0 + 46, x2: PX1 - 40 + 38 * dx / dl, y2: PY0 + 46 + 38 * dy / dl, s: "cur", dir: true, label: "c" });
+  if (o.vertex) {
+    const z = G.c[0] * o.vertex[0] + G.c[1] * o.vertex[1];
+    const lv = clipLine(G.c[0], G.c[1], z, G.X, G.Y);
+    if (lv) els.push({ t: "poly", id: "lvl", pts: lv.map(G.P), closed: false, s: "cur", dash: true });
+    (o.trail || []).forEach((p, k) => els.push({ t: "node", id: "tr" + k, x: G.mx(p[0]), y: G.my(p[1]), r: 5, label: "", s: "done" }));
+    const [vx, vy] = G.P(o.vertex);
+    els.push({ t: "node", id: "v", x: vx, y: vy, r: 8, label: "", s: o.vS || "cur", sub: o.vSub != null ? o.vSub : `(${fr(o.vertex[0])}, ${fr(o.vertex[1])})  z = ${fr(z)}`, subPos: vy < PY0 + 40 ? undefined : "top" });
+  }
+  return els;
+}
+/* tableau on the right */
+const TX = 452, TC = k => 510 + k * 62, TY = i => 78 + i * 36;
+function tableEls(T, o) {
+  o = o || {};
+  const cols = []; for (let j = 0; j <= T.n; j++) if (o.phase1 || T.N[j] !== T.ART) cols.push(j);
+  const rows = []; for (let i = 0; i <= T.m; i++) rows.push(i); if (o.phase1) rows.push(T.m + 1);
+  const els = [{ t: "text", id: "hbas", x: TX, y: 46, size: 12, label: "basic", s: "plain" }];
+  cols.forEach((j, k) => els.push({ t: "text", id: "hc" + j, x: TC(k), y: 46, size: 14, bold: true, label: vname(T, T.N[j]), s: j === o.col ? "cur" : "plain" }));
+  els.push({ t: "text", id: "hrhs", x: TC(cols.length), y: 46, size: 13, label: "rhs", s: "plain" });
+  if (o.ratios) els.push({ t: "text", id: "hra", x: TC(cols.length) + 56, y: 46, size: 12, label: "ratio", s: "plain" });
+  rows.forEach((i, ri) => {
+    const isObj = i >= T.m, lab = i === T.m ? "z" : i === T.m + 1 ? "w" : vname(T, T.B[i]);
+    els.push({ t: "text", id: "rl" + i, x: TX, y: TY(ri), size: 15, bold: true, mono: true, label: lab, s: i === o.row ? "active" : isObj ? "cur" : "plain" });
+    cols.forEach((j, k) => {
+      let s = "idle";
+      if (j === o.col && i < T.m) s = i === o.row ? "hi" : "cur";
+      else if (i === o.row) s = "active";
+      else if (isObj && i === o.obj && T.D[i][j] < -EPS && (i === T.m + 1 || T.N[j] !== T.ART)) s = j === o.col ? "cur" : "acc";
+      els.push({ t: "cell", id: "c" + i + "_" + j, x: TC(k), y: TY(ri), w: 56, h: 28, label: fr(T.D[i][j]), s });
+    });
+    els.push({ t: "cell", id: "c" + i + "_r", x: TC(cols.length), y: TY(ri), w: 56, h: 28, label: fr(T.D[i][T.rhs]), s: i === o.row ? "active" : isObj ? "done" : "idle" });
+    if (o.ratios && o.ratios[i] != null) els.push({ t: "text", id: "ra" + i, x: TC(cols.length) + 56, y: TY(ri), size: 13, mono: true, label: o.ratios[i], s: i === o.row ? "active" : "plain" });
+  });
+  const ly = TY(rows.length) + 4;
+  T.A0.forEach((a, i) => els.push({ t: "text", id: "lg" + i, x: 430, y: ly + i * 17, anchor: "start", size: 13, mono: true, label: "s" + (i + 1) + ": " + consText(a, T.b0[i]), s: T.N.includes(T.n + i) ? "acc" : "plain" }));
+  return els;
+}
+
+/* records frames by running the real two-phase simplex */
+function Recorder(A, b, c) {
+  // dry run to learn every point the walk visits, so the view fits them all
+  const pts = [];
+  { const T = makeLP(A, b, c); pts.push(pointOf(T)); let r = 0; for (let i = 1; i < T.m; i++) if (T.D[i][T.rhs] < T.D[r][T.rhs]) r = i;
+    const go = obj => {
+      for (let k = 0; k < 50; k++) {
+        const s = chooseEnter(T, obj); if (s < 0) return;
+        const rr = chooseLeave(T, s);
+        if (rr < 0) {                              // unbounded: make room to show the escaping ray
+          const p = pointOf(T), dir = [0, 0]; if (T.N[s] < T.n) dir[T.N[s]] = 1; for (let i = 0; i < T.m; i++) if (T.B[i] < T.n) dir[T.B[i]] = -T.D[i][s];
+          const k2 = 2 + Math.max(p[0], p[1]); pts.push([p[0] + k2 * Math.max(0, dir[0]), p[1] + k2 * Math.max(0, dir[1])]); return;
+        }
+        pivot(T, rr, s); pts.push(pointOf(T));
+      }
+    };
+    if (T.D[r][T.rhs] < -EPS) { pivot(T, r, T.n); pts.push(pointOf(T)); go(T.m + 1); } go(T.m); }
+  const G = makeGeo(A, b, c, pts);
+  const T = makeLP(A, b, c); T.A0 = A; T.b0 = b;
+  const frames = [], R = { G, T, frames, quiet: false, result: null };
+  let phase1 = false; const trail = [];
+  const snap = (say, line, o, more) => {
+    if (R.quiet) return;
+    const p = pointOf(T), feas = !phase1 || -T.D[T.m + 1][T.rhs] <= EPS;
+    frames.push({ say, line, els: plotEls(G, T, { vertex: p, trail: trail.slice(), vS: feas ? "cur" : "bad", vSub: o && o.vSub }).concat(tableEls(T, { ...(o || {}), phase1 }), more || []) });
+  };
+  R.snap = snap;
+  const nm = id => vname(T, id);
+  const walk = obj => {
+    const zname = obj === T.m ? "z" : "w";
+    for (let it = 0; it < 60; it++) {
+      const s = chooseEnter(T, obj);
+      if (s < 0) {
+        snap(obj === T.m ? "No negative entry left in the <b>z</b> row: raising any nonbasic variable can only lower z. <b>Optimal.</b>"
+          : "Row <b>w</b> has no negative entry: phase 1 is finished.", LN.opt, { obj });
+        return true;
+      }
+      const cand = []; for (let j = 0; j <= T.n; j++) if (!(obj === T.m && T.N[j] === T.ART) && T.D[obj][j] < -EPS) cand.push(nm(T.N[j]));
+      snap(`Improving columns (negative entry in row ${zname}): <b>${cand.join(", ")}</b>. Bland's rule takes the smallest id in the order x, y, s1, s2, …: <b>${nm(T.N[s])}</b> enters.`, LN.enter, { col: s, obj });
+      const r = chooseLeave(T, s), ratios = {};
+      for (let i = 0; i < T.m; i++) ratios[i] = T.D[i][s] > EPS ? fr(T.D[i][T.rhs] / T.D[i][s]) : "—";
+      if (r < 0) {
+        const p = pointOf(T), dir = [0, 0]; if (T.N[s] < T.n) dir[T.N[s]] = 1; for (let i = 0; i < T.m; i++) if (T.B[i] < T.n) dir[T.B[i]] = -T.D[i][s];
+        let tm = Infinity;                       // walk along the ray until it leaves the view box
+        [[0, G.X], [1, G.Y]].forEach(([k, hi]) => { if (dir[k] > 1e-12) tm = Math.min(tm, (hi - p[k]) / dir[k]); if (dir[k] < -1e-12) tm = Math.min(tm, -p[k] / dir[k]); });
+        if (!isFinite(tm)) tm = 0;
+        const seg = [G.P(p), G.P([p[0] + tm * dir[0], p[1] + tm * dir[1]])];
+        snap(`Every entry of column ${nm(T.N[s])} is ≤ 0: raising it never drives a basic variable to 0. The objective grows without limit: <b>UNBOUNDED</b>.`, LN.unb, { col: s, obj, ratios },
+          [{ t: "dot", id: "dot", path: seg, loop: true }]);
+        return false;
+      }
+      const before = pointOf(T), Tn = cloneT(T); pivot(Tn, r, s); const after = pointOf(Tn);
+      const moved = Math.hypot(after[0] - before[0], after[1] - before[1]) > 1e-9;
+      snap(`Ratio test: raise ${nm(T.N[s])} until the first basic variable hits 0. Smallest ratio ${fr(T.D[r][T.rhs] / T.D[r][s])} is in row <b>${nm(T.B[r])}</b>, so ${nm(T.B[r])} leaves${moved ? " and the point slides along an edge" : ". Ratio 0: a degenerate pivot, the point does not move"}.`,
+        LN.ratio, { col: s, row: r, obj, ratios }, moved ? [{ t: "dot", id: "dot", path: [G.P(before), G.P(after)] }] : []);
+      const ent = nm(T.N[s]), lv = nm(T.B[r]), piv = fr(T.D[r][s]);
+      trail.push(before); pivot(T, r, s);
+      const p = pointOf(T);
+      const why = lv.startsWith("s") ? " (its constraint is now tight)" : lv === "x0" ? " (the artificial variable is back at 0)" : " (the point sits on that axis)";
+      snap(`Pivot on <code>${piv}</code>: ${ent} becomes basic, ${lv} becomes nonbasic, so ${lv} = 0${why}. New point (${fr(p[0])}, ${fr(p[1])}), ${obj === T.m ? "z = " + fr(T.D[T.m][T.rhs]) : "x0 = " + fr(-T.D[T.m + 1][T.rhs])}.`, LN.doPiv, { obj });
+    }
+    return true;
+  };
+  R.solve = () => {
+    snap("Start at the origin: x and y are nonbasic (= 0), every slack is basic. The dictionary reads <code>basic = rhs − Σ coef · nonbasic</code>.", LN.ctor, { obj: T.m });
+    let r = 0; for (let i = 1; i < T.m; i++) if (T.D[i][T.rhs] < T.D[r][T.rhs]) r = i;
+    if (T.D[r][T.rhs] < -EPS) {
+      phase1 = true;
+      snap(`Row ${nm(T.B[r])} has rhs ${fr(T.D[r][T.rhs])} &lt; 0: the origin is <b>infeasible</b>. Phase 1 adds an artificial <code>x0 ≥ 0</code> to every row and maximises <b>w = −x0</b>.`, LN.ph1, { obj: T.m + 1 });
+      const lv = nm(T.B[r]); pivot(T, r, T.n);
+      snap(`Pivot x0 into the most negative row (${lv} leaves): now every rhs is ≥ 0, a legal starting dictionary.`, LN.ph1piv, { obj: T.m + 1 });
+      walk(T.m + 1);
+      if (T.D[T.m + 1][T.rhs] < -EPS) {
+        snap(`Phase 1 optimum leaves <code>x0 = ${fr(-T.D[T.m + 1][T.rhs])} &gt; 0</code>: no point satisfies all constraints. <b>INFEASIBLE</b>.`, LN.infeas, { obj: T.m + 1 });
+        R.result = "INFEASIBLE"; return R.result;
+      }
+      for (let i = 0; i < T.m; i++) if (T.B[i] === T.ART) {
+        let s = -1; for (let j = 0; j <= T.n; j++) if (Math.abs(T.D[i][j]) > EPS && (s < 0 || T.N[j] < T.N[s])) s = j;
+        if (s >= 0) pivot(T, i, s);
+      }
+      phase1 = false;
+      snap("x0 is back to 0, so the current point is a genuine vertex of the feasible region. Drop x0 and maximise the real objective, row <b>z</b>.", LN.ph2, { obj: T.m });
+    }
+    const ok = walk(T.m);
+    R.result = ok ? T.D[T.m][T.rhs] : "UNBOUNDED";
+    if (ok) snap(`Maximum <b>z = ${fr(T.D[T.m][T.rhs])}</b> at (${fr(pointOf(T)[0])}, ${fr(pointOf(T)[1])}). The level line through it still touches the region, and no feasible point lies beyond it.`, LN.ret, { obj: T.m });
+    return R.result;
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const A0 = [[1, 1], [1, 3], [1, 0]], B0 = [4, 9, 3], C0 = [2, 3];
+const G0 = Recorder(A0, B0, C0).G;
+const T0 = (() => { const T = makeLP(A0, B0, C0); T.A0 = A0; T.b0 = B0; return T; })();
+const legend = () => A0.map((a, i) => ({ t: "text", id: "lg" + i, x: 430, y: 230 + i * 22, anchor: "start", size: 15, mono: true, label: "s" + (i + 1) + ": " + consText(a, B0[i]), s: "plain" }));
+
+/* scene 1 */
+const s1 = [
+  { say: "Maximise a linear objective <code>2x + 3y</code> subject to linear inequalities and <code>x, y ≥ 0</code>.",
+    els: plotEls(G0, null).concat([{ t: "text", id: "obj", x: 430, y: 180, anchor: "start", size: 18, mono: true, label: "maximise 2x + 3y", s: "cur" }], legend()) },
+  { say: "The constraints cut out a convex polygon (in n dimensions, a polytope). Push the level line <code>2x + 3y = z</code> in direction c as far as it still touches the region.",
+    els: plotEls(G0, null, { vertex: [0, 0], vSub: "z = 0" }).concat([{ t: "text", id: "obj", x: 430, y: 180, anchor: "start", size: 18, mono: true, label: "maximise 2x + 3y", s: "cur" }], legend()) },
+  { say: "Here the last point it touches is a corner. Simplex finds that corner without ever looking at the whole region, and it works for hundreds of variables.",
+    els: plotEls(G0, null, { vertex: [1.5, 2.5], vSub: "z = 21/2" }).concat([{ t: "text", id: "obj", x: 430, y: 180, anchor: "start", size: 18, mono: true, label: "maximise 2x + 3y", s: "cur" }], legend()) }
+];
+
+/* scene 2: naive vertex enumeration */
+const s2 = [];
+{
+  const lines = A0.map((a, i) => [a[0], a[1], B0[i], "s" + (i + 1)]).concat([[-1, 0, 0, "x = 0"], [0, -1, 0, "y = 0"]]);
+  let tried = 0; const found = [];
+  for (let i = 0; i < lines.length; i++) for (let j = i + 1; j < lines.length; j++) {
+    const [a1, a2, b1] = lines[i], [c1, c2, b2] = lines[j], det = a1 * c2 - a2 * c1; tried++;
+    if (Math.abs(det) < 1e-12) continue;
+    const p = [(b1 * c2 - a2 * b2) / det, (a1 * b2 - b1 * c1) / det];
+    const ok = A0.every((a, k) => a[0] * p[0] + a[1] * p[1] <= B0[k] + 1e-9) && p[0] >= -1e-9 && p[1] >= -1e-9;
+    if (p[0] > G0.X || p[1] > G0.Y) { found.push(null); } else found.push({ p, ok, id: "cand" + tried });
+    s2.push({ say: tried === 1 ? "Brute force: a vertex is where n = 2 constraints are tight. Intersect every pair, keep the feasible ones, take the best." :
+      `Pair (${lines[i][3]}, ${lines[j][3]}): (${fr(p[0])}, ${fr(p[1])}) is ${ok ? "feasible, z = " + fr(2 * p[0] + 3 * p[1]) : "outside the region"}.`, hold: 800,
+      els: plotEls(G0, null).concat(found.filter(Boolean).map(f => ({ t: "node", id: f.id, x: G0.mx(f.p[0]), y: G0.my(f.p[1]), r: 7, label: "", s: f.ok ? "done" : "bad" })),
+        [{ t: "counter", id: "cnt", x: 600, y: 200, size: 20, prefix: "pairs tried: ", value: tried, s: "active" }]) });
+  }
+  s2.push({ say: "With n variables and m constraints that is C(m + n, n) candidate vertices, each needing an n × n solve. For n = 50, m = 100: about 2·10<sup>40</sup>.",
+    els: plotEls(G0, null).concat([{ t: "counter", id: "cnt", x: 600, y: 200, size: 20, prefix: "pairs tried: ", value: tried, s: "bad" },
+      { t: "badge", id: "bo", x: 600, y: 250, label: "C(m+n, n) vertices: exponential", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(A0, B0, C0); R.quiet = true; R.solve();
+  const Tv = makeLP(A0, B0, C0); Tv.A0 = A0; Tv.b0 = B0;
+  s3.push({ say: "A vertex is a choice of n tight constraints. In dictionary terms: the <b>nonbasic</b> variables are 0 and the basic ones are read off the rhs. At the origin x and y are nonbasic, so the two axes (purple) are the tight constraints.",
+    els: plotEls(G0, Tv, { vertex: [0, 0] }).concat(tableEls(Tv, {})) });
+  const W = Recorder(A0, B0, C0); W.solve();
+  const path = [[0, 0], [3, 0], [3, 1], [1.5, 2.5]];
+  const Tw = makeLP(A0, B0, C0); Tw.A0 = A0; Tw.b0 = B0;
+  const says = ["A <b>pivot</b> swaps one tight constraint for another: x leaves its axis (x = 0 is no longer tight) and the point slides along an edge until s3 becomes tight.",
+    "Next pivot: y grows, the point climbs the edge x = 3 until s1 becomes tight. The level line (cyan) rises with every step.",
+    "Third pivot: slide along s1 until s2 becomes tight. Each move goes to a <b>neighbouring</b> vertex and never lowers z."];
+  for (let k = 1; k <= 3; k++) {
+    const sEnt = chooseEnter(Tw, Tw.m); pivot(Tw, chooseLeave(Tw, sEnt), sEnt);
+    s3.push({ say: says[k - 1], hold: 2300, els: plotEls(G0, Tw, { vertex: path[k], trail: path.slice(0, k) }).concat([{ t: "dot", id: "dot", path: [G0.P(path[k - 1]), G0.P(path[k])] }], tableEls(Tw, {})) });
+  }
+  s3.push({ say: "<b>Stop when no edge improves.</b> The region is convex and z is linear, so a vertex that beats all its neighbours beats every feasible point. That is the whole method: walk uphill on the vertex graph.",
+    els: plotEls(G0, W.T, { vertex: [1.5, 2.5], trail: path.slice(0, 3) }).concat(tableEls(W.T, { obj: 6 }), [{ t: "badge", id: "kb", x: 610, y: 430, label: "local optimum = global optimum", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(A0, B0, C0); R.solve(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Every dictionary is the same LP.</b> A pivot solves one row for the entering variable and substitutes it into the others: an invertible change of variables, so feasible sets and z agree.",
+    "<b>The ratio test keeps feasibility.</b> Raising the entering variable by t lowers basic variable i by coef·t. Stopping at the smallest rhs/coef over positive coefs keeps every basic variable ≥ 0.",
+    "<b>Optimality certificate.</b> z = v − Σ D[m][j]·x<sub>N[j]</sub>. If every D[m][j] ≥ 0 and x ≥ 0, then z ≤ v for every feasible point, and the current point reaches v.",
+    "<b>Unbounded certificate.</b> If the entering column has no positive entry, the ray that raises it stays feasible forever while z grows at rate −D[m][s] &gt; 0.",
+    "<b>Bland's rule terminates.</b> There are finitely many bases and z never decreases. Choosing the smallest id for entering and leaving rules out cycling among degenerate pivots (Bland, 1977)."
+  ];
+  const R = Recorder(A0, B0, C0); R.solve(); const F = R.frames;
+  const U = Recorder([[1, -1], [-1, 1]], [2, 3], [1, 1]); U.solve();
+  s5.push({ say: "Claim 1: the dictionary after a pivot is the same system, rewritten.", extra: H.claims(claims, 0), els: F[3].els });
+  s5.push({ say: "Claim 2: the ratio column; the smallest ratio (amber row) decides how far the point can slide.", extra: H.claims(claims, 1), els: F[2].els });
+  s5.push({ say: "Claim 3: the final z row is all ≥ 0, which proves 21/2 is the maximum.", extra: H.claims(claims, 2), els: F[F.length - 1].els });
+  s5.push({ say: "Claim 4: for <code>x − y ≤ 2, −x + y ≤ 3</code>, maximise x + y: the column of y has no positive entry after one pivot.", extra: H.claims(claims, 3), els: U.frames[U.frames.length - 1].els });
+  s5.push({ say: "Claim 5: the walk can only visit finitely many bases, and Bland's rule never repeats one.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A0, B0, C0); R.solve(); const fin = R.frames[R.frames.length - 1].els.filter(e => e.id !== "kb");
+  s6.push({ say: "One pivot rewrites the whole (m + 2) × (n + 2) table: O(mn) work. Here 3 pivots of a 5 × 4 table.",
+    els: plotEls(G0, R.T, { vertex: [1.5, 2.5], trail: [[0, 0], [3, 0], [3, 1]] }).concat([{ t: "counter", id: "c1", x: 610, y: 130, size: 20, prefix: "pivots = ", from: 0, value: 3, s: "cur" },
+      { t: "counter", id: "c2", x: 610, y: 170, size: 20, prefix: "cell updates ≈ ", from: 0, value: 60, s: "cur" }]) });
+  s6.push({ say: "In practice the number of pivots is a small multiple of m, so a few hundred variables and constraints solve instantly.",
+    els: plotEls(G0, R.T, { vertex: [1.5, 2.5], trail: [[0, 0], [3, 0], [3, 1]] }).concat([{ t: "counter", id: "c1", x: 610, y: 130, size: 20, prefix: "pivots ≈ ", from: 3, value: 600, s: "done" },
+      { t: "counter", id: "c2", x: 610, y: 170, size: 20, prefix: "cell updates ≈ ", from: 60, value: 54000000, s: "done" }, { t: "text", id: "c3", x: 610, y: 205, size: 14, label: "(m = n = 300)", s: "plain" }]) });
+  s6.push({ say: "The worst case is exponential (Klee–Minty cubes make simplex visit all 2<sup>n</sup> vertices), so contest problems keep the LP small.",
+    els: plotEls(G0, R.T, { vertex: [1.5, 2.5], trail: [[0, 0], [3, 0], [3, 1]] }).concat([
+      { t: "badge", id: "b1", x: 610, y: 120, label: "one pivot O(mn)", s: "done" }, { t: "badge", id: "b2", x: 610, y: 160, label: "typical: O(m) pivots", s: "done" },
+      { t: "badge", id: "b3", x: 610, y: 200, label: "worst case: exponential", s: "bad" }, { t: "badge", id: "b4", x: 610, y: 240, label: "memory O(mn)", s: "cur" }]) });
+}
+
+/* scene 7: code synced, an LP that needs phase 1 */
+const s7 = [];
+{
+  const R = Recorder([[-1, -1], [1, 0], [0, 1]], [-2, 3, 2], [1, 1]);
+  R.solve(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Negative right-hand sides.</b> If some b<sub>i</sub> &lt; 0 the origin is not feasible; skipping phase 1 silently returns garbage.",
+  "<b>Degeneracy and EPS.</b> Ratio-0 pivots can cycle forever with the largest-coefficient rule. Use Bland's rule (or random tie-breaks) and compare with EPS, never with == 0.",
+  "<b>Standard form.</b> Minimise = maximise −c. Equality = two inequalities. A free variable x = x⁺ − x⁻. Use long double when values get large."
+];
+const trig = [
+  "Constraints and objective are linear in real (not integer) variables, with at most a few hundred of each",
+  "Fractional assignment, covering or scheduling where the LP relaxation is known to be integral",
+  "Duality tricks: the dual of a hard-looking max problem is a small LP, or a flow"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for simplex when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Two variables x, y ≥ 0. Format: <code>c1 c2 | a1 a2 b ; a1 a2 b ; …</code> for <i>maximise c1·x + c2·y</i> subject to <i>a1·x + a2·y ≤ b</i>. Up to 5 constraints, integers in [−20, 20].",
+  value: "3 2 | 1 2 8 ; 3 1 9 ; -1 1 2",
+  tests: ["1 1 | -1 -1 -2 ; 1 0 3 ; 0 1 2", "1 1 | 1 -1 2 ; -1 1 3", "1 1 | 1 1 -1", "2 3 | 1 1 4 ; 1 3 9 ; 1 0 3", "-1 0 | 1 1 5", "1 2 | -1 0 -1 ; 0 -1 -1 ; 1 1 4 ; 2 1 7 ; 1 3 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const c = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (c.length !== 2) throw new Error("Give exactly two objective coefficients before the bar.");
+    const rows = (parts[1] || "").split(";").map(s => s.trim()).filter(Boolean).map(s => s.split(/[\s,]+/).map(Number));
+    if (!rows.length) throw new Error("Give at least one constraint after the bar: a1 a2 b.");
+    if (rows.length > 5) throw new Error("Use at most 5 constraints so the tableau fits.");
+    const all = c.concat(...rows);
+    if (rows.some(r => r.length !== 3) || all.some(v => !Number.isInteger(v) || Math.abs(v) > 20)) throw new Error("Each constraint is three integers a1 a2 b, all in [-20, 20].");
+    const R = Recorder(rows.map(r => [r[0], r[1]]), rows.map(r => r[2]), c);
+    R.solve(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "UOJ 179 linear programming template", url: "https://uoj.ac/problem/179", judge: "UOJ", level: "easy", note: "two-phase simplex with an optimal point" },
+  { name: "Freelancer's Dreams (605C)", url: "https://codeforces.com/problemset/problem/605/C", judge: "Codeforces", level: "medium", note: "a tiny LP; its dual has 2 variables" },
+  { name: "Volunteer Recruitment, NOI2008 (Luogu P3980)", url: "https://www.luogu.com.cn/problem/P3980", judge: "Luogu", level: "medium", note: "min-cost LP, totally unimodular" },
+  { name: "Red and Black Tree (375E)", url: "https://codeforces.com/problemset/problem/375/E", judge: "Codeforces", level: "hard", note: "write the ILP; simplex finds an integral optimum" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: plotEls(G0, null, { vertex: [1.5, 2.5], vSub: "z = 21/2" }).concat(legend()) }];
+
+const TOPIC = {
+  title: "Simplex: walk the vertices uphill",
+  subtitle: "An LP's optimum is at a vertex, and a vertex is a choice of tight constraints. A pivot swaps one tight constraint for another, moving along an edge while the objective rises; Bland's rule guarantees it stops.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

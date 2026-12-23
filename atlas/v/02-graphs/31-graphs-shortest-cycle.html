@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Shortest cycle (girth): BFS from every vertex · CP Atlas</title>
+<meta name="description" content="From each source, every non-tree edge (u, v) closes a cycle of length at most d[u] + d[v] + 1, and from a source on the shortest cycle one of them is exact; with weights, swap BFS for Dijkstra.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;girth&quot;,&quot;shortest cycle&quot;,&quot;bfs&quot;,&quot;dijkstra&quot;,&quot;minimum weight cycle&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Shortest cycle (girth): BFS from every vertex
+// @blurb From each source, every non-tree edge (u, v) closes a cycle of length at most d[u] + d[v] + 1, and from a source on the shortest cycle one of them is exact; with weights, swap BFS for Dijkstra.
+// @tags girth, shortest cycle, bfs, dijkstra, minimum weight cycle
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long INF = LLONG_MAX / 4;
+
+int main() {
+    int n, m; cin >> n >> m;                          // undirected, vertices 1..n
+    vector<array<int, 3>> e(m);
+    vector<vector<pair<int, int>>> adj(n + 1);        // (neighbour, edge id)
+    for (int i = 0; i < m; i++) {
+        auto& [a, b, w] = e[i]; cin >> a >> b >> w;   // w >= 0 (used by part 2)
+        adj[a].push_back({b, i});
+        adj[b].push_back({a, i});
+    }
+    // 1) girth (fewest edges): BFS from every vertex
+    int girth = INT_MAX;
+    for (int s = 1; s <= n; s++) {
+        vector<int> d(n + 1, -1), pe(n + 1, -1);      // distance, parent edge id
+        queue<int> q; q.push(s); d[s] = 0;
+        while (!q.empty()) {
+            int u = q.front(); q.pop();
+            for (auto [v, id] : adj[u]) {
+                if (d[v] == -1) {                     // tree edge: discover v
+                    d[v] = d[u] + 1; pe[v] = id; q.push(v);
+                } else if (id != pe[u]) {             // non-tree edge closes a cycle
+                    girth = min(girth, d[u] + d[v] + 1);
+                }
+            }
+        }
+    }
+    // 2) minimum weight cycle: Dijkstra from every vertex, same non-tree test
+    long long best = INF;
+    for (int s = 1; s <= n; s++) {
+        vector<long long> d(n + 1, INF); vector<int> pe(n + 1, -1);
+        priority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;
+        d[s] = 0; pq.push({0, s});
+        while (!pq.empty()) {
+            auto [du, u] = pq.top(); pq.pop();
+            if (du != d[u]) continue;                 // stale entry
+            for (auto [v, id] : adj[u])
+                if (du + e[id][2] < d[v]) {
+                    d[v] = du + e[id][2]; pe[v] = id; pq.push({d[v], v});
+                }
+        }
+        for (int i = 0; i < m; i++) {
+            auto [a, b, w] = e[i];
+            if (d[a] < INF && pe[a] != i && pe[b] != i)   // edge i is not a tree edge
+                best = min(best, d[a] + d[b] + w);
+        }
+    }
+    cout << (girth == INT_MAX ? -1 : girth) << " " << (best == INF ? -1 : best) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bOuter: L("for (int s = 1; s <= n; s++) {"), bInit: L("queue<int> q; q.push(s); d[s] = 0;"), bPop: L("int u = q.front(); q.pop();"),
+  bTree: L("// tree edge: discover v"), bTreeSet: L("d[v] = d[u] + 1; pe[v] = id; q.push(v);"), bNon: L("// non-tree edge closes a cycle"), bMin: L("girth = min(girth, d[u] + d[v] + 1);"),
+  dOuter: L("long long best = INF;") + 1, dInit: L("d[s] = 0; pq.push({0, s});"), dPop: L("auto [du, u] = pq.top(); pq.pop();"), dStale: L("// stale entry"),
+  dRelax: L("if (du + e[id][2] < d[v]) {"), dSet: L("d[v] = du + e[id][2]; pe[v] = id;"), dNon: L("// edge i is not a tree edge"), dMin: L("best = min(best, d[a] + d[b] + w);"),
+  out: L("cout << (girth == INT_MAX")
+};
+
+/* ---------- geometry helpers ---------- */
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    if (e.bend != null) return { ...e };
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (g.length === 1 || e.a === e.b) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 34;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let q = 0; q <= 12; q++) { const t = q / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+function loopPts(P) { const [x, y] = P; const pts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * 0.5 + 2 * Math.PI * i / 14; pts.push([x + 15 * Math.cos(a), y - 33 + 15 * Math.sin(a)]); } return pts; }
+// points along edge i walked from vertex x to the other end (bends are stored for a -> b)
+function walkEdge(P, i, x) {
+  const e = P.edges[i];
+  if (e.a === e.b) return loopPts(P.pos[e.a]);
+  const pts = edgePath(P.pos[e.a], P.pos[e.b], e.bend);
+  return x === e.a ? pts : pts.slice().reverse();
+}
+
+/* ---------- example graphs ---------- */
+const EX = {
+  n: 8, weighted: false,
+  pos: { 1: [55, 190], 2: [160, 80], 3: [160, 300], 4: [290, 80], 5: [290, 300], 6: [400, 190], 7: [505, 80], 8: [505, 300] },
+  edges: withBends([[1, 2], [1, 3], [2, 4], [3, 5], [4, 6], [5, 6], [6, 7], [7, 8], [8, 5]].map(([a, b]) => ({ a, b, w: 1 })))
+};
+const WG = {
+  n: 5, weighted: true,
+  pos: { 1: [60, 190], 2: [200, 75], 3: [250, 260], 4: [430, 130], 5: [440, 320] },
+  edges: withBends([{ a: 1, b: 2, w: 2 }, { a: 2, b: 3, w: 2 }, { a: 3, b: 1, w: 5 }, { a: 3, b: 4, w: 1 }, { a: 4, b: 5, w: 1 }, { a: 5, b: 3, w: 1 }, { a: 2, b: 4, w: 4 }])
+};
+const fmt = x => x === Infinity ? "∞" : String(x);
+
+/* ---------- drawing ---------- */
+function draw(P, st, more) {
+  const els = [], n = P.n;
+  P.edges.forEach((e, i) => {
+    const s = (st.es && st.es[i]) || "idle", lab = P.weighted ? String(e.w) : undefined;
+    if (e.a === e.b) { els.push({ t: "poly", id: "e" + i, pts: loopPts(P.pos[e.a]), closed: false, s }); return; }
+    const A = P.pos[e.a], B = P.pos[e.b];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, bend: e.bend, label: lab, s });
+  });
+  let cx = 0, cy = 0; for (let v = 1; v <= n; v++) { cx += P.pos[v][0] / n; cy += P.pos[v][1] / n; }
+  for (let v = 1; v <= n; v++) {
+    const [x, y] = P.pos[v];
+    let s = "idle";
+    if (st.d && st.d[v] !== undefined && st.d[v] !== Infinity) s = st.popped && st.popped[v] ? "done" : "active";
+    if (st.ns && st.ns[v]) s = st.ns[v];
+    if (st.cur === v) s = "cur";
+    els.push({ t: "node", id: "n" + v, x, y, r: 20, label: String(v), s: v === st.src && s !== "cur" ? "acc" : s });
+    if (st.d && !st.noDist) {
+      let ox = x - cx, oy = y - cy, ol = Math.hypot(ox, oy); if (ol < 1) { ox = 0; oy = -1; ol = 1; }
+      const dv = st.d[v];
+      els.push({ t: "text", id: "dl" + v, x: x + 33 * ox / ol, y: y + 33 * oy / ol, size: 14, bold: true, label: dv === undefined || dv === Infinity ? "" : String(dv), s: v === st.src ? "acc" : s === "idle" ? "idle" : s });
+    }
+  }
+  if (!st.noPanel) {
+    const rowY = s => 62 + (s - 1) * Math.min(36, 270 / n);
+    els.push({ t: "text", id: "pt", x: 690, y: 30, size: 13, label: P.weighted ? "lightest closed walk found" : "shortest closed walk found", s: "idle" });
+    for (let s = 1; s <= n; s++) {
+      const r = st.res && st.res[s];
+      els.push({ t: "text", id: "fs" + s, x: 640, y: rowY(s) + 5, size: 13, anchor: "end", label: "from " + s, s: st.src === s ? "acc" : "idle" });
+      els.push({ t: "cell", id: "rs" + s, x: 690, y: rowY(s), w: 64, h: Math.min(30, 270 / n - 4), label: r === undefined ? "" : r === Infinity ? "none" : String(r), s: r === undefined ? (st.src === s ? "acc" : "ghost") : r === st.best && r !== Infinity ? "done" : "idle" });
+    }
+    if (st.best !== undefined) els.push({ t: "text", id: "gb", x: 690, y: rowY(n) + 42, size: 15, bold: true, label: (P.weighted ? "best = " : "girth = ") + (st.best === Infinity ? "none yet" : st.best), s: st.best === Infinity ? "idle" : "done" });
+  }
+  if (st.q) {
+    els.push({ t: "text", id: "ql", x: 18, y: 405, size: 13, anchor: "start", label: P.weighted ? "heap" : "queue", s: "idle" });
+    st.q.slice(0, 9).forEach((x, i) => els.push({ t: "cell", id: "q" + x.id, x: 95 + i * 60, y: 405, w: P.weighted ? 56 : 40, h: 30, label: x.lab, s: "active" }));
+    if (!st.q.length) els.push({ t: "text", id: "qe", x: 95, y: 410, size: 13, label: "(empty)", s: "idle" });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (same adjacency order as the C++) */
+function Recorder(P, opts = {}) {
+  const n = P.n, adj = {}; for (let v = 1; v <= n; v++) adj[v] = [];
+  P.edges.forEach((e, i) => { adj[e.a].push([e.b, i]); adj[e.b].push([e.a, i]); });
+  const st = { res: {}, best: Infinity, src: null, d: null, popped: {}, es: {}, ns: {}, q: null, cur: null };
+  const frames = [];
+  const clone = () => ({ ...st, res: { ...st.res }, d: st.d ? { ...st.d } : null, popped: { ...st.popped }, es: { ...st.es }, ns: { ...st.ns }, q: st.q ? st.q.map(x => ({ ...x })) : null });
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(P, clone(), more) });
+  // tree path from the source to x, as points, using parent edges
+  const treePts = (pe, x, src) => { const chain = []; let y = x; while (y !== src) { const i = pe[y], e = P.edges[i]; const p = e.a === y ? e.b : e.a; chain.push([i, p]); y = p; } chain.reverse(); let pts = [P.pos[src]]; chain.forEach(([i, p]) => { pts = pts.concat(walkEdge(P, i, p).slice(1)); }); return pts; };
+  const closedWalk = (pe, u, v, i, src) => { const a = treePts(pe, u, src), b = walkEdge(P, i, u), c = treePts(pe, v, src).slice().reverse(); return a.concat(b.slice(1), c.slice(1)); };
+  let qid = 0;
+  const treeEs = pe => { const es = {}; for (let v = 1; v <= n; v++) if (pe[v] !== -1 && pe[v] !== undefined) es[pe[v]] = "done"; return es; };
+  return {
+    st, frames, snap, clone, adj, treePts, closedWalk,
+    bfs(s, verbose) {
+      const d = {}, pe = {}; for (let v = 1; v <= n; v++) { d[v] = undefined; pe[v] = -1; }
+      st.src = s; st.d = d; st.popped = {}; st.es = {}; st.ns = {}; st.cur = null;
+      const q = [s]; d[s] = 0; st.q = [{ id: qid++, v: s, lab: String(s) }]; let local = Infinity; const seenNT = {};
+      if (verbose) snap(`BFS from <b>${s}</b>: <code>d[${s}] = 0</code>. Tree edges turn green; a non-tree edge (pink) closes a cycle.`, [LN.bOuter, LN.bInit]);
+      while (q.length) {
+        const u = q.shift(); st.cur = u;
+        const found = [], newKids = [], dots = [];
+        for (const [v, id] of adj[u]) {
+          if (d[v] === undefined) { d[v] = d[u] + 1; pe[v] = id; q.push(v); newKids.push(v); st.es[id] = "done"; dots.push({ t: "dot", id: "kd" + v, path: walkEdge(P, id, u), dur: 700 }); }
+          else if (id !== pe[u]) { const c = d[u] + d[v] + 1; found.push({ v, id, c }); if (c < local) local = c; if (c < st.best) st.best = c; }
+        }
+        if (verbose) {
+          const es0 = { ...st.es }; found.forEach(f => es0[f.id] = "hi");
+          const saveEs = st.es; st.es = es0;
+          let say = `Pop <b>${u}</b> (d = ${d[u]}).`;
+          if (newKids.length) say += ` Discover ${newKids.join(", ")} at distance ${d[u] + 1}.`;
+          if (found.length) { const f = found[0]; say += ` Edge ${u}–${f.v} is <b>not a tree edge</b>: it closes a walk of length <code>d[${u}] + d[${f.v}] + 1 = ${d[u]} + ${d[f.v]} + 1 = ${f.c}</code>.` + (seenNT[f.id] ? " (Same edge as before, now seen from its other end.)" : "") + (found.length > 1 ? ` (${found.length - 1} more such edge${found.length > 2 ? "s" : ""}.)` : ""); }
+          found.forEach(f => seenNT[f.id] = true);
+          if (!newKids.length && !found.length) say += " Only its parent edge: nothing new.";
+          const more = found.length ? dots.concat([{ t: "dot", id: "cw", path: closedWalk(pe, u, found[0].v, found[0].id, s), dur: 2200, s: "hi" }]) : dots;
+          st.q = q.map(v => ({ id: st.q.find(x => x.v === v) ? st.q.find(x => x.v === v).id : qid++, v, lab: String(v) }));
+          snap(say, found.length ? [LN.bNon, LN.bMin] : newKids.length ? [LN.bTree, LN.bTreeSet] : LN.bPop, more);
+          st.es = saveEs;
+        } else st.q = q.map(v => ({ id: qid++, v, lab: String(v) }));
+        st.popped[u] = true; st.cur = null;
+        found.forEach(f => st.es[f.id] = "hi");
+      }
+      st.res[s] = local; st.q = []; st.pe = pe;
+      return { local, d, pe };
+    },
+    dijkstra(s, verbose) {
+      const d = {}, pe = {}; for (let v = 1; v <= n; v++) { d[v] = Infinity; pe[v] = -1; }
+      st.src = s; st.d = d; st.popped = {}; st.es = {}; st.ns = {}; st.cur = null;
+      d[s] = 0; let pq = [{ d: 0, v: s, id: qid++ }]; let local = Infinity;
+      const showQ = () => { st.q = pq.slice().sort((x, y) => x.d - y.d || x.v - y.v).map(x => ({ id: x.id, lab: `${x.d},${x.v}` })); };
+      showQ();
+      if (verbose) snap(`Dijkstra from <b>${s}</b>: same idea with weights. First build the shortest-path tree.`, [LN.dOuter, LN.dInit]);
+      while (pq.length) {
+        pq.sort((x, y) => x.d - y.d || x.v - y.v); const top = pq.shift(); const u = top.v;
+        if (top.d !== d[u]) continue;
+        st.cur = u; const imp = [], dots = [];
+        for (const [v, id] of adj[u]) if (top.d + P.edges[id].w < d[v]) { const old = pe[v]; if (old !== -1) delete st.es[old]; d[v] = top.d + P.edges[id].w; pe[v] = id; pq.push({ d: d[v], v, id: qid++ }); imp.push(v); st.es[id] = "done"; dots.push({ t: "dot", id: "kd" + v, path: walkEdge(P, id, u), dur: 700 }); }
+        showQ();
+        if (verbose) snap(`Pop <b>${u}</b> (d = ${top.d}).` + (imp.length ? ` Improve ${imp.map(v => `d[${v}] = ${d[v]}`).join(", ")}.` : " No improvement."), imp.length ? [LN.dRelax, LN.dSet] : LN.dPop, dots);
+        st.popped[u] = true; st.cur = null;
+      }
+      st.q = [];
+      // non-tree edges
+      const cands = [];
+      P.edges.forEach((e, i) => { if (d[e.a] < Infinity && pe[e.a] !== i && pe[e.b] !== i) { const c = d[e.a] + d[e.b] + e.w; cands.push({ i, c }); if (c < local) local = c; } });
+      cands.forEach(cn => {
+        if (verbose) {
+          const e = P.edges[cn.i], es = { ...st.es, [cn.i]: "hi" }; const save = st.es; st.es = es;
+          snap(`Non-tree edge ${e.a}–${e.b} (w = ${e.w}): closed walk <code>d[${e.a}] + d[${e.b}] + w = ${d[e.a]} + ${d[e.b]} + ${e.w} = ${cn.c}</code>.`, [LN.dNon, LN.dMin],
+            [{ t: "dot", id: "cw", path: closedWalk(pe, e.a, e.b, cn.i, s), dur: 2200 }]);
+          st.es = save;
+        }
+        if (cn.c < st.best) st.best = cn.c;
+      });
+      cands.forEach(cn => st.es[cn.i] = "hi");
+      st.res[s] = local; st.pe = pe;
+      return { local, d, pe };
+    },
+    // whole outer loop: detail = set of sources to animate step by step
+    run(detail, weighted) {
+      for (let s = 1; s <= n; s++) {
+        const r = weighted ? this.dijkstra(s, detail.has(s)) : this.bfs(s, detail.has(s));
+        snap(`From ${s}: shortest closed walk through a non-tree edge = <b>${fmt(r.local)}</b>.` + (r.local !== Infinity && r.local > st.best ? ` More than the best so far (${st.best}): ${s} is not on a shortest cycle.` : "") + (r.local === st.best && r.local !== Infinity ? ` ${weighted ? "Best" : "Girth"} so far: <b>${st.best}</b>.` : ""), weighted ? LN.dMin : LN.bMin);
+      }
+      st.src = null; st.d = null; st.es = {};
+      snap(`All sources done: ${weighted ? "minimum cycle weight" : "girth"} = <b>${fmt(st.best)}</b>` + (st.best === Infinity ? " (the graph is a forest: print -1)." : "."), LN.out);
+      return st.best;
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const sqE = [5, 6, 7, 8].map(x => x);   // edges 5-6, 6-7, 7-8, 8-5 (indices 5..8)
+const cyclePts = (P, vs, ids) => { let pts = [P.pos[vs[0]]]; ids.forEach((i, k) => { pts = pts.concat(walkEdge(P, i, vs[k]).slice(1)); }); return pts; };
+const s1 = [];
+{
+  const base = { noPanel: true };
+  s1.push({ say: "An undirected graph. Its <b>girth</b> is the number of edges on its shortest cycle.", els: draw(EX, base) });
+  const es = {}; sqE.forEach(i => es[i] = "done");
+  s1.push({ say: "Here the girth is <b>4</b>: the square 5–6–7–8. The hexagon 1–2–4–6–5–3 is longer. Find it for n ≤ 2500, m ≤ 5000 (CSES Graph Girth), or report that there is no cycle.", els: draw(EX, { ...base, es }, [{ t: "dot", id: "dot", path: cyclePts(EX, [5, 6, 7, 8], [5, 6, 7, 8]), dur: 1800, loop: true }, { t: "badge", id: "b", x: 670, y: 190, label: "girth = 4", s: "done" }]) });
+  const wes = {}; [3, 4, 5].forEach(i => wes[i] = "done");
+  s1.push({ say: "Variant: with weights ≥ 0, find the <b>minimum total weight</b> cycle. Here 3–4–5 weighs 3. The same method works with Dijkstra in place of BFS.", els: draw(WG, { noPanel: true, es: wes }, [{ t: "dot", id: "dot", path: cyclePts(WG, [3, 4, 5], [3, 4, 5]), dur: 1600, loop: true }, { t: "badge", id: "b", x: 670, y: 190, label: "min weight cycle = 3", s: "done" }]) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  // simple cycles in K_n: sum C(n,k)(k-1)!/2
+  const cnt = nn => { let s = 0; for (let k = 3; k <= nn; k++) { let c = 1; for (let i = 0; i < k; i++) c = c * (nn - i) / (i + 1); let f = 1; for (let i = 2; i < k; i++) f *= i; s += c * f / 2; } return Math.round(s); };
+  [5, 8, 11, 14].forEach((nn, i) => s2.push({ say: i === 0 ? "Naive: enumerate every simple cycle with DFS and keep the shortest. How many are there in a dense graph?" : `K${nn} has this many simple cycles. Exponential.`, hold: 1000,
+    els: draw(EX, { noPanel: true }, [{ t: "counter", id: "cc", x: 670, y: 190, size: 18, prefix: `cycles in K${nn}: `, from: i ? cnt([5, 8, 11, 14][i - 1]) : 0, value: cnt(nn), s: i < 2 ? "active" : "bad" }]) }));
+  const R = Recorder(EX); const r = R.bfs(1, false);
+  const st = R.clone(); st.noPanel = true; st.cur = null;
+  s2.push({ say: `One BFS from vertex 1 is not enough: its best non-tree edge closes a walk of length <b>${r.local}</b> (the hexagon), but the girth is 4. Vertex 1 is not on the square.`,
+    els: draw(EX, st, [{ t: "badge", id: "b1", x: 670, y: 170, label: `from 1: ${r.local}`, s: "bad" }, { t: "badge", id: "b2", x: 670, y: 210, label: "truth: 4", s: "done" }]) });
+  s2.push({ say: "The fix costs only a factor n: run the BFS from <b>every</b> vertex. O(n·(n + m)), about 3·10<sup>7</sup> steps for CSES limits.",
+    els: draw(EX, { noPanel: true }, [{ t: "badge", id: "b1", x: 670, y: 170, label: "enumerate cycles: exponential", s: "bad" }, { t: "badge", id: "b2", x: 670, y: 210, label: "BFS from all: O(n(n + m))", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const R5 = Recorder(EX); const r5 = R5.bfs(5, false); const st5 = R5.clone(); st5.noPanel = true; st5.q = null; st5.es = {};
+  for (let v = 1; v <= EX.n; v++) if (r5.pe[v] !== -1) st5.es[r5.pe[v]] = "done";
+  s3.push({ say: "BFS from s = 5 builds a tree of shortest paths (green). Every edge that is <b>not</b> in the tree connects two vertices that already have tree paths back to s.", els: draw(EX, st5) });
+  const i78 = 7, es2 = { ...st5.es, [i78]: "hi" };
+  s3.push({ say: "Non-tree edge 7–8: tree path 5→6→7 (d = 2), the edge, tree path 8→5 (d = 1). That closed walk has length <code>d[7] + d[8] + 1 = 2 + 1 + 1 = 4</code>, the girth.",
+    els: draw(EX, { ...st5, es: es2 }, [{ t: "dot", id: "cw", path: R5.closedWalk(r5.pe, 7, 8, i78, 5), dur: 2200 }, { t: "badge", id: "bk", x: 670, y: 200, label: "d[u] + d[v] + 1 = 4", s: "hi" }]), hold: 2600 });
+  const R1 = Recorder(EX); const r1 = R1.bfs(1, false); const st1 = R1.clone(); st1.noPanel = true; st1.q = null; st1.es = {};
+  for (let v = 1; v <= EX.n; v++) if (r1.pe[v] !== -1) st1.es[r1.pe[v]] = "done";
+  s3.push({ say: "From s = 1 the same edge 7–8 gives 4 + 3 + 1 = 8: the two tree paths only meet back at 1. A candidate is always <b>at least</b> some real cycle, but it is exact only when s lies on the shortest cycle.",
+    els: draw(EX, { ...st1, es: { ...st1.es, [i78]: "hi" } }, [{ t: "dot", id: "cw", path: R1.closedWalk(r1.pe, 7, 8, i78, 1), dur: 2600 }, { t: "badge", id: "bk", x: 670, y: 200, label: "from 1: 4 + 3 + 1 = 8", s: "active" }]), hold: 2600 });
+  // schematic proof: s on the cycle, positions 0..g-1
+  const g = 7, C = [], cx = 300, cy = 200, R = 125;
+  for (let i = 0; i < g; i++) { const a = Math.PI + 2 * Math.PI * i / g; C.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); }
+  const els = [];
+  for (let i = 0; i < g; i++) els.push({ t: "edge", id: "ce" + i, x1: C[i][0], y1: C[i][1], x2: C[(i + 1) % g][0], y2: C[(i + 1) % g][1], r1: 18, r2: 18, s: i === 3 ? "hi" : i < 3 ? "acc" : "active" });
+  for (let i = 0; i < g; i++) els.push({ t: "node", id: "cn" + i, x: C[i][0], y: C[i][1], r: 18, label: i === 0 ? "s" : "c" + i, s: i === 0 ? "acc" : "idle" });
+  els.push({ t: "para", id: "cp", x: 520, y: 110, w: 260, h: 180, s: "hi", html: "s on a shortest cycle of length g.<br>For its edge (c<sub>i</sub>, c<sub>i+1</sub>):<br>d[c<sub>i</sub>] ≤ i (forward)<br>d[c<sub>i+1</sub>] ≤ g − i − 1 (backward)<br>sum + 1 ≤ <b>g</b> for <b>every</b> edge of the cycle, and a tree cannot contain them all." });
+  els.push({ t: "text", id: "ct1", x: 140, y: 380, size: 13, label: "≤ i edges forward", s: "acc" }, { t: "text", id: "ct2", x: 420, y: 380, size: 13, label: "≤ g − i − 1 backward", s: "active" });
+  s3.push({ say: "Why min over s is exact: put s on a shortest cycle. Each cycle edge gets a candidate ≤ g, and since the BFS tree has no cycle, at least one cycle edge is non-tree. Every candidate is ≥ g anyway, so the minimum is g.",
+    els: els.concat([{ t: "dot", id: "cw", path: C.slice(0, 4).concat(C.slice(3).concat([C[0]])), dur: 2600, s: "hi" }]), hold: 3200 });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(new Set([1, 5]), false); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Every candidate is ≥ the girth.</b> For a non-tree edge (u, v), take w = LCA(u, v) in the BFS tree. Path w→u, the edge, path v→w is a simple cycle (the edge is not a tree edge, so it is not a back-and-forth). Its length is d[u] + d[v] + 1 − 2·d[w] ≤ the candidate.",
+    "<b>From s on a shortest cycle C (length g), every edge of C scores ≤ g.</b> Number C as s = c<sub>0</sub>, …, c<sub>g−1</sub>. Then d[c<sub>i</sub>] ≤ i and d[c<sub>i+1</sub>] ≤ g − i − 1 by walking along C, so d + d + 1 ≤ g.",
+    "<b>Some edge of C is non-tree, and BFS sees it.</b> A tree has no cycle. A non-tree edge is scanned from its first popped endpoint, when the other end is already discovered, and it is not that endpoint's parent edge, so the test fires.",
+    "<b>Weights ≥ 0: the same proof with Dijkstra.</b> Replace edge counts by weights: the LCA stem is counted twice but weighs ≥ 0, and d along C is ≤ the forward / backward weight. So min over s of the best non-tree candidate is the minimum weight cycle."
+  ];
+  const R1 = Recorder(EX); const r1 = R1.bfs(1, false); const st1 = R1.clone(); st1.noPanel = true; st1.q = null;
+  const es1 = {}; for (let v = 1; v <= EX.n; v++) if (r1.pe[v] !== -1) es1[r1.pe[v]] = "done"; es1[7] = "hi";
+  s5.push({ say: "Claim 1: from s = 1, edge 7–8 scores 8. Its LCA is 1 itself, so the cycle is the full 8-cycle (no stem). Any stem would only add length.", extra: H.claims(claims, 0), els: draw(EX, { ...st1, es: es1 }, [{ t: "dot", id: "cw", path: R1.closedWalk(r1.pe, 7, 8, 7, 1), dur: 2600 }]) });
+  const R5 = Recorder(EX); const r5 = R5.bfs(5, false); const st5 = R5.clone(); st5.noPanel = true; st5.q = null;
+  const es5 = {}; for (let v = 1; v <= EX.n; v++) if (r5.pe[v] !== -1) es5[r5.pe[v]] = "done"; sqE.forEach(i => { if (es5[i] !== "done") es5[i] = "hi"; });
+  const ns5 = {}; [5, 6, 7, 8].forEach(v => ns5[v] = v === 5 ? "acc" : "done");
+  s5.push({ say: "Claim 2: s = 5 lies on the square; along it d[6] ≤ 1, d[7] ≤ 2, d[8] ≤ 1. Every square edge scores ≤ 4.", extra: H.claims(claims, 1), els: draw(EX, { ...st5, es: es5, ns: ns5 }) });
+  s5.push({ say: "Claim 3: three square edges are in the tree (green); the fourth, 7–8, cannot be, and BFS fires on it with exactly 4.", extra: H.claims(claims, 2), els: draw(EX, { ...st5, es: es5, ns: ns5 }, [{ t: "dot", id: "cw", path: R5.closedWalk(r5.pe, 7, 8, 7, 5), dur: 2200 }]) });
+  const RW = Recorder(WG); const rw = RW.dijkstra(3, false); const stw = RW.clone(); stw.noPanel = true; stw.q = null;
+  s5.push({ say: "Claim 4: Dijkstra from 3 on the weighted graph: the non-tree edge 4–5 closes 1 + 1 + 1 = 3, the lightest cycle.", extra: H.claims(claims, 3), els: draw(WG, stw, [{ t: "dot", id: "cw", path: RW.closedWalk(rw.pe, 4, 5, 4, 3), dur: 2000 }]) });
+  s5.push({ say: "Claims 1 + 2 + 3: the minimum over all sources of the best non-tree candidate is exactly the girth (claim 4: the minimum weight cycle).", extra: H.claims(claims, 4), els: draw(EX, { noPanel: true, es: Object.fromEntries(sqE.map(i => [i, "done"])) }, [{ t: "badge", id: "b", x: 670, y: 190, label: "girth = 4", s: "done" }]) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const n = EX.n, m = EX.edges.length;
+  const Rf = Recorder(EX); Rf.run(new Set(), false); const last = Rf.frames[Rf.frames.length - 1].els;
+  s6.push({ say: `One BFS pops each vertex once and scans each edge from both ends: n + 2m = ${n} + ${2 * m} = ${n + 2 * m} steps.`, els: last.concat([{ t: "counter", id: "k1", x: 260, y: 400, size: 17, prefix: "one BFS: ", from: 0, value: n + 2 * m, suffix: " = n + 2m", s: "active" }]) });
+  s6.push({ say: `n sources: n·(n + 2m) = ${n * (n + 2 * m)} steps here. For n = 2500, m = 5000: about 3·10<sup>7</sup>.`, els: last.concat([{ t: "counter", id: "k1", x: 260, y: 400, size: 17, prefix: "all sources: ", from: n + 2 * m, value: n * (n + 2 * m), suffix: " = n(n + 2m)", s: "done" }]) });
+  s6.push({ say: "Weighted: n Dijkstras, O(n·m log n). Speed-up for the unweighted case: stop a BFS once 2·d[u] + 1 ≥ best, since nothing deeper can beat it.",
+    els: last.concat([{ t: "badge", id: "b1", x: 260, y: 385, label: "girth: O(n·(n + m))", s: "done" }, { t: "badge", id: "b2", x: 260, y: 418, label: "min weight cycle: O(n·m·log n)", s: "done" }]) });
+}
+
+/* ---------- scene 7: code synced (weighted part) ---------- */
+const s7 = [];
+{ const R = Recorder(WG); R.run(new Set([3]), true); R.frames.forEach(f => s7.push(f));
+  s7.unshift({ say: "Part 1 of the code (the BFS loop) ran line by line in scene 4. Here is part 2 on a weighted graph: Dijkstra from every source, then <b>every edge that is not a parent edge</b> scores <code>d[a] + d[b] + w</code>. Sources 1 and 2 run fast; source 3 is shown step by step.", line: [H.lineOf(CODE, "// 2) minimum weight cycle"), H.lineOf(CODE, "best = min(best, d[a] + d[b] + w)")], els: (s7[0] && s7[0].els) || [] }); }
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Skip the parent by edge id.</b> Testing <code>v != parent</code> by vertex misses a 2-cycle made of two parallel edges, and forgetting the test makes every tree edge look like a cycle of length 2·d + 2.",
+  "<b>One source is not enough.</b> A single BFS can overestimate (from 1 we got 6, truth 4). Run a BFS from every vertex. To speed it up, stop each BFS once 2·d[u] + 1 ≥ best: nothing deeper can beat the answer.",
+  "<b>Directed graphs differ.</b> The non-tree trick needs undirected edges. For directed girth through s: BFS from s, answer min d[u] + 1 over edges u→s. Negative weights break the Dijkstra version."
+];
+const trig = [
+  "\"Length of the shortest cycle\" / \"girth\" with n up to a few thousand",
+  "A huge graph where the answer is provably small or the useful part is small (e.g. bit tricks in CF 1205B leave ≤ 128 vertices)",
+  "\"Minimum weight cycle\" in an undirected graph with weights ≥ 0 (or: delete each edge (u, v) and find dist(u, v) + w)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use BFS-from-every-vertex when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseU(text) {
+  const items = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!items.length) throw new Error("Give undirected edges as \"a b\" separated by commas.");
+  if (items.length > 14) throw new Error("Use at most 14 edges so the picture stays readable.");
+  const edges = items.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 2 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not two integers "a b".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > 8 || t[1] > 8) throw new Error("Vertices must be 1..8.");
+    return { a: t[0], b: t[1], w: 1 };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / Math.max(n, 2); pos[v] = [280 + 220 * Math.cos(ang), 190 + 130 * Math.sin(ang)]; }
+  return { n, weighted: false, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Undirected edges <code>a b</code> separated by commas (vertices 1..8, at most 14 edges; a self-loop or a repeated edge is a cycle too). The run animates the BFS from 1 and from the first source that finds the girth.",
+  value: "1 2, 2 3, 3 4, 4 5, 5 1, 3 6, 6 7, 7 8, 8 6, 1 6",
+  tests: ["1 2", "1 1", "1 2, 2 1", "1 2, 2 3, 3 4, 4 5", "1 2, 2 3, 3 1, 4 5, 5 6, 6 7, 7 8, 8 4"],
+  run(text) {
+    const P = parseU(text);
+    const pre = Recorder(P); let first = null; let best = Infinity;
+    for (let s = 1; s <= P.n; s++) { const r = pre.bfs(s, false); if (r.local < best) { best = r.local; first = s; } }
+    const R = Recorder(P); R.run(new Set([1, first].filter(x => x != null)), false); return R.frames;
+  }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Graph Girth", url: "https://cses.fi/problemset/task/1707", judge: "CSES", level: "easy", note: "exactly part 1" },
+  { name: "Cycle (ABC 376 D)", url: "https://atcoder.jp/contests/abc376/tasks/abc376_d", judge: "AtCoder", level: "easy", note: "directed: shortest cycle through vertex 1" },
+  { name: "Shortest Cycle (1205B)", url: "https://codeforces.com/problemset/problem/1205/B", judge: "Codeforces", level: "medium", note: "shrink to ≤ 128 vertices, then girth" },
+  { name: "Ehab's REAL Number Theory Problem (1325E)", url: "https://codeforces.com/problemset/problem/1325/E", judge: "Codeforces", level: "hard", note: "girth where BFS starts only from small primes" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two are girth problems in disguise: first shrink the graph, then BFS.", extra: H.practice(practice), els: draw(EX, { noPanel: true, es: Object.fromEntries(sqE.map(i => [i, "done"])) }) }];
+
+const TOPIC = {
+  title: "Shortest cycle (girth)",
+  subtitle: "BFS from every vertex. Each non-tree edge (u, v) closes a walk of length d[u] + d[v] + 1 that contains a cycle, and from a source on the shortest cycle one of them is exactly the girth. Dijkstra does the same for weights ≥ 0.",
+  code: CODE,
+  legend: [["acc", "BFS source s"], ["done", "popped / tree edge"], ["active", "in the queue"], ["cur", "being popped"], ["hi", "non-tree edge: closes a cycle"], ["idle", "not reached"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

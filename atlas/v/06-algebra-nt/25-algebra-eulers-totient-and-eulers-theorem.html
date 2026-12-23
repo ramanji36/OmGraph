@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Euler's totient and Euler's theorem · CP Atlas</title>
+<meta name="description" content="Multiplying by a unit permutes the units, so a^phi(m) = 1; when gcd(a, m) > 1 the powers still cycle after a short tail, so use B mod phi + phi.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;euler totient&quot;,&quot;phi&quot;,&quot;euler theorem&quot;,&quot;modular exponentiation&quot;,&quot;power tower&quot;,&quot;number theory&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Euler's totient and Euler's theorem
+// @blurb Multiplying by a unit permutes the units, so a^phi(m) = 1; when gcd(a, m) > 1 the powers still cycle after a short tail, so use B mod phi + phi.
+// @tags euler totient, phi, euler theorem, modular exponentiation, power tower, number theory
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// phi(n) by factorisation: n * prod (1 - 1/p) over primes p | n
+long long phi(long long n) {
+    long long res = n;
+    for (long long p = 2; p * p <= n; p++) {
+        if (n % p) continue;
+        while (n % p == 0) n /= p;          // strip every copy of p
+        res -= res / p;                     // res *= (1 - 1/p), exact
+    }
+    if (n > 1) res -= res / n;              // one prime > sqrt left over
+    return res;
+}
+
+// phi(1..N) at once: sieve, each prime p scales its multiples by (1 - 1/p)
+vector<int> phiSieve(int N) {
+    vector<int> ph(N + 1);
+    iota(ph.begin(), ph.end(), 0);
+    for (int p = 2; p <= N; p++)
+        if (ph[p] == p)                     // untouched => p is prime
+            for (int j = p; j <= N; j += p) ph[j] -= ph[j] / p;
+    return ph;
+}
+
+long long power(long long a, long long e, long long m) {
+    long long r = 1 % m; a %= m;
+    for (; e; e >>= 1, a = a * a % m)
+        if (e & 1) r = r * a % m;
+    return r;
+}
+
+// a^B mod m, B a huge decimal string. Works even if gcd(a, m) > 1:
+// for B >= phi(m):  a^B == a^(B mod phi + phi)  (mod m)
+long long powBig(long long a, const string& B, long long m) {
+    long long ph = phi(m), r = 0;
+    bool big = false;                       // has B reached phi(m) yet?
+    for (char c : B) {
+        r = r * 10 + (c - '0');
+        if (r >= ph) { big = true; r %= ph; }   // remember it, then reduce
+    }
+    long long e = big ? r + ph : r;         // the +phi skips the tail
+    return power(a, e, m);
+}
+
+int main() {
+    int N, q; cin >> N >> q;
+    vector<int> ph = phiSieve(N);
+    for (int i = 1; i <= N; i++) cout << ph[i] << " \\n"[i == N];
+    while (q--) {
+        long long a, m; string B; cin >> a >> B >> m;
+        cout << phi(m) << " " << powBig(a, B, m) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  phHead: L("long long phi(long long n)"), phLoop: L("for (long long p = 2; p * p <= n; p++)"), phStrip: L("// strip every copy of p"),
+  phScale: L("// res *= (1 - 1/p), exact"), phLeft: L("// one prime > sqrt left over"),
+  svHead: L("vector<int> phiSieve(int N)"), svIota: L("iota(ph.begin()"), svPrime: L("// untouched => p is prime"), svMul: L("for (int j = p; j <= N; j += p) ph[j]"),
+  pwBit: L("if (e & 1) r = r * a % m;"), pwLoop: L("for (; e; e >>= 1, a = a * a % m)"),
+  bHead: L("long long powBig("), bPh: L("long long ph = phi(m), r = 0;"), bHorner: L("r = r * 10 + (c - '0');"),
+  bBig: L("if (r >= ph) { big = true; r %= ph; }"), bE: L("long long e = big ? r + ph : r;"), bRet: L("return power(a, e, m);")
+};
+const gcd = (a, b) => { while (b) { [a, b] = [b, a % b]; } return a; };
+const mulmod = (a, b, m) => (a * b) % m;          /* m <= 1e6 here, so a*b < 2^53 */
+const powmod = (a, e, m) => { let r = 1 % m; a %= m; while (e > 0) { if (e & 1) r = mulmod(r, a, m); a = mulmod(a, a, m); e = Math.floor(e / 2); } return r; };
+function phiJS(n) { let r = n; for (let p = 2; p * p <= n; p++) { if (n % p) continue; while (n % p === 0) n /= p; r -= r / p; } if (n > 1) r -= r / n; return r; }
+
+/* ---------- the run picture: three bands, one per stage of powBig ---------- */
+function drawRun(st, more) {
+  const els = [];
+  const ph1 = st.phase === 1, ph2 = st.phase === 2, ph3 = st.phase === 3;
+  els.push({ t: "text", id: "t1", x: 20, y: 30, anchor: "start", size: 14, bold: true, label: "1 · φ(m) by trial division", s: ph1 ? "active" : "plain" });
+  els.push({ t: "cell", id: "cm", x: 95, y: 72, w: 130, h: 38, label: "m = " + st.m, s: "idle" });
+  els.push({ t: "cell", id: "cn", x: 245, y: 72, w: 140, h: 38, label: st.nLeft == null ? "" : "n = " + st.nLeft, sub: "still to factor", s: st.nLeft == null ? "ghost" : ph1 ? "active" : "done" });
+  els.push({ t: "cell", id: "cp", x: 380, y: 72, w: 100, h: 38, label: st.p == null ? "" : "p = " + st.p, sub: "trial divisor", s: st.p == null ? "ghost" : ph1 ? "cur" : "idle" });
+  els.push({ t: "cell", id: "cr", x: 520, y: 72, w: 150, h: 38, label: st.res == null ? "" : "res = " + st.res, sub: "becomes φ(m)", s: st.res == null ? "ghost" : ph1 ? "active" : "done" });
+  els.push({ t: "text", id: "pfs", x: 610, y: 77, anchor: "start", size: 13, label: st.primes.length ? "primes: " + st.primes.join(", ") : "primes: none yet", s: st.primes.length ? "done" : "plain" });
+
+  els.push({ t: "text", id: "t2", x: 20, y: 135, anchor: "start", size: 14, bold: true, label: "2 · read B digit by digit: r = B mod φ(m), big = (B ≥ φ(m))", s: ph2 ? "active" : "plain" });
+  const n = st.B.length, W = Math.min(46, 740 / n), X0 = 400 - n * W / 2;
+  for (let i = 0; i < n; i++) els.push({ t: "cell", id: "d" + i, x: X0 + i * W + W / 2, y: 180, w: W - 4, h: 36, label: st.B[i], s: st.ds[i] || "idle" });
+  els.push({ t: "cell", id: "cph", x: 110, y: 240, w: 160, h: 36, label: st.ph == null ? "" : "φ(m) = " + st.ph, s: st.ph == null ? "ghost" : "done" });
+  els.push({ t: "cell", id: "crr", x: 290, y: 240, w: 160, h: 36, label: st.r == null ? "" : "r = " + st.r, sub: "prefix of B mod φ", s: st.r == null ? "ghost" : ph2 ? "cur" : "done" });
+  els.push({ t: "cell", id: "cbig", x: 470, y: 240, w: 160, h: 36, label: st.ph == null ? "" : "big = " + (st.big ? "true" : "false"), sub: "has B reached φ?", s: st.ph == null ? "ghost" : st.big ? "acc" : "idle" });
+  els.push({ t: "cell", id: "ce", x: 670, y: 240, w: 180, h: 36, label: st.e == null ? "" : "e = " + st.e, sub: st.e == null ? "" : st.big ? "r + φ  (skips the tail)" : "r  (B itself, small)", s: st.e == null ? "ghost" : ph3 ? "done" : "cur" });
+
+  els.push({ t: "text", id: "t3", x: 20, y: 300, anchor: "start", size: 14, bold: true, label: "3 · a^e mod m by repeated squaring, low bit first", s: ph3 ? "active" : "plain" });
+  const Lb = st.bits.length;
+  if (Lb) { const BW = Math.min(36, 400 / Lb);
+    for (let i = 0; i < Lb; i++) els.push({ t: "cell", id: "b" + i, x: 40 + (Lb - 1 - i) * BW + BW / 2, y: 350, w: BW - 4, h: 34, label: String(st.bits[i]), sub: Lb <= 11 ? "2^" + i : "", s: st.bs[i] || "idle" }); }
+  els.push({ t: "cell", id: "cba", x: 545, y: 350, w: 130, h: 36, label: st.base == null ? "" : "a = " + st.base, sub: "a^(2^i) mod m", s: st.base == null ? "ghost" : ph3 ? "active" : "idle" });
+  els.push({ t: "cell", id: "cres", x: 700, y: 350, w: 150, h: 36, label: st.acc == null ? "" : "r = " + st.acc, sub: "product so far", s: st.acc == null ? "ghost" : ph3 ? "cur" : "idle" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(a, B, m) {
+  const st = { a, B, m, nLeft: null, res: null, p: null, primes: [], ph: null, r: null, big: false, e: null, bits: [], base: null, acc: null, phase: 0, ds: {}, bs: {} };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: drawRun({ ...st, ds: { ...st.ds }, bs: { ...st.bs }, primes: st.primes.slice(), bits: st.bits.slice() }, more) });
+  function run(opts = {}) {
+    /* stage 1: phi(m) by trial division (only the divisors get a frame) */
+    st.phase = 1; let n = m, res = m; st.nLeft = n; st.res = res;
+    snap(`Stage 1 computes <code>φ(${m})</code>. Start with <code>res = ${m}</code>: every number 1..m is a candidate until some prime removes it.`, LN.phHead);
+    let tried = [];
+    for (let p = 2; p * p <= n; p++) {
+      if (n % p) { tried.push(p); continue; }
+      st.p = p; let c = 0; while (n % p === 0) { n /= p; c++; } st.nLeft = n;
+      snap(`<code>${p}</code> divides n${tried.length ? ` (after failing ${tried.length > 4 ? tried.length + " smaller candidates" : "on " + tried.join(", ")})` : ""}. Strip all ${c} cop${c > 1 ? "ies" : "y"}: n becomes <code>${n}</code>, so ${p} can never be tested again.`, LN.phStrip);
+      tried = [];
+      const old = res; res -= res / p; st.res = res; st.primes.push(p);
+      snap(`<code>res -= res / ${p}</code>: ${old} → <b>${res}</b>. Exactly a 1/${p} share of the survivors are multiples of ${p}, and the division is exact because ${p} still divides res.`, LN.phScale);
+    }
+    if (n > 1) { const old = res; res -= res / n; st.res = res; st.primes.push(n); st.p = n; st.nLeft = 1;
+      snap(`The loop stops at p² &gt; n, and <code>n = ${n}</code> is left: a single prime above √m. Apply its factor too: ${old} → <b>${res}</b>.`, LN.phLeft); }
+    else snap(`The loop stops because p² &gt; n${n === 1 ? " and n = 1: nothing is left over" : ""}. So <code>φ(${m}) = ${res}</code>.`, LN.phLoop);
+    /* stage 2: scan B */
+    st.phase = 2; const ph = res; st.ph = ph; st.r = 0; st.big = false;
+    snap(`Stage 2: <code>ph = ${ph}</code>. B is too long to store, so read it like Horner's rule and keep only <code>r = (prefix) mod ${ph}</code> plus one bit of memory: has the prefix ever reached ${ph}?`, LN.bPh);
+    let r = 0, big = false;
+    for (let i = 0; i < B.length; i++) {
+      for (let j = 0; j < i; j++) st.ds[j] = "done"; st.ds[i] = "cur";
+      const raw = r * 10 + (+B[i]);
+      if (raw >= ph) { const was = big; big = true; r = raw % ph; st.r = r; st.big = true;
+        snap(was ? `Digit <code>${B[i]}</code>: r·10 + ${B[i]} = <b>${raw}</b> ≥ ${ph}: reduce to r = ${r}. The flag is already set and stays set.`
+                 : `Digit <code>${B[i]}</code>: r·10 + ${B[i]} = <b>${raw}</b> ≥ ${ph}. So B ≥ φ for certain: set <code>big</code>, then reduce to r = ${r}.`, LN.bBig); }
+      else { r = raw; st.r = r; snap(`Digit <code>${B[i]}</code>: r = <b>${raw}</b>${raw < ph ? " (still below " + ph + ", nothing to reduce)" : ""}.`, LN.bHorner); }
+    }
+    st.ds[B.length - 1] = "done";
+    const e = big ? r + ph : r; st.e = e;
+    snap(big ? `B ≥ φ, so use <code>e = r + φ = ${r} + ${ph} = ${e}</code>. Same residue mod φ as B, and at least φ, so it is past the tail of the powers.`
+             : `B never reached φ, so B is small: use <code>e = B = ${e}</code> exactly. No reduction is allowed here.`, LN.bE);
+    /* stage 3: fast power */
+    st.phase = 3; let acc = 1 % m, base = a % m, ee = e; st.acc = acc; st.base = base;
+    const bits = []; for (let x = e; x > 0; x = Math.floor(x / 2)) bits.push(x % 2); st.bits = bits;
+    snap(`Stage 3: <code>${a}^${e} mod ${m}</code>. Write e in binary (${bits.length ? bits.slice().reverse().join("") : "0"}) and keep a = ${a}^(2^i).`, LN.pwLoop);
+    if (!bits.length) snap(`e = 0, so the loop never runs and the answer is <code>1 % m = ${acc}</code>.`, LN.pwLoop);
+    for (let i = 0; i < bits.length; i++) {
+      for (let j = 0; j < i; j++) st.bs[j] = "done"; st.bs[i] = "cur";
+      const oldAcc = acc;
+      if (ee % 2) acc = mulmod(acc, base, m);
+      st.acc = acc;
+      const nb = mulmod(base, base, m);
+      snap(ee % 2 ? `Bit ${i} is 1: multiply in a^(2^${i}) = ${base}: r = ${oldAcc}·${base} mod ${m} = <b>${acc}</b>. Then square a → ${nb}.`
+                  : `Bit ${i} is 0: r stays ${acc}. Square a: ${base}² mod ${m} = ${nb}.`, [LN.pwBit, LN.pwLoop]);
+      base = nb; st.base = base; ee = Math.floor(ee / 2);
+    }
+    for (let j = 0; j < bits.length; j++) st.bs[j] = "done";
+    const more = [{ t: "badge", id: "ans", x: 240, y: 425, label: `${a}^B mod ${m} = ${acc}`, s: "done" }];
+    let say = `Done: <code>${a}^${B.length > 12 ? B.slice(0, 10) + "…" : B} mod ${m} = ${acc}</code>.`;
+    const wrongE = r, wrong = powmod(a, wrongE, m);
+    if (big && wrong !== acc && !opts.quiet) { more.push({ t: "badge", id: "wrong", x: 580, y: 425, label: `B mod φ alone: ${a}^${wrongE} = ${wrong}  (wrong)`, s: "bad" });
+      say += ` Dropping the <code>+φ</code> would give ${wrong}: gcd(${a}, ${m}) = ${gcd(a, m)} &gt; 1, so a^φ is not 1 here.`; }
+    else if (big && gcd(a, m) === 1) say += ` Here gcd(a, m) = 1, so plain <code>B mod φ</code> would also work: Euler's theorem in its basic form.`;
+    snap(say, LN.bRet, more);
+    return acc;
+  }
+  return { st, frames, snap, run };
+}
+
+/* ---------- small pictures ---------- */
+const ROW12 = (st, y) => H.arr("k", [...Array(12)].map((_, i) => i + 1), { x: 40, y: y || 150, w: 50, gap: 10, states: st });
+function drawSieve(N, ph, cs, more) { const W = Math.min(60, 720 / N);
+  return H.arr("sv", ph.slice(1), { x: 400 - N * W / 2, y: 210, w: W - 8, gap: 8, states: cs, subs: ph.slice(1).map((_, i) => "ph[" + (i + 1) + "]") }).concat(more || []); }
+
+/* rho of 2^k mod 100 */
+const RHO = (() => { const seq = [], seen = new Map(); let x = 1, k = 0; while (!seen.has(x)) { seen.set(x, k); seq.push(x); x = x * 2 % 100; k++; }
+  const mu = seen.get(x), lam = k - mu, pos = [];
+  for (let i = 0; i < mu; i++) pos.push([150 + i * 90, 235]);
+  for (let j = 0; j < lam; j++) { const th = Math.PI + 2 * Math.PI * j / lam; pos.push([480 + 150 * Math.cos(th), 235 + 150 * Math.sin(th)]); }
+  const at = kk => kk < mu ? kk : mu + (kk - mu) % lam;
+  return { seq, mu, lam, pos, at }; })();
+function drawRho(ns, subs, more) {
+  const els = [];
+  for (let i = 0; i + 1 < RHO.seq.length; i++) els.push({ t: "edge", id: "re" + i, x1: RHO.pos[i][0], y1: RHO.pos[i][1], x2: RHO.pos[i + 1][0], y2: RHO.pos[i + 1][1], r1: 16, r2: 16, dir: true, s: "idle" });
+  const last = RHO.seq.length - 1; els.push({ t: "edge", id: "reb", x1: RHO.pos[last][0], y1: RHO.pos[last][1], x2: RHO.pos[RHO.mu][0], y2: RHO.pos[RHO.mu][1], r1: 16, r2: 16, dir: true, s: "idle" });
+  RHO.seq.forEach((v, i) => els.push({ t: "node", id: "rn" + i, x: RHO.pos[i][0], y: RHO.pos[i][1], r: 16, label: String(v), s: (ns && ns[i]) || (i < RHO.mu ? "acc" : "idle"), sub: subs && subs[i], subPos: RHO.pos[i][1] < 235 ? "top" : undefined }));
+  return els.concat(more || []);
+}
+/* permutation x -> 2x on the units mod 9 */
+const U9 = [1, 2, 4, 5, 7, 8];
+function drawPerm(withEdges, more) {
+  const X = i => 100 + i * 120, els = [];
+  if (withEdges) U9.forEach((v, i) => { const j = U9.indexOf(v * 2 % 9); els.push({ t: "edge", id: "pe" + i, x1: X(i), y1: 152, x2: X(j), y2: 318, dir: true, s: "active" }); });
+  U9.forEach((v, i) => els.push({ t: "cell", id: "pu" + i, x: X(i), y: 130, w: 54, label: String(v), s: "done", sub: i === 0 ? "units x" : "", subPos: "top" }));
+  U9.forEach((v, i) => els.push({ t: "cell", id: "pv" + i, x: X(i), y: 340, w: 54, label: String(v), s: withEdges ? "cur" : "idle", sub: i === 0 ? "2x mod 9" : "" }));
+  return els.concat(more || []);
+}
+
+/* ---------- scene 1 ---------- */
+const cop12 = [...Array(12)].map((_, i) => gcd(i + 1, 12) === 1 ? "done" : "idle");
+const s1 = [
+  { say: "<b>φ(n)</b> counts the k in 1..n with gcd(k, n) = 1. For n = 12 those are 1, 5, 7, 11, so φ(12) = 4.", els: ROW12(cop12).concat([{ t: "counter", id: "c12", x: 400, y: 260, size: 26, prefix: "φ(12) = ", value: 4, s: "done" }]) },
+  { say: "The jobs: compute φ fast, and evaluate <b>a<sup>B</sup> mod m</b> where B has 10<sup>5</sup> digits and gcd(a, m) may be larger than 1.", els: ROW12(cop12).concat([{ t: "counter", id: "c12", x: 400, y: 245, size: 22, prefix: "φ(12) = ", value: 4, s: "done" },
+    { t: "text", id: "q1", x: 400, y: 315, size: 20, mono: true, label: "2^123480 mod 100 = ?", s: "cur" }, { t: "text", id: "q2", x: 400, y: 355, size: 20, mono: true, label: "a^(B with 100000 digits) mod m = ?", s: "cur" }]) }
+];
+
+/* ---------- scene 2 ---------- */
+const s2 = [
+  { say: "Counting φ(m) directly runs one gcd per k ≤ m. For m = 10<sup>9</sup> that is already too slow, and a test has many queries.", hold: 1900,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 28, prefix: "gcd calls: ", from: 0, value: 1000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 230, label: "φ by counting: O(m log m)", s: "bad" }] },
+  { say: "Multiplying a by itself B times is hopeless, and B (about 10<sup>100000</sup>) does not even fit in a <code>long long</code>, so ordinary fast powering cannot take it as an exponent.", hold: 2100,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 28, prefix: "multiplications: ", from: 0, value: 999999999999999, dur: 1600, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 230, label: "a · a · … · a  (B times),  B ≈ 10^100000", s: "bad" },
+      { t: "text", id: "bd", x: 400, y: 300, mono: true, size: 15, label: "B = 31415926535897932384626433832795…  (100000 digits)", s: "idle" }] },
+  { say: "Target: φ(m) in O(√m) from the factorisation, then shrink the exponent to below 2·φ(m) with a rule that stays correct when gcd(a, m) &gt; 1.",
+    els: [{ t: "badge", id: "b1", x: 400, y: 190, label: "φ(m): O(√m) by trial division", s: "done" }, { t: "badge", id: "b2", x: 400, y: 235, label: "exponent: B → B mod φ(m) + φ(m)", s: "cur" }, { t: "badge", id: "b3", x: 400, y: 280, label: "then one fast power: O(log m)", s: "done" }] }
+];
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const st2 = [...Array(12)].map((_, i) => (i + 1) % 2 === 0 ? "bad" : "idle");
+  const st3 = [...Array(12)].map((_, i) => (i + 1) % 2 === 0 || (i + 1) % 3 === 0 ? "bad" : "done");
+  s3.push({ say: "<b>Idea 1, the formula.</b> 12 = 2²·3. Cross out the multiples of 2: exactly half of 1..12 go, whatever the power of 2 is.", els: ROW12(st2).concat([{ t: "text", id: "f", x: 400, y: 250, size: 20, mono: true, label: "12 · (1 − 1/2) = 6 left", s: "active" }]) });
+  s3.push({ say: "Cross out the multiples of 3: a third of the survivors go, since the residue mod 3 is independent of the residue mod 4 (CRT). So <code>φ(n) = n · Π (1 − 1/p)</code> over the primes p dividing n.",
+    els: ROW12(st3).concat([{ t: "text", id: "f", x: 400, y: 250, size: 20, mono: true, label: "12 · (1 − 1/2) · (1 − 1/3) = 4", s: "done" }, { t: "text", id: "f2", x: 400, y: 300, size: 15, label: "in code: res -= res / p for each prime p, an exact integer step", s: "plain" }]) });
+  s3.push({ say: "<b>Idea 2, Euler's theorem.</b> Take the units mod 9 (the 6 numbers coprime to 9) and multiply each by a = 2.", els: drawPerm(false) });
+  s3.push({ say: "Every unit is hit exactly once: x → 2x is a permutation, because 2 is invertible mod 9. Multiply all six on both sides and cancel the common product: <b>2<sup>6</sup> ≡ 1 (mod 9)</b>. In general a<sup>φ(m)</sup> ≡ 1 when gcd(a, m) = 1.",
+    els: drawPerm(true, [{ t: "text", id: "pp", x: 400, y: 415, size: 14, mono: true, label: "Π x  ≡  Π (2x)  =  2^6 · Π x    ⇒    2^6 ≡ 1 (mod 9)", s: "done" }]) });
+  const sub0 = { 0: "2^0" }, ns0 = {};
+  s3.push({ say: "<b>Idea 3, when gcd(a, m) &gt; 1.</b> Powers of 2 mod 100 never come back to 1. They run down a short tail (1, 2) and then loop in a cycle of length 20.", els: drawRho(ns0, sub0, [{ t: "text", id: "rt", x: 20, y: 40, anchor: "start", size: 15, bold: true, label: "2^k mod 100, k = 0, 1, 2, …", s: "plain" }]) });
+  const path = []; for (let k = 0; k <= 40; k++) path.push(RHO.pos[RHO.at(k)]);
+  const ans = RHO.at(40);
+  s3.push({ say: "Walk 40 steps (φ(100) = 40): the dot ends on <b>76 = 2<sup>40</sup> mod 100</b>. The basic theorem would say 2<sup>40 mod 40</sup> = 2<sup>0</sup> = 1, which sits on the tail: wrong.", hold: 4600,
+    els: drawRho({ 0: "bad", [ans]: "cur" }, { 0: "2^0 = 1 ?", [ans]: "2^40" }, [{ t: "dot", id: "rd", path, dur: 3800 }, { t: "text", id: "rt", x: 20, y: 40, anchor: "start", size: 15, bold: true, label: "2^k mod 100, k = 0, 1, 2, …", s: "plain" }]) });
+  s3.push({ say: "The fix: the tail is shorter than φ(m) and the cycle length divides φ(m). So for B ≥ φ(m), <b>a<sup>B</sup> ≡ a<sup>B mod φ + φ</sup></b>: same place on the cycle, but never on the tail.",
+    els: drawRho({ 0: "bad", [ans]: "done" }, { [ans]: "2^40" }, [{ t: "box", id: "bt", x: 120, y: 205, w: 165, h: 60, s: "acc", dash: true, label: "tail: 2 steps ≤ φ" }, { t: "box", id: "bc", x: 314, y: 69, w: 332, h: 332, s: "done", dash: true, label: "cycle: 20 divides φ = 40" },
+      { t: "text", id: "rt", x: 20, y: 40, anchor: "start", size: 15, bold: true, label: "a^B ≡ a^(B mod φ + φ)   when B ≥ φ(m)", s: "done" }]) });
+}
+
+/* ---------- scene 4: real run ---------- */
+const R4 = Recorder(2, "123480", 100); R4.run();
+const s4 = R4.frames.slice();
+
+/* ---------- scene 5: proof ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Formula.</b> φ(p<sup>k</sup>) = p<sup>k</sup> − p<sup>k−1</sup> (only multiples of p share a factor). By CRT, x is a unit mod ab (gcd(a, b) = 1) iff it is a unit mod a and mod b, so φ(ab) = φ(a)φ(b). Together: φ(n) = n Π(1 − 1/p).",
+    "<b>Σ<sub>d | n</sub> φ(d) = n.</b> Reduce the fractions k/n, k = 1..n. Denominator d appears with exactly the numerators coprime to d, so φ(d) times.",
+    "<b>Euler.</b> If gcd(a, m) = 1, x → ax permutes the units mod m (a is invertible, so ax = ay forces x = y). Multiplying all units: a<sup>φ(m)</sup>·P ≡ P, cancel P: a<sup>φ(m)</sup> ≡ 1.",
+    "<b>Any a.</b> Let p<sup>k</sup> exactly divide m. If p ∤ a, then a<sup>φ(m)</sup> ≡ 1 mod p<sup>k</sup> (φ(p<sup>k</sup>) divides φ(m)). If p | a, both a<sup>B</sup> and a<sup>B mod φ + φ</sup> are ≡ 0 mod p<sup>k</sup>, since both exponents are ≥ φ(m) ≥ k. CRT glues the prime powers.",
+    "<b>The scan is right.</b> r = prefix mod φ by Horner. A prefix never exceeds B, so if any prefix reaches φ then B ≥ φ; if none does, r is B itself."
+  ];
+  const crt = [];
+  for (let x = 1; x <= 12; x++) { const c = x % 4, r = x % 3; crt.push({ t: "cell", id: "cr" + x, x: 330 + c * 90, y: 150 + r * 75, w: 60, label: String(x), s: gcd(x, 12) === 1 ? "done" : "idle" }); }
+  for (let c = 0; c < 4; c++) crt.push({ t: "text", id: "ch" + c, x: 330 + c * 90, y: 95, size: 14, label: "x mod 4 = " + c, s: c % 2 ? "done" : "plain" });
+  for (let r = 0; r < 3; r++) crt.push({ t: "text", id: "rh" + r, x: 250, y: 155 + r * 75, anchor: "end", size: 14, label: "x mod 3 = " + r, s: r ? "done" : "plain" });
+  crt.push({ t: "text", id: "crf", x: 465, y: 400, size: 17, mono: true, label: "φ(12) = φ(4) · φ(3) = 2 · 2 = 4", s: "done" });
+  s5.push({ say: "Claim 1: place 1..12 by (x mod 4, x mod 3). The units are exactly the unit columns times the unit rows: a 2 × 2 block.", extra: H.claims(claims, 0), els: crt });
+  /* fractions k/12 */
+  const fr = [], dens = [1, 2, 3, 4, 6, 12];
+  for (let k = 1; k <= 12; k++) { const g = gcd(k, 12); fr.push({ num: k / g, den: 12 / g }); }
+  const rowEls = fr.map((f, i) => ({ t: "cell", id: "fr" + i, x: 40 + i * 60 + 27, y: 130, w: 54, label: f.num + "/" + f.den, s: "acc" }));
+  s5.push({ say: "Claim 2: write k/12 for k = 1..12 in lowest terms. Twelve fractions, each with some denominator d dividing 12.", extra: H.claims(claims, 1), els: rowEls.concat([{ t: "text", id: "fq", x: 400, y: 80, size: 15, label: "k/12 in lowest terms, k = 1..12", s: "plain" }]) });
+  const cnt = {}; const grp = fr.map((f, i) => { const c = dens.indexOf(f.den); cnt[c] = (cnt[c] || 0); const y = 190 + cnt[c] * 50; cnt[c]++; return { t: "cell", id: "fr" + i, x: 120 + c * 112, y, w: 60, label: f.num + "/" + f.den, s: "done" }; });
+  const hdr = dens.map((d, c) => ({ t: "text", id: "fh" + c, x: 120 + c * 112, y: 150, size: 13, label: `d = ${d}: φ = ${phiJS(d)}`, s: "cur" }));
+  s5.push({ say: "Group them by denominator: denominator d collects the numerators coprime to d, so φ(d) of them. All 12 are used once, so Σ φ(d) over d | 12 is 12.", extra: H.claims(claims, 1), els: grp.concat(hdr, [{ t: "text", id: "fq", x: 400, y: 410, size: 17, mono: true, label: "1 + 1 + 2 + 2 + 2 + 4 = 12", s: "done" }]) });
+  s5.push({ say: "Claim 3: x → 2x reshuffles the units mod 9, so their product is unchanged, and the extra factor 2<sup>6</sup> must be 1.", extra: H.claims(claims, 2),
+    els: drawPerm(true, [{ t: "text", id: "pp", x: 400, y: 415, size: 14, mono: true, label: "Π x  ≡  2^6 · Π x   (mod 9)   ⇒   2^6 ≡ 1", s: "done" }]) });
+  const ans = RHO.at(40);
+  s5.push({ say: "Claim 4: 100 = 4 · 25. Mod 25, 2 is a unit and 2<sup>40</sup> ≡ 1. Mod 4, every power with exponent ≥ 2 is 0. Exponents 40 and B mod 40 + 40 agree on both, hence mod 100.", extra: H.claims(claims, 3),
+    els: drawRho({ [ans]: "done" }, { [ans]: "2^40" }, [{ t: "box", id: "bt", x: 120, y: 205, w: 165, h: 60, s: "acc", dash: true, label: "tail ≤ k = 2" }, { t: "box", id: "bc", x: 314, y: 69, w: 332, h: 332, s: "done", dash: true, label: "cycle length | φ(100)" }]) });
+  const fScan = R4.frames.find(f => f.line === LN.bE);
+  s5.push({ say: "Claim 5: the first prefix that reached 40 was 123, so B ≥ 40 was known after three digits. The value r kept the right residue all along.", extra: H.claims(claims, 4), els: fScan.els });
+  s5.push({ say: "All five hold: the formula gives φ, and the exponent rule is exact for every a and every m ≥ 1.", extra: H.claims(claims, 5), els: R4.frames[R4.frames.length - 1].els });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  s6.push({ say: "Trial division stops at √m and every prime found shrinks n, so φ(m) costs at most √m divisions: about 31 623 for m = 10<sup>9</sup>.",
+    els: [{ t: "counter", id: "k1", x: 400, y: 160, size: 28, prefix: "trial divisions ≤ ", from: 0, value: 31623, s: "cur" }, { t: "badge", id: "g1", x: 400, y: 220, label: "φ(m): O(√m)", s: "done" }] });
+  s6.push({ say: "The sieve touches N/p cells for every prime p: Σ N/p = O(N log log N). The digit scan is one pass, and the final power has e &lt; 2φ(m), so at most ~31 squarings.",
+    els: [{ t: "counter", id: "k1", x: 400, y: 150, size: 22, prefix: "squarings ≤ log₂(2·10⁹) ≈ ", from: 0, value: 31, s: "cur" },
+      { t: "badge", id: "g1", x: 400, y: 200, label: "φ(m): O(√m)", s: "done" }, { t: "badge", id: "g2", x: 400, y: 240, label: "φ(1..N) sieve: O(N log log N)", s: "done" }, { t: "badge", id: "g3", x: 400, y: 280, label: "scan B: O(|B|)", s: "done" }, { t: "badge", id: "g4", x: 400, y: 320, label: "power: O(log m)", s: "done" }] });
+  const ch = [100]; while (ch[ch.length - 1] > 1) ch.push(phiJS(ch[ch.length - 1]));
+  const X = i => 80 + i * (640 / (ch.length - 1));
+  const chain = []; ch.forEach((v, i) => { if (i) chain.push({ t: "edge", id: "ce" + i, x1: X(i - 1), y1: 210, x2: X(i), y2: 210, r1: 24, r2: 24, dir: true, label: "φ", s: "done" }); });
+  ch.forEach((v, i) => chain.push({ t: "node", id: "cn" + i, x: X(i), y: 210, r: 24, label: String(v), s: i === ch.length - 1 ? "done" : "cur" }));
+  s6.push({ say: "Power towers a<sup>b<sup>c…</sup></sup> apply the rule recursively with moduli m, φ(m), φ(φ(m)), … This chain hits 1 fast: φ(n) is even for n ≥ 3, and φ(n) ≤ n/2 for even n, so depth ≤ 2·log₂ m.", hold: 3000,
+    els: chain.concat([{ t: "dot", id: "cd", path: ch.map((_, i) => [X(i), 210]), dur: 2400 }, { t: "badge", id: "g5", x: 400, y: 300, label: "tower depth that matters: O(log m)", s: "done" }]) });
+  s6.push({ say: "Total for one query: O(√m + |B| + log m). With many queries on the same m, compute φ(m) once.",
+    els: [{ t: "badge", id: "g1", x: 400, y: 170, label: "φ(m): O(√m)", s: "done" }, { t: "badge", id: "g3", x: 400, y: 210, label: "scan B: O(|B|)", s: "done" }, { t: "badge", id: "g4", x: 400, y: 250, label: "power: O(log m)", s: "done" }, { t: "badge", id: "g6", x: 400, y: 300, label: "one query: O(√m + |B| + log m)", s: "cur" }] });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{
+  const N = 12, ph = [...Array(N + 1)].map((_, i) => i);
+  s7.push({ say: "<code>phiSieve(12)</code> starts with <code>ph[i] = i</code>: nothing removed yet.", line: LN.svIota, els: drawSieve(N, ph, []) });
+  for (let p = 2; p <= N; p++) {
+    if (ph[p] !== p) continue;
+    const cs = []; const before = ph.slice();
+    for (let j = p; j <= N; j += p) { ph[j] -= ph[j] / p; cs[j - 1] = "active"; }
+    cs[p - 1] = "cur";
+    const W = Math.min(60, 720 / N), cx = i => 400 - N * W / 2 + (i - 1) * W + (W - 8) / 2;
+    const path = []; for (let j = p; j <= N; j += p) path.push([cx(j), 170]);
+    s7.push({ say: `<code>ph[${p}] == ${p}</code>: no smaller prime touched it, so ${p} is prime. Each multiple j loses a 1/${p} share: ${p * 2 <= N ? `ph[${2 * p}]: ${before[2 * p]} → ${ph[2 * p]}` : `ph[${p}]: ${p} → ${ph[p]}`}.`, line: [LN.svPrime, LN.svMul],
+      els: drawSieve(N, ph, cs, path.length > 1 ? [{ t: "dot", id: "sd", path }] : []) });
+  }
+  s7.push({ say: "Every ph[i] now equals φ(i), the same factor-by-factor rule as <code>phi()</code>, done for all i at once.", line: LN.svMul, els: drawSieve(N, ph, ph.slice(1).map(() => "done")) });
+  const R = Recorder(6, "25", 12); R.snap("Now <code>powBig(6, \"25\", 12)</code>. 6 and 12 share factors 2 and 3, so the basic theorem does not apply.", LN.bHead); R.run({ quiet: false });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Using B mod φ alone when gcd(a, m) &gt; 1.</b> 2<sup>123480</sup> mod 100 is 76, not 2<sup>0</sup> = 1. Add φ back whenever B ≥ φ(m).",
+  "<b>Deciding B ≥ φ after reducing.</b> Once r is reduced, the size is lost. Track a flag during the scan; in towers, return (value, reached) or use x ↦ (x &lt; m ? x : x mod m + m).",
+  "<b>Edge cases.</b> m = 1 gives 0, so start with r = 1 % m. 0<sup>0</sup> = 1. For m near 10<sup>18</sup> use __int128 products and Pollard rho, since √m trial division is too slow."
+];
+const trig = [
+  "a<sup>b<sup>c</sup></sup> mod m, an exponent given as a long string, or a power tower",
+  "Counting k ≤ n coprime to n, reduced fractions, or Σ gcd(i, n) = Σ<sub>d|n</sub> d·φ(n/d)",
+  "Modular inverse or order questions for a composite modulus: the order of a divides φ(m)"
+];
+const sib = [
+  "<b>m is prime:</b> this is Fermat, φ = m − 1. Inverse: a<sup>m−2</sup>.",
+  "<b>Cannot factor m, or no φ wanted:</b> Horner on the exponent works for any a: per digit d, r ← r<sup>10</sup>·a<sup>d</sup>, O(|B|) multiplications.",
+  "<b>Inverse mod composite:</b> extended Euclid is faster. <b>Σ φ(i) up to 10<sup>10</sup>:</b> Du's sieve with φ * 1 = id (see Dirichlet convolution)."
+];
+const card = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s }));
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(pit, "bad") },
+  { say: "Reach for φ and Euler's theorem when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(trig, "done") },
+  { say: "…and pick a sibling method when it fits better.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(sib, "acc") }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Format: <code>a B m</code> with 0 ≤ a ≤ 10<sup>9</sup>, B a decimal number of up to 30 digits, 1 ≤ m ≤ 10<sup>6</sup>. Try a non-coprime pair such as <code>6 1000 12</code>.",
+  value: "12 98765432123 360",
+  tests: ["6 25 12", "5 0 1", "7 99999999999999999999 1000000", "0 0 7", "3 1 999983"],
+  run(text) {
+    const p = text.trim().split(/\s+/);
+    if (p.length !== 3) throw new Error("Give three values: a B m.");
+    const a = Number(p[0]), m = Number(p[2]), B = p[1];
+    if (!Number.isInteger(a) || a < 0 || a > 1e9) throw new Error("a must be an integer from 0 to 10^9.");
+    if (!/^[0-9]{1,30}$/.test(B)) throw new Error("B must be a decimal number with 1 to 30 digits.");
+    if (!Number.isInteger(m) || m < 1 || m > 1e6) throw new Error("m must be an integer from 1 to 10^6.");
+    const R = Recorder(a, B, m); R.run(); return R.frames;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "ETF - Euler Totient Function", url: "https://www.spoj.com/problems/ETF/", judge: "SPOJ", level: "easy", note: "φ by factorisation or sieve" },
+  { name: "Counting fractions (Problem 72)", url: "https://projecteuler.net/problem=72", judge: "Project Euler", level: "easy", note: "Σ φ(d) with the sieve" },
+  { name: "Exponentiation II", url: "https://cses.fi/problemset/task/1712", judge: "CSES", level: "medium", note: "a^(b^c): reduce b^c mod p − 1" },
+  { name: "The Holmes Children (776E)", url: "https://codeforces.com/problemset/problem/776/E", judge: "Codeforces", level: "medium", note: "Σ φ(d) = n, then iterate φ" },
+  { name: "Power Tower (906D)", url: "https://codeforces.com/problemset/problem/906/D", judge: "Codeforces", level: "hard", note: "the generalised rule down the φ chain" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is exactly the tail-plus-cycle rule applied along m, φ(m), φ(φ(m)), …", extra: H.practice(practice), els: R4.frames[R4.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Euler's totient and Euler's theorem",
+  subtitle: "φ(n) = n·Π(1 − 1/p). Multiplying by a unit permutes the units, so a^φ(m) ≡ 1; for any a, powers fall into a cycle after a tail shorter than φ(m), so a^B ≡ a^(B mod φ + φ) once B ≥ φ.",
+  code: CODE, tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

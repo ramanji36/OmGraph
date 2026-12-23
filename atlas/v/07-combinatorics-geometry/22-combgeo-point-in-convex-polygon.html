@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Point in convex polygon in O(log n) · CP Atlas</title>
+<meta name="description" content="Fan the polygon into triangles from vertex 0: their rays are sorted by angle, so a binary search finds the one triangle to test.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;convex polygon&quot;,&quot;binary search&quot;,&quot;cross product&quot;,&quot;point location&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Point in convex polygon in O(log n)
+// @blurb Fan the polygon into triangles from vertex 0: their rays are sorted by angle, so a binary search finds the one triangle to test.
+// @tags geometry, convex polygon, binary search, cross product, point location
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+struct P { ll x, y; };
+P operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }
+ll cross(P a, P b) { return a.x * b.y - a.y * b.x; }
+ll dot(P a, P b) { return a.x * b.x + a.y * b.y; }
+
+int n;
+vector<P> v;   // v[i] = poly[i] - poly[0]; polygon is CCW and strictly convex
+
+// q is on the line through 0 and d: is it on the segment [0, d]?
+bool onSeg(P d, P q) { return dot(q, d) >= 0 && dot(q, d) <= dot(d, d); }
+
+// 0 = outside, 1 = boundary, 2 = strictly inside   (q relative to poly[0])
+int locate(P q) {
+    ll c1 = cross(v[1], q), c2 = cross(v[n - 1], q);
+    if (c1 < 0 || c2 > 0) return 0;                  // outside the fan's wedge
+    if (c1 == 0) return onSeg(v[1], q) ? 1 : 0;      // on line p0-p1
+    if (c2 == 0) return onSeg(v[n - 1], q) ? 1 : 0;  // on line p0-p(n-1)
+    int lo = 1, hi = n - 1;                          // cross(v[lo],q) > 0 > cross(v[hi],q)
+    while (hi - lo > 1) {
+        int mid = (lo + hi) / 2;
+        if (cross(v[mid], q) >= 0) lo = mid; else hi = mid;
+    }
+    ll c = cross(v[hi] - v[lo], q - v[lo]);          // side of edge p_lo -> p_hi
+    if (c > 0) return 2;
+    return c == 0 ? 1 : 0;
+}
+
+int main() {
+    int q; cin >> n >> q;
+    vector<P> poly(n);
+    for (auto& p : poly) cin >> p.x >> p.y;
+    v.resize(n);
+    for (int i = 0; i < n; i++) v[i] = poly[i] - poly[0];
+    const char* name[] = {"OUTSIDE", "BOUNDARY", "INSIDE"};
+    while (q--) {
+        P p; cin >> p.x >> p.y;
+        cout << name[locate(p - poly[0])] << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("int locate(P q)"), c12: L("ll c1 = cross(v[1], q)"), wedge: L("if (c1 < 0 || c2 > 0)"), c1: L("if (c1 == 0)"), c2: L("if (c2 == 0)"),
+  init: L("int lo = 1, hi = n - 1;"), mid: L("if (cross(v[mid], q) >= 0)"), edge: L("ll c = cross(v[hi] - v[lo]"),
+  inside: L("if (c > 0) return 2"), rest: L("return c == 0 ? 1 : 0"), prep: L("v[i] = poly[i] - poly[0]")
+};
+
+/* ---------- exact helpers (same as the C++) ---------- */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+const NAMES = ["OUTSIDE", "BOUNDARY", "INSIDE"], RS = ["bad", "active", "done"];
+
+/* ---------- drawing ---------- */
+function fit(pts, box = [56, 40, 462, 400]) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const S = Math.min(42, (box[2] - box[0]) / Math.max(1, x1 - x0), (box[3] - box[1]) / Math.max(1, y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - S * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, X: x => cx + x * S, Y: y => cy - y * S, P: p => [cx + p[0] * S, cy - p[1] * S] };
+}
+function scene(G, poly, o = {}) {
+  const n = poly.length, els = [], P0 = G.P(poly[0]), cy = poly.reduce((a, p) => a + p[1], 0) / n;
+  els.push({ t: "poly", id: "poly", pts: poly.map(G.P), s: o.polyS || "idle", filled: true });
+  if (o.wedge) {           // region between rays lo..hi, padded to n+1 points so it morphs smoothly
+    const [lo, hi] = o.wedge, pts = [P0]; for (let i = lo; i <= hi; i++) pts.push(G.P(poly[i]));
+    while (pts.length < n + 1) pts.push(pts[pts.length - 1]);
+    els.push({ t: "poly", id: "wedge", pts, s: o.wedgeS || "cur", filled: true });
+  }
+  if (o.fan !== false) for (let i = 2; i < n - 1; i++) els.push({ t: "edge", id: "r" + i, x1: P0[0], y1: P0[1], x2: G.X(poly[i][0]), y2: G.Y(poly[i][1]), s: (o.rs && o.rs[i]) || "idle", w: (o.rs && o.rs[i]) ? 2.4 : 1.2 });
+  for (const i of [1, n - 1]) if (o.rs && o.rs[i]) els.push({ t: "edge", id: "r" + i, x1: P0[0], y1: P0[1], x2: G.X(poly[i][0]), y2: G.Y(poly[i][1]), s: o.rs[i], w: 2.8 });
+  if (o.edge) { const [a, b] = o.edge; els.push({ t: "edge", id: "fe", x1: G.X(poly[a][0]), y1: G.Y(poly[a][1]), x2: G.X(poly[b][0]), y2: G.Y(poly[b][1]), s: o.edgeS || "active", w: 4 }); }
+  poly.forEach((p, i) => els.push({ t: "node", id: "pv" + i, x: G.X(p[0]), y: G.Y(p[1]), r: 6, label: "", s: (o.vs && o.vs[i]) || (i === 0 ? "acc" : "idle"), sub: "p" + i, subPos: p[1] >= cy ? "top" : undefined }));
+  (o.qs || []).forEach((q, k) => els.push({ t: "node", id: "q" + k, x: G.X(q.p[0]), y: G.Y(q.p[1]), r: 7, label: "", s: q.s || "cur", sub: q.lab ?? "q" }));
+  return els.concat(o.more || []);
+}
+const infoEls = lines => lines.map((l, i) => ({ t: "text", id: "i" + i, x: 492, y: 70 + i * 34, label: l[0], s: l[1] || "plain", size: 14, anchor: "start" }));
+
+/* ---------- recorder: runs locate() and snapshots every decision ---------- */
+function Recorder(poly) {
+  const n = poly.length, G = fit(poly), v = poly.map(p => sub(p, poly[0])), frames = [];
+  const done = [];   // finished queries stay on screen with their verdict colour
+  const snap = (say, line, o, info) => frames.push({ say, line, els: scene(G, poly, { ...o, qs: done.concat(o.qs || []) }).concat(infoEls(info || [])) });
+  return {
+    G, frames, snap,
+    locate(qp, name = "q") {
+      const q = sub(qp, poly[0]), Q = [{ p: qp, s: "cur", lab: name }], P0 = G.P(poly[0]), toQ = [{ t: "dot", id: "dot", path: [P0, G.P(qp)] }];
+      const finish = (r, why, line, o) => {
+        snap(`${why} → <b>${NAMES[r]}</b>.`, line, { ...o, qs: [{ p: qp, s: RS[r], lab: name }] }, o.info);
+        done.push({ p: qp, s: RS[r], lab: name }); return r;
+      };
+      const c1 = cross(v[1], q), c2 = cross(v[n - 1], q);
+      const inf = [[`${name} = (${qp[0]}, ${qp[1]})`, "cur"], [`c1 = cross(v1, q) = ${c1}`, c1 >= 0 ? "done" : "bad"], [`c2 = cross(v${n - 1}, q) = ${c2}`, c2 <= 0 ? "done" : "bad"]];
+      snap(`Query <b>${name}</b>. First the wedge test: q must be left of ray p0→p1 (c1 ≥ 0) and right of ray p0→p${n - 1} (c2 ≤ 0).`, LN.c12,
+        { rs: { 1: "acc", [n - 1]: "acc" }, qs: Q, more: toQ }, inf);
+      if (c1 < 0 || c2 > 0) return finish(0, `${c1 < 0 ? "c1 &lt; 0" : "c2 &gt; 0"}: q is outside the fan's wedge, so outside the polygon`, LN.wedge, { rs: { 1: c1 < 0 ? "bad" : "acc", [n - 1]: c2 > 0 ? "bad" : "acc" }, info: inf });
+      if (c1 === 0 || c2 === 0) {
+        const d = c1 === 0 ? v[1] : v[n - 1], k = c1 === 0 ? 1 : n - 1, on = dot(q, d) >= 0 && dot(q, d) <= dot(d, d);
+        return finish(on ? 1 : 0, `q is on the line p0-p${k}; the dot product ${dot(q, d)} is ${on ? "inside" : "outside"} [0, ${dot(d, d)}], so q is ${on ? "on" : "off"} the segment`, c1 === 0 ? LN.c1 : LN.c2,
+          { rs: { [k]: on ? "active" : "bad" }, info: inf.concat([[`dot(q, v${k}) = ${dot(q, d)}`, on ? "active" : "bad"]]) });
+      }
+      let lo = 1, hi = n - 1, steps = 0;
+      const bs = () => [`lo = ${lo}, hi = ${hi}`, "acc"];
+      snap(`q is strictly inside the wedge. Invariant: q is left of ray p0→p<sub>lo</sub> and right of ray p0→p<sub>hi</sub>. Start lo = 1, hi = ${n - 1}.`, LN.init,
+        { wedge: [lo, hi], rs: { [lo]: "acc", [hi]: "acc" }, qs: Q }, inf.concat([bs()]));
+      while (hi - lo > 1) {
+        const mid = (lo + hi) >> 1, cm = cross(v[mid], q); steps++;
+        snap(`Probe ray p0→p${mid}: cross(v${mid}, q) = ${cm} ${cm >= 0 ? "≥ 0, q is left of it: lo = " + mid : "&lt; 0, q is right of it: hi = " + mid}.`, LN.mid,
+          { wedge: [lo, hi], rs: { [lo]: "acc", [hi]: "acc", [mid]: "active" }, qs: Q, more: [{ t: "dot", id: "dot", path: [P0, G.P(poly[mid])] }] }, inf.concat([bs(), [`mid = ${mid}: cross = ${cm}`, "active"]]));
+        if (cm >= 0) lo = mid; else hi = mid;
+        snap(`The wedge halves: now lo = ${lo}, hi = ${hi}.`, LN.mid, { wedge: [lo, hi], rs: { [lo]: "acc", [hi]: "acc" }, qs: Q }, inf.concat([bs(), [`binary search steps = ${steps}`, "cur"]]));
+      }
+      const c = cross(sub(v[hi], v[lo]), sub(q, v[lo]));
+      const r = c > 0 ? 2 : c === 0 ? 1 : 0;
+      snap(`Wedge found: triangle p0 p${lo} p${hi}. Two of its sides are the wedge rays, so only edge <b>p${lo}→p${hi}</b> is left to test.`, LN.edge,
+        { wedge: [lo, hi], rs: { [lo]: "acc", [hi]: "acc" }, edge: [lo, hi], qs: Q }, inf.concat([bs(), [`cross(p${hi} − p${lo}, q − p${lo}) = ${c}`, RS[r]]]));
+      return finish(r, `cross = ${c} ${c > 0 ? "&gt; 0: q is left of the edge" : c === 0 ? "is zero: q lies on the edge" : "&lt; 0: q is right of the edge"}`, c > 0 ? LN.inside : LN.rest,
+        { wedge: [lo, hi], wedgeS: RS[r], edge: [lo, hi], edgeS: RS[r], info: inf.concat([bs(), [`cross = ${c}`, RS[r]]]) });
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const POLY = [[1, 2], [6, 0], [10, 2], [11, 6], [8, 9], [3, 8], [0, 5]];
+const G0 = fit(POLY);
+const QA = [7, 5], QB = [11, 3], QC = [10, 7], QD = [0, 1];
+
+/* scene 1 */
+const s1 = [
+  { say: "A strictly convex polygon with <b>n</b> vertices in counterclockwise order.", els: scene(G0, POLY, { fan: false }) },
+  { say: "Then <b>q</b> query points: is each one inside, on the boundary, or outside? Up to 10<sup>5</sup> of each.",
+    els: scene(G0, POLY, { fan: false, qs: [{ p: QA, s: "done", lab: "inside" }, { p: QB, s: "bad", lab: "outside" }, { p: QC, s: "active", lab: "boundary" }, { p: QD, s: "bad", lab: "outside" }] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = POLY.length; let ops = 0;
+  for (let i = 0; i < n; i++) {
+    ops++; const a = POLY[i], b = POLY[(i + 1) % n], c = cross(sub(b, a), sub(QA, a));
+    s2.push({ say: i === 0 ? "The direct way: q is inside iff it is strictly left of <b>every</b> edge." : `Edge p${i}→p${(i + 1) % n}: cross = ${c} &gt; 0, left of it. Keep going…`, hold: 800, line: null,
+      els: scene(G0, POLY, { fan: false, edge: [i, (i + 1) % n], qs: [{ p: QA, s: "cur" }] }).concat([{ t: "counter", id: "ops", x: 630, y: 160, size: 24, prefix: "edges checked: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "That is n cross products per query. With n = q = 10<sup>5</sup>: 10<sup>10</sup> of them. Too slow.",
+    els: scene(G0, POLY, { fan: false, polyS: "bad", qs: [{ p: QA, s: "cur" }] }).concat([{ t: "counter", id: "ops", x: 630, y: 160, size: 24, prefix: "total ≈ ", from: n, value: 10000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 630, y: 220, label: "O(n) per query → O(n·q)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const n = POLY.length, P0 = G0.P(POLY[0]);
+  const tri = i => ({ t: "poly", id: "t" + i, pts: [P0, G0.P(POLY[i]), G0.P(POLY[i + 1])], s: i % 2 ? "acc" : "done", filled: true });
+  s3.push({ say: "Draw every diagonal from <b>p0</b>. The polygon becomes a fan of n − 2 triangles, and the rays p0→p1, …, p0→p<sub>n−1</sub> are already sorted counterclockwise.",
+    els: scene(G0, POLY, { rs: { 1: "acc", [n - 1]: "acc" } }).concat([...Array(n - 2).keys()].map(i => tri(i + 1))) });
+  const all = {}; for (let i = 1; i < n; i++) all[i] = "acc";
+  s3.push({ say: "Which triangle could hold q? The one whose two rays enclose q's direction. \"Is q left of ray p0→p<sub>i</sub>?\" flips from yes to no exactly once: <b>binary search</b>.",
+    els: scene(G0, POLY, { rs: all, qs: [{ p: QA, s: "cur" }], more: [{ t: "dot", id: "dot", path: [P0, G0.P(QA)] }] }).concat(
+      [1, 2, 3, 4, 5, 6].map(i => { const yes = cross(sub(POLY[i], POLY[0]), sub(QA, POLY[0])) >= 0, a = G0.P(POLY[i]), dx = a[0] - P0[0], dy = a[1] - P0[1], l = Math.hypot(dx, dy);
+        return { t: "text", id: "yn" + i, x: a[0] + dx / l * 30, y: a[1] + dy / l * 22 + 4, label: yes ? "yes" : "no", s: yes ? "done" : "bad", size: 13 }; })) });
+  s3.push({ say: "Inside that wedge the polygon is just triangle p0 p3 p4. Two sides are the rays we searched on, so <b>one cross product with edge p3→p4</b> settles the answer. O(log n) per query.",
+    els: scene(G0, POLY, { wedge: [3, 4], rs: { 3: "acc", 4: "acc" }, edge: [3, 4], qs: [{ p: QA, s: "done" }] }).concat([{ t: "badge", id: "bo", x: 630, y: 160, label: "log₂ n probes + 1 edge test", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(POLY);
+  R.snap("Preprocess once: store <code>v[i] = p<sub>i</sub> − p<sub>0</sub></code>, so every ray starts at the origin. Three queries follow.", LN.prep, {});
+  R.locate(QA, "q1"); R.locate(QB, "q2"); R.locate(QC, "q3");
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const n = POLY.length, P0 = G0.P(POLY[0]);
+  const claims = [
+    "<b>The rays are sorted and span less than π.</b> By convexity every vertex lies left of p0→p1 and right of p0→p<sub>n−1</sub>, and the vertices appear in CCW order around p0.",
+    "<b>Polygon ⊆ wedge.</b> So c1 &lt; 0 or c2 &gt; 0 means outside. On the two extreme rays the wedge is longer than the polygon side, hence the dot-product segment check.",
+    "<b>Monotone predicate.</b> In a wedge narrower than π, cross(v<sub>i</sub>, q) ≥ 0 is true for a prefix of i and false after it, so the search ends with hi = lo + 1 and q in wedge(lo, hi).",
+    "<b>One edge decides.</b> The polygon ∩ wedge(lo, hi) is triangle p0 p<sub>lo</sub> p<sub>hi</sub>. q is strictly between its two rays, so it is inside iff it is left of p<sub>lo</sub>→p<sub>hi</sub>, on the boundary iff cross = 0. Diagonals p0p<sub>i</sub> are interior, never boundary."
+  ];
+  const all = {}; for (let i = 1; i < n; i++) all[i] = "acc";
+  s5.push({ say: "Claim 1: the fan's rays are sorted CCW inside a wedge narrower than a half-plane.", extra: H.claims(claims, 0), els: scene(G0, POLY, { rs: all, wedge: [1, n - 1], wedgeS: "done" }) });
+  const ext = (k, t) => { const d = sub(POLY[k], POLY[0]); return [P0[0] + d[0] * G0.S * t, P0[1] - d[1] * G0.S * t]; };
+  s5.push({ say: "Claim 2: anything outside the wedge is outside. Points further along p0→p1 than p1 pass c1 = 0 but are not on the polygon.", extra: H.claims(claims, 1),
+    els: scene(G0, POLY, { rs: { 1: "acc", [n - 1]: "acc" }, qs: [{ p: QD, s: "bad", lab: "c1 < 0" }] }).concat([
+      { t: "edge", id: "x1", x1: G0.X(POLY[1][0]), y1: G0.Y(POLY[1][1]), x2: ext(1, 1.4)[0], y2: ext(1, 1.4)[1], s: "bad", w: 2 },
+      { t: "text", id: "xt", x: ext(1, 1.4)[0] + 8, y: ext(1, 1.4)[1] - 8, label: "c1 = 0 but off the segment", s: "bad", size: 12, anchor: "start" }]) });
+  const yn = i => cross(sub(POLY[i], POLY[0]), sub(QA, POLY[0])) >= 0;
+  const rs = {}; for (let i = 1; i < n; i++) rs[i] = yn(i) ? "done" : "bad";
+  s5.push({ say: "Claim 3: for q1 the answers along the rays read yes, yes, yes, no, no, no: one switch, found by halving.", extra: H.claims(claims, 2), els: scene(G0, POLY, { rs, qs: [{ p: QA, s: "cur", lab: "q1" }] }) });
+  s5.push({ say: "Claim 4: inside wedge(3, 4) only edge p3→p4 separates inside from outside.", extra: H.claims(claims, 3),
+    els: scene(G0, POLY, { wedge: [3, 4], rs: { 3: "acc", 4: "acc" }, edge: [3, 4], qs: [{ p: QA, s: "done", lab: "q1" }, { p: QC, s: "active", lab: "on edge" }] }) });
+  s5.push({ say: "All four hold, so the three-way answer is exact, and only integer cross and dot products are used.", extra: H.claims(claims, 4),
+    els: scene(G0, POLY, { polyS: "done", qs: [{ p: QA, s: "done", lab: "q1" }, { p: QB, s: "bad", lab: "q2" }, { p: QC, s: "active", lab: "q3" }] }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(POLY); R.locate(QA, "q1"); const fin = R.frames[R.frames.length - 1].els.filter(e => !/^i\d/.test(e.id));
+  s6.push({ say: "Per query: two wedge crosses, ⌈log₂(n − 2)⌉ probes, one edge cross. Here: 2 probes.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 630, y: 140, size: 22, prefix: "cross products = ", from: 0, value: 5, s: "cur" }]) });
+  s6.push({ say: "For n = 10<sup>5</sup> that is about 20 cross products instead of 10<sup>5</sup>.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 630, y: 140, size: 22, prefix: "n = 10^5: ≈ ", from: 5, value: 20, s: "done" }]) });
+  s6.push({ say: "Preprocessing is one pass to shift by p0 (plus making the polygon CCW and strictly convex, if the input is not).",
+    els: fin.concat([{ t: "badge", id: "b1", x: 630, y: 200, label: "preprocess O(n)", s: "done" }, { t: "badge", id: "b2", x: 630, y: 240, label: "query O(log n)", s: "done" }, { t: "badge", id: "b3", x: 630, y: 280, label: "total O(n + q log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(POLY);
+  R.snap("Three more queries, chosen to walk every branch of <code>locate</code>.", LN.head, {});
+  R.locate(QD, "a"); R.locate([6, 0], "b"); R.locate([3, 5], "c");
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Orientation and collinear vertices.</b> The code needs CCW and strictly convex. Reverse a clockwise input; drop collinear vertices (or build the hull) first.",
+  "<b>The two outer rays.</b> c1 = 0 or c2 = 0 does not mean boundary: the line runs past p1 and p<sub>n−1</sub>. Check the segment with dot products.",
+  "<b>Overflow.</b> Coordinates up to 10<sup>9</sup> make differences 2·10<sup>9</sup> and cross up to 8·10<sup>18</sup>: fine in long long, but larger inputs need __int128."
+];
+const trig = [
+  "Many point queries against one fixed convex polygon or convex hull",
+  "\"Is polygon B strictly inside convex A?\": test every vertex of B",
+  "Collision tests after a Minkowski sum, or queries against a convex region built once"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parsePts(s, what) {
+  return s.split(",").map(t => t.trim()).filter(Boolean).map(t => {
+    const v = t.split(/\s+/).map(Number);
+    if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 30)) throw new Error(`${what}: "${t}" must be two integers between -30 and 30.`);
+    return v;
+  });
+}
+const tryIt = {
+  hint: "Format: <code>polygon vertices | query points</code>, each as <code>x y</code> separated by commas. The polygon must be strictly convex (3 to 12 vertices, clockwise is reversed for you); up to 4 queries.",
+  value: "0 0, 8 0, 10 4, 7 8, 2 7 | 5 4, 10 6, 9 2, 4 0",
+  tests: ["0 0, 4 0, 0 4 | 1 1, 0 0, 2 2, 5 5", "0 0, 0 6, 6 6, 6 0 | 3 3, 6 3, 7 1", "-3 -3, 3 -3, 5 0, 3 3, -3 3, -5 0 | 0 0, -4 2, 4 -2"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Separate the polygon and the queries with one |.");
+    let poly = parsePts(parts[0], "polygon"); const qs = parsePts(parts[1], "query");
+    if (poly.length < 3 || poly.length > 12) throw new Error("The polygon needs 3 to 12 vertices.");
+    if (!qs.length || qs.length > 4) throw new Error("Give 1 to 4 query points.");
+    const n = poly.length; let area = 0; for (let i = 0; i < n; i++) area += cross(poly[i], poly[(i + 1) % n]);
+    if (area === 0) throw new Error("The polygon has zero area.");
+    if (area < 0) poly = poly.reverse();
+    for (let i = 0; i < n; i++) if (cross(sub(poly[(i + 1) % n], poly[i]), sub(poly[(i + 2) % n], poly[(i + 1) % n])) <= 0) throw new Error("The polygon must be strictly convex (no reflex or collinear vertices).");
+    const R = Recorder(poly);
+    R.snap(area < 0 ? "Your polygon was clockwise, so it was reversed. Shift everything by p0." : "Your polygon. Shift everything by p0.", LN.prep, {});
+    qs.forEach((q, k) => R.locate(q, "q" + (k + 1)));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Point in Polygon", url: "https://cses.fi/problemset/task/2192", judge: "CSES", level: "easy", note: "general polygon, O(n) per query: the baseline" },
+  { name: "Point in Polygon", url: "https://open.kattis.com/problems/pointinpolygon", judge: "Kattis", level: "easy", note: "in / on / out, three-way answer" },
+  { name: "Polygons (166B)", url: "https://codeforces.com/problemset/problem/166/B", judge: "Codeforces", level: "medium", note: "every vertex of B strictly inside convex A, O(log n) each" },
+  { name: "Mogohu-Rea Idol (87E)", url: "https://codeforces.com/problemset/problem/87/E", judge: "Codeforces", level: "hard", note: "Minkowski sum of three polygons, then these queries" }
+];
+const s10 = [{ say: "Practice, easy to hard. The first two are the O(n) general version; the last two need this O(log n) test.", extra: H.practice(practice),
+  els: scene(G0, POLY, { polyS: "done", qs: [{ p: QA, s: "done", lab: "inside" }, { p: QB, s: "bad", lab: "outside" }, { p: QC, s: "active", lab: "boundary" }] }) }];
+
+const TOPIC = {
+  title: "Point in convex polygon in O(log n)",
+  subtitle: "Fan-triangulate from vertex 0, binary search the wedge that contains the query's direction, then test one edge.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "inside / yes"], ["bad", "outside / no"], ["active", "boundary / probe"], ["acc", "wedge rays lo, hi"], ["cur", "query point"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

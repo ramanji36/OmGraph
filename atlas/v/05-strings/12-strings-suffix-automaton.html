@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suffix automaton (clone states, suffix links) · CP Atlas</title>
+<meta name="description" content="Group substrings by their set of end positions: each class is one state, suffix links chop the shortest-longer prefix, and appending a char splits at most one class with a clone.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;suffix automaton&quot;,&quot;sam&quot;,&quot;endpos&quot;,&quot;suffix links&quot;,&quot;strings&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Suffix automaton (clone states, suffix links)
+// @blurb Group substrings by their set of end positions: each class is one state, suffix links chop the shortest-longer prefix, and appending a char splits at most one class with a clone.
+// @tags suffix automaton, sam, endpos, suffix links, strings
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct SAM {
+    struct State { int len, link; map<char, int> next; long long cnt; };
+    vector<State> st;
+    int last;
+    SAM() { st.push_back({0, -1, {}, 0}); last = 0; }     // state 0 = empty string
+    void extend(char c) {
+        int cur = st.size();
+        st.push_back({st[last].len + 1, 0, {}, 1});        // class of the whole prefix; cnt 1
+        int p = last;
+        while (p != -1 && !st[p].next.count(c)) {          // suffixes with no c-edge yet
+            st[p].next[c] = cur;
+            p = st[p].link;
+        }
+        if (p == -1) { st[cur].link = 0; }                 // c is a brand-new letter
+        else {
+            int q = st[p].next[c];
+            if (st[p].len + 1 == st[q].len) {              // q is exactly "longest of p" + c
+                st[cur].link = q;
+            } else {                                       // q is too long: split it
+                int clone = st.size();
+                st.push_back({st[p].len + 1, st[q].link, st[q].next, 0});
+                while (p != -1 && st[p].next[c] == q) {    // redirect edges into the short part
+                    st[p].next[c] = clone;
+                    p = st[p].link;
+                }
+                st[q].link = st[cur].link = clone;
+            }
+        }
+        last = cur;
+    }
+    // endpos sizes: push counts up the suffix-link tree, longest states first
+    void count_endpos() {
+        vector<int> order(st.size());
+        iota(order.begin(), order.end(), 0);
+        sort(order.begin(), order.end(), [&](int a, int b) { return st[a].len > st[b].len; });
+        for (int v : order) if (st[v].link >= 0) st[st[v].link].cnt += st[v].cnt;
+    }
+};
+
+int main() {
+    string s;
+    int q;
+    cin >> s >> q;
+    SAM sam;
+    for (char c : s) sam.extend(c);
+    sam.count_endpos();
+    long long distinct = 0, edges = 0;
+    for (int v = 1; v < (int)sam.st.size(); v++)                 // each state owns lengths
+        distinct += sam.st[v].len - sam.st[sam.st[v].link].len;  // (len(link), len(v)]
+    for (auto& x : sam.st) edges += x.next.size();
+    cout << sam.st.size() << " " << edges << " " << distinct << "\\n";
+    while (q--) {
+        string p;
+        cin >> p;
+        int v = 0;
+        for (char c : p) {
+            auto it = sam.st[v].next.find(c);
+            if (it == sam.st[v].next.end()) { v = -1; break; }
+            v = it->second;
+        }
+        cout << (v == -1 ? 0 : sam.st[v].cnt) << "\\n";           // |endpos| = occurrences
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  cur: L("int cur = st.size();"), walk: L("while (p != -1 && !st[p].next.count(c))"), add: L("st[p].next[c] = cur;"), up: L("p = st[p].link;"),
+  none: L("if (p == -1) { st[cur].link = 0; }"), q: L("int q = st[p].next[c];"), solid: L("if (st[p].len + 1 == st[q].len)"), toq: L("st[cur].link = q;"),
+  clone: L("int clone = st.size();"), cpush: L("st.push_back({st[p].len + 1"), redir: L("while (p != -1 && st[p].next[c] == q)"), redir2: L("st[p].next[c] = clone;"),
+  relink: L("st[q].link = st[cur].link = clone;"), last: L("last = cur;"), count: L("for (int v : order) if"), query: L("next.find(c)"), ans: L("cout << (v == -1 ? 0")
+};
+const LANES = [150, 285, 390];
+
+/* runs extend() exactly like the C++, snapshotting each step */
+function SamRec(s, opt) {
+  opt = opt || {};
+  const n = s.length, frames = [];
+  const X = len => 60 + len * (680 / Math.max(1, n));
+  const st = [{ len: 0, link: -1, next: new Map(), cnt: 0, str: "", lane: 0 }];
+  let last = 0, done = 0, walk = 0;
+  const lanesUsed = {};
+  const place = (len, clone) => { if (!clone) return 0; const u = lanesUsed[len] || (lanesUsed[len] = new Set()); let l = 1; while (u.has(l)) l++; u.add(l); return l; };
+  let ns = {}, es = {}, ks = {}, curC = -1, pending = -1;
+  const pos = v => [X(st[v].len), LANES[Math.min(2, st[v].lane)]];
+  function view(more, o) {
+    o = o || {};
+    const els = [];
+    for (let i = 0; i < n; i++) els.push({ t: "cell", id: "sc" + i, x: 60 + i * 32, y: 46, w: 28, h: 28, label: s[i], s: i < done ? "done" : i === curC ? "cur" : "idle", size: 14 });
+    let E = 0; st.forEach(x => E += x.next.size);
+    els.push({ t: "text", id: "cnt", x: 785, y: 46, label: `states ${st.length} · edges ${E}`, s: "plain", size: 14, anchor: "end" });
+    st.forEach((x, v) => {
+      if (x.link >= 0 && !o.noLinks && v !== pending) {
+        const [x1, y1] = pos(v), [x2, y2] = pos(x.link), gap = x.len - st[x.link].len;
+        els.push({ t: "edge", id: "k" + v, x1, y1, x2, y2, r1: 20, r2: 20, dir: true, s: ks[v] || "acc", bend: y1 === y2 ? (x.lane === 0 ? 26 + 12 * gap : -(18 + 10 * gap)) : -18, w: 1.6 });
+      }
+      x.next.forEach((w, c) => {
+        const [x1, y1] = pos(v), [x2, y2] = pos(w), gap = st[w].len - x.len;
+        els.push({ t: "edge", id: "t" + v + "_" + c, x1, y1, x2, y2, r1: 20, r2: 20, dir: true, label: c, s: es[v + c] || "idle", bend: y1 === y2 ? (gap > 1 ? (x.lane === 0 ? -1 : 1) * (14 + 12 * gap) : 0) : 10 });
+      });
+    });
+    st.forEach((x, v) => { const [xx, yy] = pos(v); els.push({ t: "node", id: "s" + v, x: xx, y: yy, r: 20, label: String(v), s: ns[v] || "done", sub: v === 0 ? "root" : (o.subs ? o.subs(v) : x.str) }); });
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more, o) => { if (!opt.quiet) frames.push({ say, line, els: view(more, o) }); };
+  const dotEdge = (a, b) => { const [x1, y1] = pos(a), [x2, y2] = pos(b); return [{ t: "dot", id: "dot", path: [[x1, y1], [x2, y2]] }]; };
+  const q1 = c => "<code>" + c + "</code>";
+  return {
+    frames, st, view, snap, pos, get last() { return last; }, get walk() { return walk; },
+    extend(c, verbose) {
+      curC = done;
+      const cur = st.length;
+      st.push({ len: st[last].len + 1, link: 0, next: new Map(), cnt: 1, str: s.slice(0, done + 1), lane: place(st[last].len + 1, false) });
+      ns = { [cur]: "cur" }; es = {}; ks = {}; pending = cur;
+      if (verbose) snap(`Append ${q1(c)}: the whole prefix ${q1(s.slice(0, done + 1))} ends at a brand-new position, so it gets a new state <b>${cur}</b> with len ${st[cur].len}.`, LN.cur, [], {});
+      let p = last;
+      while (p !== -1 && !st[p].next.has(c)) {
+        st[p].next.set(c, cur); walk++;
+        ns = { [cur]: "cur", [p]: "active" }; es = { [p + c]: "cur" };
+        if (verbose) snap(`${p ? "State " + p + " (" + q1(st[p].str) + " and the rest of its class)" : "The root (empty string)"} has no ${q1(c)}-edge: those strings + ${q1(c)} occur only at the new end. Add ${p} -${c}→ ${cur}, climb the suffix link.`, LN.add, st[p].link >= 0 ? dotEdge(p, st[p].link) : []);
+        p = st[p].link;
+      }
+      if (p === -1) {
+        st[cur].link = 0; pending = -1; ks = { [cur]: "cur" }; ns = { [cur]: "cur" }; es = {};
+        snap(`Fell off the root: ${q1(c)} never appeared before, so no proper suffix of the new prefix is old. Link ${cur} → root.`, LN.none, dotEdge(cur, 0));
+      } else {
+        const q = st[p].next.get(c);
+        if (st[p].len + 1 === st[q].len) {
+          st[cur].link = q; pending = -1; ks = { [cur]: "cur" }; ns = { [cur]: "cur", [p]: "active", [q]: "hi" }; es = { [p + c]: "active" };
+          snap(`State ${p} already has ${q1(c)} → ${q}, and len(${p}) + 1 = len(${q}) = ${st[q].len}: state ${q} is exactly the longest old suffix ${q1(st[q].str)}. Link ${cur} → ${q}.`, [LN.solid, LN.toq], dotEdge(cur, q));
+        } else {
+          ns = { [cur]: "cur", [p]: "active", [q]: "bad" }; es = { [p + c]: "bad" };
+          if (verbose) snap(`State ${p} has ${q1(c)} → ${q}, but len(${p}) + 1 = ${st[p].len + 1} &lt; len(${q}) = ${st[q].len}: state ${q} also holds longer strings like ${q1(st[q].str)} that do NOT end at the new position. Its class must split.`, LN.solid, dotEdge(p, q));
+          const clone = st.length;
+          st.push({ len: st[p].len + 1, link: st[q].link, next: new Map(st[q].next), cnt: 0, str: st[q].str.slice(st[q].str.length - (st[p].len + 1)), lane: place(st[p].len + 1, true) });
+          ns = { [cur]: "cur", [q]: "bad", [clone]: "hi" }; es = {}; st[clone].next.forEach((w, cc) => es[clone + cc] = "hi"); ks = { [clone]: "hi" };
+          snap(`Clone: state <b>${clone}</b> takes the short strings (up to ${q1(st[clone].str)}, len ${st[clone].len}) with a copy of ${q}'s edges and suffix link.`, [LN.clone, LN.cpush]);
+          while (p !== -1 && st[p].next.get(c) === q) {
+            st[p].next.set(c, clone); walk++;
+            ns = { [cur]: "cur", [q]: "bad", [clone]: "hi", [p]: "active" }; es = { [p + c]: "hi" };
+            snap(`State ${p}'s ${q1(c)}-edge led to ${q} but means the short string ${q1((p ? st[p].str : "") + c)}: redirect it to the clone. Climb.`, LN.redir2, st[p].link >= 0 ? dotEdge(p, st[p].link) : []);
+            p = st[p].link;
+          }
+          st[q].link = clone; st[cur].link = clone; pending = -1; ns = { [cur]: "cur", [q]: "done", [clone]: "hi" }; es = {}; ks = { [q]: "cur", [cur]: "cur" };
+          snap(`Both ${q} and ${cur} now link to the clone ${clone}: their longest suffix outside their own class is ${q1(st[clone].str)}.`, LN.relink, dotEdge(cur, clone));
+        }
+      }
+      last = cur; done++; curC = -1;
+      return cur;
+    },
+    build(verbose) { for (const c of s) this.extend(c, verbose); ns = {}; es = {}; ks = {}; },
+    countEndpos(verbose) {
+      const order = st.map((_, v) => v).sort((a, b) => st[b].len - st[a].len);
+      const sub = v => "cnt " + st[v].cnt;
+      ns = {}; es = {}; ks = {};
+      if (verbose) snap("Every non-clone state is a prefix and owns one end position: cnt = 1. Clones and root start at 0.", LN.count, [], { subs: sub });
+      for (const v of order) if (st[v].link >= 0) {
+        st[st[v].link].cnt += st[v].cnt; ns = { [v]: "active", [st[v].link]: "cur" }; ks = { [v]: "cur" };
+        if (verbose) snap(`Longest first: push cnt of state ${v} (${st[v].cnt}) up its suffix link into state ${st[v].link}. Its end positions are a subset of the parent's.`, LN.count, dotEdge(v, st[v].link), { subs: sub });
+      }
+      ns = {}; ks = {};
+      return sub;
+    },
+    query(p, sub) {
+      let v = 0; ns = { 0: "cur" }; es = {};
+      snap(`Query ${q1(p)}: walk its letters from the root.`, LN.query, [], { subs: sub });
+      for (const c of p) {
+        if (!st[v].next.has(c)) { ns = { [v]: "bad" }; snap(`No ${q1(c)}-edge from state ${v}: ${q1(p)} is not a substring. Answer 0.`, LN.ans, [], { subs: sub }); return 0; }
+        const w = st[v].next.get(c); es = { [v + c]: "cur" }; ns = { [w]: "cur" };
+        snap(`Follow ${v} -${c}→ ${w}.`, LN.query, dotEdge(v, w), { subs: sub }); v = w;
+      }
+      ns = { [v]: "done" };
+      snap(`Stopped in state ${v}: ${q1(p)} occurs <b>${st[v].cnt}</b> time${st[v].cnt === 1 ? "" : "s"} (= |endpos| of its class).`, LN.ans, [], { subs: sub });
+      return st[v].cnt;
+    }
+  };
+}
+
+/* ---------- scene 2 / 3: suffix trie of "abcbc" and its endpos classes ---------- */
+const S = "abcbc";
+const subsOf = s => { const m = new Map(); for (let i = 0; i < s.length; i++) for (let j = i + 1; j <= s.length; j++) { const w = s.slice(i, j); if (!m.has(w)) m.set(w, []); m.get(w).push(j - 1); } return m; };
+const SUB = subsOf(S);
+const trieNodes = [""].concat([...SUB.keys()].sort((a, b) => a.length - b.length || (a < b ? -1 : 1)));
+const tPar = trieNodes.map(w => w === "" ? -1 : trieNodes.indexOf(w.slice(0, -1)));
+const TL = H.tree(tPar, { x: 60, x1: 500, y: 95, dy: 62 });
+const tPos = w => TL.pos[trieNodes.indexOf(w)];
+function trieEls(stateOf, opt) {
+  opt = opt || {};
+  const els = [];
+  trieNodes.forEach((w, k) => { if (w) { const [x1, y1] = tPos(w.slice(0, -1)), [x2, y2] = tPos(w); els.push({ t: "edge", id: "te" + w, x1, y1, x2, y2, r1: 15, r2: 15, s: "idle" }); } });
+  trieNodes.forEach(w => { const [x, y] = opt.at ? opt.at(w) : tPos(w); els.push({ t: "node", id: "tn" + (w || "_"), x, y, r: 15, label: "", s: stateOf(w), sub: w || "root" }); });
+  return els;
+}
+const topStr = (hl, st) => [...S].map((c, i) => ({ t: "cell", id: "sc" + i, x: 600 + i * 34, y: 60, w: 30, h: 30, label: c, s: hl && hl.includes(i) ? (st || "cur") : "idle", sub: String(i) }));
+const classKey = w => w === "" ? "root" : SUB.get(w).join(",");
+const CLS = [...new Set(trieNodes.filter(Boolean).map(classKey))];
+const PAL = ["done", "active", "cur", "bad", "acc", "hi", "idle"];
+const colorOf = w => w === "" ? "ghost" : PAL[CLS.indexOf(classKey(w)) % PAL.length];
+
+const s2 = [];
+{
+  let k = 0;
+  const grow = [2, 5, 9, trieNodes.length];
+  grow.forEach((m, q) => {
+    const keep = new Set(trieNodes.slice(0, m));
+    s2.push({ say: q === 0 ? "Naive: store every substring in a trie (the suffix trie). Each node is one distinct substring." : q < grow.length - 1 ? "Keep inserting suffixes…" : `${trieNodes.length - 1} substrings for a 5-char string. In general Θ(n²) nodes: 2·10<sup>10</sup> for n = 2·10<sup>5</sup>.`, hold: 1100,
+      els: trieEls(w => "idle").filter(e => (e.t === "node" && keep.has(e.sub === "root" ? "" : e.sub)) || (e.t === "edge" && keep.has(e.id.slice(2)))).concat(topStr(),
+        [{ t: "counter", id: "c", x: 680, y: 200, size: 20, prefix: "trie nodes: ", value: m, s: q === grow.length - 1 ? "bad" : "active" }]) });
+  });
+  s2.push({ say: "Most of the trie is redundant: <code>c</code> and <code>bc</code> always appear together, and so do whole chains. We need to merge nodes that behave the same.",
+    els: trieEls(w => "idle").concat(topStr(), [{ t: "counter", id: "c", x: 680, y: 200, size: 20, prefix: "≈ ", from: 13, value: 20000000000, dur: 1400, s: "bad" }, { t: "badge", id: "b", x: 680, y: 245, label: "O(n²) nodes", s: "bad" }]) });
+}
+
+/* scene 3: endpos classes collapse the trie into the automaton */
+const s3 = [];
+{
+  const R = SamRec(S, { quiet: true }); R.build(false);
+  const samPos = w => { // the state that a substring ends in, by walking the real automaton
+    let v = 0; for (const c of w) v = R.st[v].next.get(c); return R.pos(v);
+  };
+  const ep = w => SUB.get(w);
+  s3.push({ say: "<code>endpos(w)</code> = the set of positions where an occurrence of w ends. <code>c</code> ends at {2, 4}.",
+    els: trieEls(w => w === "c" ? "cur" : "idle").concat(topStr(ep("c"))) });
+  s3.push({ say: "<code>bc</code> also ends at {2, 4}. Same end positions means the same future: for any continuation x, <code>c+x</code> occurs iff <code>bc+x</code> does. Merge them.",
+    els: trieEls(w => w === "c" || w === "bc" ? "cur" : "idle").concat(topStr(ep("bc"))) });
+  s3.push({ say: "<code>abc</code> ends only at {2}: a different class. Inside a class the strings are suffixes of the longest one, with consecutive lengths.",
+    els: trieEls(w => w === "c" || w === "bc" ? "cur" : w === "abc" ? "active" : "idle").concat(topStr(ep("abc"), "active")) });
+  s3.push({ say: `Colour every trie node by its endpos class: ${CLS.length} classes for ${trieNodes.length - 1} substrings.`,
+    els: trieEls(colorOf).concat(topStr()) });
+  s3.push({ say: "Slide each class onto one node: that is the <b>suffix automaton</b>. A state = an endpos class; the edges are the trie edges, merged. At most 2n - 1 states, 3n - 4 edges.",
+    els: R.view([], { noLinks: true }).filter(e => e.t === "edge").map(e => ({ ...e, s: "idle" })).concat(trieEls(colorOf, { at: samPos }).filter(e => e.t !== "edge").map(e => ({ ...e, sub: "" })), topStr()) });
+  s3.push({ say: "The purple <b>suffix link</b> of a state points to the class of its longest suffix that has strictly more end positions. Appending one char changes at most one class (a clone): O(n) build.",
+    els: R.view() });
+}
+
+/* scene 4: full build of abcbc */
+const s4 = [];
+{ const R = SamRec(S); R.snap("Start with the root alone: the empty string, endpos = every position.", LN.cur); R.build(true); R.snap(`Done: ${R.st.length} states for <code>${S}</code>. Every substring is a path from the root; each state's strings are the suffixes of its label with lengths in (len(link), len].`, LN.last); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Classes are suffix ranges.</b> If u is a suffix of w then endpos(w) ⊆ endpos(u). So one class = all suffixes of its longest string w with length in (len(link), len(w)]; chopping chars only grows endpos.",
+    "<b>Links form a tree, size ≤ 2n - 1.</b> The link of a class is the class reached when endpos first grows. Children of a node have disjoint endpos subsets of the parent's, so the tree has ≤ n leaves and every inner node branches or owns a position: ≤ 2n - 1 states.",
+    "<b>The walk.</b> After appending c, the old suffixes that never continued with c get an edge to cur; the first state p that has a c-edge gives the longest suffix of the new prefix that occurred before: <code>longest(p)+c</code>.",
+    "<b>The clone.</b> If len(q) = len(p) + 1, q's longest string is exactly that suffix: link to q. Otherwise q mixes strings that now end at the new position (length ≤ len(p)+1) with longer ones that do not: split them into a clone with the same out-edges and link, and redirect the edges that meant the short strings.",
+    "<b>Amortized O(n).</b> Each step of the first walk adds an edge (≤ 3n - 4 overall); each redirect step lowers the suffix-link depth of the walker's start, a potential that rises by at most 2 per append. Total O(n log Σ) with map."
+  ];
+  const A = SamRec(S); A.build(true); const F = A.frames;
+  const find = re => F.find(f => re.test(f.say)) || F[0];
+  s5.push({ say: "Claim 1: inside a class the strings are suffixes of each other, with no gaps.", extra: H.claims(claims, 0), els: s3[2].els });
+  const fin = SamRec(S); fin.build(false);
+  s5.push({ say: "Claim 2: the purple links form a tree towards the root.", extra: H.claims(claims, 1), els: fin.view([], {}).map(e => e.t === "edge" && e.id[0] === "t" ? { ...e, s: "idle", label: "" } : e) });
+  s5.push({ say: "Claim 3: the walk adds edges to cur until a state already continues with c.", extra: H.claims(claims, 2), els: find(/has no/).els });
+  s5.push({ say: "Claim 4: the clone takes the strings that gained the new end position.", extra: H.claims(claims, 3), els: find(/Clone:/).els });
+  s5.push({ say: "Claim 5: everything a step adds is paid by the linear size bounds.", extra: H.claims(claims, 4), els: fin.view() });
+}
+
+/* scene 6: complexity, bars of states and edges per prefix */
+const s6 = [];
+{
+  const A = "abbbbbbc", R = SamRec(A, { quiet: true }), data = [];
+  for (const c of A) { R.extend(c, false); let E = 0; R.st.forEach(x => E += x.next.size); data.push([R.st.length, E, R.walk]); }
+  const n = A.length, base = 400, u = 10;
+  const bars = k => {
+    const els = [{ t: "text", id: "ttl", x: 400, y: 40, label: "s = " + A, s: "cur", size: 18, mono: true },
+      { t: "text", id: "lg1", x: 60, y: 80, label: "green: states (≤ 2n - 1)", s: "done", size: 13, anchor: "start" },
+      { t: "text", id: "lg2", x: 300, y: 80, label: "cyan: edges (≤ 3n - 4)", s: "cur", size: 13, anchor: "start" }];
+    for (let i = 0; i < n; i++) {
+      const [S1, E1] = i <= k ? data[i] : [0, 0], x = 90 + i * 85;
+      els.push({ t: "cell", id: "bs" + i, x: x - 15, y: base - Math.max(2, S1 * u) / 2, w: 26, h: Math.max(2, S1 * u), label: i <= k ? String(S1) : "", s: "done", size: 12 });
+      els.push({ t: "cell", id: "be" + i, x: x + 15, y: base - Math.max(2, E1 * u) / 2, w: 26, h: Math.max(2, E1 * u), label: i <= k ? String(E1) : "", s: "cur", size: 12 });
+      els.push({ t: "text", id: "bx" + i, x, y: base + 18, label: "n=" + (i + 1), s: "plain", size: 12 });
+    }
+    els.push({ t: "counter", id: "wk", x: 640, y: 110, size: 15, prefix: "link-walk steps so far: ", value: data[k][2], s: "active" });
+    return els;
+  };
+  [0, 2, 4, 7].forEach((k, q) => s6.push({ say: q === 0 ? "Append chars one by one and count states and edges of the real automaton." : q === 3 ? `For <code>${A}</code>: ${data[n - 1][0]} states (bound 2n - 1 = ${2 * n - 1}) and ${data[n - 1][1]} edges (bound 3n - 4 = ${3 * n - 4}). Walk steps ${data[n - 1][2]}: linear too.` : `After ${k + 1} letters: ${data[k][0]} states and ${data[k][1]} edges. Each append added at most two states (cur and maybe one clone), so states stay ≤ 2n − 1 = ${2 * (k + 1) - 1}.`, hold: 1600, els: bars(k) }));
+  s6.push({ say: "So the automaton has O(n) size and builds in O(n) amortized steps; with <code>map</code> each step costs O(log Σ), with an array of 26 it is O(1) but uses 26 ints per state.",
+    els: bars(n - 1).concat([{ t: "badge", id: "b1", x: 640, y: 160, label: "build O(n log Σ)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 195, label: "states ≤ 2n - 1", s: "done" }, { t: "badge", id: "b3", x: 640, y: 230, label: "edges ≤ 3n - 4", s: "cur" }]) });
+}
+
+/* scene 7: code synced: build abb, count endpos, query */
+const s7 = [];
+{ const R = SamRec("abb"); R.snap("Build <code>abb</code>, then count occurrences. Root only to start.", LN.cur); R.build(true); const sub = R.countEndpos(true); R.query("b", sub); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Size arrays 2n.</b> Up to 2n - 1 states (and 3n - 4 edges); a fixed array of n states overflows on <code>abbb…</code>.",
+  "<b>Clones start with cnt 0.</b> Only the state created for each prefix owns an end position. Push counts up in decreasing len order (counting sort by len), never in creation order.",
+  "<b>Copy edges AND link into the clone,</b> and keep redirecting only while <code>next[c] == q</code>; stopping too early or too late breaks the classes."
+];
+const trig = [
+  "Distinct substrings online (Σ len - len(link) after each append), occurrences of patterns",
+  "Longest common substring of 2 or more strings (walk t through the automaton of s)",
+  "k-th substring in lexicographic order, counting paths in the DAG, or anything needing endpos sizes"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for a suffix automaton when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>string | pattern</code>, lowercase, string up to 7 letters, pattern optional. Builds the automaton step by step, then counts the pattern.",
+  value: "abbab | ab",
+  tests: ["a", "aaaaaaa | aa", "abcdefg | z", "abbbbbb | bb", "ababab"],
+  run(text) {
+    const [s, p] = text.split("|").map(x => x.trim());
+    if (!/^[a-z]+$/.test(s || "")) throw new Error("The string must be lowercase letters a-z.");
+    if (s.length > 7) throw new Error("Use at most 7 letters so the automaton fits on screen.");
+    if (p !== undefined && p !== "" && !/^[a-z]{1,7}$/.test(p)) throw new Error("The pattern must be 1 to 7 lowercase letters.");
+    const R = SamRec(s); R.snap("Root alone.", LN.cur); R.build(s.length <= 5);
+    const m = subsOf(s), classes = new Set([...m.values()].map(v => v.join(",")));
+    R.snap((classes.size + 1 === R.st.length ? "Checked against brute force: " : "Brute force disagrees, please report: ") + `${classes.size} distinct endpos classes + root = ${classes.size + 1} states.`, LN.last);
+    if (p) { const sub = R.countEndpos(false); R.query(p, sub); }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Distinct Substrings", url: "https://cses.fi/problemset/task/2105", judge: "CSES", level: "easy", note: "Σ len(v) - len(link(v))" },
+  { name: "Substrings (NSUBSTR)", url: "https://www.spoj.com/problems/NSUBSTR/", judge: "SPOJ", level: "medium", note: "endpos sizes, max per length" },
+  { name: "Lexicographical Substring Search (SUBLEX)", url: "https://www.spoj.com/problems/SUBLEX/", judge: "SPOJ", level: "medium", note: "count paths in the DAG" },
+  { name: "Longest Common Substring II (LCS2)", url: "https://www.spoj.com/problems/LCS2/", judge: "SPOJ", level: "hard", note: "walk each string through one automaton" },
+  { name: "Cyclical Quest (235C)", url: "https://codeforces.com/problemset/problem/235/C", judge: "Codeforces", level: "hard", note: "rotations via suffix links" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s3[s3.length - 1].els }];
+
+const TOPIC = {
+  title: "Suffix automaton: endpos classes, suffix links, clones",
+  subtitle: "Merge substrings that end at the same set of positions. The result has at most 2n - 1 states, builds online in amortized O(n), and appending a char splits at most one class with a clone.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "new state cur / edge being added"], ["active", "walker p"], ["bad", "state q to split"], ["hi", "clone"], ["acc", "suffix link"], ["done", "settled"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: [] }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+/* scene 1: the problem (built after SamRec exists) */
+{
+  const R = SamRec(S, { quiet: true }); R.build(false);
+  TOPIC.scenes[0].frames = [
+    { say: "Build a small structure that recognises <b>every substring</b> of s, and supports appending characters online.", els: trieEls(() => "idle").concat(topStr()) },
+    { say: `For <code>${S}</code>: ${trieNodes.length - 1} substrings, but only ${R.st.length} states. Each substring is one path from the root; the structure is built in O(n).`, els: R.view() }
+  ];
+}
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

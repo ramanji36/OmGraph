@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binomial inversion (&quot;at least&quot; to &quot;exactly&quot;) · CP Atlas</title>
+<meta name="description" content="If F[k] = sum_j C(j,k) G[j] (each exactly-j object counted once per k-subset), then G[k] = sum_j (-1)^(j-k) C(j,k) F[j]: the signed Pascal matrix is the inverse.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;binomial inversion&quot;,&quot;mobius inversion&quot;,&quot;inclusion-exclusion&quot;,&quot;fixed points&quot;,&quot;derangements&quot;,&quot;combinatorics&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Binomial inversion ("at least" to "exactly")
+// @blurb If F[k] = sum_j C(j,k) G[j] (each exactly-j object counted once per k-subset), then G[k] = sum_j (-1)^(j-k) C(j,k) F[j]: the signed Pascal matrix is the inverse.
+// @tags binomial inversion, mobius inversion, inclusion-exclusion, fixed points, derangements, combinatorics
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1000000007;
+
+int main() {
+    int n; cin >> n;                              // permutations of 1..n
+    vector<vector<long long>> C(n + 1, vector<long long>(n + 1, 0));
+    for (int i = 0; i <= n; i++) {
+        C[i][0] = 1;
+        for (int j = 1; j <= i; j++) C[i][j] = (C[i - 1][j - 1] + C[i - 1][j]) % MOD;
+    }
+    vector<long long> fact(n + 1, 1);
+    for (int i = 1; i <= n; i++) fact[i] = fact[i - 1] * i % MOD;
+    // F[k] = "at least k" with multiplicity: pick k points to fix, permute the rest freely.
+    // A permutation with exactly j fixed points is counted C(j, k) times in F[k].
+    vector<long long> F(n + 1);
+    for (int k = 0; k <= n; k++) F[k] = C[n][k] * fact[n - k] % MOD;
+    // invert F[k] = sum_j C(j,k) G[j]  =>  G[k] = sum_j (-1)^(j-k) C(j,k) F[j]
+    for (int k = 0; k <= n; k++) {
+        long long G = 0;
+        for (int j = k; j <= n; j++) {
+            long long term = C[j][k] * F[j] % MOD;
+            if ((j - k) % 2 == 0) G = (G + term) % MOD;   // even gap: add
+            else G = (G - term + MOD) % MOD;              // odd gap: subtract
+        }
+        cout << G << (k == n ? '\\n' : ' ');               // exactly k fixed points
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("// permutations of 1..n"), pascal: L("C[i][j] = (C[i - 1][j - 1]"), fact: L("fact[i] = fact[i - 1] * i"),
+  F: L("F[k] = C[n][k] * fact[n - k]"), Gk: L("long long G = 0;"), term: L("long long term = C[j][k] * F[j]"),
+  add: L("// even gap: add"), sub: L("// odd gap: subtract"), out: L("// exactly k fixed points")
+};
+
+/* ---------- exact helpers ---------- */
+function binom(a, b) { if (b < 0 || b > a) return 0; let r = 1; for (let i = 1; i <= b; i++) r = r * (a - b + i) / i; return Math.round(r); }
+const fac = m => { let r = 1; for (let i = 2; i <= m; i++) r *= i; return r; };
+const Fvec = n => Array.from({ length: n + 1 }, (_, k) => binom(n, k) * fac(n - k));
+/* the inversion itself (same loop as the C++) */
+function invert(F) { const n = F.length - 1, G = []; for (let k = 0; k <= n; k++) { let g = 0; for (let j = k; j <= n; j++) g += ((j - k) % 2 ? -1 : 1) * binom(j, k) * F[j]; G.push(g); } return G; }
+
+/* ---------- layout: top vector (indexed j), left vector (indexed k), matrix M[k][j] ---------- */
+function lay(n) {
+  const cw = Math.min(64, 440 / (n + 1)), ch = Math.min(50, 270 / (n + 1));
+  return { n, cw, ch, X: j => 300 + j * cw + cw / 2, Y: k => 138 + k * ch + ch / 2, topY: 82, leftX: 218 };
+}
+/* mode "fwd": matrix C(j,k), top = G, left = F.  mode "inv": matrix (-1)^(j-k) C(j,k), top = F, left = G. */
+function scene(Lo, o) {
+  const n = Lo.n, els = [], w = Lo.cw - 8, h = Lo.ch - 8;
+  for (let k = 0; k <= n; k++) for (let j = 0; j <= n; j++) {
+    const v = j < k ? 0 : (o.mode === "inv" && (j - k) % 2 ? -1 : 1) * binom(j, k);
+    const key = k + "_" + j, s = (o.ms && o.ms[key]) || (j < k ? "idle" : o.mode === "inv" ? (v < 0 ? "bad" : "done") : "acc");
+    els.push({ t: "cell", id: "m" + key, x: Lo.X(j), y: Lo.Y(k), w, h, label: j < k ? "·" : String(o.matLab ? o.matLab(k, j, v) : v), s: j < k && !(o.ms && o.ms[key]) ? "idle" : s, size: 14 });
+  }
+  const top = o.mode === "inv" ? "F" : "G", left = o.mode === "inv" ? "G" : "F";
+  for (let j = 0; j <= n; j++) els.push({ t: "cell", id: top + j, x: Lo.X(j), y: Lo.topY, w, h: 34, label: o[top][j] == null ? "?" : String(o[top][j]), s: (o[top + "s"] && o[top + "s"][j]) || (o[top][j] == null ? "ghost" : "idle"), sub: top + "[" + j + "]", subPos: "top" });
+  for (let k = 0; k <= n; k++) els.push({ t: "cell", id: left + k, x: Lo.leftX, y: Lo.Y(k), w: 62, h: h, label: o[left][k] == null ? "?" : String(o[left][k]), s: (o[left + "s"] && o[left + "s"][k]) || (o[left][k] == null ? "ghost" : "idle") });
+  for (let k = 0; k <= n; k++) els.push({ t: "text", id: "lk" + k, x: Lo.leftX - 42, y: Lo.Y(k), size: 13, s: "idle", label: left + "[" + k + "]", anchor: "end" });
+  return els.concat(o.extra || []);
+}
+
+/* ---------- Recorder: computes F, then runs the inversion loop ---------- */
+function Recorder(n, Fin, opts = {}) {
+  const Lo = lay(n), F = Fin ? Fin.slice() : Fvec(n), Fs = {}, frames = [];
+  const Fshow = Fin ? F.slice() : new Array(n + 1).fill(null), G = new Array(n + 1).fill(null), Gs = {};
+  const snap = (say, line, extra, ms, hold) => frames.push({ say, line, hold: hold || opts.hold, els: scene(Lo, { mode: "inv", F: Fshow, G, Fs: { ...Fs }, Gs: { ...Gs }, ms, extra }) });
+  if (!Fin) {
+    snap(`n = ${n}. First the easy side: <code>F[k]</code> = ways to pick k points to fix and permute the other n − k freely.`, LN.read);
+    for (let k = 0; k <= n; k++) {
+      Fshow[k] = F[k]; Fs[k] = "cur";
+      snap(`<code>F[${k}] = C(${n},${k}) · ${n - k}! = ${binom(n, k)} · ${fac(n - k)} = ${F[k]}</code>.`, LN.F, null, null, opts.fhold || 900);
+      Fs[k] = "done";
+    }
+  } else { for (let k = 0; k <= n; k++) Fs[k] = "done"; snap(`Your F vector. Every G[k] is a signed dot product of row k of the matrix with F.`, LN.Gk); }
+  for (let k = 0; k <= n; k++) {
+    let g = 0; Gs[k] = "active"; G[k] = 0;
+    for (let j = k; j <= n; j++) {
+      const sg = (j - k) % 2 ? -1 : 1, term = binom(j, k) * F[j]; g += sg * term; G[k] = g;
+      const ms = {}; for (let jj = k; jj < j; jj++) ms[k + "_" + jj] = "idle"; ms[k + "_" + j] = "cur";
+      const Fh = { ...Fs }; Fh[j] = "cur";
+      frames.push({ say: `G[${k}]: ${sg > 0 ? "add" : "subtract"} <code>C(${j},${k}) · F[${j}] = ${binom(j, k)} · ${F[j]} = ${term}</code> (gap j − k = ${j - k} is ${sg > 0 ? "even" : "odd"}). Running sum ${g}.`,
+        line: [LN.term, sg > 0 ? LN.add : LN.sub], hold: opts.hold || 1100,
+        els: scene(Lo, { mode: "inv", F: Fshow, G, Fs: Fh, Gs: { ...Gs }, ms, extra: [{ t: "dot", id: "dot", path: [[Lo.X(j), Lo.topY + 18], [Lo.X(j), Lo.Y(k)], [Lo.leftX + 32, Lo.Y(k)]], s: sg > 0 ? "done" : "bad", dur: 900 },
+          { t: "counter", id: "run", x: 400, y: 425, size: 18, prefix: `G[${k}] = `, value: g, s: "active" }] }) });
+    }
+    Gs[k] = "done";
+    snap(`<b>G[${k}] = ${g}</b>${Fin ? "" : `: permutations of ${n} with exactly ${k} fixed point${k === 1 ? "" : "s"}`}.`, LN.out, [{ t: "counter", id: "run", x: 400, y: 425, size: 18, prefix: `G[${k}] = `, value: g, s: "done" }]);
+  }
+  return { frames, F, G, Lo };
+}
+
+/* ---------- scene 1 ---------- */
+const s1 = [];
+{
+  const p = [1, 3, 2, 4];
+  const cells = p.map((v, i) => ({ t: "cell", id: "p" + i, x: 310 + i * 60, y: 170, w: 50, h: 44, label: String(v), s: v === i + 1 ? "done" : "idle", sub: "pos " + (i + 1) }));
+  s1.push({ say: "For every k, count the permutations of 1..n with <b>exactly k</b> fixed points (p[i] = i). Here 1 3 2 4 has exactly 2.", els: cells.concat([{ t: "text", id: "t1", x: 400, y: 100, size: 16, s: "done", label: "fixed points: positions 1 and 4" }]) });
+  const G = [9, 8, 6, 0, 1];
+  s1.push({ say: "For n = 4 the answers are 9, 8, 6, 0, 1 (they sum to 4! = 24). The general tool: turn an easy <b>at least</b> count into an <b>exactly</b> count.",
+    els: cells.concat(G.map((g, k) => ({ t: "cell", id: "o" + k, x: 280 + k * 60, y: 300, w: 50, h: 40, label: String(g), s: "done", sub: "exactly " + k })), [{ t: "text", id: "t1", x: 400, y: 100, size: 16, s: "done", label: "fixed points: positions 1 and 4" }]) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const perms = [[1, 2, 3, 4], [1, 2, 4, 3], [1, 3, 2, 4], [1, 3, 4, 2], [1, 4, 2, 3]];
+  perms.forEach((p, t) => {
+    s2.push({ say: t === 0 ? "Brute force: generate all n! permutations and count fixed points of each." : `${p.join(" ")}: ${p.filter((v, i) => v === i + 1).length} fixed points.`, hold: 800,
+      els: p.map((v, i) => ({ t: "cell", id: "p" + i, x: 310 + i * 60, y: 170, w: 50, h: 44, label: String(v), s: v === i + 1 ? "done" : "idle", sub: "pos " + (i + 1) })).concat([{ t: "counter", id: "ops", x: 400, y: 280, size: 24, prefix: "permutations: ", value: t + 1, s: "active" }]) });
+  });
+  s2.push({ say: "n! explodes: 20! ≈ 2.4·10<sup>18</sup>. Even a DP over positions needs the hard \"exactly\" condition. We want O(n<sup>2</sup>).",
+    els: [{ t: "counter", id: "ops", x: 400, y: 180, size: 26, prefix: "20! = ", from: 5, value: 2432902008176640000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 240, label: "brute force O(n! · n)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 280, label: "goal: O(n²) for all k", s: "cur" }] });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const n = 4, Lo = lay(n), F = Fvec(n), G = invert(F), none = new Array(n + 1).fill(null);
+  s3.push({ say: "<b>G[j]</b> = exactly j fixed points: hard. <b>F[k]</b> = (permutation, chosen k-set of its fixed points) pairs = C(n,k)·(n−k)!: easy.", hold: 2600,
+    els: scene(Lo, { mode: "fwd", G: none, F, matLab: () => "", ms: {} }) });
+  const ms = {}; for (let j = 2; j <= n; j++) ms["2_" + j] = "cur";
+  s3.push({ say: "A permutation with exactly j fixed points shows up in F[k] once per k-subset of them: <b>C(j, k)</b> times. So <b>F[k] = Σ<sub>j</sub> C(j,k)·G[j]</b>: F = Pascal · G.", hold: 3000,
+    els: scene(Lo, { mode: "fwd", G: none, F, Fs: { 2: "cur" }, ms, extra: [{ t: "dot", id: "dot", path: [[Lo.leftX + 32, Lo.Y(2)], [Lo.X(n), Lo.Y(2)]], s: "cur", dur: 1300 }] }) });
+  s3.push({ say: "The matrix is upper triangular with 1s on the diagonal, so it is invertible. The inverse is the <b>same triangle with alternating signs</b>, and the two vectors swap places.", hold: 3200,
+    els: scene(Lo, { mode: "inv", F, G: none }) });
+  s3.push({ say: "<b>G[k] = Σ<sub>j≥k</sub> (−1)<sup>j−k</sup> C(j,k)·F[j]</b>. Row 0: 24 − 24 + 12 − 4 + 1 = 9 derangements.", hold: 3000,
+    els: scene(Lo, { mode: "inv", F, G: G.map((g, k) => k === 0 ? g : null), Gs: { 0: "done" }, ms: { "0_0": "done", "0_1": "bad", "0_2": "done", "0_3": "bad", "0_4": "done" },
+      extra: [{ t: "dot", id: "dot", path: [[Lo.X(n), Lo.Y(0)], [Lo.leftX + 32, Lo.Y(0)]], s: "done", dur: 1300 }] }) });
+}
+
+/* ---------- scene 4 ---------- */
+const s4 = Recorder(4).frames;
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const n = 4, Lo = lay(n), F = Fvec(n), G = invert(F);
+  const claims = [
+    "<b>Double counting.</b> F[k] counts pairs (σ, K) with K ⊆ Fix(σ), |K| = k. Choose K, permute the rest: C(n,k)(n−k)!.",
+    "<b>Group by σ.</b> σ with exactly j fixed points gives C(j,k) sets K. Hence F[k] = Σ<sub>j≥k</sub> C(j,k) G[j].",
+    "<b>Signed Pascal is the inverse.</b> Σ<sub>k</sub> (−1)<sup>k−i</sup> C(j,k)C(k,i) = C(j,i) Σ<sub>t</sub> (−1)<sup>t</sup> C(j−i,t) = C(j,i)(1−1)<sup>j−i</sup> = [i = j].",
+    "<b>Other form.</b> Transposing: f(n) = Σ<sub>k</sub> C(n,k) g(k) ⇔ g(n) = Σ<sub>k</sub> (−1)<sup>n−k</sup> C(n,k) f(k). E.g. n! = Σ C(n,k) D(k) gives D(n) = Σ (−1)<sup>n−k</sup> C(n,k) k!.",
+    "<b>Möbius view.</b> On subsets, μ(K, T) = (−1)<sup>|T|−|K|</sup>. When values depend only on |T| the sum over T ⊇ K of size j collapses to C(j,k): binomial inversion. G[0] alone is plain inclusion-exclusion."
+  ];
+  const p = [1, 3, 2, 4];
+  const perm = (ks) => p.map((v, i) => ({ t: "cell", id: "pp" + i, x: 652 + i * 38, y: 36, w: 34, h: 30, label: String(v), size: 13, s: ks.includes(i) ? "cur" : v === i + 1 ? "done" : "idle" }));
+  s5.push({ say: "Claim 1: σ = 1 3 2 4 with the chosen set K = {1} is one of the pairs counted by F[1].", extra: H.claims(claims, 0),
+    els: scene(Lo, { mode: "fwd", G: G, F, Fs: { 1: "cur" } }).concat(perm([0])) });
+  s5.push({ say: "Claim 2: this σ has j = 2 fixed points, so it is counted C(2,1) = 2 times in F[1] (K = {1} or {4}), and C(2,2) = 1 time in F[2].", extra: H.claims(claims, 1),
+    els: scene(Lo, { mode: "fwd", G: G, F, Fs: { 1: "cur" }, Gs: { 2: "cur" }, ms: { "1_2": "cur" } }).concat(perm([3])) });
+  /* product of the two matrices, computed */
+  const prod = (k, j) => { let s = 0; for (let t = k; t <= j; t++) s += ((t - k) % 2 ? -1 : 1) * binom(t, k) * binom(j, t); return s; };
+  const pm = []; for (let k = 0; k <= n; k++) for (let j = 0; j <= n; j++) pm.push({ t: "cell", id: "m" + k + "_" + j, x: Lo.X(j), y: Lo.Y(k), w: Lo.cw - 8, h: Lo.ch - 8, size: 14, label: String(prod(k, j)), s: k === j ? "done" : "idle" });
+  s5.push({ say: "Claim 3: multiply signed Pascal by Pascal (computed here entry by entry): you get the identity, so the signed matrix undoes F = P·G.", extra: H.claims(claims, 2),
+    els: pm.concat([{ t: "text", id: "lab", x: 400, y: 50, size: 16, s: "done", label: "(signed Pascal) × (Pascal) = I" }]) });
+  s5.push({ say: "Claim 4: the same identity read along columns. Derangements of 4: 24 − 24 + 12 − 4 + 1 = 9.", extra: H.claims(claims, 3),
+    els: [{ t: "badge", id: "q1", x: 400, y: 150, label: "f(n) = Σ C(n,k) g(k)   ⇔   g(n) = Σ (−1)^(n−k) C(n,k) f(k)", s: "cur" }, { t: "badge", id: "q2", x: 400, y: 200, label: "4! = Σ C(4,k) D(k)   ⇒   D(4) = 1·24 − 4·6 + 6·2 − 4·1 + 1·1 = 9", s: "done" }] });
+  s5.push({ say: "Claim 5: binomial inversion is Möbius inversion on the subset lattice, specialised to size-only values.", extra: H.claims(claims, 4),
+    els: [{ t: "badge", id: "q1", x: 400, y: 150, label: "F(K) = Σ_{T ⊇ K} G(T)   ⇔   G(K) = Σ_{T ⊇ K} (−1)^(|T|−|K|) F(T)", s: "acc" }, { t: "badge", id: "q2", x: 400, y: 200, label: "size-only values: #T of size j containing K = C(n−k, j−k)", s: "idle" }, { t: "badge", id: "q3", x: 400, y: 250, label: "K = ∅: G(∅) = Σ (−1)^|T| F(T)  — inclusion-exclusion", s: "done" }] });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [
+  { say: "Pascal's table and F take O(n<sup>2</sup>) and O(n). The inversion loop does one term per pair j ≥ k.", line: LN.term,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "terms for n = 5000: ", from: 0, value: 12502500, dur: 1300, s: "active" }] },
+  { say: "n(n+1)/2 ≈ 1.25·10<sup>7</sup> multiply-adds: fast. One single G[k] costs only O(n).", line: LN.Gk,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "terms for n = 5000: ", value: 12502500, s: "done" }, { t: "badge", id: "b1", x: 400, y: 230, label: "all k: O(n²) time", s: "done" }, { t: "badge", id: "b2", x: 400, y: 265, label: "one k: O(n)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 300, label: "memory O(n²) for Pascal, or O(n) with factorials", s: "cur" }] },
+  { say: "For n up to 10<sup>5</sup>+: G[k]·k! = Σ<sub>j</sub> (F[j]·j!) · (−1)<sup>j−k</sup>/(j−k)! is a convolution, so NTT gives all G in O(n log n).",
+    els: [{ t: "badge", id: "b1", x: 400, y: 200, label: "all k: O(n²), or O(n log n) with NTT", s: "done" }, { t: "badge", id: "b4", x: 400, y: 240, label: "G[k]·k! = Σ_j F[j]·j! · (−1)^(j−k)/(j−k)!", s: "acc" }] }
+];
+
+/* ---------- scene 7: code synced on n = 3 ---------- */
+const s7 = [];
+{
+  const n = 3, Lo = lay(n);
+  s7.push({ say: "Input <code>n = 3</code>. Build Pascal's triangle mod p and the factorials 1, 1, 2, 6.", line: [LN.read, LN.pascal, LN.fact],
+    els: scene(Lo, { mode: "inv", F: new Array(n + 1).fill(null), G: new Array(n + 1).fill(null) }) });
+  Recorder(n, null, { fhold: 1000, hold: 1200 }).frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>F must count with multiplicity.</b> If F[k] is the plain number of objects with ≥ k, then exactly-k = F[k] − F[k+1]; no binomials.",
+  "<b>Which binomial?</b> \"At least\" form uses C(j,k) with j ≥ k (bigger index on top). The subset form uses C(n,k). Mixing them silently gives wrong numbers.",
+  "<b>Signs mod p.</b> Subtract as (G − term + MOD) % MOD; never let a negative reach %."
+];
+const trig = [
+  "\"Exactly k\" where \"force k chosen things, the rest free\" is easy (fixed points, good positions, colours used)",
+  "\"At least one\" over symmetric conditions: inclusion-exclusion is G[0] of the same inversion",
+  "Sums of the form Σ C(n,k) g(k) that you must undo, e.g. surjections from k^n = Σ C(k,j) S(j)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use binomial inversion when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Type <code>n</code> (1 to 6) for the fixed-point problem, or your own vector <code>F: f0 f1 ... fn</code> (2 to 7 integers) to invert it.",
+  value: "5",
+  tests: ["1", "3", "6", "F: 8 12 6 1", "F: 1 1", "F: 5 0 -3 2"],
+  run(text) {
+    const t = text.trim();
+    if (/^\d+$/.test(t)) {
+      const n = +t; if (n < 1 || n > 6) throw new Error("Use n from 1 to 6 so the matrix fits.");
+      return Recorder(n, null, { hold: 800, fhold: 700 }).frames;
+    }
+    const m = t.match(/^F\s*:\s*(.+)$/i);
+    if (!m) throw new Error("Type a number n, or F: followed by numbers.");
+    const F = m[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (F.length < 2 || F.length > 7) throw new Error("Give 2 to 7 values f0 ... fn.");
+    if (F.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Values must be integers between -999 and 999.");
+    return Recorder(F.length - 1, F, { hold: 900 }).frames;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Christmas Party", url: "https://cses.fi/problemset/task/1717", judge: "CSES", level: "easy", note: "derangements: G[0] of this inversion" },
+  { name: "Another Filling the Grid (1228E)", url: "https://codeforces.com/problemset/problem/1228/E", judge: "Codeforces", level: "medium", note: "force i rows bad, invert over rows and columns" },
+  { name: "Placing Rooks (1342E)", url: "https://codeforces.com/problemset/problem/1342/E", judge: "Codeforces", level: "medium", note: "exactly c non-empty columns from \"at most\" counts" },
+  { name: "Positions in Permutations (285E)", url: "https://codeforces.com/problemset/problem/285/E", judge: "Codeforces", level: "hard", note: "DP for \"at least k good\", then invert" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s3[3].els }];
+
+const TOPIC = {
+  title: "Binomial inversion: from \"at least\" to \"exactly\"",
+  subtitle: "Count objects with k chosen special things (each exactly-j object counted C(j,k) times), then undo the Pascal matrix with alternating signs: G[k] = Σ (−1)^(j−k) C(j,k) F[j].",
+  code: CODE,
+  tryIt,
+  legend: [["done", "known / added term"], ["bad", "subtracted term"], ["acc", "Pascal entry C(j,k)"], ["cur", "current term"], ["active", "being summed"], ["idle", "unused"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

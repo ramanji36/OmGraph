@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aliens trick (Lagrangian relaxation, WQS binary search) · CP Atlas</title>
+<meta name="description" content="When the best answer f(k) for exactly k items is concave in k, charge a penalty λ per item, solve with no count limit, and binary search λ until the optimum uses k items: one log factor replaces the k dimension.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;aliens trick&quot;,&quot;lagrangian relaxation&quot;,&quot;wqs binary search&quot;,&quot;concave&quot;,&quot;dp optimisation&quot;,&quot;penalty&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Aliens trick (Lagrangian relaxation, WQS binary search)
+// @blurb When the best answer f(k) for exactly k items is concave in k, charge a penalty λ per item, solve with no count limit, and binary search λ until the optimum uses k items: one log factor replaces the k dimension.
+// @tags aliens trick, lagrangian relaxation, wqs binary search, concave, dp optimisation, penalty
+// @level expert
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// Pick exactly k disjoint non-empty subarrays of a (they may touch) with maximum total.
+// f(j) = best total with exactly j subarrays is concave in j, so we use the Aliens trick:
+// charge a penalty lam per subarray, drop the "exactly k" limit, binary search lam.
+int n, k;
+vector<ll> a;
+
+struct Val { ll v; int c; };                 // value after penalties, number of subarrays used
+bool better(Val x, Val y) {                  // larger value wins; on a tie FEWER subarrays wins
+    return x.v != y.v ? x.v > y.v : x.c < y.c;
+}
+Val pick(Val x, Val y) { return better(x, y) ? x : y; }
+
+Val solve(ll lam) {                          // max_j f(j) - lam*j, and the smallest such j
+    Val out = {0, 0};                        // a[i] is not taken
+    Val in = {LLONG_MIN / 4, 0};             // a[i] is taken and ends the current subarray
+    for (int i = 0; i < n; i++) {
+        Val ext = {in.v + a[i], in.c};                        // extend the open subarray
+        Val best = pick(out, in);
+        Val open = {best.v - lam + a[i], best.c + 1};         // start a new one: pay lam
+        in = pick(ext, open);
+        out = best;
+    }
+    return pick(out, in);
+}
+
+int main() {
+    cin >> n >> k;                           // 1 <= k <= n
+    a.resize(n);
+    ll M = 0, S = 0;
+    for (auto& x : a) { cin >> x; M = max(M, llabs(x)); S += llabs(x); }
+    ll lo = -M - 1, hi = S + 1;              // every slope f(j) - f(j-1) lies in [-M, S]
+    while (lo < hi) {                        // smallest lam whose smallest optimal j is <= k
+        ll mid = lo + (hi - lo) / 2;
+        if (solve(mid).c <= k) hi = mid;
+        else lo = mid + 1;
+    }
+    cout << solve(lo).v + lo * k << "\n";    // k is optimal at lam = lo: add back k penalties
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  better: L("return x.v != y.v ? x.v > y.v : x.c < y.c;"), solveHead: L("Val solve(ll lam)"),
+  out0: L("Val out = {0, 0};"), in0: L("Val in = {LLONG_MIN / 4, 0};"), loop: L("for (int i = 0; i < n; i++) {"),
+  ext: L("Val ext = {in.v + a[i], in.c};"), best: L("Val best = pick(out, in);"), open: L("Val open = {best.v - lam + a[i], best.c + 1};"),
+  inUpd: L("in = pick(ext, open);"), outUpd: L("out = best;"), ret: L("return pick(out, in);"),
+  range: L("ll lo = -M - 1, hi = S + 1;"), bs: L("while (lo < hi) {"), mid: L("ll mid = lo + (hi - lo) / 2;"),
+  test: L("if (solve(mid).c <= k) hi = mid;"), up: L("else lo = mid + 1;"), ans: L("cout << solve(lo).v + lo * k")
+};
+const NEG = -1e15;
+
+/* ---------- the real algorithms ---------- */
+// exact f(j) for every j (only for drawing the hidden curve; the trick never computes it)
+function fAll(a) {
+  const n = a.length; let dp = []; for (let j = 0; j <= n; j++) dp.push([NEG, NEG]); dp[0][0] = 0;
+  for (const x of a) {
+    const nd = []; for (let j = 0; j <= n; j++) nd.push([NEG, NEG]);
+    for (let j = 0; j <= n; j++) for (let s = 0; s < 2; s++) {
+      const v = dp[j][s]; if (v <= NEG / 2) continue;
+      nd[j][0] = Math.max(nd[j][0], v);
+      if (s) nd[j][1] = Math.max(nd[j][1], v + x);
+      if (j < n) nd[j + 1][1] = Math.max(nd[j + 1][1], v + x);
+    }
+    dp = nd;
+  }
+  return dp.map(r => Math.max(r[0], r[1]));
+}
+// one exact solution with exactly k subarrays (scene 1 picture)
+function bestK(a, k) {
+  const n = a.length, D = [[]]; for (let j = 0; j <= k; j++) D[0].push([NEG, NEG]); D[0][0][0] = 0;
+  for (let i = 0; i < n; i++) {
+    const nd = []; for (let j = 0; j <= k; j++) nd.push([NEG, NEG]);
+    for (let j = 0; j <= k; j++) {
+      nd[j][0] = Math.max(D[i][j][0], D[i][j][1]);
+      const ext = D[i][j][1] + a[i], op = j ? Math.max(D[i][j - 1][0], D[i][j - 1][1]) + a[i] : NEG;
+      nd[j][1] = Math.max(ext, op);
+    }
+    D.push(nd);
+  }
+  const segs = []; let j = k, s = D[n][k][1] >= D[n][k][0] ? 1 : 0, end = -1;
+  for (let i = n; i >= 1; i--) {
+    if (s === 0) { if (end >= 0) { segs.push([i, end]); end = -1; } s = D[i - 1][j][1] >= D[i - 1][j][0] ? 1 : 0; continue; }
+    if (end < 0) end = i - 1;
+    if (D[i - 1][j][1] > NEG / 2 && D[i - 1][j][1] + a[i - 1] === D[i][j][1]) { s = 1; continue; }
+    segs.push([i - 1, end]); end = -1; j--; s = D[i - 1][j][1] >= D[i - 1][j][0] ? 1 : 0;
+  }
+  return segs.reverse();
+}
+// solve(lam) exactly as in the C++, with parent pointers so we can draw the chosen subarrays
+const better = (x, y) => x.v !== y.v ? x.v > y.v : x.c < y.c;
+const pick = (x, y) => better(x, y) ? x : y;
+function solve(a, lam, trace) {
+  let out = { v: 0, c: 0 }, inn = { v: NEG, c: 0 }; const par = [];
+  for (let i = 0; i < a.length; i++) {
+    const ext = { v: inn.v + a[i], c: inn.c }, bestFromIn = better(inn, out), best = pick(out, inn);
+    const open = { v: best.v - lam + a[i], c: best.c + 1 }, useExt = better(ext, open);
+    if (trace) trace(i, { out, inn, ext, best, open, useExt, bestFromIn });
+    par.push({ useExt, bestFromIn });
+    inn = useExt ? ext : open; out = best;
+  }
+  const endIn = better(inn, out), res = pick(out, inn);
+  // walk back: state 1 = a[i] taken
+  const segs = []; let s = endIn ? 1 : 0, end = -1;
+  for (let i = a.length - 1; i >= 0; i--) {
+    if (s === 1) { if (end < 0) end = i; if (par[i].useExt) s = 1; else { segs.push([i, end]); end = -1; s = par[i].bestFromIn ? 1 : 0; } }
+    else s = par[i].bestFromIn ? 1 : 0;
+  }
+  return { v: res.v, c: res.c, segs: segs.reverse() };
+}
+function bounds(a) { let M = 0, S = 0; for (const x of a) { M = Math.max(M, Math.abs(x)); S += Math.abs(x); } return [-M - 1, S + 1]; }
+
+/* ---------- geometry ---------- */
+const PX0 = 70, PX1 = 455, PY0 = 150, PY1 = 395, NX0 = 525, NX1 = 775, NY = 190;
+function geo(a, k) {
+  const n = a.length, f = fAll(a), P = Math.min(52, 600 / n), X0 = 400 - n * P / 2;
+  const fmin = Math.min(0, ...f), fmax = Math.max(1, ...f);
+  const [lo0, hi0] = bounds(a);
+  return { a, n, k, f, P, X0, cx: i => X0 + i * P + P / 2, xj: j => PX0 + j * (PX1 - PX0) / n,
+    yv: v => PY1 - (v - fmin) / (fmax - fmin) * (PY1 - PY0), lo0, hi0, lx: v => NX0 + (v - lo0) / (hi0 - lo0) * (NX1 - NX0) };
+}
+function clipLine(x1, y1, x2, y2, R) { // Liang-Barsky
+  let t0 = 0, t1 = 1; const dx = x2 - x1, dy = y2 - y1;
+  const P = [-dx, dx, -dy, dy], Q = [x1 - R[0], R[2] - x1, y1 - R[1], R[3] - y1];
+  for (let i = 0; i < 4; i++) {
+    if (P[i] === 0) { if (Q[i] < 0) return null; continue; }
+    const t = Q[i] / P[i];
+    if (P[i] < 0) { if (t > t1) return null; if (t > t0) t0 = t; } else { if (t < t0) return null; if (t < t1) t1 = t; }
+  }
+  return [x1 + t0 * dx, y1 + t0 * dy, x1 + t1 * dx, y1 + t1 * dy];
+}
+const gOf = (G, lam) => Math.max(...G.f.map((v, j) => v - lam * j));
+const touchOf = (G, lam) => { const g = gOf(G, lam); return G.f.map((v, j) => v - lam * j === g ? j : -1).filter(j => j >= 0); };
+
+/* state -> elements. st: {lam, segs, segS, as, showK, slopes, band:[lo,hi], mid, info:[[text,s]...], ptS, plotOff, panelOff, extra} */
+function draw(G, st) {
+  const els = [];
+  (st.segs || []).forEach((sg, q) => {
+    let sum = 0; for (let i = sg[0]; i <= sg[1]; i++) sum += G.a[i];
+    els.push({ t: "box", id: "sg" + q, x: G.cx(sg[0]) - G.P / 2 + 1, y: 30, w: (sg[1] - sg[0] + 1) * G.P - 2, h: 50, s: st.segS || "acc", label: st.segLabel === false ? "" : "sum " + sum });
+  });
+  G.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: 55, w: G.P - 8, h: 34, label: String(v), s: (st.as && st.as[i]) || ((st.segs || []).some(sg => sg[0] <= i && i <= sg[1]) ? "done" : "idle"), sub: String(i) }));
+  if (st.plotOff) { (st.extra || []).forEach(e => els.push(e)); return els; }
+  // plot
+  els.push({ t: "text", id: "ptitle", x: PX0 - 40, y: 122, anchor: "start", size: 13, s: "plain", label: st.ptitle || "f(j) = best total with exactly j subarrays" });
+  if (st.showK) els.push({ t: "box", id: "kband", x: G.xj(G.k) - 12, y: PY0 - 12, w: 24, h: PY1 - PY0 + 26, s: "active", dash: true, label: "" });
+  els.push({ t: "edge", id: "xax", x1: PX0 - 12, y1: PY1 + 14, x2: PX1 + 12, y2: PY1 + 14, s: "idle", w: 1.2 });
+  for (let j = 0; j <= G.n; j++) els.push({ t: "text", id: "tj" + j, x: G.xj(j), y: PY1 + 30, size: 12, s: j === G.k && st.showK ? "active" : "idle", label: String(j) });
+  for (let j = 1; j <= G.n; j++) els.push({ t: "edge", id: "cv" + j, x1: G.xj(j - 1), y1: G.yv(G.f[j - 1]), x2: G.xj(j), y2: G.yv(G.f[j]), s: st.slopes ? "acc" : "idle", w: 1.5, label: st.slopes ? String(G.f[j] - G.f[j - 1]) : "" });
+  const T = st.lam == null ? [] : touchOf(G, st.lam);
+  if (st.lam != null) {
+    const g = gOf(G, st.lam);
+    const x1 = G.xj(-1), y1 = G.yv(g - st.lam), x2 = G.xj(G.n + 1), y2 = G.yv(g + st.lam * (G.n + 1));
+    const c = clipLine(x1, y1, x2, y2, [PX0 - 22, PY0 - 22, PX1 + 22, PY1 + 8]);
+    if (c) els.push({ t: "edge", id: "tan", x1: c[0], y1: c[1], x2: c[2], y2: c[3], s: st.tanS || "cur", w: 2.4 });
+    const yi = G.yv(g);
+    if (yi >= PY0 - 22 && yi <= PY1 + 8) els.push({ t: "text", id: "gint", x: PX0 - 18, y: yi, anchor: "end", size: 12, s: st.tanS || "cur", label: "g = " + g });
+  }
+  for (let j = 0; j <= G.n; j++) {
+    const s = (st.ptS && st.ptS[j]) || (T.includes(j) ? (st.tanS || "cur") : "idle");
+    els.push({ t: "node", id: "pt" + j, x: G.xj(j), y: G.yv(G.f[j]), r: 6, label: "", s, sub: s !== "idle" ? String(G.f[j]) : "", subPos: "top" });
+  }
+  // binary search panel
+  if (!st.panelOff) {
+    els.push({ t: "text", id: "btitle", x: NX0 - 10, y: 122, anchor: "start", size: 13, s: "plain", label: "binary search on the penalty λ" });
+    if (st.band) els.push({ t: "box", id: "band", x: G.lx(st.band[0]) - 5, y: NY - 15, w: G.lx(st.band[1]) - G.lx(st.band[0]) + 10, h: 30, s: "active", label: `lo = ${st.band[0]}   hi = ${st.band[1]}` });
+    els.push({ t: "edge", id: "nax", x1: NX0, y1: NY, x2: NX1, y2: NY, s: "idle", w: 1.4 });
+    els.push({ t: "text", id: "nlo", x: NX0, y: NY + 42, size: 12, s: "idle", label: String(G.lo0) });
+    els.push({ t: "text", id: "nhi", x: NX1, y: NY + 42, size: 12, s: "idle", label: String(G.hi0) });
+    if (st.mid != null) els.push({ t: "node", id: "mid", x: G.lx(st.mid), y: NY, r: 7, label: "", s: st.midS || "cur", sub: "λ = " + st.mid });
+  }
+  (st.info || []).forEach((r, q) => els.push({ t: "text", id: "inf" + q, x: NX0 - 10, y: 262 + q * 28, anchor: "start", size: 14, s: r[1] || "plain", label: r[0] }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records the real binary search (each step runs the real solve) */
+function Recorder(a, k) {
+  const G = geo(a, k), frames = [];
+  const snap = (say, line, st) => frames.push({ say, line, els: draw(G, Object.assign({ showK: true }, st)) });
+  return {
+    G, frames, snap,
+    run() {
+      let lo = G.lo0, hi = G.hi0, steps = 0;
+      snap(`Slopes of f lie in <code>[−max|a|, Σ|a|]</code>, so start with <code>lo = ${lo}</code>, <code>hi = ${hi}</code>. We look for the <b>smallest λ whose cheapest optimum uses ≤ k = ${k}</b> subarrays.`, LN.range,
+        { band: [lo, hi], info: [["k = " + k, "active"], ["each solve(λ) is one O(n) dp", "idle"]] });
+      while (lo < hi) {
+        const mid = lo + Math.floor((hi - lo) / 2), r = solve(a, mid); steps++;
+        const sum = r.v + mid * r.c, ok = r.c <= k;
+        snap(`λ = <b>${mid}</b>: every subarray costs ${mid}. The dp keeps ${r.c} subarray${r.c === 1 ? "" : "s"}: total ${sum} − ${r.c}·${mid} = <b>${r.v}</b>. In the picture, the line of slope ${mid} touches the curve at j = ${touchOf(G, mid).join(", ")}.`, LN.mid,
+          { lam: mid, segs: r.segs, band: [lo, hi], mid, info: [[`λ = ${mid}`, "cur"], [`best f(j) − λj = ${r.v}`, "plain"], [`fewest subarrays at that best: c = ${r.c}`, "plain"]] });
+        if (ok) hi = mid; else lo = mid + 1;
+        snap(ok ? `c = ${r.c} ≤ k: the penalty is high enough (maybe too high). Keep it as a candidate: <code>hi = ${mid}</code>.` : `c = ${r.c} > k: still too many subarrays, the penalty must grow: <code>lo = ${mid + 1}</code>.`, ok ? LN.test : LN.up,
+          { lam: mid, segs: r.segs, band: [lo, hi], mid, midS: ok ? "done" : "bad", info: [[`λ = ${mid}`, "cur"], [`best f(j) − λj = ${r.v}`, "plain"], [`fewest subarrays at that best: c = ${r.c}`, "plain"], [ok ? `c ≤ ${k}  →  hi = ${mid}` : `c > ${k}  →  lo = ${mid + 1}`, ok ? "done" : "bad"]] });
+      }
+      const r = solve(a, lo), ans = r.v + lo * k;
+      snap(`Stop at <b>λ = ${lo}</b> after ${steps} solves. k = ${k} is among the touched points, so <code>f(k) = g(λ) + λ·k = ${r.v} + ${lo}·${k} = ${ans}</code>. Note: λ·<b>k</b>, not λ·c (c = ${r.c}).`, LN.ans,
+        { lam: lo, segs: r.segs, band: [lo, lo], mid: lo, midS: "done", ptS: { [k]: "done" }, info: [[`λ = ${lo}`, "done"], [`g(λ) = ${r.v}`, "plain"], [`answer = ${r.v} + ${lo}·${k} = ${ans}`, "done"], [`exact f(${k}) = ${G.f[k]}`, ans === G.f[k] ? "done" : "bad"]] });
+      return ans;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [5, -3, 4, -8, 6, -2, 3, -5, 2], K = 4;
+const G0 = geo(A, K);
+const plain = st => draw(G0, st);
+
+/* scene 1 */
+const s1 = [
+  { say: `An array of n numbers (negative allowed). Pick <b>exactly k</b> disjoint non-empty subarrays (touching is fine) and maximise their total.`,
+    els: plain({ plotOff: true }).concat([{ t: "text", id: "q", x: 400, y: 200, size: 20, mono: true, s: "cur", label: `k = ${K}:  maximise the total of ${K} subarrays` }]) },
+  { say: `Here the best with k = ${K} is ${G0.f[K]}. The real target: problems where the dp has an extra <b>"how many items so far"</b> dimension and k is as large as n.`,
+    els: plain({ plotOff: true, segs: bestK(A, K) }).concat([{ t: "text", id: "q", x: 400, y: 200, size: 20, mono: true, s: "done", label: `best total with exactly ${K} subarrays = ${G0.f[K]}` },
+      { t: "para", id: "pp", x: 150, y: 250, w: 500, h: 110, s: "idle", html: "Same shape: <b>k</b> stock transactions, <b>k</b> groups in a partition, <b>k</b> towers, cover with <b>k</b> squares. The count limit is what makes the dp slow." }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = A.length, X = 160, Y = 150, W = 50, Hh = 42;
+  const cellsUpTo = upto => { const e = []; for (let j = 1; j <= K; j++) for (let i = 0; i < n; i++) { const id = j * n + i; e.push({ t: "cell", id: "st" + j + "_" + i, x: X + i * W, y: Y + (j - 1) * Hh, w: W - 6, h: Hh - 6, label: "", s: id < upto ? "done" : id === upto ? "cur" : "idle" }); } return e; };
+  const lab = [{ t: "text", id: "lj", x: X - 40, y: Y + 1.5 * Hh, anchor: "end", size: 13, s: "plain", label: "j = 1..k" }, { t: "text", id: "li", x: X + 4 * W, y: Y - 34, size: 13, s: "plain", label: "position i = 0..n−1" }];
+  let ticks = 0;
+  [n + 2, 2 * n + 5, 3 * n + 7, 4 * n + 8].forEach((u, q) => {
+    ticks = u - n + 1;
+    s2.push({ say: [
+      "The direct dp: <code>dp[i][j][taken?]</code> = best total over the prefix using j subarrays. One cell per (i, j).",
+      "Each cell is a max of two or three neighbours: skip a[i], extend the open subarray, or open a new one, which moves from row j − 1 to row j.",
+      "Opening a subarray always reads the row above, so no row can be skipped: the count j is a genuine second dimension.",
+      "Last cell of row k. Every cell was O(1), but there are n·k of them."][q], hold: 1000,
+      els: lab.concat(cellsUpTo(u)).concat([{ t: "counter", id: "ops", x: 400, y: 360, size: 24, prefix: "states filled: ", value: ticks, s: "active" }]) });
+  });
+  s2.push({ say: "With n = k = 2·10<sup>5</sup> that is 4·10<sup>10</sup> states. The k dimension is the problem, so we want to remove it.",
+    els: lab.concat(cellsUpTo(1e9).map(e => ({ ...e, s: "bad" }))).concat([{ t: "counter", id: "ops", x: 400, y: 360, size: 24, prefix: "states ≈ ", from: ticks, value: 4e10, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 405, label: "O(n · k)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const base = { panelOff: true, showK: false };
+  s3.push({ say: "Plot f(j) for every j. It is <b>concave</b>: each extra subarray gains less than the previous one (the segment slopes 7, 6, 3, 2, 2, −2, … only go down).",
+    els: plain({ ...base, slopes: true, ptS: Object.fromEntries(G0.f.map((_, j) => [j, "acc"])) }) });
+  s3.push({ say: "Now forget \"exactly k\". Charge <b>λ per subarray</b> and maximise <code>f(j) − λj</code> over all j. That is: push a line of slope λ down until it first touches the curve.",
+    els: plain({ ...base, lam: 6, ptitle: "line of slope λ = 6 touches the curve", info: [["maximise f(j) − λ·j", "plain"], ["λ = 6: best j = 1 or 2", "cur"], ["g(6) = 1", "cur"]] }) });
+  s3.push({ say: "The touching point is the best j for this λ, and the line's height at j = 0 is <code>g(λ) = max f(j) − λj</code>. One plain dp computes it, with no count dimension.",
+    els: plain({ ...base, lam: 3, ptitle: "λ = 3: touches j = 2 and 3", info: [["maximise f(j) − λ·j", "plain"], ["λ = 3: best j = 2 or 3", "cur"], ["g(3) = 13 − 6 = 16 − 9 = 7", "cur"], ["no \"how many\" dimension needed", "done"]] }) });
+  s3.push({ say: "Lower the penalty and the line flattens: the touching point slides <b>right</b>, more subarrays become worth it. Raise it and the point slides left.",
+    els: plain({ ...base, lam: 0, ptitle: "λ = 0: touches j = 5 (all positive runs)", info: [["maximise f(j) − λ·j", "plain"], ["λ = 0: best j = 5", "cur"], ["λ ↓  ⇒  touch point moves right", "active"], ["λ ↑  ⇒  touch point moves left", "active"]] }) });
+  s3.push({ say: "So binary search λ until the line touches j = k. Then <code>f(k) = g(λ) + λk</code>. Here λ = 2 touches j = 3, 4, 5 at once: a flat piece, which is why tie-breaking matters.",
+    els: plain({ ...base, showK: true, lam: 2, ptitle: "λ = 2: touches j = 3, 4, 5 (k = 4 among them)", info: [["λ = 2: best j = 3, 4 or 5", "cur"], ["k = 4 is one of them", "active"], ["flat piece: ties!", "bad"]] }).concat([{ t: "badge", id: "eq", x: 640, y: 220, label: "f(4) = g(2) + 2·4 = 10 + 8 = 18", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(A, K); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Concavity.</b> d<sub>j</sub> = f(j) − f(j−1) never increases. Here: \"k disjoint subarrays\" is a min-cost flow on a path and successive augmenting paths never get cheaper. In a contest, brute-force f on small inputs and check.",
+    "<b>The optimum set is an interval that slides left.</b> j maximises f(j) − λj iff d<sub>j+1</sub> ≤ λ ≤ d<sub>j</sub>. As λ grows the interval moves left, so c(λ) = smallest optimal j never increases: binary search is valid.",
+    "<b>Integer λ is enough.</b> Let λ be the smallest integer with c(λ) ≤ k. From c(λ − 1) > k we get d<sub>k+1</sub> ≥ λ; some j ≤ k is optimal at λ, so d<sub>j+1</sub> ≤ λ; concavity squeezes d<sub>k+1</sub> ≤ λ ≤ d<sub>k</sub>: k itself is optimal.",
+    "<b>Read the answer.</b> k is optimal at λ, so f(k) − λk = g(λ), i.e. f(k) = g(λ) + λk. Use k here, not the count the dp returned."
+  ];
+  s5.push({ say: "Claim 1: the slopes on the segments decrease from left to right.", extra: H.claims(claims, 0), els: plain({ panelOff: true, slopes: true, ptS: Object.fromEntries(G0.f.map((_, j) => [j, "acc"])) }) });
+  s5.push({ say: "Claim 2: at λ = 2 the optimal j are exactly those where 2 sits between the slopes on either side: j = 3, 4, 5.", extra: H.claims(claims, 1),
+    els: plain({ panelOff: true, slopes: true, lam: 2 }).concat([{ t: "box", id: "iv", x: G0.xj(3) - 14, y: G0.yv(20) - 34, w: G0.xj(5) - G0.xj(3) + 28, h: 70, s: "cur", dash: true, label: "optimal interval" }]) });
+  s5.push({ say: "Claim 3: λ = 1 touches only j = 5 (c = 5 > 4), λ = 2 touches 3..5 (c = 3 ≤ 4). The first λ that passes must include k.", extra: H.claims(claims, 2),
+    els: plain({ panelOff: true, showK: true, lam: 1, tanS: "bad" }).concat([{ t: "text", id: "c3", x: 640, y: 250, size: 15, s: "bad", label: "λ = 1: c = 5 > k" }]) });
+  s5.push({ say: "Claim 3 (cont.): at the first passing λ = 2, the touched interval [3, 5] contains k = 4.", extra: H.claims(claims, 2),
+    els: plain({ panelOff: true, showK: true, lam: 2 }).concat([{ t: "text", id: "c3", x: 640, y: 250, size: 15, s: "done", label: "λ = 2: c = 3 ≤ k, and 4 is touched" }]) });
+  s5.push({ say: "Claim 4: the line passes through (4, f(4)), so the intercept plus 2·4 gives back f(4) = 18.", extra: H.claims(claims, 3),
+    els: plain({ panelOff: true, showK: true, lam: 2, ptS: { 4: "done" } }).concat([{ t: "badge", id: "eq", x: 640, y: 250, label: "10 + 2·4 = 18", s: "done" }]) });
+  s5.push({ say: "All four hold, so the binary search returns exactly f(k).", extra: H.claims(claims, 4), els: s4[s4.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A, K); R.run(); const steps = R.frames.length / 2 - 1;
+  const fin = s4[s4.length - 1].els.filter(e => !/^inf/.test(e.id));
+  s6.push({ say: `Each probe is one O(n) dp with a (value, count) pair per state. Here: ${steps} probes × ${A.length} positions.`,
+    els: fin.concat([{ t: "counter", id: "c1", x: 650, y: 290, size: 20, prefix: "dp steps = ", from: 0, value: steps * A.length, s: "cur" }]) });
+  s6.push({ say: "The search range has width ≈ Σ|a| ≤ n·max|a|, so ⌈log₂(n·V)⌉ probes: about 48 for n = 2·10<sup>5</sup>, V = 10<sup>9</sup>. That is 10<sup>7</sup> steps instead of 4·10<sup>10</sup>.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 650, y: 290, size: 20, prefix: "probes ≈ ", from: steps, value: 48, s: "done" },
+      { t: "badge", id: "b1", x: 650, y: 330, label: "O(n log(nV)) time", s: "done" }, { t: "badge", id: "b2", x: 650, y: 362, label: "O(1) extra memory here", s: "done" }, { t: "badge", id: "b3", x: 650, y: 394, label: "plain dp: O(n · k)", s: "bad" }]) });
+}
+
+/* scene 7: code synced: one solve(2) traced line by line, then the search */
+const s7 = [];
+{
+  const G = G0, lam = 2, Y1 = 205, Y2 = 275, fmt = x => x.v <= NEG / 2 ? "−∞" : String(x.v);
+  const cols = { in: [], out: [] }; const leftX = G.cx(0) - G.P;
+  const table = (curI, extra) => {
+    const e = [{ t: "text", id: "rin", x: leftX - 30, y: Y1, anchor: "end", size: 13, s: "plain", label: "in" }, { t: "text", id: "rout", x: leftX - 30, y: Y2, anchor: "end", size: 13, s: "plain", label: "out" }];
+    cols.in.forEach((v, q) => e.push({ t: "cell", id: "ti" + q, x: q === 0 ? leftX : G.cx(q - 1), y: Y1, w: G.P - 8, h: 32, label: fmt(v), sub: "c=" + v.c, s: q - 1 === curI ? "cur" : "done" }));
+    cols.out.forEach((v, q) => e.push({ t: "cell", id: "to" + q, x: q === 0 ? leftX : G.cx(q - 1), y: Y2, w: G.P - 8, h: 32, label: fmt(v), sub: "c=" + v.c, s: q - 1 === curI ? "cur" : "done" }));
+    return e.concat(extra || []);
+  };
+  const as = i => Object.fromEntries(A.map((_, j) => [j, j === i ? "cur" : j < i ? "done" : "idle"]));
+  cols.in.push({ v: NEG, c: 0 }); cols.out.push({ v: 0, c: 0 });
+  s7.push({ say: "Trace <code>solve(2)</code>. Each state holds (value after penalties, number of subarrays). Start: nothing taken; \"a[i] taken\" is impossible (−∞).", line: [LN.out0, LN.in0],
+    els: draw(G, { plotOff: true, as: as(-1) }).concat(table(-1)) });
+  solve(A, lam, (i, s) => {
+    const nin = s.useExt ? s.ext : s.open;
+    cols.in.push(nin); cols.out.push(s.best);
+    const txt = [{ t: "text", id: "t1", x: 400, y: 345, size: 14, mono: true, s: s.useExt ? "done" : "idle", label: `ext  = in + a[${i}] = ${fmt(s.ext)}   (c = ${s.ext.c})` },
+      { t: "text", id: "t2", x: 400, y: 372, size: 14, mono: true, s: s.useExt ? "idle" : "done", label: `open = best − 2 + a[${i}] = ${fmt(s.open)}   (c = ${s.open.c})` },
+      { t: "dot", id: "dot", path: [[i === 0 ? leftX : G.cx(i - 1), Y2], [G.cx(i), Y1]], s: "cur" }];
+    const tie = s.ext.v === s.open.v;
+    s7.push({ say: `i = ${i}: extend gives ${fmt(s.ext)}, opening a new subarray gives ${fmt(s.open)}. ${tie ? "<b>Tie on value: the smaller count wins.</b>" : (s.useExt ? "Extending wins." : "Opening wins.")} <code>out</code> takes the better of the old pair.`,
+      line: [LN.ext, LN.open, LN.inUpd], els: draw(G, { plotOff: true, as: as(i) }).concat(table(i, txt)) });
+  });
+  const r = solve(A, lam);
+  s7.push({ say: `Result <code>(${r.v}, c = ${r.c})</code>: value 10 with the fewest subarrays, 3. The tie-break in <code>better</code> is what makes c the <b>smallest</b> optimal count.`, line: [LN.ret, LN.better],
+    els: draw(G, { plotOff: true, segs: r.segs }).concat(table(A.length - 1)) });
+  const R = Recorder(A, K); R.run(); R.frames.slice(-3).forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls (with a live demo of the tie-breaking bug) */
+const pit = [
+  "<b>Tie-breaking must match the search.</b> Smallest count on ties + smallest λ with c ≤ k (as here), or largest count + largest λ with c ≥ k. Mixing them breaks on flat pieces of f.",
+  "<b>Add back λ·k, not λ·c.</b> On a flat piece the dp may report c ≠ k; the value g(λ) + λk is still right, g(λ) + λc is f(c).",
+  "<b>Check concavity and bounds.</b> If f is not concave the method is silently wrong. Pick lo, hi beyond every slope, keep λ·j inside long long, use real λ if f is not integer."
+];
+const trig = [
+  "\"Exactly k\" or \"at most k\" items / groups / operations, k up to n, and the dp without the count is easy",
+  "More items help less and less (diminishing returns): flows, \"pick k\", partitions into k groups with convex cost",
+  "For small k a plain O(nk) dp is simpler. If each solve(λ) is itself a 1D dp with quadratic cost, combine with convex hull trick (IOI 2016 Aliens)"
+];
+const s8 = [];
+{
+  s8.push({ say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) });
+  // demo: largest count on ties with "c <= k -> hi"
+  s8.push({ say: "Live demo of trap 1. With <b>largest</b> count on ties, λ = 2 reports c = 5 > 4, so the search moves on to λ = 3, which touches j = 2, 3 only.",
+    els: plain({ showK: true, lam: 2, panelOff: true, tanS: "active" }).concat([{ t: "text", id: "d1", x: 640, y: 230, size: 14, s: "active", label: "λ = 2, ties to MORE: c = 5 > 4" }, { t: "text", id: "d2", x: 640, y: 258, size: 14, s: "active", label: "→ lo = 3" }]) });
+  s8.push({ say: "Now <code>g(3) + 3·4 = 7 + 12 = 19</code>, but f(4) = 18. The line of slope 3 passes <b>above</b> the point j = 4: we would print a value no solution reaches.",
+    els: plain({ showK: true, lam: 3, panelOff: true, tanS: "bad", ptS: { 4: "active" } }).concat([{ t: "text", id: "d1", x: 640, y: 230, size: 14, s: "bad", label: "λ = 3: g + 3·4 = 19 ≠ 18" }, { t: "text", id: "d2", x: 640, y: 258, size: 14, s: "done", label: "fix: ties to FEWER, as in the code" }]) });
+  s8.push({ say: "Use the Aliens trick when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) });
+}
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>k | a[0] a[1] …</code> with 1 ≤ k ≤ n, at most 10 numbers between −20 and 20. Watch the binary search on λ and the line touching the hidden curve.",
+  value: "3 | 4 -2 5 -6 3 -1 2 -4 6",
+  tests: ["1 | 7", "2 | 3 -1 3 -1 3", "10 | 1 2 3 4 5 6 7 8 9 10", "1 | -5 -3 -8", "4 | -1 -1 -1 -1 -1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write k, a bar, then the numbers.");
+    const a = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.length > 10) throw new Error("Give between 1 and 10 numbers.");
+    if (a.some(x => !Number.isInteger(x) || Math.abs(x) > 20)) throw new Error("Numbers must be integers between -20 and 20.");
+    const k = Number(parts[0]);
+    if (!Number.isInteger(k) || k < 1 || k > a.length) throw new Error(`k must be an integer from 1 to ${a.length}.`);
+    const R = Recorder(a, k); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Best Time to Buy and Sell Stock IV (188)", url: "https://leetcode.com/problems/best-time-to-buy-and-sell-stock-iv/", judge: "LeetCode", level: "easy", note: "penalty per transaction, then binary search" },
+  { name: "New Year and Handle Change (1279F)", url: "https://codeforces.com/problemset/problem/1279/F", judge: "Codeforces", level: "medium", note: "the textbook Aliens problem" },
+  { name: "Guard Duty, medium (958E2)", url: "https://codeforces.com/problemset/problem/958/E2", judge: "Codeforces", level: "medium", note: "exactly k non-adjacent pairs" },
+  { name: "Gosha is hunting (739E)", url: "https://codeforces.com/problemset/problem/739/E", judge: "Codeforces", level: "hard", note: "one or two penalties" },
+  { name: "IOI 2016 Aliens", url: "https://oj.uz/problem/view/IOI16_aliens", judge: "oj.uz", level: "hard", note: "the namesake: Aliens + convex hull trick" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one gave the trick its name.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Aliens trick (Lagrangian relaxation)",
+  subtitle: "If f(k) is concave, add a penalty λ per item and drop the count limit: the best j for λ is where a line of slope λ touches the curve. Binary search λ until it touches k, then f(k) = g(λ) + λk.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "chosen / in the answer"], ["cur", "line of slope λ and touched points"], ["active", "k and the search band"], ["acc", "chosen subarrays / slopes"], ["bad", "rejected / wrong"], ["idle", "not touched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

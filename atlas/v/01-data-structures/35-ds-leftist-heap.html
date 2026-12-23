@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Leftist heap (meldable priority queue) · CP Atlas</title>
+<meta name="description" content="Keep the shortest path to a missing child on the right, so the right spine has O(log n) nodes and two heaps meld by zipping their right spines like two sorted lists.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;leftist heap&quot;,&quot;mergeable heap&quot;,&quot;meldable priority queue&quot;,&quot;dsu&quot;,&quot;persistent heap&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Leftist heap (meldable priority queue)
+// @blurb Keep the shortest path to a missing child on the right, so the right spine has O(log n) nodes and two heaps meld by zipping their right spines like two sorted lists.
+// @tags leftist heap, mergeable heap, meldable priority queue, dsu, persistent heap
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Leftist min-heap pool. Node 0 is the empty heap with dist -1.
+vector<long long> key;
+vector<int> L, R, dist_, rt;                   // rt = DSU pointer towards the heap root
+vector<bool> dead;
+
+bool better(int x, int y) {                    // smaller key wins, ties by smaller index
+    return key[x] < key[y] || (key[x] == key[y] && x < y);
+}
+int merge(int x, int y) {
+    if (!x || !y) return x | y;                // one heap empty: the other is the answer
+    if (better(y, x)) swap(x, y);              // x = the root with the smaller key
+    R[x] = merge(R[x], y);                     // merge y into x's right spine
+    if (dist_[L[x]] < dist_[R[x]]) swap(L[x], R[x]);  // restore leftist property
+    dist_[x] = dist_[R[x]] + 1;                // dist = 1 + dist of right child
+    return x;
+}
+int find(int x) { return rt[x] == x ? x : rt[x] = find(rt[x]); }
+
+int main() {
+    int n, m; cin >> n >> m;
+    key.assign(n + 1, 0); L.assign(n + 1, 0); R.assign(n + 1, 0);
+    dist_.assign(n + 1, 0); rt.resize(n + 1); dead.assign(n + 1, false);
+    dist_[0] = -1;
+    for (int i = 1; i <= n; i++) { cin >> key[i]; rt[i] = i; }   // n one-node heaps
+    while (m--) {
+        int type; cin >> type;
+        if (type == 1) {                       // meld the heaps that contain x and y
+            int x, y; cin >> x >> y;
+            if (dead[x] || dead[y]) continue;
+            x = find(x); y = find(y);
+            if (x != y) rt[x] = rt[y] = merge(x, y);
+        } else {                               // print and pop the min of x's heap
+            int x; cin >> x;
+            if (dead[x]) { cout << -1 << "\\n"; continue; }
+            x = find(x);
+            cout << key[x] << "\\n";
+            dead[x] = true;
+            int nr = merge(L[x], R[x]);        // pop = merge the two children
+            rt[x] = rt[L[x]] = rt[R[x]] = nr;  // old root forwards finds to the new root
+            rt[0] = 0;
+        }
+    }
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  base: L_("if (!x || !y) return x | y;"), pick: L_("if (better(y, x)) swap(x, y);"), rec: L_("R[x] = merge(R[x], y);"),
+  fix: L_("if (dist_[L[x]] < dist_[R[x]])"), dist: L_("dist_[x] = dist_[R[x]] + 1;"), head: L_("int merge(int x, int y)"),
+  meld: L_("if (x != y) rt[x] = rt[y] = merge(x, y);"), pop: L_("int nr = merge(L[x], R[x]);"), popOut: L_("cout << key[x]"),
+  fwd: L_("rt[x] = rt[L[x]] = rt[R[x]] = nr;"), init: L_("// n one-node heaps"), find: L_("int find(int x)")
+};
+
+/* ---------- drawing a forest of binary trees (x = in-order slot, y = depth) ---------- */
+function layoutForest(T, roots) {
+  const P = {}; let slot = 0, maxd = 0; const order = [];
+  roots.forEach((rt, i) => {
+    if (i) slot += 0.8;
+    (function go(v, d) { if (!v) return; go(T[v].l, d + 1); P[v] = { s: slot++, d }; order.push(v); maxd = Math.max(maxd, d); go(T[v].r, d + 1); })(rt, 0);
+  });
+  const total = Math.max(1, slot), w = Math.min(58, 730 / total), x0 = 400 - w * total / 2 + w / 2;
+  const dy = Math.min(74, 300 / Math.max(1, maxd));
+  const pos = {}; for (const v in P) pos[v] = [x0 + P[v].s * w, 74 + P[v].d * dy];
+  return { pos, r: Math.min(18, w * 0.42), w };
+}
+function spine(T, v) { const out = []; while (v) { out.push(v); v = T[v].r; } return out; }
+function subtree(T, v) { const out = []; (function go(x) { if (!x) return; out.push(x); go(T[x].l); go(T[x].r); })(v); return out; }
+
+function draw(st, more) {
+  const T = st.T, { pos, r } = layoutForest(T, st.roots), els = [];
+  const nodes = []; st.roots.forEach(rt => subtree(T, rt).forEach(v => nodes.push(v)));
+  const spineSet = new Set(); if (st.spine) st.roots.forEach(rt => spine(T, rt).forEach(v => spineSet.add(v)));
+  (st.boxes || []).forEach(b => els.push(b(pos, r)));
+  nodes.forEach(v => [T[v].l, T[v].r].forEach(c => { if (c) els.push({ t: "edge", id: "e" + c, x1: pos[v][0], y1: pos[v][1], x2: pos[c][0], y2: pos[c][1], r1: r, r2: r, s: (st.es && st.es[c]) || (spineSet.has(c) && c === T[v].r ? "acc" : "idle") }); }));
+  (st.pend || []).forEach(([p, c]) => { if (pos[p] && pos[c]) els.push({ t: "edge", id: "g" + c, x1: pos[p][0], y1: pos[p][1], x2: pos[c][0], y2: pos[c][1], r1: r, r2: r, s: "ghost", dir: true }); });
+  nodes.forEach(v => els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r, label: String(T[v].key),
+    s: (st.ns && st.ns[v]) || (spineSet.has(v) ? "acc" : st.def || "idle"), sub: st.noSub ? "" : (st.sub && st.sub[v] != null ? st.sub[v] : "d=" + T[v].d) }));
+  Object.entries(st.names || {}).forEach(([v, nm]) => { if (pos[v] && st.roots.includes(+v)) els.push({ t: "text", id: "nm" + nm.replace(/\W/g, ""), x: pos[v][0], y: pos[v][1] - r - 14, size: 13, label: nm, s: "cur" }); });
+  if (st.eq) els.push({ t: "text", id: "eq", x: 400, y: 440, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(typeof e === "function" ? e(pos, r) : e));
+  return els;
+}
+
+/* ---------- the real leftist heap, recording frames ---------- */
+function Recorder() {
+  const T = { 0: { key: 0, l: 0, r: 0, d: -1 } }; let nid = 0, quiet = false;
+  const st = { T, roots: [], ns: {}, es: {}, pend: [], names: {}, eq: null };
+  const frames = [];
+  const copy = () => ({ ...st, T: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, { ...v }])), roots: st.roots.slice(), ns: { ...st.ns }, es: { ...st.es }, pend: st.pend.map(p => p.slice()), names: { ...st.names } });
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(copy(), more) }); };
+  const K = v => T[v].key, D = v => T[v].d;
+  const better = (x, y) => T[x].key < T[y].key || (T[x].key === T[y].key && x < y);
+  const dotPair = (a, b) => (pos) => ({ t: "dot", id: "dot", path: [pos[a], pos[b]] });
+  let chain = [], calls = 0, others = [];
+  function setRoots(pair) { st.roots = others.concat(chain, pair.filter(Boolean)); st.pend = []; for (let i = 1; i < chain.length; i++) st.pend.push([chain[i - 1], chain[i]]); const pr = pair.filter(Boolean); if (chain.length && pr.length === 1) st.pend.push([chain[chain.length - 1], pr[0]]); }
+  function paintChain() { st.ns = {}; chain.forEach(v => st.ns[v] = "done"); }
+  function rec(x, y) {
+    calls++;
+    if (!x || !y) {
+      const z = x || y; paintChain(); if (z) st.ns[z] = "cur";
+      snap(z ? `One side is empty, so <code>merge</code> returns the other heap (rooted at <b>${K(z)}</b>) untouched. This is the bottom of the recursion.` : "Both sides are empty: return the empty heap.", LN.base);
+      return z;
+    }
+    paintChain(); st.ns[x] = "cur"; st.ns[y] = "cur";
+    const w = better(y, x) ? y : x, o = w === x ? y : x;
+    snap(`Compare the two roots: <b>${K(x)}</b> vs <b>${K(y)}</b>. The smaller one, <b>${K(w)}</b>, must be the root of this merge (heap order).`, LN.pick, [dotPair(x, y)]);
+    x = w; y = o;
+    const c = T[x].r; T[x].r = 0; chain.push(x); setRoots([c, y]);
+    paintChain(); st.ns[x] = "active"; if (c) st.ns[c] = "cur"; st.ns[y] = "cur";
+    snap(`<b>${K(x)}</b> keeps its left subtree. Its right subtree ${c ? `(root <b>${K(c)}</b>)` : "(empty)"} is cut off and merged with <b>${K(y)}</b>'s heap: one step down the right spine.`, LN.rec);
+    const res = rec(c, y);
+    chain.pop(); T[x].r = res; setRoots([x]);
+    paintChain(); st.ns[x] = "active"; if (res) { st.es = { [res]: "cur" }; }
+    const dl = D(T[x].l), dr = D(T[x].r);
+    if (dl < dr) {
+      snap(`Back at <b>${K(x)}</b>: hang the merged heap as its right child. Now dist(left) = ${dl} &lt; dist(right) = ${dr}: the leftist property is broken here.`, LN.rec);
+      if (T[x].l) st.ns[T[x].l] = "bad"; st.ns[T[x].r] = "bad"; st.es = {};
+      [T[x].l, T[x].r] = [T[x].r, T[x].l]; T[x].d = D(T[x].r) + 1;
+      snap(`Swap the two children (the whole subtrees move). Now dist(left) = ${D(T[x].l)} ≥ dist(right) = ${D(T[x].r)}, and dist(${K(x)}) = ${D(T[x].r)} + 1 = <b>${T[x].d}</b>.`, [LN.fix, LN.dist]);
+    } else {
+      T[x].d = D(T[x].r) + 1;
+      snap(`Back at <b>${K(x)}</b>: hang the merged heap as its right child. dist(left) = ${dl} ≥ dist(right) = ${dr}, so no swap; dist(${K(x)}) = ${dr} + 1 = <b>${T[x].d}</b>.`, [LN.rec, LN.dist]);
+    }
+    st.es = {};
+    return x;
+  }
+  const R = {
+    T, st, frames, snap, get calls() { return calls; },
+    loud(on) { quiet = !on; },
+    node(key) { T[++nid] = { key, l: 0, r: 0, d: 0 }; return nid; },
+    build(keys) {                                   // quiet: push keys one by one
+      const was = quiet, keepRoots = st.roots.slice(), keepOthers = others; quiet = true; others = []; let root = 0;
+      keys.forEach(k => { const v = R.node(k); chain = []; root = rec(root, v); });
+      quiet = was; others = keepOthers; st.roots = keepRoots; st.ns = {}; st.es = {}; st.pend = []; return root;
+    },
+    meld(a, b, say) {
+      chain = []; calls = 0; others = st.roots.filter(v => v !== a && v !== b);
+      st.roots = others.concat([a, b].filter(Boolean)); st.ns = {}; st.es = {}; st.pend = [];
+      if (say) snap(say, LN.head);
+      st.names = {};
+      const res = rec(a, b);
+      st.roots = others.concat(res ? [res] : []); st.ns = {}; st.es = {}; st.pend = []; others = [];
+      return res;
+    },
+    pop(rootV) {
+      const l = T[rootV].l, r = T[rootV].r;
+      others = st.roots.filter(v => v !== rootV);
+      st.ns = { [rootV]: "bad" }; st.es = {};
+      snap(`<code>pop</code>: the minimum is the root, <b>${K(rootV)}</b>. Remove it; its two subtrees are valid leftist heaps.`, LN.popOut);
+      st.names = {}; st.roots = others.concat([l, r].filter(Boolean));
+      st.ns = {}; if (l) st.ns[l] = "cur"; if (r) st.ns[r] = "cur";
+      snap(`So pop is just <code>merge(left, right)</code>: the same zip along the right spines.`, LN.pop);
+      chain = []; calls = 0;
+      const res = rec(l, r);
+      st.roots = others.concat(res ? [res] : []); st.ns = {}; st.es = {}; st.pend = []; others = [];
+      return res;
+    },
+    clear() { st.ns = {}; st.es = {}; st.pend = []; st.eq = null; st.eqS = null; st.spine = false; st.def = null; st.sub = null; st.boxes = null; }
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const KA = [3, 10, 8, 21, 14, 17, 23], KB = [6, 12, 7, 18, 24, 37];
+function baseR() { const R = Recorder(); const a = R.build(KA), b = R.build(KB); R.st.roots = [a, b]; R.st.names = { [a]: "heap A", [b]: "heap B" }; return { R, a, b }; }
+const pic = (R, o = {}, more) => draw({ ...R.st, T: R.T, roots: o.roots || R.st.roots, ns: o.ns || {}, es: o.es || {}, pend: [], names: o.names || R.st.names, spine: o.spine, def: o.def, eq: o.eq, eqS: o.eqS, noSub: o.noSub, sub: o.sub, boxes: o.boxes }, more);
+const byKey = (R, k) => +Object.keys(R.T).find(id => +id && R.T[id].key === k);
+
+/* scene 1 */
+const s1 = [];
+{
+  const { R } = baseR();
+  s1.push({ say: "Keep many min-heaps at once (one per group) with <b>push</b>, <b>top</b>, <b>pop-min</b> and <b>meld(A, B)</b>: replace two heaps by one heap holding both.", els: pic(R, { noSub: true }) });
+  const Q = baseR(); Q.R.loud(false); const m = Q.R.meld(Q.a, Q.b); Q.R.st.names = { [m]: "meld(A, B)" };
+  s1.push({ say: "All four in <b>O(log n)</b>, online. Groups merging over time and asking for their minimum is the typical shape (monkeys duel, companies merge, tree DP merges children).", els: pic(Q.R, { noSub: true }) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const ha = KA.slice().sort((a, b) => a - b), hb = KB.slice().sort((a, b) => a - b);
+  const W = 44, G = 6, xa = 60, cx = i => xa + i * (W + G) + W / 2;
+  const row = (moved) => {
+    const els = [{ t: "text", id: "la", x: 60, y: 92, anchor: "start", size: 14, label: "binary heap A (array)", s: "cur" }, { t: "text", id: "lb", x: 60, y: 232, anchor: "start", size: 14, label: "binary heap B (array)", s: "cur" }];
+    ha.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: cx(i), y: 130, w: W, h: 38, label: String(v), s: "done", sub: String(i) }));
+    hb.forEach((v, i) => els.push({ t: "cell", id: "b" + i, x: i < moved ? cx(ha.length + i) : cx(i), y: i < moved ? 130 : 270, w: W, h: 38, label: String(v), s: i < moved ? "active" : i === moved ? "cur" : "idle", sub: i < moved ? String(ha.length + i) : String(i) }));
+    return els;
+  };
+  for (let k = 0; k <= hb.length; k++) s2.push({ say: k === 0 ? "A binary heap lives in an array, so two heaps cannot share memory: melding means pushing every element of one into the other." : `Push ${hb[k - 1]} into A and sift it up… every single element has to move.`, hold: 850,
+    els: row(k).concat([{ t: "counter", id: "ops", x: 600, y: 360, size: 24, prefix: "elements moved: ", value: k, s: "active" }]) });
+  s2.push({ say: "So one meld costs O(size), and a chain of melds that keeps absorbing a growing heap costs O(n²): for n = 2·10<sup>5</sup> about <b>2·10<sup>10</sup></b> moves. (Small-to-large brings it to O(n log² n), but loses persistence and is still slower.)",
+    els: row(hb.length).map(e => e.t === "cell" ? { ...e, s: "bad" } : e).concat([{ t: "counter", id: "ops", x: 600, y: 360, size: 24, prefix: "≈ ", from: 6, value: 20000000000, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 600, y: 405, label: "array heap meld: O(n)", s: "bad" }]) });
+  s2.push({ say: "Pointer-based trees can be glued in O(1)… but an arbitrary heap-ordered tree can be a long path. We need a tree shape where the place we glue is always shallow.",
+    els: row(hb.length).map(e => e.t === "cell" ? { ...e, s: "idle" } : e).concat([{ t: "badge", id: "bo", x: 600, y: 405, label: "goal: meld in O(log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const { R, a, b } = baseR();
+  s3.push({ say: "Give every node <b>dist(v)</b> = the number of edges on the <b>shortest</b> path from v down to a missing child (an empty heap has dist −1, so a node with a missing child has dist 0).", els: pic(R) });
+  s3.push({ say: "<b>Leftist property:</b> at every node, dist(left) ≥ dist(right). Then the shortest way down is always the <b>right spine</b> (purple), and dist(v) = dist(right child) + 1.", els: pic(R, { spine: true }) });
+  // right spines as sorted lists, zipped
+  const sa = spine(R.T, a).map(v => R.T[v].key), sb = spine(R.T, b).map(v => R.T[v].key);
+  const z = sa.concat(sb).sort((p, q) => p - q);
+  const W = 50, G = 10, rowX = (n, i) => 400 - (n * (W + G) - G) / 2 + i * (W + G) + W / 2;
+  const lists = (k) => {
+    const els = [{ t: "text", id: "t1", x: 60, y: 92, anchor: "start", size: 14, label: "spine of A", s: "acc" }, { t: "text", id: "t2", x: 60, y: 182, anchor: "start", size: 14, label: "spine of B", s: "acc" }, { t: "text", id: "t3", x: 60, y: 302, anchor: "start", size: 14, label: "merged spine", s: "cur" }];
+    sa.forEach((v, i) => els.push({ t: "cell", id: "sp" + byKey(R, v), x: rowX(sa.length, i), y: 120, w: W, h: 38, label: String(v), s: z.indexOf(v) < k ? "done" : "acc" }));
+    sb.forEach((v, i) => els.push({ t: "cell", id: "sp" + byKey(R, v), x: rowX(sb.length, i), y: 210, w: W, h: 38, label: String(v), s: z.indexOf(v) < k ? "done" : "acc" }));
+    for (let i = 0; i < k; i++) els.push({ t: "cell", id: "z" + i, x: rowX(z.length, i), y: 330, w: W, h: 38, label: String(z[i]), s: i === k - 1 ? "cur" : "done" });
+    return els;
+  };
+  s3.push({ say: `A spine is a sorted list (keys grow downwards). A's spine is ${sa.join(" → ")}, B's is ${sb.join(" → ")}: short.`, els: lists(0) });
+  for (let k = 1; k <= z.length; k++) {
+    const v = z[k - 1], from = sa.includes(v) ? [rowX(sa.length, sa.indexOf(v)), 120] : [rowX(sb.length, sb.indexOf(v)), 210];
+    s3.push({ say: k === 1 ? "<b>Meld = merge the two spines like two sorted lists.</b> Each spine node carries its left subtree along untouched." : k < z.length ? `Next smallest spine head: <b>${v}</b>.` : `Done: ${z.join(" → ")}. Then walk back up and swap children wherever dist(left) &lt; dist(right).`,
+      hold: 1000, els: lists(k).concat([{ t: "dot", id: "dot", path: [from, [rowX(z.length, k - 1), 330]] }]) });
+  }
+  const Q = baseR(); Q.R.loud(false); const m = Q.R.meld(Q.a, Q.b);
+  const ns = {}; z.forEach(k => ns[byKey(Q.R, k)] = "cur");
+  s3.push({ say: "Result: the merged spine 3 → 6 → 10 → 12 → 23 (cyan) is the only place where anything was touched; every other subtree moved as one block. Cost = length of spine A + length of spine B = <b>O(log n)</b>, because a long right spine forces a huge heap.",
+    els: pic(Q.R, { ns, names: { [m]: "meld(A, B)" } }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const { R, a, b } = baseR();
+  R.snap("Two leftist heaps; each node shows its key and <b>d = dist</b>. Run the real <code>merge(A, B)</code>.", LN.head);
+  const m = R.meld(a, b); R.st.names = { [m]: "merged" };
+  R.snap(`Merged heap: 13 keys, root ${R.T[m].key}, leftist everywhere. Now <code>pop</code> the minimum.`, LN.dist);
+  R.pop(m);
+  R.snap("Pop done: the new root is the next smallest key, and the right spine is still short.", LN.fwd);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Heap order.</b> Each call puts the smaller of the two roots on top and attaches below it only keys from the two heaps, which are all ≥ both roots. By induction on the call depth, every parent ≤ its children.",
+    "<b>Leftist property is restored.</b> Only nodes on the merged spine got a new child. They are fixed bottom-up, when the new subtree is already a correct leftist heap, so one compare + swap + dist update makes each node correct.",
+    "<b>Short right spine.</b> If dist(v) = d, no node within depth d below v misses a child, so v's subtree contains a complete binary tree of height d: size ≥ 2<sup>d+1</sup> − 1. Hence dist(root) ≤ log₂(n + 1) − 1.",
+    "<b>Few calls.</b> Every non-trivial call moves one node down the right spine of x or of y, so merge makes at most (dist(x) + 1) + (dist(y) + 1) + 1 calls = O(log n). Pop is one merge; push is a merge with a one-node heap."
+  ];
+  const Q = baseR(); Q.R.loud(false); const m = Q.R.meld(Q.a, Q.b);
+  const path = [3, 6, 10, 12, 23].map(k => byKey(Q.R, k)), pns = {}; path.forEach(v => pns[v] = "active");
+  s5.push({ say: "Claim 1: along the merged path keys increase 3 → 6 → 10 → 12 → 23, and each hung subtree starts with a bigger key.", extra: H.claims(claims, 0), els: pic(Q.R, { ns: Object.fromEntries(path.map(v => [v, "done"])), names: {} }) });
+  s5.push({ say: "Claim 2: the amber nodes are the only ones whose children changed; each was fixed after its new subtree was finished.", extra: H.claims(claims, 1), els: pic(Q.R, { ns: pns, names: {} }) });
+  const depth = {}; (function go(v, d) { if (!v) return; depth[v] = d; go(Q.R.T[v].l, d + 1); go(Q.R.T[v].r, d + 1); })(m, 0);
+  const full = subtree(Q.R.T, m).filter(v => depth[v] <= Q.R.T[m].d);
+  const fns = {}; full.forEach(v => fns[v] = "acc");
+  s5.push({ say: `Claim 3: the root has dist ${Q.R.T[m].d}, and indeed its top ${Q.R.T[m].d + 1} levels are complete (purple, ${full.length} = 2<sup>${Q.R.T[m].d + 1}</sup> − 1 nodes). A spine of length k needs ≥ 2<sup>k</sup> − 1 nodes.`, extra: H.claims(claims, 2), els: pic(Q.R, { ns: fns, names: {} }) });
+  const P = baseR();
+  s5.push({ say: "Claim 4: the merge only ever stepped along the purple spines of A and B (5 nodes in total). In the run, 4 calls picked a spine node and the 5th found an empty heap (12 had no right child), stopping before 23.", extra: H.claims(claims, 3), els: pic(P.R, { spine: true }) });
+  s5.push({ say: "Together: merge returns a correct leftist heap in O(log n), and push / pop are single merges.", extra: H.claims(claims, 4), els: pic(Q.R, { names: { [m]: "meld(A, B)" } }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const Q = baseR(); Q.R.loud(false); const da = Q.R.T[Q.a].d, db = Q.R.T[Q.b].d; const m = Q.R.meld(Q.a, Q.b); const calls = Q.R.calls;
+  s6.push({ say: `Our meld made <b>${calls}</b> calls. The bound is (dist(A) + 1) + (dist(B) + 1) + 1 = ${da + 1} + ${db + 1} + 1 = ${da + db + 3}: one call per spine node, plus the call that hits an empty heap.`,
+    els: pic(Q.R, { names: {} }, [{ t: "counter", id: "c6", x: 680, y: 405, size: 20, prefix: "merge calls = ", from: 0, value: calls, s: "cur" }]) });
+  const big = 2 * Math.floor(Math.log2(200001)) + 1;
+  s6.push({ say: `For n = 2·10<sup>5</sup>: dist(root) ≤ log₂(n + 1) − 1 ≈ 16.6, so any meld makes at most about <b>${big}</b> calls, whatever the history of the heaps.`,
+    els: pic(Q.R, { names: {} }, [{ t: "counter", id: "c6", x: 680, y: 405, size: 20, prefix: "worst case ≈ ", from: calls, value: big, s: "done" }]) });
+  s6.push({ say: "Bounds are worst case, not amortised (unlike skew or pairing heaps). Building one heap from n keys by melding them pairwise in a queue is O(n). The DSU in <code>main</code> only finds which heap holds node x.",
+    els: pic(Q.R, { def: "idle", names: {} }, [{ t: "badge", id: "b1", x: 680, y: 300, label: "meld / push / pop O(log n)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 335, label: "top O(1)", s: "done" },
+      { t: "badge", id: "b3", x: 680, y: 370, label: "build O(n) by pairing", s: "done" }, { t: "badge", id: "b4", x: 680, y: 405, label: "memory n nodes", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(); const b = R.build(KB); R.st.roots = [b]; R.st.names = { [b]: "heap B" };
+  R.snap("Follow the code on heap B. <code>main</code> creates every key as a one-node heap, so <b>push(5)</b> is <code>merge(B, {5})</code>.", LN.init);
+  const v = R.node(5); R.st.roots = [b, v]; R.st.names = { [b]: "heap B", [v]: "new node" };
+  const m = R.meld(b, v, "<code>merge(6-heap, 5)</code>: two roots enter the function."); R.st.names = { [m]: "heap B" };
+  R.snap("The new node 5 became the root, and the swap moved B to its left. dist stays tiny.", LN.dist);
+  const m2 = R.pop(m); R.st.names = { [m2]: "heap B" };
+  const m3 = R.pop(m2); R.st.names = { [m3]: "heap B" };
+  R.snap("Two pops later the minimum is 7. In <code>main</code>, the popped root's <code>rt</code> now points at the new root, so <code>find</code> from any old member still works.", LN.fwd);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>dist of the empty heap is −1.</b> Set <code>dist_[0] = -1</code> (or use 0 for null and 1 for a leaf, consistently). Off by one and the swap test breaks on one-child nodes.",
+  "<b>Finding x's heap.</b> Keep a DSU pointer; after a pop point the old root (and its children) at the new root, since other finds pass through it. Check <code>dead[x]</code> before <code>find</code>.",
+  "<b>Only the right spine is short.</b> The left spine can be a chain of n nodes, so never recurse down left children or walk the whole heap recursively. Lazy tags (add / multiply all keys) must be pushed down before merge touches a node's children."
+];
+const trig = [
+  "Groups merge over time and you repeatedly need or remove each group's min / max (Monkey King, Roman game)",
+  "Tree DP where each vertex melds its children's heaps, then pops until a budget or condition holds (APIO Dispatching, JLOI city siege)",
+  "You need a persistent heap (k-th shortest path, k smallest sums): copy only the O(log n) spine nodes per meld. Small-to-large priority_queue (O(n log² n)) is the lazier sibling."
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a leftist heap when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>keys of A | keys of B</code> (each heap is built by pushing its keys in order; at most 16 keys in total, integers |x| ≤ 999). Add <code>| pop</code> to pop the minimum after the meld.",
+  value: "4 15 7 19 25 12 | 9 2 30 11 | pop",
+  tests: ["5 | 3", "1 2 3 4 5 6 7 8 | 9 10 11 12 13 14 15 16", "8 8 8 | 8 8 | pop", "-5 20 3 | | pop"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length < 2) throw new Error("Give two heaps separated by |, e.g. 4 15 7 | 9 2.");
+    const parse = s => s.split(/[\s,]+/).filter(Boolean).map(Number);
+    const ka = parse(parts[0]), kb = parse(parts[1]);
+    if ([...ka, ...kb].some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Keys must be integers between -999 and 999.");
+    if (ka.length + kb.length > 16) throw new Error("Use at most 16 keys in total so the heap fits on screen.");
+    if (!ka.length && !kb.length) throw new Error("Give at least one key.");
+    const doPop = parts[2] !== undefined && parts[2] !== "";
+    if (doPop && parts[2].toLowerCase() !== "pop") throw new Error("The optional third part must be the word pop.");
+    const R = Recorder(); const a = R.build(ka), b = R.build(kb);
+    R.st.roots = [a, b].filter(Boolean); R.st.names = {}; if (a) R.st.names[a] = "heap A"; if (b) R.st.names[b] = "heap B";
+    R.snap("Your two heaps (built by pushing the keys in order). d = dist.", LN.head);
+    const m = R.meld(a, b); R.st.names = m ? { [m]: "merged" } : {};
+    R.snap(`Merged with ${R.calls} merge calls.`, LN.dist);
+    if (doPop) { if (!m) throw new Error("Nothing to pop."); const p = R.pop(m); R.st.names = p ? { [p]: "after pop" } : {}; R.snap(p ? `New minimum: <b>${R.T[p].key}</b>.` : "The heap is empty now.", LN.fwd); }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "P3377 Leftist heap / mergeable heap (template)", url: "https://www.luogu.com.cn/problem/P3377", judge: "Luogu", level: "easy", note: "exactly the program above" },
+  { name: "P1456 Monkey King", url: "https://www.luogu.com.cn/problem/P1456", judge: "Luogu", level: "easy", note: "max-heaps; pop, halve, push back, meld" },
+  { name: "P1552 [APIO2012] Dispatching", url: "https://www.luogu.com.cn/problem/P1552", judge: "Luogu", level: "medium", note: "meld children, pop the largest salaries until within budget" },
+  { name: "P3261 [JLOI2015] City siege", url: "https://www.luogu.com.cn/problem/P3261", judge: "Luogu", level: "hard", note: "lazy add / multiply tags on the heap" },
+  { name: "P4331 [BalticOI 2004] Sequence", url: "https://www.luogu.com.cn/problem/P4331", judge: "Luogu", level: "hard", note: "meld blocks, keep medians" }
+];
+const s10 = (function () { const Q = baseR(); Q.R.loud(false); const m = Q.R.meld(Q.a, Q.b); return [{ say: "Practice, easy to hard. From Dispatching on, the heap is one tool inside a tree DP.", extra: H.practice(practice), els: pic(Q.R, { names: {}, spine: true }) }]; })();
+
+const TOPIC = {
+  title: "Leftist heap: meld in O(log n)",
+  subtitle: "Every node keeps dist(left) ≥ dist(right), so the right spine has at most log₂(n + 1) nodes. Melding two heaps merges their right spines like sorted lists, then swaps children on the way back up.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

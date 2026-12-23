@@ -1,0 +1,418 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Centroid decomposition · CP Atlas</title>
+<meta name="description" content="Cut the tree at a vertex whose pieces are all at most half the size; every path either passes through that centroid or lives in one piece, and pieces halve, so there are only log n levels.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;centroid decomposition&quot;,&quot;divide and conquer on trees&quot;,&quot;path counting&quot;,&quot;trees&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Centroid decomposition
+// @blurb Cut the tree at a vertex whose pieces are all at most half the size; every path either passes through that centroid or lives in one piece, and pieces halve, so there are only log n levels.
+// @tags centroid decomposition, divide and conquer on trees, path counting, trees
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+// Count unordered pairs of vertices whose distance is exactly k.
+int n, k;
+vector<vector<int>> g;
+vector<int> sz;
+vector<bool> removed_;
+long long total = 0;
+
+int calcSize(int v, int p) {
+    sz[v] = 1;
+    for (int c : g[v]) if (c != p && !removed_[c]) sz[v] += calcSize(c, v);
+    return sz[v];
+}
+int findCentroid(int v, int p, int tot) {    // walk towards any too-big part
+    for (int c : g[v]) if (c != p && !removed_[c] && 2 * sz[c] > tot)
+        return findCentroid(c, v, tot);
+    return v;                                // every part hanging off v is <= tot/2
+}
+void collect(int v, int p, int d, vector<int>& ds) {
+    if (d > k) return;                       // deeper vertices can never pair up
+    ds.push_back(d);
+    for (int c : g[v]) if (c != p && !removed_[c]) collect(c, v, d + 1, ds);
+}
+void solve(int v) {
+    int c = findCentroid(v, 0, calcSize(v, 0));
+    removed_[c] = true;                      // c is cut out of the tree
+    vector<int> cnt(1, 1);                   // cnt[d] = earlier vertices at depth d (c itself at 0)
+    for (int nb : g[c]) if (!removed_[nb]) {
+        vector<int> ds;
+        collect(nb, c, 1, ds);
+        for (int d : ds)                     // pair with earlier branches only
+            if (k - d < (int)cnt.size()) total += cnt[k - d];
+        for (int d : ds) {                   // then make this branch visible
+            if (d >= (int)cnt.size()) cnt.resize(d + 1, 0);
+            cnt[d]++;
+        }
+    }
+    for (int nb : g[c]) if (!removed_[nb]) solve(nb);  // paths avoiding c
+}
+
+int main() {
+    cin >> n >> k;
+    g.assign(n + 1, {}); sz.assign(n + 1, 0); removed_.assign(n + 1, false);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    solve(1);
+    cout << total << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  size: L("int calcSize(int v, int p)"), find: L("int findCentroid(int v, int p, int tot)"), walk: L("// walk towards any too-big part"),
+  found: L("// every part hanging off v is <= tot/2"), solve: L("void solve(int v)"), cut: L("// c is cut out of the tree"),
+  cnt0: L("vector<int> cnt(1, 1);"), collect: L("collect(nb, c, 1, ds);"), query: L("// pair with earlier branches only"),
+  add: L("// then make this branch visible"), rec: L("// paths avoiding c"), deep: L("// deeper vertices can never pair up"), out: L("cout << total")
+};
+
+/* ---------- geometry ---------- */
+function subTops(n, par, ch, pos) {   // where a vertex's small label goes: below, on top, or beside when edges run straight up and down
+  const top = [];
+  for (let v = 0; v < n; v++) {
+    const below = ch[v].some(c => Math.abs(pos[c][0] - pos[v][0]) < 2), above = par[v] >= 0 && Math.abs(pos[par[v]][0] - pos[v][0]) < 2;
+    top[v] = !below ? "" : above ? "side" : "top";
+  }
+  return top;
+}
+function nodeEl(G, v, label, s, sub, pre) {
+  const side = G.top[v] === "side", id = (pre || "n") + v;
+  const out = [{ t: "node", id, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label, s, sub: side ? "" : sub, subPos: G.top[v] === "top" ? "top" : undefined }];
+  if (side && sub) out.push({ t: "text", id: id + "s", x: G.pos[v][0] + G.r + 5, y: G.pos[v][1] + 4, label: sub, size: 12, anchor: "start", s: "plain" });
+  return out;
+}
+// pure decomposition (same order as the C++ with sorted adjacency): centroid parent + level
+function decompose(n, adj) {
+  const removed = new Array(n).fill(false), sz = new Array(n).fill(0), cpar = new Array(n).fill(-1), lvl = new Array(n).fill(0);
+  const calc = (v, p) => { sz[v] = 1; for (const c of adj[v]) if (c !== p && !removed[c]) sz[v] += calc(c, v); return sz[v]; };
+  const find = (v, p, tot) => { for (const c of adj[v]) if (c !== p && !removed[c] && 2 * sz[c] > tot) return find(c, v, tot); return v; };
+  (function solve(v, par, d) {
+    const c = find(v, -1, calc(v, -1)); removed[c] = true; cpar[c] = par; lvl[c] = d;
+    for (const nb of adj[c]) if (!removed[nb]) solve(nb, c, d + 1);
+  })(0, -1, 0);
+  return { cpar, lvl };
+}
+function layoutC(inp) {
+  const n = inp.par.length, adj = [...Array(n)].map(() => []);
+  for (let v = 1; v < n; v++) { adj[v].push(inp.par[v]); adj[inp.par[v]].push(v); }
+  adj.forEach(a => a.sort((x, y) => x - y));
+  // draw the (unrooted) tree hanging from its center, so it is as flat as possible
+  const bfs = s => { const d = new Array(n).fill(-1), p = new Array(n).fill(-1), q = [s]; d[s] = 0; for (let i = 0; i < q.length; i++) for (const y of adj[q[i]]) if (d[y] < 0) { d[y] = d[q[i]] + 1; p[y] = q[i]; q.push(y); } return { d, p }; };
+  let root = 0, best = 1e9; for (let v = 0; v < n; v++) { const e = Math.max(...bfs(v).d); if (e < best) { best = e; root = v; } }
+  const { d: dep, p: lpar } = bfs(root);
+  const T = H.tree(lpar, { x: 30, x1: 460, y: 48 });
+  const maxd = Math.max(...dep);
+  const dy = Math.min(62, 200 / Math.max(1, maxd)), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [T.pos[v][0], 48 + dep[v] * dy];
+  const D = decompose(n, adj);
+  const CT = H.tree(D.cpar, { x: 520, x1: 775, y: 60 });
+  const cmax = Math.max(...D.lvl), cdy = Math.min(58, 200 / Math.max(1, cmax)), cpos = {};
+  for (let v = 0; v < n; v++) cpos[v] = [CT.pos[v][0], 60 + D.lvl[v] * cdy];
+  const G = { n, k: inp.k, par: lpar, root, ch: T.ch, adj, pos, cpar: D.cpar, lvl: D.lvl, cpos, cr: n > 12 ? 12 : 14, r: n > 12 ? 15 : 16 };
+  G.top = subTops(n, lpar, T.ch, pos);
+  return G;
+}
+
+function draw(G, st, more) {
+  const els = [];
+  for (let v = 0; v < G.n; v++) {
+    if (v === G.root) continue;
+    const p = G.par[v], cut = st.removed && (st.removed[v] || st.removed[p]);
+    els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || (cut ? "ghost" : "idle") });
+  }
+  for (let v = 0; v < G.n; v++) els.push(...nodeEl(G, v, String(v + 1), (st.ns && st.ns[v]) || (st.removed && st.removed[v] ? "done" : "idle"), st.subs ? st.subs[v] || "" : ""));
+  if (st.ctree) {
+    els.push({ t: "text", id: "cth", x: 648, y: 24, label: "centroid tree", size: 13, s: "acc" });
+    for (let v = 0; v < G.n; v++) {
+      if (!st.removed[v]) continue;
+      const p = G.cpar[v];
+      if (p >= 0) els.push({ t: "edge", id: "ce" + v, x1: G.cpos[p][0], y1: G.cpos[p][1], x2: G.cpos[v][0], y2: G.cpos[v][1], r1: G.cr, r2: G.cr, s: "acc" });
+      els.push({ t: "node", id: "c" + v, x: G.cpos[v][0], y: G.cpos[v][1], r: G.cr, label: String(v + 1), s: st.cur === v ? "hi" : "done" });
+    }
+  }
+  if (st.cnt) {
+    els.push({ t: "text", id: "lcnt", x: 20, y: 344, label: "cnt", size: 14, mono: true, anchor: "start", s: "plain" });
+    for (let d = 0; d <= G.k; d++)
+      els.push({ t: "cell", id: "q" + d, x: 90 + d * 46, y: 339, w: 40, h: 36, label: d < st.cnt.length ? String(st.cnt[d]) : "0", sub: "d=" + d, s: (st.cc && st.cc[d]) || (d < st.cnt.length && st.cnt[d] > 0 ? "done" : "idle") });
+  }
+  els.push({ t: "text", id: "tot", x: 790, y: 425, anchor: "end", size: 16, label: `pairs at distance ${G.k} = ${st.total || 0}`, s: "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real centroid decomposition and records frames */
+function Recorder(inp, opt = {}) {
+  const G = layoutC(inp), n = G.n, k = G.k;
+  const detail = opt.detail || (lv => lv === 0), steps = !!opt.steps;
+  const st = { removed: new Array(n).fill(false), total: 0, ctree: true, cnt: null, cur: -1 };
+  const frames = [], sz = new Array(n).fill(0);
+  const snap = (say, line, o = {}, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, removed: st.removed.slice(), cnt: st.cnt && st.cnt.slice(), ns: o.ns, es: o.es, subs: o.subs, cc: o.cc }, more) });
+  const comp = v => { const out = [], stck = [[v, -1]]; while (stck.length) { const [x, p] = stck.pop(); out.push(x); for (const c of G.adj[x]) if (c !== p && !st.removed[c]) stck.push([c, x]); } return out; };
+  const calc = (v, p) => { sz[v] = 1; for (const c of G.adj[v]) if (c !== p && !st.removed[c]) sz[v] += calc(c, v); return sz[v]; };
+  const treeEdge = (a, b) => G.par[a] === b ? a : b;   // edge id is its lower endpoint in the layout
+  function solve(v, lv) {
+    const tot = calc(v, -1), cmp = comp(v);
+    const walk = [v]; let c = v, p = -1;
+    for (;;) { let nx = -1; for (const x of G.adj[c]) if (x !== p && !st.removed[x] && 2 * sz[x] > tot) { nx = x; break; } if (nx < 0) break; p = c; c = nx; walk.push(c); }
+    const ns = {}; cmp.forEach(u => ns[u] = "active");
+    const subs = {}; cmp.forEach(u => subs[u] = "sz " + sz[u]);
+    if (tot > 2 || (steps && tot > 1) || (tot > 1 && detail(lv))) {
+      if (steps) {
+        snap(`Component of ${tot} vert${tot > 1 ? "ices" : "ex"} (amber). <code>calcSize(${v + 1})</code> roots it at ${v + 1} and stores subtree sizes.`, LN.size, { ns, subs });
+        for (let i = 1; i < walk.length; i++) {
+          const ns2 = { ...ns, [walk[i]]: "cur" };
+          snap(`At ${walk[i - 1] + 1}: child ${walk[i] + 1} has size ${sz[walk[i]]} &gt; ${tot}/2, so the centroid must be on that side. Step there.`, LN.walk, { ns: ns2, subs }, [{ t: "dot", id: "dot", path: [G.pos[walk[i - 1]], G.pos[walk[i]]] }]);
+        }
+      }
+      st.removed[c] = true; st.cur = c; st.cnt = [1];
+      const parts = G.adj[c].filter(x => !st.removed[x]).map(x => comp(x).length);
+      ns[c] = "hi";
+      snap(`Centroid of this ${tot}-vertex piece: <b>${c + 1}</b>. Cutting it leaves parts of size ${parts.join(", ") || "none"}, all ≤ ${Math.floor(tot / 2)}. It joins the centroid tree at level ${lv}.`,
+        LN.found, { ns, subs }, walk.length > 1 ? [{ t: "dot", id: "dot", path: walk.map(u => G.pos[u]) }] : [], 2000);
+    } else { st.removed[c] = true; st.cur = c; st.cnt = [1]; }
+    // count paths through c, branch by branch
+    const before = st.total, depthSub = { [c]: "d0" }, done = {};
+    const branches = G.adj[c].filter(x => !st.removed[x]);
+    for (const nb of branches) {
+      const ds = []; (function col(x, p, d) { if (d > k) return; ds.push([x, d]); for (const y of G.adj[x]) if (y !== p && !st.removed[y]) col(y, x, d + 1); })(nb, c, 1);
+      const br = comp(nb);
+      let found = 0; const cc = {}, nsB = {};
+      cmp.forEach(u => nsB[u] = st.removed[u] ? (u === c ? "hi" : "done") : "active");
+      for (const u in done) nsB[u] = "acc";
+      br.forEach(u => nsB[u] = "cur");
+      for (const [x, d] of ds) { depthSub[x] = "d" + d; if (k - d < st.cnt.length) { found += st.cnt[k - d]; if (st.cnt[k - d] > 0) cc[k - d] = "active"; } }
+      st.total += found;
+      const far = br.length - ds.length;
+      if (detail(lv)) snap(`Branch via <b>${nb + 1}</b>: depths ${ds.map(([, d]) => d).join(", ")}${far ? ` (${far} deeper than k skipped)` : ""}. Each depth d pairs with <code>cnt[${k} − d]</code> from earlier branches: <b>+${found}</b>.`,
+        LN.query, { ns: nsB, subs: { ...depthSub }, cc, es: { [treeEdge(nb, c)]: "cur" } }, [], 2200);
+      const ca = {};
+      for (const [, d] of ds) { while (st.cnt.length <= d) st.cnt.push(0); st.cnt[d]++; ca[d] = "cur"; }
+      br.forEach(u => done[u] = 1);
+      if (detail(lv)) snap(`Only now add this branch to <code>cnt</code>, so a later branch can pair with it but it never pairs with itself.`, LN.add, { ns: nsB, subs: { ...depthSub }, cc: ca }, [], 1500);
+    }
+    if (!detail(lv) && tot > 2) {
+      const nsS = {}; cmp.forEach(u => nsS[u] = u === c ? "hi" : "acc");
+      snap(`Through <b>${c + 1}</b>: ${st.total - before} path${st.total - before === 1 ? "" : "s"} of length ${k} (depth labels from ${c + 1}).`, LN.query, { ns: nsS, subs: { ...depthSub } }, [], 1500);
+    }
+    for (const nb of G.adj[c]) if (!st.removed[nb]) solve(nb, lv + 1);
+  }
+  return {
+    G, st, frames, snap,
+    run() { solve(0, 0); st.cur = -1; st.cnt = null; return st.total; }
+  };
+}
+
+/* ---------- example ---------- */
+// edges of the example, rooted at 1 only for drawing
+const EX = { par: [-1, 0, 1, 2, 3, 2, 2, 3, 5, 7, 4, 1, 6], k: 3 };
+const G0 = layoutC(EX);
+const TOTAL = (() => { const R = Recorder(EX, { detail: () => false }); return R.run(); })();
+function bfsDist(G, s) { const d = new Array(G.n).fill(-1); d[s] = 0; const q = [s]; for (let i = 0; i < q.length; i++) for (const y of G.adj[q[i]]) if (d[y] < 0) { d[y] = d[q[i]] + 1; q.push(y); } return d; }
+const plain = (o, more) => draw(G0, Object.assign({ removed: new Array(G0.n).fill(false), total: 0 }, o), more);
+
+/* scene 1 */
+const s1 = [];
+{
+  s1.push({ say: "An unrooted tree and a number <b>k = 3</b>.", els: plain({}, []).filter(e => e.id !== "tot") });
+  // one example pair at distance 3
+  const d = bfsDist(G0, 10); const y = d.findIndex((x, i) => x === 3 && i > 10) >= 0 ? d.findIndex((x, i) => x === 3 && i > 10) : d.indexOf(3);
+  const path = []; { const dy = bfsDist(G0, y); let x = 10; path.push(x); while (x !== y) { x = G0.adj[x].find(z => dy[z] === dy[x] - 1); path.push(x); } }
+  const ns = {}, es = {}; path.forEach(u => ns[u] = "cur"); for (let i = 1; i < path.length; i++) es[G0.par[path[i]] === path[i - 1] ? path[i] : path[i - 1]] = "cur";
+  ns[10] = ns[y] = "hi";
+  s1.push({ say: `Count the unordered pairs of vertices whose path has exactly k edges, e.g. ${11} and ${y + 1}. Here the answer is <b>${TOTAL}</b>.`,
+    els: plain({ ns, es, total: TOTAL }, [{ t: "dot", id: "dot", path: path.map(u => G0.pos[u]) }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let work = 0;
+  for (let s = 0; s < 3; s++) {
+    const d = bfsDist(G0, s); work += G0.n; const subs = {}; d.forEach((x, i) => subs[i] = "d" + x);
+    s2.push({ say: s === 0 ? "Naive: BFS from every vertex and count vertices at distance k." : `BFS from ${s + 1}: all ${G0.n} vertices again.`, hold: 1000,
+      els: plain({ ns: { [s]: "cur" }, subs }, [{ t: "counter", id: "w", x: 620, y: 200, size: 22, prefix: "visits: ", value: work, s: "active" }]).filter(e => e.id !== "tot") });
+  }
+  s2.push({ say: "n BFS runs of n steps: <b>O(n²)</b>, about 4·10<sup>10</sup> for n = 2·10<sup>5</sup>.",
+    els: plain({}, [{ t: "counter", id: "w", x: 620, y: 200, size: 22, prefix: "total ≈ ", from: work, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b", x: 620, y: 250, label: "O(n²)", s: "bad" }]).filter(e => e.id !== "tot") });
+  s2.push({ say: "Rooting the tree and merging depth counts at each LCA can also degrade to O(n²) on long paths. We need a split point that makes the problem <b>shrink fast</b>.",
+    els: plain({}, [{ t: "badge", id: "b", x: 620, y: 220, label: "split so pieces halve", s: "cur" }]).filter(e => e.id !== "tot") });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const c0 = G0.cpar.indexOf(-1);
+  const rem = new Array(G0.n).fill(false); rem[c0] = true;
+  const ns = { [c0]: "hi" };
+  const d = bfsDist(G0, c0);
+  // a path through the centroid and one inside a piece
+  s3.push({ say: `Pick <b>${c0 + 1}</b>, the centroid: removing it leaves pieces of size ≤ n/2. Every path either <b>goes through ${c0 + 1}</b> (count it now, like 12 … 11) or <b>stays inside one piece</b> (recurse, like 5 – 4 – 8).`,
+    els: draw(G0, { removed: rem, ns: { ...ns, 11: "cur", 10: "cur", 4: "active", 7: "active", 3: "active" }, es: { 4: "active", 7: "active" }, total: 0 }, [{ t: "dot", id: "dot", path: [11, 1, 2, 3, 4, 10].map(u => G0.pos[u]) }]).filter(e => e.id !== "tot") });
+  const subs = {}; d.forEach((x, i) => subs[i] = "d" + x);
+  s3.push({ say: `Paths through ${c0 + 1}: a vertex at depth d (from ${c0 + 1}) pairs with a vertex at depth k − d in a <b>different</b> branch. One counter array over depths does it in linear time.`,
+    els: draw(G0, { removed: rem, ns, subs, total: 0 }).filter(e => e.id !== "tot") });
+  const all = new Array(G0.n).fill(true);
+  s3.push({ say: "Recurse in every piece. Pieces at least halve, so the <b>centroid tree</b> (right) has depth ≤ log₂ n, and each level costs O(n) in total.",
+    els: draw(G0, { removed: all, ctree: true, cur: c0, total: TOTAL }, [{ t: "badge", id: "bb", x: 648, y: 300, label: "depth ≤ log₂ n  ⇒  O(n log n)", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EX, { detail: lv => lv === 0 });
+  R.snap("Start with the whole tree as one piece. Find its centroid, count paths through it, cut it out, recurse.", LN.solve);
+  R.run();
+  R.snap(`The tiny pieces left (size ≤ 2, no path of length 3 inside) just become leaves of the centroid tree. Every vertex has been a centroid once. Total pairs at distance ${EX.k}: <b>${R.st.total}</b>. The centroid tree has depth ${Math.max(...G0.lvl)}.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>The walk finds a centroid.</b> We step to a child only if it holds &gt; tot/2 vertices, so the part above each visited vertex is &lt; tot/2; we stop when no child part is &gt; tot/2.",
+    "<b>Each pair is counted once.</b> Take the first centroid c (top of the centroid tree) on the path x…y. Before c, x and y were in one piece; at c they sit in different branches (or one is c); afterwards they are separated.",
+    "<b>Earlier branches only.</b> Pairing a branch with itself would count x, y whose real path avoids c; querying before adding excludes exactly those.",
+    "<b>log n levels.</b> Pieces at least halve, so a vertex lies in ≤ log₂ n + 1 pieces; work per piece is linear in its size, so O(n log n) total."
+  ];
+  const R = Recorder(EX, { detail: lv => lv === 0 }); R.run(); const fr = R.frames;
+  const c0 = G0.cpar.indexOf(-1);
+  s5.push({ say: `Claim 1: from vertex 1 the walk moves into the big side until ${c0 + 1}, where every part is ≤ 6.`, extra: H.claims(claims, 0), els: fr[0].els });
+  const qf = fr.filter(f => f.line === LN.query);
+  s5.push({ say: "Claim 2: vertices in different branches of the first centroid are matched there and only there.", extra: H.claims(claims, 1), els: (qf[qf.length > 1 ? 1 : 0] || fr[0]).els });
+  const af = fr.filter(f => f.line === LN.add);
+  s5.push({ say: "Claim 3: a branch is added to cnt only after it was queried.", extra: H.claims(claims, 2), els: (af[0] || fr[0]).els });
+  s5.push({ say: `Claim 4: the centroid tree on the right has depth ${Math.max(...G0.lvl)} ≤ log₂ ${G0.n}.`, extra: H.claims(claims, 3), els: fr[fr.length - 1].els });
+  s5.push({ say: "Every path is counted exactly once, at its highest centroid.", extra: H.claims(claims, 4), els: fr[fr.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  function measure(par) {   // iterative centroid decomposition: depth and total piece sizes
+    const n = par.length, adj = [...Array(n)].map(() => []);
+    for (let v = 1; v < n; v++) { adj[v].push(par[v]); adj[par[v]].push(v); }
+    const removed = new Uint8Array(n), sz = new Int32Array(n), pr = new Int32Array(n);
+    let work = 0, depth = 0; const stack = [[0, 0]];
+    while (stack.length) {
+      const [s, lv] = stack.pop(); depth = Math.max(depth, lv);
+      const order = [s]; pr[s] = -1;
+      for (let i = 0; i < order.length; i++) for (const y of adj[order[i]]) if (y !== pr[order[i]] && !removed[y]) { pr[y] = order[i]; order.push(y); }
+      for (let i = order.length - 1; i >= 0; i--) { const x = order[i]; sz[x] = 1; for (const y of adj[x]) if (y !== pr[x] && !removed[y]) sz[x] += sz[y]; }
+      const tot = order.length; work += tot; let c = s;
+      for (;;) { let nx = -1; for (const y of adj[c]) if (y !== pr[c] && !removed[y] && 2 * sz[y] > tot) { nx = y; break; } if (nx < 0) break; c = nx; }
+      removed[c] = 1; for (const y of adj[c]) if (!removed[y]) stack.push([y, lv + 1]);
+    }
+    return [depth, work];
+  }
+  const N = 1 << 14;
+  const rnd = (() => { let x = 4242; return () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648; })();
+  const rows = [["random", Array.from({ length: N }, (_, i) => i ? Math.floor(rnd() * i) : -1)],
+    ["path", Array.from({ length: N }, (_, i) => i - 1)],
+    ["star", Array.from({ length: N }, (_, i) => i ? 0 : -1)]].map(([nm, p]) => [nm, ...measure(p)]);
+  const all = new Array(G0.n).fill(true);
+  const base = draw(G0, { removed: all, ctree: true, total: TOTAL, cur: -1 }).filter(e => e.id !== "tot");
+  s6.push({ say: `Example: centroid tree depth ${Math.max(...G0.lvl)} for n = ${G0.n}; every vertex sits in at most ${Math.max(...G0.lvl) + 1} pieces.`, els: base.concat([{ t: "counter", id: "m0", x: 400, y: 340, size: 20, prefix: "depth = ", from: 0, value: Math.max(...G0.lvl), s: "cur" }]) });
+  s6.push({ say: `Measured here on ${N}-vertex trees: depth stays ≤ log₂ n = 14, and the total size of all pieces stays ≤ n·(log₂ n + 1).`,
+    els: base.concat(rows.map(([nm, dpt, w], i) => ({ t: "counter", id: "m" + i, x: 400, y: 330 + i * 32, size: 16, prefix: `${nm}: depth ${dpt}, total piece size `, from: 0, value: w, s: "active" }))) });
+  s6.push({ say: "Per piece: one size pass, one walk, one collect per branch, all linear. Summed over log n levels:",
+    els: base.concat([{ t: "badge", id: "b1", x: 250, y: 350, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 550, y: 350, label: "memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 400, label: "with a sort or BIT per piece: O(n log² n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced: small tree, every step */
+const s7 = [];
+{
+  const SM = { par: [-1, 0, 1, 2, 3, 2, 5], k: 2 };
+  const R = Recorder(SM, { detail: () => true, steps: true });
+  R.snap("A 7-vertex tree with k = 2, every step shown with its line of code.", LN.solve);
+  R.run();
+  R.snap(`Answer: <b>${R.st.total}</b> pairs at distance 2.`, LN.out);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Recompute sizes in every piece.</b> sz from the first DFS is stale after cuts; call calcSize on the current piece before walking.",
+  "<b>Query a branch before adding it.</b> And seed cnt[0] = 1 for the centroid itself, or paths ending at c are lost.",
+  "<b>Size the counter by the piece, not by n.</b> A fresh vector of length n per centroid is O(n²); cap it by the piece size (or by k)."
+];
+const trig = [
+  "Count or optimise over <b>all paths</b> of a tree: length exactly k, ≤ k, weight sums, min edges with weight k",
+  "Queries \"nearest marked vertex\" with updates: climb the centroid tree, O(log n) ancestors",
+  "Any divide and conquer on a tree where a path is split by one vertex"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Use centroid decomposition when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>parents of 2..n | k</code>. Up to 14 vertices, depth at most 6 from vertex 1, parent of vertex i smaller than i, 1 ≤ k ≤ 8.",
+  value: "1 2 3 4 5 6 3 8 9 | 3",
+  tests: ["| 1", "1 | 1", "1 1 1 1 1 1 | 2", "1 1 2 2 3 3 4 4 5 5 6 6 7 | 4"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const ps = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ps.length > 13) throw new Error("Use at most 14 vertices (13 parents).");
+    const par = [-1], dep = [0];
+    for (let i = 0; i < ps.length; i++) {
+      if (!Number.isInteger(ps[i]) || ps[i] < 1 || ps[i] > i + 1) throw new Error(`Parent of vertex ${i + 2} must be between 1 and ${i + 1}.`);
+      par.push(ps[i] - 1); dep.push(dep[ps[i] - 1] + 1);
+    }
+    if (Math.max(...dep) > 6) throw new Error("Keep the depth at most 6 so the tree fits.");
+    const k = Number((parts[1] || "").trim());
+    if (!Number.isInteger(k) || k < 1 || k > 8) throw new Error("After the bar give k, an integer from 1 to 8.");
+    const R = Recorder({ par, k }, { detail: lv => lv <= 1 });
+    R.snap(`Your tree, k = ${k}. Decomposing…`, LN.solve);
+    R.run();
+    R.snap(`Pairs at distance ${k}: <b>${R.st.total}</b>. Centroid tree depth ${Math.max(...R.G.lvl)}.`, LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Finding a Centroid", url: "https://cses.fi/problemset/task/2079", judge: "CSES", level: "easy", note: "just the walk" },
+  { name: "Fixed-Length Paths I", url: "https://cses.fi/problemset/task/2080", judge: "CSES", level: "medium", note: "exactly this code" },
+  { name: "Fixed-Length Paths II", url: "https://cses.fi/problemset/task/2081", judge: "CSES", level: "medium", note: "length in [k1, k2]: prefix sums or a BIT" },
+  { name: "Xenia and Tree (342E)", url: "https://codeforces.com/problemset/problem/342/E", judge: "Codeforces", level: "medium", note: "nearest red vertex via centroid ancestors" },
+  { name: "Race (IOI 2011)", url: "https://oj.uz/problem/view/IOI11_race", judge: "oj.uz", level: "hard", note: "weighted length K, fewest edges" }
+];
+const s10 = [{ say: "Practice, easy to hard. Race is the classic olympiad version.", extra: H.practice(practice), els: draw(G0, { removed: new Array(G0.n).fill(true), ctree: true, total: TOTAL, cur: -1 }) }];
+
+const TOPIC = {
+  title: "Centroid decomposition",
+  subtitle: "Cut the tree at its centroid, count every path through it with one depth counter, recurse into the pieces. Pieces at least halve, so there are log n levels of linear work.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

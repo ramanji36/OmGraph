@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dominator tree (Lengauer-Tarjan) · CP Atlas</title>
+<meta name="description" content="Number vertices by DFS; the semidominator is the highest tree vertex with a detour to w through larger numbers, and idom(w) is sdom(w) unless a vertex in between has a detour that starts even higher.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dominator tree&quot;,&quot;lengauer-tarjan&quot;,&quot;semidominator&quot;,&quot;idom&quot;,&quot;dfs&quot;,&quot;dsu&quot;,&quot;flow graph&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Dominator tree (Lengauer-Tarjan)
+// @blurb Number vertices by DFS; the semidominator is the highest tree vertex with a detour to w through larger numbers, and idom(w) is sdom(w) unless a vertex in between has a detour that starts even higher.
+// @tags dominator tree, lengauer-tarjan, semidominator, idom, dfs, dsu, flow graph
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Lengauer-Tarjan. Work with DFS numbers: vertex ord[i] got number i, root = 0.
+int n, m, root, T = 0;
+vector<vector<int>> g, rg;                    // graph and reversed graph
+vector<int> num, ord, par, sdom, idom, anc, lab;
+vector<vector<int>> bucket;
+
+void dfs(int u) {
+    num[u] = T; ord[T] = u; T++;
+    for (int v : g[u])
+        if (num[v] == -1) { dfs(v); par[num[v]] = num[u]; }
+}
+// anc = DSU forest of processed vertices; lab[v] = vertex with smallest sdom on v's compressed path
+void compress(int v) {
+    if (anc[anc[v]] == -1) return;
+    compress(anc[v]);
+    if (sdom[lab[anc[v]]] < sdom[lab[v]]) lab[v] = lab[anc[v]];
+    anc[v] = anc[anc[v]];
+}
+int eval(int v) {                             // min-sdom vertex on the forest path above v (v itself if unlinked)
+    if (anc[v] == -1) return v;
+    compress(v);
+    return lab[v];
+}
+
+int main() {
+    cin >> n >> m >> root;
+    g.assign(n, {}); rg.assign(n, {});
+    for (int i = 0; i < m; i++) { int u, v; cin >> u >> v; g[u].push_back(v); rg[v].push_back(u); }
+    num.assign(n, -1); ord.assign(n, -1); par.assign(n, -1);
+    dfs(root);
+    sdom.resize(T); idom.assign(T, 0); anc.assign(T, -1); lab.resize(T); bucket.assign(T, {});
+    for (int i = 0; i < T; i++) sdom[i] = lab[i] = i;
+    for (int w = T - 1; w >= 1; w--) {
+        for (int p : rg[ord[w]]) {
+            if (num[p] == -1) continue;           // predecessor not reachable from root
+            int u = eval(num[p]);                 // p < w: u = p.  p > w: best vertex above p
+            sdom[w] = min(sdom[w], sdom[u]);      // semidominator = smallest such candidate
+        }
+        bucket[sdom[w]].push_back(w);
+        anc[w] = par[w];                          // link w below its DFS parent
+        for (int v : bucket[par[w]]) {            // every v whose sdom is par[w] is now decidable
+            int u = eval(v);                      // min sdom on the tree path (sdom(v), v]
+            idom[v] = sdom[u] < sdom[v] ? u : par[w];   // sdom[v] == par[w] here
+        }
+        bucket[par[w]].clear();
+    }
+    for (int w = 1; w < T; w++)
+        if (idom[w] != sdom[w]) idom[w] = idom[idom[w]];   // deferred: idom(w) = idom(u)
+    vector<int> ans(n, -1);
+    ans[root] = root;
+    for (int w = 1; w < T; w++) ans[ord[w]] = ord[idom[w]];
+    for (int v = 0; v < n; v++) cout << ans[v] << " \\n"[v == n - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  dfs: L("if (num[v] == -1) { dfs(v);"), comp: L("void compress(int v)"), cstop: L("if (anc[anc[v]] == -1) return;"), crec: L("compress(anc[v]);"),
+  clab: L("if (sdom[lab[anc[v]]] < sdom[lab[v]])"), cjump: L("anc[v] = anc[anc[v]];"), evalFree: L("if (anc[v] == -1) return v;"),
+  loop: L("for (int w = T - 1; w >= 1; w--)"), skip: L("if (num[p] == -1) continue;"), ev: L("int u = eval(num[p]);"), upd: L("sdom[w] = min(sdom[w], sdom[u]);"),
+  push: L("bucket[sdom[w]].push_back(w);"), link: L("anc[w] = par[w];"), bloop: L("for (int v : bucket[par[w]])"), bev: L("int u = eval(v);"),
+  bset: L("idom[v] = sdom[u] < sdom[v] ? u : par[w];"), fix: L("if (idom[w] != sdom[w]) idom[w] = idom[idom[w]];"), ans: L("ans[ord[w]] = ord[idom[w]];"),
+  init: L("for (int i = 0; i < T; i++) sdom[i] = lab[i] = i;")
+};
+
+/* ---------- Lengauer-Tarjan in JS, mirroring the C++ (numbers are DFS numbers) ---------- */
+function prep(n, E, root) {
+  const g = [...Array(n)].map(() => []), rg = [...Array(n)].map(() => []);
+  E.forEach(([u, v], k) => { g[u].push([v, k]); rg[v].push([u, k]); });
+  const num = Array(n).fill(-1), ord = [], par = [], treeK = new Set(); let T = 0;
+  (function dfs(u) { num[u] = T; ord[T] = u; T++; for (const [v, k] of g[u]) if (num[v] === -1) { treeK.add(k); dfs(v); par[num[v]] = num[u]; } })(root);
+  par[0] = -1;
+  return { n, E, root, g, rg, num, ord, par, T, treeK };
+}
+function ltRun(P) {             // plain run, returns arrays by DFS number
+  const T = P.T, sdom = [...Array(T).keys()], lab = [...Array(T).keys()], anc = Array(T).fill(-1), idom = Array(T).fill(0), bucket = [...Array(T)].map(() => []);
+  const compress = v => { if (anc[anc[v]] === -1) return; compress(anc[v]); if (sdom[lab[anc[v]]] < sdom[lab[v]]) lab[v] = lab[anc[v]]; anc[v] = anc[anc[v]]; };
+  const ev = v => { if (anc[v] === -1) return v; compress(v); return lab[v]; };
+  for (let w = T - 1; w >= 1; w--) {
+    for (const [p] of P.rg[P.ord[w]]) { if (P.num[p] === -1) continue; const u = ev(P.num[p]); sdom[w] = Math.min(sdom[w], sdom[u]); }
+    bucket[sdom[w]].push(w); anc[w] = P.par[w];
+    for (const v of bucket[P.par[w]]) { const u = ev(v); idom[v] = sdom[u] < sdom[v] ? u : P.par[w]; }
+    bucket[P.par[w]] = [];
+  }
+  const pre = idom.slice();
+  for (let w = 1; w < T; w++) if (idom[w] !== sdom[w]) idom[w] = idom[idom[w]];
+  return { sdom, idom, pre };
+}
+
+/* ---------- layout ---------- */
+const GX0 = 55, GX1 = 480, TX = 555;     // graph region, table left edge
+function layout(P) {
+  const T = P.T, dep = [0]; for (let i = 1; i < T; i++) dep[i] = dep[P.par[i]] + 1;
+  const D = Math.max(1, ...dep), dy = Math.min(88, 320 / D);
+  const tr = H.tree(P.par.slice(0, T), { x: GX0, x1: GX1, y: 52, dy });
+  const pos = [];
+  for (let i = 0; i < T; i++) pos[P.ord[i]] = tr.pos[i];
+  let ux = GX0; for (let v = 0; v < P.n; v++) if (P.num[v] === -1) { pos[v] = [ux, 420]; ux += 50; }   // unreachable: parked at the bottom
+  const R = Math.min(19, Math.round(dy * 0.42)), showSub = dy >= 62;
+  const bend = P.E.map(([u, v], k) => {
+    if (P.treeK.has(k) || u === v) return 0;
+    const [ax, ay] = pos[u], [bx, by] = pos[v], dx = bx - ax, dy2 = by - ay, Ln = Math.hypot(dx, dy2) || 1;
+    const clear = b => { let best = 1e9; const qx = (ax + bx) / 2 - dy2 / Ln * b * 2, qy = (ay + by) / 2 + dx / Ln * b * 2;
+      for (let s = 1; s < 12; s++) { const t = s / 12, x = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * qx + t * t * bx, y = (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * qy + t * t * by;
+        pos.forEach((p, w) => { if (w !== u && w !== v) best = Math.min(best, Math.hypot(p[0] - x, p[1] - y - 6)); });
+        if (x < 15 || x > TX - 25 || y < 15 || y > 440) best = 0; }
+      return best; };
+    let bestB = 30, bestC = -1;
+    for (const b of [24, -24, 0, 42, -42, 62, -62, 85, -85]) { const c = clear(b); if (c > R + 16) return b; if (c > bestC) bestC = c, bestB = b; }
+    return bestB;
+  });
+  return { pos, bend, R, showSub };
+}
+function qpath(a, b, bend) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const mx = (a[0] + b[0]) / 2 - uy * bend, my = (a[1] + b[1]) / 2 + ux * bend, cx = 2 * mx - (a[0] + b[0]) / 2, cy = 2 * my - (a[1] + b[1]) / 2;
+  const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push([(1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * cx + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * t * (1 - t) * cy + t * t * b[1]]); }
+  return pts;
+}
+const ROW0 = 78, RH = Math.min(36, 340 / 10);
+/* st: {ns:{v:s}, es:{k:s}, sub:{v:txt}, tab:{i:{s,i,ss,is}}, bucket:{i:[...]}, anc:{i:j}, ancS, dom:true, extra} */
+function draw(P, Lo, st) {
+  const els = [], ord = P.ord;
+  let pos = Lo.pos, R = Lo.R;
+  if (st.dom) {                                   // dominator tree layout
+    const ip = st.idomArr.map((p, i) => i === 0 ? -1 : p), D = [0]; for (let i = 1; i < P.T; i++) D[i] = D[ip[i]] + 1;
+    const ddy = Math.min(88, 320 / Math.max(1, ...D)), tr = H.tree(ip, { x: GX0, x1: GX1, y: 52, dy: ddy });
+    R = Math.min(Lo.R, Math.round(ddy * 0.42));
+    pos = Lo.pos.slice(); for (let i = 0; i < P.T; i++) pos[ord[i]] = tr.pos[i];
+    for (let i = 1; i < P.T; i++) { const a = pos[ord[ip[i]]], b = pos[ord[i]]; els.push({ t: "edge", id: "d" + ord[i], x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: R, r2: R, dir: true, s: "done" }); }
+  } else {
+    P.E.forEach(([u, v], k) => els.push({ t: "edge", id: "e" + k, x1: pos[u][0], y1: pos[u][1], x2: pos[v][0], y2: pos[v][1], r1: R, r2: R, dir: true, bend: Lo.bend[k], w: P.treeK.has(k) ? 3 : 1.6, s: (st.es && st.es[k]) || "idle" }));
+    if (st.anc) for (const i in st.anc) { const j = st.anc[i]; if (j < 0) continue; const a = pos[ord[i]], b = pos[ord[j]];
+      els.push({ t: "edge", id: "a" + ord[i], x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: R, r2: R, dir: true, bend: -34, s: (st.ancS && st.ancS[i]) || "acc" }); }
+  }
+  for (let v = 0; v < P.n; v++) els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: R, label: String(v), s: (st.ns && st.ns[v]) || (P.num[v] === -1 ? "ghost" : "idle"), sub: st.sub && Lo.showSub ? st.sub[v] : undefined });
+  if (st.tab) {
+    const hy = ROW0 - 30;
+    [["#", TX + 12], ["v", TX + 52], ["sdom", TX + 104], ["idom", TX + 156], ["bucket", TX + 190]].forEach(([t, x], q) => els.push({ t: "text", id: "h" + q, x, y: hy, size: 13, label: t, s: "plain", anchor: q === 4 ? "start" : "middle" }));
+    for (let i = 0; i < P.T; i++) {
+      const y = ROW0 + i * RH, r = st.tab[i] || {};
+      els.push({ t: "text", id: "tn" + i, x: TX + 12, y: y + 5, size: 12, label: "#" + i, s: "plain" });
+      els.push({ t: "cell", id: "tv" + i, x: TX + 52, y, w: 42, h: RH - 6, label: String(ord[i]), s: r.v || "idle" });
+      els.push({ t: "cell", id: "ts" + i, x: TX + 104, y, w: 42, h: RH - 6, label: r.sl ?? "", s: r.s || "idle" });
+      els.push({ t: "cell", id: "ti" + i, x: TX + 156, y, w: 42, h: RH - 6, label: r.il ?? "", s: r.i || "idle" });
+      if (st.bucket && st.bucket[i] && st.bucket[i].length) els.push({ t: "text", id: "tb" + i, x: TX + 186, y: y + 5, size: 13, anchor: "start", label: st.bucket[i].map(j => ord[j]).join(","), s: "cur" });
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- recorder: the real algorithm, one frame per meaningful step ---------- */
+function Recorder(P, opt = {}) {
+  const Lo = opt.layout || layout(P), T = P.T, ord = P.ord, frames = [];
+  const sdom = [...Array(T).keys()], lab = [...Array(T).keys()], anc = Array(T).fill(-1), idom = Array(T).fill(null), bucket = [...Array(T)].map(() => []);
+  const done = Array(T).fill(false), tab = {}; for (let i = 0; i < T; i++) tab[i] = {};
+  let ns = {}, es = {}, ancS = {}, cnt = { ev: 0, comp: 0 };
+  const V = i => ord[i] === i ? `<code>${ord[i]}</code>` : `<code>${ord[i]}</code> (#${i})`;
+  const baseNs = () => { const o = {}; for (let i = 0; i < T; i++) o[ord[i]] = done[i] ? "done" : "idle"; return o; };
+  const baseEs = () => { const o = {}; for (let i = 1; i < T; i++) if (anc[i] !== -1 || done[i]) { const k = P.E.findIndex(([a, b], q) => P.treeK.has(q) && a === ord[P.par[i]] && b === ord[i]); if (k >= 0 && !opt.code) o[k] = "acc"; } return o; };
+  const subs = () => { const o = {}; for (let i = 0; i < T; i++) if (done[i]) o[ord[i]] = "sd " + ord[sdom[i]]; return o; };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(P, Lo, { ns: Object.assign(baseNs(), ns), es: Object.assign(baseEs(), es), sub: subs(), tab: H.clone(tab), bucket: H.clone(bucket), anc: opt.code ? Object.assign({}, anc) : null, ancS: Object.assign({}, ancS), extra: (opt.stats ? [{ t: "counter", id: "cev", x: GX0 - 30, y: 440, anchor: "start", size: 14, prefix: "eval calls = ", value: cnt.ev, s: "cur" }, { t: "counter", id: "ccp", x: GX0 + 150, y: 440, anchor: "start", size: 14, prefix: "compress steps = ", value: cnt.comp, s: "active" }] : []).concat(more || []) }) });
+  const treePath = (from, stopExcl) => { const p = []; let x = from; while (x !== -1 && x !== stopExcl) { p.push(x); x = P.par[x]; } return p; };
+  const forestPath = v => { const p = [v]; let x = v; while (done[x] && P.par[x] !== -1 && done[P.par[x]]) { x = P.par[x]; p.push(x); } return p; };   // linked = processed
+  const compress = v => {
+    if (anc[anc[v]] === -1) return;
+    compress(anc[v]); cnt.comp++;
+    const old = anc[v];
+    if (sdom[lab[anc[v]]] < sdom[lab[v]]) lab[v] = lab[anc[v]];
+    anc[v] = anc[anc[v]];
+    if (opt.code) { ancS = { [v]: "cur" }; snap(`compress(${V(v)}): its pointer jumped over ${V(old)} to ${V(anc[v])}; <code>lab</code> keeps the best sdom seen on the skipped part (vertex ${V(lab[v])}).`, LN.cjump, [], 1300); ancS = {}; }
+  };
+  const ev = v => { cnt.ev++; if (anc[v] === -1) return v; compress(v); return lab[v]; };
+  const setS = i => { tab[i].sl = String(ord[sdom[i]]); };
+  if (opt.code) snap("Code view: purple arrows are the DSU pointers <code>anc[]</code>. They start empty; <code>link</code> adds one, <code>compress</code> shortens them.", LN.init);
+  for (let w = T - 1; w >= 1; w--) {
+    ns = { [ord[w]]: "active" }; es = {}; tab[w].v = "active"; tab[w].sl = String(ord[w]); tab[w].s = "active";
+    snap(`Process ${V(w)}, the largest unprocessed number. Every vertex numbered above it is done and linked into the forest.`, LN.loop);
+    for (const [p, k] of P.rg[ord[w]]) {
+      const pi = P.num[p];
+      if (pi === -1) { es = { [k]: "ghost" }; snap(`Arrow from ${p}: ${p} is not reachable from the root, ignore it.`, LN.skip); continue; }
+      es = { [k]: "active" }; const dot = { t: "dot", id: "dot", path: qpath(Lo.pos[p], Lo.pos[ord[w]], Lo.bend[k]) };
+      const before = sdom[w]; const u = ev(pi);
+      if (pi < w) {
+        ns = { [ord[w]]: "active", [p]: "cur" };
+        sdom[w] = Math.min(sdom[w], sdom[u]); setS(w);
+        snap(`Arrow ${V(pi)}→${V(w)} comes from a smaller number: a direct detour start. Candidate ${V(pi)}${sdom[w] < before ? `, new sdom = ${V(sdom[w])}` : ", not better"}.`, [LN.ev, LN.upd], [dot]);
+      } else {
+        const path = forestPath(pi); ns = { [ord[w]]: "active" }; path.forEach(x => ns[ord[x]] = "acc"); ns[ord[u]] = "cur";
+        for (let q = 0; q + 1 < path.length; q++) { const kk = P.E.findIndex(([a, b], z) => P.treeK.has(z) && a === ord[path[q + 1]] && b === ord[path[q]]); if (kk >= 0) es[kk] = "cur"; }
+        sdom[w] = Math.min(sdom[w], sdom[u]); setS(w);
+        snap(`Arrow from ${V(pi)}, a <b>larger</b> number. Climb the processed (purple) part above it: ${path.map(x => ord[x]).join(" → ")}. Any of them can be the start of a detour through larger numbers; the best is ${V(u)} with sdom ${V(sdom[u])}${sdom[w] < before ? `, so sdom(${ord[w]}) = ${ord[sdom[w]]}` : ", not better"}.`, [LN.ev, LN.upd], [dot]);
+      }
+    }
+    done[w] = true; tab[w].s = "done"; tab[w].v = "done";
+    bucket[sdom[w]].push(w); anc[w] = P.par[w];
+    ns = { [ord[w]]: "done", [ord[sdom[w]]]: "hi" }; es = {};
+    snap(`sdom(${ord[w]}) = ${ord[sdom[w]]}. Park ${V(w)} in bucket[${ord[sdom[w]]}] and link it under its DFS parent ${V(P.par[w])}.`, [LN.push, LN.link]);
+    const pw = P.par[w];
+    for (const v of bucket[pw]) {
+      const u = ev(v); const path = treePath(v, pw);
+      ns = { [ord[pw]]: "hi" }; path.forEach(x => ns[ord[x]] = "acc"); ns[ord[u]] = "cur"; ns[ord[v]] = u === v ? "cur" : "active";
+      if (sdom[u] < sdom[v]) { idom[v] = u; tab[v].il = "id(" + ord[u] + ")"; tab[v].i = "acc";
+        snap(`Bucket of ${V(pw)}: ${V(v)} has sdom ${V(pw)}. On the tree path from ${ord[pw]} (excluded) down to ${ord[v]}, ${V(u)} has a detour from even higher (sdom ${ord[sdom[u]]}). So idom(${ord[v]}) = idom(${ord[u]}), filled in at the end.`, [LN.bev, LN.bset]);
+      } else { idom[v] = pw; tab[v].il = String(ord[pw]); tab[v].i = "done";
+        snap(`Bucket of ${V(pw)}: ${V(v)} has sdom ${V(pw)}, and no vertex on the path from ${ord[pw]} down to ${ord[v]} has a detour from higher up. So idom(${ord[v]}) = ${ord[pw]}.`, [LN.bev, LN.bset]);
+      }
+    }
+    bucket[pw] = [];
+  }
+  ns = {};
+  for (let w = 1; w < T; w++) if (idom[w] !== sdom[w]) {
+    const u = idom[w]; idom[w] = idom[u]; tab[w].il = String(ord[idom[w]]); tab[w].i = "done";
+    ns = { [ord[w]]: "active", [ord[u]]: "cur", [ord[idom[w]]]: "hi" };
+    snap(`Second pass in increasing order: idom(${ord[w]}) = idom(${ord[u]}) = ${ord[idom[w]]}, already final because ${V(u)} &lt; ${V(w)}.`, LN.fix);
+  }
+  idom[0] = 0; tab[0].il = String(ord[0]); tab[0].i = "done"; tab[0].sl = "-"; tab[0].s = "done"; tab[0].v = "done"; done[0] = true; ns = {};
+  snap("Every vertex has its immediate dominator. Root's is itself.", LN.ans);
+  const finalDom = more => frames.push({ say: "Redraw with each vertex hanging under its idom: this is the dominator tree. u dominates v exactly when u is an ancestor of v here.", line: LN.ans,
+    els: draw(P, Lo, { dom: true, idomArr: idom.slice(), ns: baseNs(), tab: H.clone(tab), extra: more || [] }) });
+  return { frames, snap, finalDom, sdom, idom, Lo, cnt };
+}
+
+/* ---------- example ---------- */
+const N0 = 9, EX = [[0, 1], [0, 2], [1, 2], [1, 5], [1, 6], [2, 3], [3, 4], [6, 3], [6, 7], [6, 8], [7, 3], [7, 4]];
+const P0 = prep(N0, EX, 0), L0 = layout(P0), RES = ltRun(P0);
+const ek = (a, b) => EX.findIndex(([x, y]) => x === a && y === b);
+const plain = (st) => draw(P0, L0, Object.assign({}, st || {}));
+const path0 = (ids, dur) => ({ t: "dot", id: "dot", path: ids.flatMap((v, i) => i ? qpath(L0.pos[ids[i - 1]], L0.pos[v], L0.bend[ek(ids[i - 1], v)]).slice(1) : [L0.pos[v]]), dur: dur || 1800 });
+
+/* scene 1 */
+const s1 = [
+  { say: "A directed graph with a root <code>0</code> (think: control flow, entry block). Every vertex is reachable from the root.", els: plain() },
+  { say: "<b>d dominates v</b> if every path from the root to v passes through d. Example: every path to <code>7</code> goes through <code>6</code> and <code>1</code>.",
+    els: plain({ ns: { 7: "cur", 6: "done", 1: "done", 0: "done" }, es: { [ek(0, 1)]: "done", [ek(1, 6)]: "done", [ek(6, 7)]: "done" } }).concat([path0([0, 1, 6, 7])]) },
+  { say: "Task: for every v find <b>idom(v)</b>, its closest strict dominator. The idoms form a tree, the <b>dominator tree</b>, and it answers every \"must pass through\" question.",
+    els: draw(P0, L0, { dom: true, idomArr: RES.idom, ns: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "done", 5: "done", 6: "done", 7: "done", 8: "done" } }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const reach = ban => { const seen = Array(N0).fill(false); if (ban === 0) return seen; seen[0] = true; const q = [0]; while (q.length) { const u = q.shift(); for (const [v] of P0.g[u]) if (v !== ban && !seen[v]) { seen[v] = true; q.push(v); } } return seen; };
+  let work = 0;
+  [1, 6, 2].forEach((d, t) => {
+    const r = reach(d); work += N0 + EX.length;
+    const ns = {}; for (let v = 0; v < N0; v++) ns[v] = v === d ? "bad" : r[v] ? "done" : "acc";
+    const lost = [...Array(N0).keys()].filter(v => v !== d && !r[v]);
+    const es = {}; EX.forEach(([a, b], k) => { if (a === d || b === d) es[k] = "ghost"; });
+    s2.push({ say: `Delete <code>${d}</code> and BFS from the root. ${lost.length ? `Lost: <code>${lost.join(", ")}</code>, so ${d} dominates exactly those.` : "Nothing is lost: " + d + " dominates nobody but itself."}`, hold: 1500,
+      els: plain({ ns, es }).concat([{ t: "counter", id: "ops", x: 265, y: 440, size: 18, prefix: "work: ", value: work, s: "active" }]) });
+  });
+  s2.push({ say: "One full BFS per candidate d: <b>O(n·(n + m))</b>. With n = 2·10<sup>5</sup>, m = 3·10<sup>5</sup> that is 10<sup>11</sup>. The dataflow fix-point <code>Dom(v) = {v} ∪ ∩ Dom(pred)</code> is also O(n²) in the worst case.",
+    els: plain().concat([{ t: "counter", id: "ops", x: 265, y: 440, size: 18, prefix: "work ≈ ", from: work, value: 100000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 660, y: 200, label: "n BFS runs: O(n·(n+m))", s: "bad" }, { t: "badge", id: "b2", x: 660, y: 245, label: "goal: O(m log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const tp = { [ek(0, 1)]: "active", [ek(1, 2)]: "active", [ek(2, 3)]: "active" };
+  s3.push({ say: "Run a DFS from the root (thick arrows = DFS tree; the labels here already are DFS numbers). The tree path <code>0→1→2→3</code> is one route to 3, so <b>every dominator of 3 lies on it</b>.",
+    els: plain({ ns: { 0: "active", 1: "active", 2: "active", 3: "cur" }, es: tp }).concat([path0([0, 1, 2, 3], 1500)]) });
+  s3.push({ say: "But <code>1→6→3</code> reaches 3 from 1 through <code>6</code>, a vertex numbered <b>above</b> 3. It jumps over <code>2</code>, so 2 does not dominate 3.",
+    els: plain({ ns: { 0: "done", 1: "hi", 2: "bad", 3: "cur", 6: "acc" }, es: { [ek(1, 6)]: "hi", [ek(6, 3)]: "hi", [ek(0, 1)]: "done" } }).concat([path0([0, 1, 6, 3])]) });
+  s3.push({ say: "<b>sdom(w)</b> = the smallest vertex with a path to w whose inner vertices are all numbered above w. Here sdom(3) = 1. Everything strictly between sdom(w) and w on the tree path is jumped over.",
+    els: plain({ ns: { 1: "hi", 2: "bad", 3: "cur" }, sub: { 3: "sd 1" }, es: { [ek(1, 6)]: "hi", [ek(6, 3)]: "hi" } }).concat([{ t: "box", id: "bx", x: L0.pos[2][0] - 32, y: L0.pos[2][1] - 30, w: 64, h: 60, s: "bad", label: "jumped" }]) });
+  s3.push({ say: "Is idom(3) = sdom(3) = 1? Only if nothing between 1 and 3 has a detour starting <b>above</b> 1. But sdom(2) = 0 via <code>0→2</code>, so <code>0→2→3</code> avoids 1 too.",
+    els: plain({ ns: { 0: "hi", 1: "bad", 2: "cur", 3: "active" }, sub: { 3: "sd 1", 2: "sd 0" }, es: { [ek(0, 2)]: "hi", [ek(2, 3)]: "hi" } }).concat([path0([0, 2, 3])]) });
+  s3.push({ say: "<b>Rule:</b> let u be the vertex with the smallest sdom on the tree path (sdom(w), w]. If sdom(u) = sdom(w), idom(w) = sdom(w); otherwise idom(w) = idom(u). Here u = 2, so idom(3) = idom(2) = 0.",
+    els: plain({ ns: { 0: "done", 2: "cur", 3: "active" }, sub: { 3: "sd 1", 2: "sd 0" } }).concat([{ t: "badge", id: "eq", x: 660, y: 200, label: "idom(3) = idom(2) = 0", s: "done" }, { t: "badge", id: "eq2", x: 660, y: 240, label: "u = argmin sdom on (1, 3]", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(P0);
+  s4.push({ say: "Step 0: DFS from the root gives numbers and the tree. Then sweep w from the largest number down: the forest of processed vertices (purple) grows bottom-up.", line: LN.dfs, els: draw(P0, L0, { tab: {}, ns: {} }) });
+  R.frames.forEach(f => s4.push(f));
+  R.finalDom();
+  s4.push(R.frames[R.frames.length - 1]);
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Numbers and paths.</b> In DFS preorder an arrow u→v with u &lt; v goes to a descendant; any other arrow goes to a smaller number. Hence every path from a smaller v to a larger w passes through a common tree ancestor of both, and every dominator of w is a tree ancestor of w.",
+    "<b>Computing sdom.</b> sdom(w) = min over arrows p→w of: p itself if p &lt; w, else sdom(u) for the tree ancestors u of p that are larger than w. Processing w in decreasing order, those u are exactly p's processed ancestors, so <code>eval(p)</code> returns the best.",
+    "<b>Jumped vertices are not dominators.</b> Root→sdom(w) along the tree, then the sdom path through larger numbers, reaches w avoiding every vertex strictly between sdom(w) and w.",
+    "<b>The idom rule.</b> Let u minimise sdom on (sdom(w), w]. If sdom(u) = sdom(w), no detour into that segment starts above sdom(w), so sdom(w) dominates w and is the idom. Otherwise idom(w) = idom(u): both are cut off by exactly the same ancestors."
+  ];
+  const R = Recorder(P0); const F = R.frames;
+  const evFrame = F.find(f => /Climb/.test(f.say) && /7 → 6/.test(f.say)) || F[3];
+  const back = { [ek(6, 3)]: "hi", [ek(7, 3)]: "hi", [ek(7, 4)]: "hi" };
+  s5.push({ say: "Claim 1: pink arrows jump between branches and always go to a <b>smaller</b> number. The only non-tree arrow to a larger number is <code>0→2</code> (purple), and it goes down to a descendant.", extra: H.claims(claims, 0), els: plain({ es: Object.assign({ [ek(0, 2)]: "acc", [ek(0, 1)]: "done", [ek(1, 2)]: "done", [ek(2, 3)]: "done", [ek(3, 4)]: "done", [ek(1, 5)]: "done", [ek(1, 6)]: "done", [ek(6, 7)]: "done", [ek(6, 8)]: "done" }, back) }) });
+  s5.push({ say: "Claim 2: while processing 3, the arrow from 7 climbs 7 → 6 inside the processed forest and picks sdom(6) = 1.", extra: H.claims(claims, 1), els: evFrame.els });
+  s5.push({ say: "Claim 3: the path 0 → 1 → 6 → 3 shows that 2 does not dominate 3.", extra: H.claims(claims, 2), els: plain({ ns: { 0: "done", 1: "hi", 2: "bad", 3: "cur", 6: "acc" }, es: { [ek(0, 1)]: "done", [ek(1, 6)]: "hi", [ek(6, 3)]: "hi" } }).concat([path0([0, 1, 6, 3])]) });
+  s5.push({ say: "Claim 4: for 4, sdom = 1 but 2 on the path (1, 4] has sdom 0, so idom(4) = idom(2) = 0. For 7, nothing between 6 and 7 jumps higher, so idom(7) = 6.", extra: H.claims(claims, 3), els: F[F.length - 1].els });
+  s5.push({ say: "All four hold, so the table is exactly the dominator tree.", extra: H.claims(claims, 4), els: draw(P0, L0, { dom: true, idomArr: RES.idom, ns: {} }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(P0, { stats: true }); const F = R.frames;
+  s6.push({ say: "Count the work: one DFS, then one <code>eval</code> per arrow and one per bucket entry.", els: F[0].els });
+  s6.push({ say: `On this graph: ${R.cnt.ev} eval calls and ${R.cnt.comp} compress steps. Path compression alone makes the evals O(log n) amortised.`, els: F[F.length - 1].els });
+  s6.push({ say: "Simple LT (this code): <b>O(m log n)</b>. With union by size on the forest (the \"sophisticated\" version) it is O(m α(m, n)), rarely worth it in contests. Memory O(n + m).",
+    els: draw(P0, L0, { dom: true, idomArr: RES.idom, ns: {} }).concat([{ t: "badge", id: "b1", x: 660, y: 150, label: "DFS O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 660, y: 190, label: "evals O(m log n)", s: "done" }, { t: "badge", id: "b3", x: 660, y: 230, label: "balanced: O(m α)", s: "acc" }, { t: "badge", id: "b4", x: 660, y: 270, label: "memory O(n + m)", s: "cur" }]) });
+}
+
+/* scene 7: code view with DSU pointers */
+const s7 = [];
+{
+  const R = Recorder(P0, { code: true });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Compare DFS numbers, not labels.</b> sdom, lab, buckets and the min all live in DFS-number space; map back with <code>ord[]</code> only at the end.",
+  "<b>Unreachable vertices.</b> Skip predecessors with <code>num == -1</code> and leave their idom undefined (-1). They also break the \"dominates\" definition.",
+  "<b>Forgetting the second pass.</b> Deferred vertices hold idom(u) as a pointer; resolve in increasing order so idom(u) is final first. Deep graphs: the DFS and compress recursion can need an explicit stack."
+];
+const trig = [
+  "\"Which vertices must every route from s to t pass through?\" (critical cities, unavoidable checkpoints)",
+  "\"How many vertices become unreachable if we delete v?\" = size of v's dominator subtree",
+  "Directed graphs where articulation points do not apply; on a DAG you can also compute idom as the LCA of predecessors in topological order"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for a dominator tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n root | u v, u v, ...</code> with vertices 0..n-1 (n up to 10, at most 20 arrows). Vertices the root cannot reach are drawn dashed and skipped.",
+  value: "7 0 | 0 1, 0 2, 1 3, 2 3, 3 4, 4 5, 5 3, 4 6, 2 6",
+  tests: ["1 0 |", "5 2 | 2 0, 0 1, 1 3, 3 0, 4 2", "10 0 | 0 1, 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 9, 9 1, 0 5"],
+  run(text) {
+    const parts = text.split("|"); const hd = (parts[0] || "").trim().split(/\s+/).map(Number);
+    if (hd.length !== 2 || !Number.isInteger(hd[0]) || hd[0] < 1 || hd[0] > 10) throw new Error("Start with \"n root |\" where n is 1 to 10.");
+    const n = hd[0], r = hd[1];
+    if (!Number.isInteger(r) || r < 0 || r >= n) throw new Error(`The root must be between 0 and ${n - 1}.`);
+    const E = [];
+    for (const t of (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean)) {
+      const p = t.split(/\s+/).map(Number);
+      if (p.length !== 2 || p.some(x => !Number.isInteger(x) || x < 0 || x >= n)) throw new Error(`Each arrow is "u v" with 0 <= u, v <= ${n - 1}. Problem at "${t}".`);
+      if (p[0] === p[1]) throw new Error(`"${t}" is a self-loop; it never changes dominators, leave it out.`);
+      E.push(p);
+    }
+    if (E.length > 20) throw new Error("Use at most 20 arrows so the drawing stays readable.");
+    const P = prep(n, E, r), R = Recorder(P);
+    const out = [{ say: `DFS from ${r}: ${P.T} reachable vertices, numbered in preorder (#). Thick arrows are the DFS tree.`, line: LN.dfs, els: draw(P, R.Lo, { tab: {}, ns: {} }) }];
+    R.frames.forEach(f => out.push(f));
+    R.finalDom(); out.push(R.frames[R.frames.length - 1]);
+    return out;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Critical Cities", url: "https://cses.fi/problemset/task/1703", judge: "CSES", level: "medium", note: "dominators of n on the path from 1" },
+  { name: "Visiting Cities", url: "https://cses.fi/problemset/task/1203", judge: "CSES", level: "medium", note: "dominators in the shortest-path DAG" },
+  { name: "Dominator Tree", url: "https://judge.yosupo.jp/problem/dominatortree", judge: "Library Checker", level: "medium", note: "plain template test, n = 2·10^5" },
+  { name: "Team Rocket Rises Again (757F)", url: "https://codeforces.com/problemset/problem/757/F", judge: "Codeforces", level: "hard", note: "subtree sizes in the dominator tree" }
+];
+const s10 = [{ say: "Practice. The Library Checker task is the pure template; 757F asks how many vertices are cut off by deleting one, i.e. a dominator subtree size.", extra: H.practice(practice), els: draw(P0, L0, { dom: true, idomArr: RES.idom, ns: {} }) }];
+
+const TOPIC = {
+  title: "Dominator tree: Lengauer-Tarjan",
+  subtitle: "Number vertices by DFS. The semidominator of w is the highest tree vertex with a detour to w through larger numbers; idom(w) is sdom(w) unless a vertex in between has a detour that starts even higher. One backward sweep with a path-compressed forest gives all idoms in O(m log n).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

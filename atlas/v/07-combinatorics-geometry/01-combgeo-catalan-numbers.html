@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Catalan numbers (Dyck paths and the reflection trick) · CP Atlas</title>
+<meta name="description" content="Flip a bad path after its first touch of y = -1 and it becomes a path ending at -2, so bad = C(2m, m+1) and Cat(m) = C(2m, m) - C(2m, m+1).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;catalan&quot;,&quot;dyck paths&quot;,&quot;reflection principle&quot;,&quot;bracket sequences&quot;,&quot;combinatorics&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Catalan numbers (Dyck paths and the reflection trick)
+// @blurb Flip a bad path after its first touch of y = -1 and it becomes a path ending at -2, so bad = C(2m, m+1) and Cat(m) = C(2m, m) - C(2m, m+1).
+// @tags catalan, dyck paths, reflection principle, bracket sequences, combinatorics
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1000000007;
+
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    while (e > 0) { if (e & 1) r = r * b % MOD; b = b * b % MOD; e >>= 1; }
+    return r;
+}
+
+int main() {
+    int n; cin >> n;                              // length of the bracket sequence
+    if (n % 2 == 1) { cout << 0 << "\\n"; return 0; }   // odd length: impossible
+    int m = n / 2;                                // m '(' = up steps, m ')' = down steps
+    vector<long long> f(n + 1), inv(n + 1);
+    f[0] = 1;
+    for (int i = 1; i <= n; i++) f[i] = f[i - 1] * i % MOD;
+    inv[n] = power(f[n], MOD - 2);
+    for (int i = n; i > 0; i--) inv[i - 1] = inv[i] * i % MOD;
+    auto C = [&](int a, int b) -> long long {
+        if (b < 0 || b > a) return 0;
+        return f[a] * inv[b] % MOD * inv[a - b] % MOD;
+    };
+    long long all = C(2 * m, m);                  // every path from 0 to 0
+    long long bad = C(2 * m, m + 1);              // bad paths <-> paths ending at -2
+    cout << ((all - bad) % MOD + MOD) % MOD << "\\n";   // Catalan(m) = C(2m,m)/(m+1)
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("// length of the bracket sequence"), odd: L("// odd length"), m: L("int m = n / 2;"),
+  fact: L("f[i] = f[i - 1] * i % MOD"), invn: L("inv[n] = power"), invl: L("inv[i - 1] = inv[i] * i"),
+  C: L("return f[a] * inv[b]"), all: L("long long all ="), bad: L("long long bad ="), out: L("// Catalan(m)")
+};
+
+/* ---------- exact combinatorics in JS (small numbers only) ---------- */
+function binom(a, b) { if (b < 0 || b > a) return 0; let r = 1; for (let i = 1; i <= b; i++) r = r * (a - b + i) / i; return Math.round(r); }
+const steps = str => [...str].map(c => c === "(" ? 1 : -1);
+function heights(st) { const h = [0]; st.forEach(s => h.push(h[h.length - 1] + s)); return h; }
+function firstTouch(h, lvl) { for (let i = 0; i < h.length; i++) if (h[i] === lvl) return i; return -1; }
+/* the reflection map: flip every step after the first touch of -1 */
+function reflectAfter(h, T) { return h.map((v, i) => i <= T ? v : -2 - v); }
+const flipStr = (str, T) => [...str].map((c, i) => i < T ? c : (c === "(" ? ")" : "(")).join("");
+function allStrings(m) {
+  const out = [];
+  (function rec(s, o, c) { if (o === m && c === m) { out.push(s); return; } if (o < m) rec(s + "(", o + 1, c); if (c < m) rec(s + ")", o, c + 1); })("", 0, 0);
+  return out;
+}
+const spaced = s => [...s].join(" ");
+/* one text element per character so flipped brackets recolour individually */
+function chars(str, cx, y, st, size) {
+  const n = str.length, gap = Math.min(28, 560 / Math.max(1, n));
+  return [...str].map((c, i) => ({ t: "text", id: "ch" + i, x: cx + (i - (n - 1) / 2) * gap, y, size: size || 22, mono: true, bold: true, label: c, s: typeof st === "function" ? st(i) : st }));
+}
+
+/* ---------- geometry ---------- */
+function geom(N, lo, hi, box) {
+  const sx = (box.x1 - box.x0) / Math.max(1, N), sy = Math.min(46, (box.y1 - box.y0) / Math.max(1, hi - lo));
+  const ymid = (box.y0 + box.y1) / 2 + (hi + lo) / 2 * sy;
+  return { N, lo, hi, sx, sy, x0: box.x0, ymid, P: (i, v) => [box.x0 + i * sx, ymid - v * sy] };
+}
+function axes(G) {
+  const xa = G.x0 - 8, xb = G.x0 + G.N * G.sx + 8;
+  return [
+    { t: "poly", id: "ax0", pts: [[xa, G.P(0, 0)[1]], [xb, G.P(0, 0)[1]]], closed: false, s: "idle" },
+    { t: "poly", id: "axm", pts: [[xa, G.P(0, -1)[1]], [xb, G.P(0, -1)[1]]], closed: false, s: "bad", dash: true },
+    { t: "text", id: "ax0t", x: xa - 6, y: G.P(0, 0)[1], label: "0", anchor: "end", size: 13, s: "idle" },
+    { t: "text", id: "axmt", x: xa - 6, y: G.P(0, -1)[1], label: "−1", anchor: "end", size: 13, s: "bad" }
+  ];
+}
+const ptsOf = (G, h) => h.map((v, i) => G.P(i, v));
+
+/* a thumbnail grid of all paths (right panel) */
+function thumbs(list, N, lo, hi, box) {
+  const K = list.length, cols = Math.min(5, K), rows = Math.ceil(K / cols);
+  const cw = (box.x1 - box.x0) / cols, ch = (box.y1 - box.y0) / rows;
+  const sx = (cw - 16) / N, sy = Math.min(sx, (ch - 18) / Math.max(1, hi - lo));
+  return list.map((it, i) => {
+    const cx = box.x0 + (i % cols) * cw + 8, cy = box.y0 + Math.floor(i / cols) * ch + ch / 2 + (hi + lo) / 2 * sy;
+    return { t: "poly", id: "th" + i, pts: it.h.map((v, j) => [cx + j * sx, cy - v * sy]), closed: false, s: it.s };
+  });
+}
+
+/* ---------- Recorder: enumerates every path and runs the reflection on the bad ones ---------- */
+function Recorder(m, opts = {}) {
+  const N = 2 * m, list = allStrings(m).map(s => ({ s: "idle", str: s, h: heights(steps(s)) }));
+  const lo = Math.min(-2, -m), hi = Math.max(1, m);
+  const G = geom(N, lo, hi, { x0: 70, x1: 400, y0: 92, y1: 345 });
+  const TB = { x0: 432, x1: 792, y0: 60, y1: 360 };
+  const frames = []; let good = 0, bad = 0;
+  const all = binom(N, m), badF = binom(N, m + 1);
+  const base = (pathEls, cur) => axes(G).concat(pathEls, thumbs(list, N, lo, hi, TB), [
+    { t: "counter", id: "cg", x: 170, y: 392, size: 18, prefix: "good = ", value: good, s: "done" },
+    { t: "counter", id: "cb", x: 400, y: 392, size: 18, prefix: "bad = ", value: bad, s: "bad" },
+    { t: "text", id: "tot", x: 640, y: 392, size: 16, label: `all paths = C(${N},${m}) = ${all}`, s: "plain" },
+  ], cur ? chars(cur.str, 235, 52, cur.st) : []);
+  const snap = (say, line, els, hold) => frames.push({ say, line, els, hold });
+  snap(`All <b>C(${N},${m}) = ${all}</b> arrangements of ${m} '(' and ${m} ')' are paths from 0 to 0 (thumbnails on the right). Good ones never go below 0.`, LN.all, base([]), 2200);
+  list.forEach((it, i) => {
+    const T = firstTouch(it.h, -1);
+    const P = ptsOf(G, it.h);
+    if (T < 0) {
+      good++; it.s = "done";
+      list.forEach(o => { if (o !== it && o.s === "cur") o.s = "idle"; });
+      snap(`<code>${it.str}</code> never touches −1: a valid sequence. good = ${good}.`, LN.all,
+        base([{ t: "poly", id: "path", pts: P, closed: false, s: "done" }, { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 6, s: "done" }], { str: it.str, st: "done" }), opts.hold || 1100);
+    } else {
+      it.s = "bad";
+      snap(`<code>${it.str}</code> first touches −1 after step ${T}: bad.`, LN.all,
+        base([{ t: "poly", id: "path", pts: P, closed: false, s: "bad" }, { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 6, s: "done" },
+          { t: "node", id: "touch", x: P[T][0], y: P[T][1], r: 8, s: "cur" },
+          { t: "dot", id: "dot", path: P.slice(0, T + 1), s: "bad", dur: 700 }], { str: it.str, st: i => i < T ? "cur" : "bad" }), opts.hold || 1000);
+      bad++;
+      const R = ptsOf(G, reflectAfter(it.h, T));
+      snap(`Flip everything after that touch: it now ends at <b>−2</b> (${m - 1} ups, ${m + 1} downs). bad = ${bad}.`, LN.bad,
+        base([{ t: "poly", id: "orig", pts: P.slice(T), closed: false, s: "idle", dash: true },
+          { t: "poly", id: "path", pts: R, closed: false, s: "acc" }, { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 6, s: "done" },
+          { t: "node", id: "touch", x: P[T][0], y: P[T][1], r: 8, s: "cur" },
+          { t: "node", id: "end", x: R[N][0], y: R[N][1], r: 8, s: "acc", sub: "−2" }], { str: flipStr(it.str, T), st: i => i < T ? "cur" : "acc" }), opts.hold || 1100);
+    }
+  });
+  snap(`Every bad path became a distinct path ending at −2, and there are exactly <b>C(${N},${m + 1}) = ${badF}</b> of those. So good = ${all} − ${badF} = <b>${all - badF}</b> = Cat(${m}).`, LN.out,
+    base([]).map(e => e.id === "tot" ? { ...e, label: `${all} − ${badF} = ${all - badF}`, s: "done", size: 18 } : e), 2600);
+  return { frames, G, list, good, bad };
+}
+
+/* a single-path demo (scene 3 and try-it with a string) */
+function singleDemo(str, frames) {
+  const h = heights(steps(str)), N = h.length - 1, T = firstTouch(h, -1);
+  const R = T >= 0 ? reflectAfter(h, T) : h;
+  const lo = Math.min(-2, ...h, ...R), hi = Math.max(1, ...h, ...R);
+  const G = geom(N, lo, hi, { x0: 90, x1: 710, y0: 95, y1: 360 });
+  const P = ptsOf(G, h), Q = ptsOf(G, R);
+  const ups = steps(str).filter(x => x > 0).length, downs = N - ups;
+  const head = (lab, st) => chars(lab, 400, 50, st || "cur");
+  const ax = axes(G);
+  if (T < 0) {
+    frames.push({ say: `<code>${str}</code> never touches −1: every prefix has at least as many '(' as ')'. ${h[N] === 0 ? "It is a valid bracket sequence." : "It does not end at 0, so it is not balanced."}`, line: LN.all,
+      els: ax.concat([{ t: "poly", id: "path", pts: P, closed: false, s: h[N] === 0 ? "done" : "active" }, { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 7, s: "done" },
+        { t: "dot", id: "dot", path: P, s: "done", dur: 1600 }], head(str, "done")) });
+    return;
+  }
+  frames.push({ say: `<code>${str}</code>: walk the path. It is bad because some prefix has more ')' than '('.`, line: LN.all,
+    els: ax.concat([{ t: "poly", id: "path", pts: P, closed: false, s: "bad" }, { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 7, s: "done" }], head(str)) });
+  frames.push({ say: `The first time it reaches <b>−1</b> is after step ${T}. Everything before that point is untouched.`, line: LN.all,
+    els: ax.concat([{ t: "poly", id: "path", pts: P, closed: false, s: "bad" }, { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 7, s: "done" },
+      { t: "dot", id: "dot", path: P.slice(0, T + 1), s: "bad", dur: 1200 }, { t: "node", id: "touch", x: P[T][0], y: P[T][1], r: 9, s: "cur", sub: "first touch", subPos: "top" }], head(str, i => i < T ? "cur" : "bad")) });
+  frames.push({ say: `Mirror the rest of the path in the line y = −1 (swap '(' and ')' after step ${T}). The end moves from ${h[N]} to <b>${R[N]}</b>: now ${ups - (h[N] - R[N]) / 2} ups and ${downs + (h[N] - R[N]) / 2} downs.`, line: LN.bad, hold: 2600,
+    els: ax.concat([{ t: "poly", id: "orig", pts: P.slice(T), closed: false, s: "idle", dash: true }, { t: "poly", id: "path", pts: Q, closed: false, s: "acc" },
+      { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 7, s: "done" }, { t: "node", id: "touch", x: P[T][0], y: P[T][1], r: 9, s: "cur", sub: "first touch", subPos: "top" },
+      { t: "node", id: "end", x: Q[N][0], y: Q[N][1], r: 9, s: "acc", sub: "end " + R[N] }], head(flipStr(str, T), i => i < T ? "cur" : "acc")) });
+  return { G, P, Q, T, h, R, N };
+}
+
+/* ---------- scene 1 ---------- */
+const s1 = [];
+{
+  const str = "(()(()))", h = heights(steps(str));
+  const G = geom(8, -1, 3, { x0: 160, x1: 640, y0: 140, y1: 360 }), P = ptsOf(G, h);
+  const cells = [...str].map((c, i) => ({ t: "cell", id: "c" + i, x: 400 - 3.5 * 52 + i * 52, y: 60, w: 44, h: 40, label: c, s: "idle" }));
+  s1.push({ say: "Count the balanced bracket sequences of length <b>n = 2m</b> (CSES Bracket Sequences I, n up to 10<sup>6</sup>, mod 10<sup>9</sup>+7).", els: cells });
+  s1.push({ say: "Read '(' as a step up and ')' as a step down. Balanced means the path <b>never goes below 0</b> and ends at 0: a <b>Dyck path</b>.",
+    els: cells.map(c => ({ ...c, s: "done" })).concat(axes(G).filter(e => e.id.startsWith("ax0")), [{ t: "poly", id: "path", pts: P, closed: false, s: "done" }, { t: "dot", id: "dot", path: P, s: "done", dur: 1800 }]) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const tries = ["((()))", "(()())", "())(()", ")()()(", "(())()"];
+  const G = geom(6, -2, 3, { x0: 230, x1: 570, y0: 120, y1: 330 });
+  tries.forEach((s, i) => {
+    const h = heights(steps(s)), ok = Math.min(...h) >= 0;
+    s2.push({ say: i === 0 ? "Brute force: generate all 2<sup>n</sup> strings and scan each one." : `<code>${s}</code>: ${ok ? "valid" : "dips below 0, rejected"}. Every string costs a scan.`, hold: 900,
+      els: axes(G).concat([{ t: "poly", id: "path", pts: ptsOf(G, h), closed: false, s: ok ? "done" : "bad" },
+        { t: "text", id: "str", x: 400, y: 70, size: 22, mono: true, label: spaced(s), s: ok ? "done" : "bad" },
+        { t: "counter", id: "ops", x: 400, y: 395, size: 24, prefix: "strings scanned: ", value: i + 1, s: "active" }]) });
+  });
+  s2.push({ say: "For n = 40 that is already 2<sup>40</sup> ≈ 1.1·10<sup>12</sup> strings, and CSES has n = 10<sup>6</sup>.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 200, size: 28, prefix: "strings for n = 40: ", from: 5, value: 1099511627776, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 260, label: "brute force O(2^n · n)", s: "bad" }] });
+  s2.push({ say: "A height DP (dp[i][h]) works in O(n<sup>2</sup>): still 10<sup>12</sup> for n = 10<sup>6</sup>. We want one closed formula.",
+    els: [{ t: "badge", id: "b1", x: 400, y: 200, label: "brute force O(2^n · n)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 240, label: "height DP O(n²)", s: "active" }, { t: "badge", id: "b3", x: 400, y: 280, label: "goal: O(n) precompute, O(1) answer", s: "cur" }] });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const fr = [];
+  const d = singleDemo("())())((", fr);
+  const ex = [{ t: "text", id: "note", x: 400, y: 410, size: 15, s: "acc", label: "" }];
+  s3.push({ say: "Count the complement. All paths with m ups and m downs: <b>C(2m, m)</b>. A path is <b>bad</b> exactly when it touches the line y = −1.", els: fr[0].els });
+  s3.push({ ...fr[1] });
+  s3.push({ ...fr[2], say: fr[2].say + " The flip is the whole trick." });
+  const N = d.N;
+  s3.push({ say: "Why it is a bijection: any path that ends at −2 must cross −1 somewhere. Flip it after <i>its</i> first touch and you get back the bad path. So <b>#bad = #paths ending at −2 = C(2m, m+1)</b>.", line: LN.bad, hold: 3000,
+    els: fr[2].els.filter(e => e.id !== "orig").concat([{ t: "dot", id: "dot2", path: d.Q.slice(0, d.T + 1), s: "acc", dur: 1200 },
+      { t: "badge", id: "bf", x: 400, y: 410, label: "#bad = C(2m, m+1)", s: "acc" }]) });
+  s3.push({ say: "Therefore <b>Cat(m) = C(2m, m) − C(2m, m+1) = C(2m, m) / (m+1)</b>. Here m = 4: 70 − 56 = 14.", line: LN.out, hold: 3000,
+    els: fr[0].els.map(e => e.id === "path" ? { ...e, s: "idle" } : e).concat([{ t: "badge", id: "bf", x: 400, y: 410, label: "Cat(m) = C(2m, m) − C(2m, m+1) = C(2m, m)/(m+1)", s: "done" }]) });
+}
+
+/* ---------- scene 4: run on m = 3 ---------- */
+const s4 = Recorder(3).frames;
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Bad means touching −1.</b> A string is unbalanced iff some prefix has more ')' than '(' (or the end is not 0); with equal counts the end is 0, so bad iff the path reaches −1.",
+    "<b>The map lands in the right set.</b> Mirroring the suffix after the first touch T changes the end from 0 to −2 − 0 = −2, i.e. m − 1 ups and m + 1 downs.",
+    "<b>It is invertible.</b> A path from 0 to −2 must hit −1 (it moves by ±1). Its first touch is the same T, because the prefix was not changed; mirroring again restores the original.",
+    "<b>Count.</b> Paths ending at −2 choose m + 1 down steps among 2m: C(2m, m+1). Good = C(2m, m) − C(2m, m+1) = C(2m, m)/(m+1) since C(2m, m+1) = C(2m, m)·m/(m+1)."
+  ];
+  const fr = []; const d = singleDemo("())())((", fr);
+  const g = []; singleDemo("(()(()))", g);
+  s5.push({ say: "Claim 1: a balanced string is a path that stays at or above 0.", extra: H.claims(claims, 0), els: g[0].els });
+  s5.push({ say: "Claim 2: after the flip the end is at −2.", extra: H.claims(claims, 1), els: fr[2].els });
+  s5.push({ say: "Claim 3: start from the flipped path, walk to its first touch of −1 (same point), flip again.", extra: H.claims(claims, 2),
+    els: fr[2].els.map(e => e.id === "orig" ? { ...e, s: "done", dash: true } : e).concat([{ t: "dot", id: "dot2", path: d.Q.slice(0, d.T + 1), s: "acc", dur: 1200 },
+      { t: "text", id: "back", x: 400, y: 410, size: 14, s: "done", label: "dashed green = the bad path you get back by flipping again" }]) });
+  s5.push({ say: "Claim 4: the two sets have equal size, so subtract.", extra: H.claims(claims, 3),
+    els: [{ t: "badge", id: "q1", x: 400, y: 150, label: "all = C(2m, m)", s: "idle" }, { t: "badge", id: "q2", x: 400, y: 200, label: "bad = C(2m, m+1)", s: "bad" }, { t: "badge", id: "q3", x: 400, y: 250, label: "Cat(m) = C(2m, m) / (m + 1)", s: "done" }] });
+  s5.push({ say: "Bijection proven: the answer is a difference of two binomials.", extra: H.claims(claims, 4),
+    els: [{ t: "badge", id: "q3", x: 400, y: 200, label: "Cat(m) = C(2m, m) − C(2m, m+1)", s: "done" }, { t: "text", id: "seq", x: 400, y: 260, size: 16, mono: true, s: "plain", label: "1, 1, 2, 5, 14, 42, 132, 429, 1430, ..." }] });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [
+  { say: "Precompute n! with n multiplications, then one modular power for 1/n! and n more multiplications going down.", line: LN.fact,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "multiplications ≈ ", from: 0, value: 2000000, dur: 1400, s: "active" }, { t: "text", id: "t1", x: 400, y: 220, size: 15, label: "for n = 10^6: 2n + 30 steps", s: "idle" }] },
+  { say: "After that each binomial is three multiplications, so the answer is O(1). Fermat works because 10<sup>9</sup>+7 is prime and n < MOD.", line: LN.C,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "multiplications ≈ ", value: 2000000, s: "done" },
+      { t: "badge", id: "b1", x: 400, y: 240, label: "precompute O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 275, label: "answer O(1)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 310, label: "memory O(n)", s: "cur" }] },
+  { say: "Growth: Cat(m) ~ 4<sup>m</sup> / (m<sup>3/2</sup>√π), so it overflows 64 bits around m = 35. Always work mod p.",
+    els: [{ t: "badge", id: "b1", x: 400, y: 240, label: "precompute O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 275, label: "answer O(1)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 310, label: "memory O(n)", s: "done" },
+      { t: "text", id: "t2", x: 400, y: 170, size: 18, label: "Cat(m) ~ 4^m / (m^1.5 · sqrt(pi))", s: "acc" }] }
+];
+
+/* ---------- scene 7: code synced, n = 6 ---------- */
+const s7 = [];
+{
+  const n = 6, m = 3; const f = [1]; for (let i = 1; i <= n; i++) f.push(f[i - 1] * i);
+  const row = (pre, vals, y, sts, lab) => vals.map((v, i) => ({ t: "cell", id: pre + i, x: 160 + i * 80, y, w: 70, h: 38, label: v, s: sts[i] || "idle", sub: lab + "[" + i + "]" }));
+  const fs = [], is = [];
+  const fl = () => f.map((v, i) => fs[i] != null ? String(v) : ""), il = () => f.map((v, i) => is[i] != null ? "1/" + v : "");
+  const pic = (extra) => row("f", fl(), 120, fs, "f").concat(row("i", il(), 230, is, "inv"), extra || []);
+  s7.push({ say: "Input <code>n = 6</code>. It is even, so <code>m = 3</code>.", line: [LN.read, LN.odd, LN.m], els: pic() });
+  for (let i = 0; i <= n; i++) {
+    fs[i] = "cur"; if (i) fs[i - 1] = "done";
+    s7.push({ say: i === 0 ? "<code>f[0] = 1</code>." : `<code>f[${i}] = f[${i - 1}] · ${i} = ${f[i]}</code>.`, line: LN.fact, hold: 800, els: pic() });
+  }
+  fs[n] = "done"; is[n] = "cur";
+  s7.push({ say: `One Fermat power: <code>inv[6] = 720<sup>p−2</sup> = 1/720 (mod p)</code>.`, line: LN.invn, els: pic() });
+  for (let i = n; i > 0; i--) {
+    is[i] = "done"; is[i - 1] = "cur";
+    s7.push({ say: `Walk down: <code>inv[${i - 1}] = inv[${i}] · ${i}</code>, since 1/${i - 1}! = ${i}/${i}!.`, line: LN.invl, hold: 800, els: pic() });
+  }
+  is[0] = "done";
+  s7.push({ say: "Now <code>C(6,3) = 720 · (1/6) · (1/6) = 20</code>: all paths.", line: [LN.C, LN.all], els: pic([{ t: "badge", id: "ba", x: 250, y: 340, label: "all = C(6,3) = 20", s: "active" }]) });
+  s7.push({ say: "<code>C(6,4) = 720 · (1/24) · (1/2) = 15</code>: the reflected (bad) paths.", line: LN.bad, els: pic([{ t: "badge", id: "ba", x: 250, y: 340, label: "all = C(6,3) = 20", s: "active" }, { t: "badge", id: "bb", x: 550, y: 340, label: "bad = C(6,4) = 15", s: "bad" }]) });
+  s7.push({ say: "Print <code>(20 − 15 + MOD) % MOD = 5</code>.", line: LN.out, els: pic([{ t: "badge", id: "ba", x: 250, y: 340, label: "all = C(6,3) = 20", s: "active" }, { t: "badge", id: "bb", x: 550, y: 340, label: "bad = C(6,4) = 15", s: "bad" }, { t: "counter", id: "ans", x: 400, y: 400, size: 26, prefix: "answer = ", from: 20, value: 5, s: "done" }]) });
+}
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>Mirror in y = −1, not y = 0.</b> Touching 0 is allowed. Reflecting in 0 counts paths that touch 0, which is a different number.",
+  "<b>Odd n gives 0, and n = 0 gives 1.</b> Also keep the subtraction non-negative: <code>(all − bad + MOD) % MOD</code>.",
+  "<b>Size factorial arrays to 2m.</b> C(2m, m+1) reads f[2m]; with a prefix or other start/end the formula changes (shift the levels, see the ballot topic)."
+];
+const trig = [
+  "Balanced brackets, Dyck paths, \"never more X than Y in any prefix\"",
+  "Shapes of binary trees with m nodes, full binary trees, triangulations of an (m+2)-gon, non-crossing matchings",
+  "Stack-sortable permutations, monotone lattice paths that stay under the diagonal: answer 1, 2, 5, 14, 42, ..."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Reach for Catalan when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Type a bracket string with equal numbers of '(' and ')' (up to 16 characters) to see the reflection, or a number m from 1 to 3 to enumerate every path.",
+  value: "())())((",
+  tests: ["3", "1", "2", "(()())", "))((", "()"],
+  run(text) {
+    const t = text.trim();
+    if (/^\d+$/.test(t)) {
+      const m = +t; if (m < 1 || m > 3) throw new Error("Enumeration is shown for m = 1, 2 or 3 (at most 20 paths).");
+      return Recorder(m, { hold: 900 }).frames;
+    }
+    const s = t.replace(/\s+/g, "");
+    if (!s.length || /[^()]/.test(s)) throw new Error("Use only '(' and ')', or a single number m.");
+    if (s.length > 16) throw new Error("At most 16 characters so the path fits.");
+    const o = [...s].filter(c => c === "(").length;
+    if (o * 2 !== s.length) throw new Error("Use the same number of '(' and ')' (paths from 0 to 0).");
+    const fr = []; singleDemo(s, fr);
+    const m = s.length / 2, all = binom(2 * m, m), bad = binom(2 * m, m + 1);
+    fr.push({ say: `For m = ${m}: all = C(${2 * m},${m}) = ${all}, bad = C(${2 * m},${m + 1}) = ${bad}, so Cat(${m}) = <b>${all - bad}</b>.`, line: LN.out,
+      els: [{ t: "badge", id: "q1", x: 400, y: 150, label: `all = C(${2 * m}, ${m}) = ${all}`, s: "idle" }, { t: "badge", id: "q2", x: 400, y: 200, label: `bad = C(${2 * m}, ${m + 1}) = ${bad}`, s: "bad" },
+        { t: "counter", id: "q3", x: 400, y: 260, size: 26, prefix: `Cat(${m}) = `, from: all, value: all - bad, s: "done" }] });
+    return fr;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Bracket Sequences I", url: "https://cses.fi/problemset/task/2064", judge: "CSES", level: "easy", note: "exactly this program" },
+  { name: "Bracket Sequences II", url: "https://cses.fi/problemset/task/2187", judge: "CSES", level: "medium", note: "a fixed prefix shifts the start level; reflect again" },
+  { name: "How many trees? (9D)", url: "https://codeforces.com/problemset/problem/9/D", judge: "Codeforces", level: "medium", note: "BST shapes with a height bound" },
+  { name: "Hyperregular Bracket Strings (1830C)", url: "https://codeforces.com/problemset/problem/1830/C", judge: "Codeforces", level: "hard", note: "product of Catalan numbers over hashed segments" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s1[1].els }];
+
+const TOPIC = {
+  title: "Catalan numbers: Dyck paths and reflection",
+  subtitle: "A bad bracket path touches y = −1. Mirror it after that first touch and it ends at −2, a set of size C(2m, m+1). Subtract.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "good path / known"], ["bad", "bad path, forbidden line"], ["acc", "reflected part"], ["cur", "first touch"], ["idle", "not yet seen"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

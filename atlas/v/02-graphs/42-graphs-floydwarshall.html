@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floyd–Warshall (all-pairs shortest paths) · CP Atlas</title>
+<meta name="description" content="Let only vertices 1..k sit in the middle of a path; adding vertex k changes each d[i][j] by one min with d[i][k] + d[k][j], so n rounds of an n×n update give every distance.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;floyd-warshall&quot;,&quot;all pairs shortest paths&quot;,&quot;dynamic programming&quot;,&quot;negative cycles&quot;,&quot;transitive closure&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Floyd–Warshall (all-pairs shortest paths)
+// @blurb Let only vertices 1..k sit in the middle of a path; adding vertex k changes each d[i][j] by one min with d[i][k] + d[k][j], so n rounds of an n×n update give every distance.
+// @tags floyd-warshall, all pairs shortest paths, dynamic programming, negative cycles, transitive closure
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long INF = 1e18;
+
+int main() {
+    int n, m; cin >> n >> m;                        // vertices 1..n, directed edges
+    vector<vector<long long>> d(n + 1, vector<long long>(n + 1, INF));
+    for (int v = 1; v <= n; v++) d[v][v] = 0;       // the empty path
+    for (int e = 0; e < m; e++) {
+        int a, b; long long w; cin >> a >> b >> w;
+        d[a][b] = min(d[a][b], w);                  // keep the lightest parallel edge
+    }
+    for (int k = 1; k <= n; k++)                    // now allow k as a middle vertex
+        for (int i = 1; i <= n; i++)
+            for (int j = 1; j <= n; j++)
+                if (d[i][k] < INF && d[k][j] < INF)          // both halves exist
+                    d[i][j] = max(-INF, min(d[i][j], d[i][k] + d[k][j]));  // clamp: no overflow
+    for (int k = 1; k <= n; k++)                    // k lies on a negative cycle
+        if (d[k][k] < 0)
+            for (int i = 1; i <= n; i++)
+                for (int j = 1; j <= n; j++)
+                    if (d[i][k] < INF && d[k][j] < INF) d[i][j] = -INF;   // i -> k -> j: unbounded
+    for (int i = 1; i <= n; i++)
+        for (int j = 1; j <= n; j++) {
+            if (d[i][j] == INF) cout << "INF";
+            else if (d[i][j] == -INF) cout << "-INF";
+            else cout << d[i][j];
+            cout << (j == n ? '\\n' : ' ');
+        }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("vector<vector<long long>> d(n + 1"), diag: L("// the empty path"), edge: L("// keep the lightest parallel edge"),
+  kloop: L("// now allow k as a middle vertex"), iloop: L("for (int i = 1; i <= n; i++)"), guard: L("// both halves exist"), relax: L("// clamp: no overflow"),
+  neg: L("// k lies on a negative cycle"), poison: L("// i -> k -> j: unbounded"), out: L("if (d[i][j] == INF) cout")
+};
+const INF = Infinity;
+const pm = v => v < 0 ? `(${v})` : String(v);
+const fmt = d => d === INF ? "∞" : d === -INF ? "−∞" : String(d);
+
+/* ---------- graph geometry (same curve as the engine) ---------- */
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    if (e.bend != null) return { ...e };
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (g.length === 1 || e.a === e.b) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 30;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let q = 0; q <= 12; q++) { const t = q / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+function loopPts(P) { const [x, y] = P; const pts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * 0.5 + 2 * Math.PI * i / 14; pts.push([x + 15 * Math.cos(a), y - 33 + 15 * Math.sin(a)]); } return pts; }
+
+/* ---------- example graphs ---------- */
+const EX = {
+  n: 4,
+  pos: { 1: [80, 95], 2: [320, 95], 3: [320, 330], 4: [80, 330] },
+  edges: withBends([[1, 2, 3], [2, 3, 4], [3, 4, 1], [4, 1, 2], [1, 3, 9, 24], [4, 2, -2, 24]].map(([a, b, w, bend]) => ({ a, b, w, bend })))
+};
+const SMALL = {
+  n: 3,
+  pos: { 1: [90, 120], 2: [320, 120], 3: [205, 330] },
+  edges: withBends([[1, 2, 2], [2, 3, -1], [1, 3, 4], [3, 1, 1]].map(([a, b, w]) => ({ a, b, w })))
+};
+const NEGC = {
+  n: 4,
+  pos: { 1: [80, 210], 2: [215, 90], 3: [350, 210], 4: [215, 330] },
+  edges: withBends([[1, 2, 1], [2, 3, 2], [3, 2, -3], [3, 4, 1], [4, 1, 5]].map(([a, b, w]) => ({ a, b, w })))
+};
+
+/* ---------- layout of the matrix ---------- */
+function mlay(n) {
+  const sp = Math.min(64, 340 / n), w = sp - 6, h = Math.min(44, sp - 8, 270 / n - 8);
+  const x0 = 452, y0 = 112;
+  return { sp, w, h, x: j => x0 + (j - 1) * sp + sp / 2, y: i => y0 + (i - 1) * (h + 8) + h / 2, right: x0 + n * sp, bottom: y0 + n * (h + 8) };
+}
+const ck = (i, j) => "m" + i + "_" + j;
+
+function draw(P, st, more) {
+  const els = [], n = P.n, M = mlay(n);
+  (st.under || []).forEach(e => els.push(e));
+  if (!st.noGraph) {
+    P.edges.forEach((e, i) => {
+      const s = (st.es && st.es[i]) || "idle";
+      if (e.a === e.b) { els.push({ t: "poly", id: "e" + i, pts: loopPts(P.pos[e.a]), closed: false, s }); els.push({ t: "text", id: "el" + i, x: P.pos[e.a][0] + 26, y: P.pos[e.a][1] - 46, size: 12, label: String(e.w), s: "plain" }); return; }
+      const A = P.pos[e.a], B = P.pos[e.b];
+      els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, bend: e.bend, dir: true, label: String(e.w), s, w: s === "hi" || s === "done" ? 3.4 : 2 });
+    });
+    for (let v = 1; v <= n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+  }
+  if (st.d && !st.noMatrix) {
+    // row / column k band behind the cells
+    if (st.k) {
+      els.push({ t: "box", id: "bandr", x: M.x(1) - M.sp / 2 + 1, y: M.y(st.k) - M.h / 2 - 3, w: n * M.sp - 2, h: M.h + 6, s: "acc", dash: true });
+      els.push({ t: "box", id: "bandc", x: M.x(st.k) - M.w / 2 - 3, y: M.y(1) - M.h / 2 - 3, w: M.w + 6, h: n * (M.h + 8) - 2, s: "acc", dash: true });
+    }
+    els.push({ t: "text", id: "mt", x: (452 + M.right) / 2, y: 64, size: 13, label: "d[i][j]: row i = from, column j = to", s: "idle" });
+    for (let j = 1; j <= n; j++) els.push({ t: "text", id: "ch" + j, x: M.x(j), y: 94, size: 13, bold: true, label: String(j), s: st.k === j ? "acc" : "idle" });
+    for (let i = 1; i <= n; i++) els.push({ t: "text", id: "rh" + i, x: 436, y: M.y(i) + 5, size: 13, bold: true, label: String(i), s: st.k === i ? "acc" : "idle" });
+    for (let i = 1; i <= n; i++) for (let j = 1; j <= n; j++) {
+      const v = st.d[i][j], lab = fmt(v);
+      els.push({ t: "cell", id: ck(i, j), x: M.x(j), y: M.y(i), w: M.w, h: M.h, label: lab, size: lab.length > 4 ? 12 : 15, s: (st.cs && st.cs[ck(i, j)]) || (v === -INF ? "bad" : st.k && (i === st.k || j === st.k) ? "acc" : "idle") });
+    }
+  }
+  if (st.k != null && !st.noMatrix) els.push({ t: "text", id: "kt", x: 452, y: 30, anchor: "start", size: 15, bold: true, label: st.k ? `k = ${st.k}   ·   middles allowed: {1..${st.k}}` : "k = 0   ·   only direct edges", s: st.k ? "cur" : "idle" });
+  if (st.formula) els.push({ t: "text", id: "fx", x: 400, y: 432, size: 14, mono: true, label: st.formula, s: st.formulaS || "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm: same loops, same guard as the C++ (JS numbers are exact for these sizes) */
+function Recorder(P, opts = {}) {
+  const n = P.n, all = !!opts.all, quiet = !!opts.quiet;
+  const st = { d: [], via: [], cs: {}, es: {}, ns: {}, k: null, formula: "" };
+  for (let i = 0; i <= n; i++) { st.d.push(Array(n + 1).fill(INF)); st.via.push(Array(n + 1).fill(0)); }
+  const frames = [];
+  const clone = () => ({ ...st, d: st.d.map(r => r.slice()), cs: { ...st.cs }, es: { ...st.es }, ns: { ...st.ns } });
+  const snap = (say, line, more, hold) => { if (!quiet) frames.push({ say, line, els: draw(P, clone(), more), hold }); };
+  // lightest edge a -> b (for highlighting real paths)
+  const edgeIdx = (a, b) => { let best = -1; P.edges.forEach((e, i) => { if (e.a === a && e.b === b && (best < 0 || e.w < P.edges[best].w)) best = i; }); return best; };
+  // vertex sequence of the path stored in via[][] (depth-guarded: with negative cycles it can loop)
+  const path = (i, j, dep = 0) => {
+    if (dep > 12) return null;
+    if (i === j && st.via[i][j] === 0) return [i];
+    const m = st.via[i][j];
+    if (m === 0) return [i, j];
+    const a = path(i, m, dep + 1), b = path(m, j, dep + 1);
+    return a && b ? a.concat(b.slice(1)) : null;
+  };
+  const dotAlong = vs => {
+    let pts = [P.pos[vs[0]]];
+    for (let t = 0; t + 1 < vs.length; t++) {
+      const ei = edgeIdx(vs[t], vs[t + 1]); if (ei < 0) return null;
+      const e = P.edges[ei]; pts = pts.concat(e.a === e.b ? loopPts(P.pos[e.a]).slice(1) : edgePath(P.pos[e.a], P.pos[e.b], e.bend).slice(1));
+    }
+    return pts.length >= 2 ? pts : null;
+  };
+  const lightPath = vs => { const es = {}; for (let t = 0; t + 1 < vs.length; t++) { const ei = edgeIdx(vs[t], vs[t + 1]); if (ei >= 0) es[ei] = "hi"; } return es; };
+  const R = {
+    st, frames, snap,
+    init() {
+      for (let v = 1; v <= n; v++) st.d[v][v] = 0;
+      if (!opts.skipInit) snap(`Start with <code>d[v][v] = 0</code> (the empty path) and ∞ everywhere else.`, LN.diag);
+      P.edges.forEach((e, i) => {
+        if (e.w < st.d[e.a][e.b]) { st.d[e.a][e.b] = e.w; st.via[e.a][e.b] = 0; }
+      });
+      if (!opts.skipInit) {
+        const cs = {}; P.edges.forEach(e => cs[ck(e.a, e.b)] = "cur");
+        const es = {}; P.edges.forEach((e, i) => es[i] = "cur");
+        st.cs = cs; st.es = es;
+        snap(`Copy every edge in: <code>d[a][b] = min(d[a][b], w)</code>. This is round k = 0: paths with <b>no</b> middle vertex.`, LN.edge);
+        st.cs = {}; st.es = {};
+      }
+      st.k = 0;
+    },
+    round(k) {
+      st.k = k; st.ns = { [k]: "cur" }; st.cs = {}; st.es = {}; st.formula = "";
+      let improved = 0, checks = 0;
+      snap(`<b>Round k = ${k}.</b> Vertex ${k} may now sit in the middle. Row ${k} and column ${k} (purple) hold d[i][${k}] and d[${k}][j]: every cell is offered the sum of the two purple cells in its row and column.`, LN.kloop, [], 2300);
+      for (let i = 1; i <= n; i++) for (let j = 1; j <= n; j++) {
+        const a = st.d[i][k], b = st.d[k][j];
+        if (!(a < INF && b < INF)) continue;
+        checks++;
+        const cand = Math.max(-INF, a + b), old = st.d[i][j];
+        if (cand < old) {
+          st.d[i][j] = cand; st.via[i][j] = k; improved++;
+          const save = { cs: st.cs, es: st.es };
+          st.cs = { ...st.cs, [ck(i, k)]: "active", [ck(k, j)]: "active", [ck(i, j)]: "cur" };
+          const vs = path(i, j), dot = vs && vs.length >= 2 && cand > -INF ? dotAlong(vs) : null;
+          st.es = vs ? lightPath(vs) : {};
+          st.formula = `d[${i}][${j}] = min(${fmt(old)}, ${a} + ${pm(b)}) = ${fmt(cand)}`;
+          snap(`<code>d[${i}][${j}]</code>: going ${i} → ${k} → ${j} costs <code>${a} + ${pm(b)} = ${cand}</code> &lt; ${fmt(old)}. ` + (vs ? `The real path is ${vs.join(" → ")}.` : ``), [LN.guard, LN.relax], dot ? [{ t: "dot", id: "dot", path: dot, dur: 500 * (vs.length - 1) + 300 }] : []);
+          st.cs = { ...save.cs, [ck(i, j)]: "done" }; st.es = {};
+        } else if (all) {
+          const save = st.cs;
+          st.cs = { ...st.cs, [ck(i, k)]: "active", [ck(k, j)]: "active", [ck(i, j)]: "acc" };
+          st.formula = `d[${i}][${j}] = min(${fmt(old)}, ${a} + ${pm(b)}) = ${fmt(old)}`; st.formulaS = "idle";
+          snap(`<code>d[${i}][${j}]</code>: via ${k} would cost <code>${a} + ${pm(b)} = ${a + b}</code>, not better than ${fmt(old)}. Keep it.`, LN.relax);
+          st.cs = save; st.formulaS = null;
+        }
+      }
+      st.formula = ""; st.es = {};
+      snap(`Round ${k} done: ${checks} cells had both halves finite, <b>${improved}</b> improved (green). Now every d[i][j] is the best path whose middle vertices are in {1..${k}}.`, LN.kloop);
+      st.ns = {}; st.cs = {};
+      return improved;
+    },
+    negPass() {
+      st.k = null; st.cs = {};
+      const negs = []; for (let v = 1; v <= n; v++) if (st.d[v][v] < 0) negs.push(v);
+      if (!negs.length) { snap(`All diagonal entries are ≥ 0: no negative cycle, every finite value is a true shortest distance.`, LN.neg); return; }
+      negs.forEach(v => st.cs[ck(v, v)] = "bad");
+      negs.forEach(v => st.ns[v] = "bad");
+      snap(`<code>d[v][v] &lt; 0</code> for v = ${negs.join(", ")}: a <b>negative closed walk</b> passes through each. Any pair that can route through such a v has no shortest path.`, LN.neg);
+      for (const v of negs) for (let i = 1; i <= n; i++) for (let j = 1; j <= n; j++) if (st.d[i][v] < INF && st.d[v][j] < INF) st.d[i][j] = -INF;
+      st.cs = {};
+      snap(`Mark them <b>−∞</b>: i reaches v, v reaches j, so i → v → (loop the cycle) → j can be made as cheap as you like.`, LN.poison);
+    },
+    run() { R.init(); for (let k = 1; k <= n; k++) R.round(k); R.negPass(); return R; }
+  };
+  return R;
+}
+
+/* ---------- scene 1 ---------- */
+const FIN = Recorder(EX, { quiet: true }).run();
+const s1 = [];
+{
+  const blank = { d: [] }; for (let i = 0; i <= EX.n; i++) blank.d.push(Array(EX.n + 1).fill(INF));
+  const cs = {}; for (let i = 1; i <= 4; i++) for (let j = 1; j <= 4; j++) cs[ck(i, j)] = "ghost";
+  s1.push({ say: "A directed graph with weights, some negative. We want the shortest distance from <b>every</b> vertex to <b>every</b> vertex: an n × n table.", els: draw(EX, { d: blank.d, cs }).map(e => e.t === "cell" ? { ...e, label: "?" } : e) });
+  const cs2 = {}; for (let i = 1; i <= 4; i++) for (let j = 1; j <= 4; j++) cs2[ck(i, j)] = "done";
+  s1.push({ say: "This is the answer for the example. Typical limits: n ≤ 400–500, then answer many \"distance from a to b?\" queries in O(1), or report −∞ when a negative cycle sits in the way.", els: draw(EX, { d: FIN.st.d, cs: cs2 }) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const m = EX.edges.length, per = (EX.n - 1) * m;
+  for (let s = 1; s <= 4; s++) s2.push({ say: s === 1 ? `With negative edges Dijkstra is off the table, so the obvious plan is Bellman–Ford from each source: (n − 1)·m = ${per} relaxations per source.` : `Source ${s}: another ${per} relaxations.`, hold: 900,
+    els: draw(EX, { ns: { [s]: "cur" }, es: Object.fromEntries(EX.edges.map((e, i) => [i, "active"])) }, [{ t: "counter", id: "c", x: 610, y: 190, size: 24, prefix: "relaxations: ", from: (s - 1) * per, value: s * per, s: "active" }]) });
+  s2.push({ say: "That is O(n · n · m). On a dense graph m ≈ n², so <b>O(n⁴)</b>: for n = 500 about 6·10<sup>10</sup> steps. Too slow, and it recomputes the same sub-paths from every source.",
+    els: draw(EX, {}, [{ t: "counter", id: "c", x: 610, y: 170, size: 24, prefix: "n = 500: ", from: 4 * per, value: 62500000000, s: "bad", dur: 1500 }, { t: "badge", id: "b1", x: 610, y: 230, label: "n × Bellman–Ford = O(n²m) = O(n⁴)", s: "bad" }, { t: "badge", id: "b2", x: 610, y: 275, label: "goal: O(n³) ≈ 1.25·10⁸", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const I = [110, 300], J = [690, 300], K = [400, 100];
+  const bez = (P0, P1, P2, P3) => { const pts = []; for (let t = 0; t <= 18; t++) { const u = t / 18, v = 1 - u; pts.push([v * v * v * P0[0] + 3 * v * v * u * P1[0] + 3 * v * u * u * P2[0] + u * u * u * P3[0], v * v * v * P0[1] + 3 * v * v * u * P1[1] + 3 * v * u * u * P2[1] + u * u * u * P3[1]]); } return pts; };
+  const cloud = { t: "box", id: "cl", x: 170, y: 215, w: 460, h: 195, s: "idle", dash: true };
+  const base = [cloud, { t: "text", id: "cl2", x: 400, y: 400, size: 13, label: "dashed box = vertices 1, …, k−1", s: "idle" },
+    { t: "node", id: "ni", x: I[0], y: I[1], r: 22, label: "i", s: "cur" }, { t: "node", id: "nj", x: J[0], y: J[1], r: 22, label: "j", s: "cur" }];
+  const low = { t: "poly", id: "pl", pts: bez([I[0] + 22, I[1] + 4], [250, 400], [550, 400], [J[0] - 22, J[1] + 4]), closed: false, s: "done" };
+  const lowT = { t: "text", id: "tl", x: 400, y: 352, size: 15, label: "avoids k: d[i][j] (best so far)", s: "done" };
+  s3.push({ say: "Number the vertices 1..n. Define <b>d<sub>k</sub>[i][j]</b> = the shortest i → j path whose <b>middle</b> vertices all come from {1, …, k}. d<sub>0</sub> is just the edge weights; d<sub>n</sub> is the answer.",
+    els: base.concat([low, lowT]) });
+  const up1 = { t: "poly", id: "pu1", pts: bez([I[0] + 20, I[1] - 8], [230, 250], [320, 250], [K[0] - 12, K[1] + 18]), closed: false, s: "hi" };
+  const up2 = { t: "poly", id: "pu2", pts: bez([K[0] + 12, K[1] + 18], [480, 250], [570, 250], [J[0] - 20, J[1] - 8]), closed: false, s: "hi" };
+  const kn = { t: "node", id: "nk", x: K[0], y: K[1], r: 22, label: "k", s: "acc" };
+  const tops = [up1, up2, kn, lowT, { t: "text", id: "t1", x: 245, y: 165, size: 15, label: "d[i][k]", s: "hi" }, { t: "text", id: "t2", x: 555, y: 165, size: 15, label: "d[k][j]", s: "hi" }];
+  s3.push({ say: "Now also allow vertex <b>k</b>. A shortest such path either <b>avoids k</b> (then it is still d<sub>k−1</sub>[i][j]) or <b>passes k exactly once</b> (no negative cycles, so no reason to loop). Cut it at k: both halves only use {1..k−1} in the middle.",
+    els: base.concat([low]).concat(tops).concat([{ t: "dot", id: "dot", path: up1.pts.concat(up2.pts), dur: 1800, loop: true }]), hold: 2600 });
+  s3.push({ say: "So one line is the whole algorithm: <code>d[i][j] = min(d[i][j], d[i][k] + d[k][j])</code>, for k = 1, 2, …, n in that order (k must be the <b>outer</b> loop: round k needs round k−1 finished for every pair).",
+    els: base.concat([low]).concat(tops).concat([{ t: "para", id: "pf", x: 40, y: 18, w: 300, h: 58, s: "cur", html: "<b>d[i][j] = min(d[i][j], d[i][k] + d[k][j])</b>" }]), hold: 2600 });
+  // the cross picture on the real example, round 2
+  const R = Recorder(EX, { quiet: true }); R.init(); R.round(1);
+  const k = 2; let pick = null;
+  for (let i = 1; i <= 4 && !pick; i++) for (let j = 1; j <= 4 && !pick; j++) if (R.st.d[i][k] < INF && R.st.d[k][j] < INF && R.st.d[i][k] + R.st.d[k][j] < R.st.d[i][j]) pick = [i, j];
+  const [pi, pj] = pick, M = mlay(4), a = R.st.d[pi][k], b = R.st.d[k][pj];
+  const st = { d: R.st.d.map(r => r.slice()), k, cs: { [ck(pi, k)]: "active", [ck(k, pj)]: "active", [ck(pi, pj)]: "cur" } };
+  s3.push({ say: `In the table this is a <b>cross</b>. In round k = ${k}, cell (${pi}, ${pj}) looks left/right along its row to column ${k} (d[${pi}][${k}] = ${a}) and up/down its column to row ${k} (d[${k}][${pj}] = ${b}).`,
+    els: draw(EX, { ...st, noGraph: true }, [{ t: "dot", id: "dot", path: [[M.x(k), M.y(pi)], [M.x(pj), M.y(pi)]], dur: 900, loop: true }, { t: "dot", id: "dot2", path: [[M.x(pj), M.y(k)], [M.x(pj), M.y(pi)]], dur: 900, loop: true },
+      { t: "para", id: "px", x: 30, y: 130, w: 360, h: 110, s: "acc", html: `Every cell (i, j) reads exactly two purple cells: <b>d[i][k]</b> in its own row and <b>d[k][j]</b> in its own column. Here ${fmt(R.st.d[pi][pj])} becomes min(${fmt(R.st.d[pi][pj])}, ${a} + ${b}) = ${Math.min(R.st.d[pi][pj], a + b)}.` }]), hold: 2800 });
+  s3.push({ say: `And the purple cross never changes during its own round: <code>d[i][k] = min(d[i][k], d[i][k] + d[k][k])</code> and d[k][k] = 0. So a single matrix updated <b>in place</b> is enough: O(n²) memory, three nested loops.`,
+    els: draw(EX, { ...st, cs: { [ck(k, k)]: "cur" }, noGraph: true }, [{ t: "para", id: "px", x: 30, y: 130, w: 360, h: 110, s: "done", html: "Row k and column k are read-only in round k (d[k][k] = 0 adds nothing), so overwriting other cells cannot corrupt what later cells read. No second copy of the table is needed." }]), hold: 2800 });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Every value is a real walk.</b> d[i][j] only ever takes an edge weight or a sum d[i][k] + d[k][j] of two real walks glued at k, so it is never below the true shortest walk.",
+    "<b>The recurrence.</b> With no negative cycle, a shortest i → j path with middles in {1..k} can be taken simple, so it uses k at most once; cut at k, each half has middles in {1..k−1}: d<sub>k</sub> = min(d<sub>k−1</sub>[i][j], d<sub>k−1</sub>[i][k] + d<sub>k−1</sub>[k][j]).",
+    "<b>In place is safe.</b> During round k the cells d[i][k], d[k][j] stay put (d[k][k] ≥ 0). Other cells may already be smaller than d<sub>k−1</sub>, but only by real walks, so after round k: true distance ≤ d[i][j] ≤ d<sub>k</sub>[i][j]. After round n, equality.",
+    "<b>Negative cycles.</b> d[v][v] &lt; 0 at the end means a negative closed walk through v. Every vertex v of a negative cycle C gets one (cut C at v and at its largest other vertex u: both arcs are simple with middles &lt; u). So (i, j) is −∞ exactly when some v with d[v][v] &lt; 0 has i → v → j."
+  ];
+  const R = Recorder(EX); R.run();
+  const imp = R.frames.find(f => /The real path is/.test(f.say) && (f.els.find(e => e.t === "dot") || {}).path);
+  s5.push({ say: "Claim 1: a cell is only ever overwritten by the length of an actual walk, so it can never undershoot.", extra: H.claims(claims, 0), els: imp.els });
+  s5.push({ say: "Claim 2: the best path through k splits at k into two shorter-indexed subproblems.", extra: H.claims(claims, 1), els: s3[1].els });
+  s5.push({ say: "Claim 3: the purple cross is read-only in its round, so one matrix is enough.", extra: H.claims(claims, 2), els: s3[4].els });
+  const N = Recorder(NEGC); N.run();
+  const nf = N.frames.filter(f => /negative closed walk/.test(f.say));
+  s5.push({ say: "Claim 4: here 2 → 3 → 2 has weight 2 − 3 = −1. Its vertices get a negative diagonal, and everything that can route through it becomes −∞.", extra: H.claims(claims, 3), els: nf[0].els });
+  s5.push({ say: "All four claims hold: after n rounds every finite cell is the exact shortest distance, ∞ means unreachable, −∞ means unbounded.", extra: H.claims(claims, 4), els: N.frames[N.frames.length - 1].els });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const R = Recorder(EX, { quiet: true }).run();
+  const fin = draw(EX, { d: R.st.d, cs: {} });
+  for (let k = 1; k <= 4; k++) s6.push({ say: k === 1 ? "Each round touches all n² cells once with O(1) work." : `Round ${k}: another n² = 16 cell updates.`, hold: 800,
+    els: draw(EX, { d: R.st.d, k, cs: {} }, [{ t: "counter", id: "c6", x: 205, y: 400, size: 20, prefix: "cell updates: ", from: (k - 1) * 16, value: k * 16, s: "active" }]) });
+  s6.push({ say: "n rounds × n² cells = <b>n³</b>. For n = 500 that is 1.25·10<sup>8</sup> very simple, cache-friendly steps (row i and row k are scanned left to right): well under a second.",
+    els: fin.concat([{ t: "counter", id: "c6", x: 205, y: 400, size: 20, prefix: "n = 500: ", from: 64, value: 125000000, s: "done", dur: 1400 }]) });
+  s6.push({ say: "Memory is the matrix itself, O(n²). For a sparse graph with n large, n × Dijkstra after Johnson's reweighting, O(nm log n), wins; Floyd–Warshall wins when n is a few hundred or the graph is dense.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 205, y: 395, label: "time O(n³)", s: "done" }, { t: "badge", id: "b2", x: 205, y: 430, label: "memory O(n²)", s: "done" }]) });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{ const R = Recorder(SMALL, { all: true }); R.snap("Read n, m and build the n × n matrix filled with INF.", LN.init, [], 1400); R.run(); R.snap("Print the matrix: INF for unreachable, −INF for unbounded, else the distance.", LN.out); R.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>k must be the outer loop.</b> With i or j outside, a cell is finalised before the vertices it needs as middles have been allowed: wrong answers, not just slower.",
+  "<b>INF + INF and blow-up.</b> Skip when a half is INF (INF + INF overflows, INF + negative looks finite). With a negative cycle a value can double in size every round (about −2ⁿ·W): clamp at −INF or long long overflows.",
+  "<b>Init and negatives.</b> d[v][v] = 0, min over parallel edges, a negative self-loop is already a negative cycle. Mark −∞ only after all n rounds, when every d[v][v] &lt; 0 has appeared."
+];
+const trig = [
+  "n ≤ 400–500 and you need distances between <b>many pairs</b> (queries, sums over all pairs, a centre vertex)",
+  "Variants of the same triple loop: transitive closure (or/and with bitset, n³/64), minimax paths (max instead of +), counting by layers",
+  "Vertices or edges arrive one at a time: adding vertex k is one round (CF 295B), a new edge (a, b) is an O(n²) update"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for Floyd–Warshall when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseG(text) {
+  const items = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!items.length) throw new Error("Give directed edges as \"a b w\" separated by commas.");
+  if (items.length > 14) throw new Error("Use at most 14 edges so the picture stays readable.");
+  const edges = items.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > 6 || t[1] > 6) throw new Error("Vertices must be 1..6.");
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = -Math.PI / 2 + 2 * Math.PI * (v - 1) / Math.max(n, 2); pos[v] = [205 + 150 * Math.cos(ang), 225 + 150 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Directed edges <code>a b w</code> separated by commas (vertices 1..6, weights -99..99, at most 14 edges). Add a negative cycle to see −∞ appear.",
+  value: "1 2 4, 2 3 -2, 3 1 3, 3 4 2, 4 5 1, 1 5 9, 5 2 -1",
+  tests: ["1 2 5", "1 1 -1, 1 2 3", "1 2 1, 2 1 -3, 2 3 4, 4 3 1", "1 2 2, 2 3 2, 3 4 2, 4 5 2, 5 6 2, 6 1 2, 1 4 1"],
+  run(text) { const P = parseG(text); const R = Recorder(P); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Shortest Routes II", url: "https://cses.fi/problemset/task/1672", judge: "CSES", level: "easy", note: "n ≤ 500, then O(1) per query" },
+  { name: "Shortest Path Queries 2 (ABC 208 D)", url: "https://atcoder.jp/contests/abc208/tasks/abc208_d", judge: "AtCoder", level: "medium", note: "the answer is literally the sum of every d_k layer" },
+  { name: "Roads in Berland (25C)", url: "https://codeforces.com/problemset/problem/25/C", judge: "Codeforces", level: "medium", note: "a new edge (a, b, c): one O(n²) pass through a and b" },
+  { name: "Greg and Graph (295B)", url: "https://codeforces.com/problemset/problem/295/B", judge: "Codeforces", level: "hard", note: "reverse the deletions: adding vertex k is one round" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last three use the meaning of a round (\"middles in {1..k}\"), not just the loops.", extra: H.practice(practice), els: draw(EX, { d: FIN.st.d, cs: {} }) }];
+
+const TOPIC = {
+  title: "Floyd–Warshall: all-pairs shortest paths",
+  subtitle: "Allow middle vertices one at a time. When vertex k joins, each d[i][j] only has to compare its current value with d[i][k] + d[k][j]: n rounds of an n × n update, O(n³), negative edges welcome.",
+  code: CODE,
+  legend: [["acc", "row / column k (read-only this round)"], ["cur", "cell being updated"], ["active", "the two halves d[i][k], d[k][j]"], ["done", "improved this round"], ["hi", "the real path"], ["bad", "negative cycle / −∞"], ["idle", "unchanged"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Greedy and the exchange argument · CP Atlas</title>
+<meta name="description" content="Swapping two neighbouring jobs changes only the cost they cause each other, so the best order is decided pair by pair: sort by t/w, and prove it by swapping out every inversion of an optimal order.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;greedy&quot;,&quot;exchange argument&quot;,&quot;sorting&quot;,&quot;scheduling&quot;,&quot;comparator&quot;,&quot;proof technique&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Greedy and the exchange argument
+// @blurb Swapping two neighbouring jobs changes only the cost they cause each other, so the best order is decided pair by pair: sort by t/w, and prove it by swapping out every inversion of an optimal order.
+// @tags greedy, exchange argument, sorting, scheduling, comparator, proof technique
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// n jobs on one machine; job i takes t[i] time and has weight w[i] (t >= 1, w >= 0).
+// Order them to minimise sum of w[i] * (finish time of i).
+int main() {
+    int n;
+    cin >> n;
+    vector<long long> t(n), w(n);
+    for (int i = 0; i < n; i++) cin >> t[i] >> w[i];
+    vector<int> ord(n);
+    iota(ord.begin(), ord.end(), 0);
+    // exchange argument: i goes before j  iff  t[i] * w[j] < t[j] * w[i]  (t/w ascending)
+    sort(ord.begin(), ord.end(), [&](int i, int j) {
+        return t[i] * w[j] < t[j] * w[i];
+    });
+    long long now = 0, cost = 0;
+    for (int i : ord) {
+        now += t[i];                     // job i finishes at time now
+        cost += w[i] * now;              // and pays its weight times that
+    }
+    cout << cost << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("for (int i = 0; i < n; i++) cin >> t[i]"), sort: L("sort(ord.begin()"), cmp: L("return t[i] * w[j] < t[j] * w[i];"),
+  loop: L("for (int i : ord)"), now: L("now += t[i];"), cost: L("cost += w[i] * now;"), out: L("cout << cost")
+};
+const NAMES = "ABCDEF";
+const costOf = (J, ord) => { let now = 0, c = 0; for (const i of ord) { now += J[i][0]; c += J[i][1] * now; } return c; };
+const less = (J, i, j) => J[i][0] * J[j][1] < J[j][0] * J[i][1];
+const ratio = (J, i) => { const r = J[i][0] / J[i][1]; return Number.isInteger(r) ? String(r) : r.toFixed(2); };
+
+/* ---------- the 2D Gantt chart: cost as an area ---------- */
+function geomS(J) {
+  const T = J.reduce((s, j) => s + j[0], 0), W = J.reduce((s, j) => s + j[1], 0);
+  return { T, W, sx: Math.min(48, 470 / T), sy: Math.min(36, 262 / W), X0: 250, Y0: 92 };
+}
+/* opt: {hl:{ "j_i": state }, rows:{job:state}, diag, off, labels:true, cost, extra} */
+function stair(J, ord, G, opt = {}) {
+  const els = [], pos = {}; let acc = 0;
+  ord.forEach(i => { pos[i] = acc; acc += J[i][0]; });
+  let accw = 0; const wpos = {}; ord.forEach(i => { wpos[i] = accw; accw += J[i][1]; });
+  els.push({ t: "box", id: "frame", x: G.X0 - 3, y: G.Y0 - 3, w: G.T * G.sx + 6, h: G.W * G.sy + 6, s: "idle", dash: true });
+  // column headers (time axis) and row labels
+  ord.forEach(j => els.push({ t: "text", id: "ch" + j, x: G.X0 + (pos[j] + J[j][0] / 2) * G.sx, y: G.Y0 - 16, size: 13, label: J[j][0] * G.sx >= 14 ? NAMES[j] : "", s: "active" }));
+  ord.forEach(i => els.push({ t: "text", id: "rh" + i, x: G.X0 - 12, y: G.Y0 + (wpos[i] + J[i][1] / 2) * G.sy + 5, anchor: "end", size: 13, label: J[i][1] * G.sy >= 11 ? NAMES[i] : "", s: opt.rows && opt.rows[i] === "cur" ? "cur" : "plain" }));
+  ord.forEach((i, ri) => ord.forEach((j, cj) => {
+    if (cj > ri) return;
+    const key = j + "_" + i, w = J[j][0] * G.sx, h = J[i][1] * G.sy;
+    let s = j === i ? "active" : "acc";
+    if (opt.rows && opt.rows[i]) s = opt.rows[i] === "plain" ? "idle" : opt.rows[i];
+    if (opt.hl && opt.hl[key]) s = opt.hl[key];
+    const area = J[j][0] * J[i][1];
+    els.push({ t: "cell", id: "c" + key, x: G.X0 + (pos[j] + J[j][0] / 2) * G.sx, y: G.Y0 + (wpos[i] + J[i][1] / 2) * G.sy, w: Math.max(2, w - 3), h: Math.max(2, h - 3),
+      label: opt.labels !== false && w >= 24 && h >= 18 ? String(area) : "", size: area > 99 ? 12 : 14, s });
+  }));
+  els.push({ t: "text", id: "ax", x: G.X0 + G.T * G.sx, y: G.Y0 + G.W * G.sy + 22, anchor: "end", size: 12, label: "time →   (row height = weight)", s: "idle" });
+  if (opt.cost != null) els.push({ t: "counter", id: "cost", x: 790, y: 432, anchor: "end", size: 19, prefix: "cost = area = ", value: opt.cost, from: opt.costFrom, s: opt.costS || "done" });
+  els.push({ t: "text", id: "jobs", x: 10, y: 432, anchor: "start", size: 13, label: J.map((j, k) => `${NAMES[k]}: t ${j[0]}, w ${j[1]}`).join("   "), s: "idle", mono: true });
+  return els.concat(opt.extra || []);
+}
+
+/* ---------- 1D Gantt for the opening scenes ---------- */
+function gantt(J, ord, y, opt = {}) {
+  const T = J.reduce((s, j) => s + j[0], 0), sx = Math.min(56, 560 / T), X0 = 400 - T * sx / 2, els = []; let now = 0;
+  ord.forEach(i => { const x = X0 + now * sx; now += J[i][0];
+    els.push({ t: "cell", id: "g" + i, x: x + J[i][0] * sx / 2, y, w: J[i][0] * sx - 4, h: 40 + J[i][1] * 6, label: NAMES[i], s: (opt.s && opt.s[i]) || "active", sub: `C=${now}`, subPos: "top" }); });
+  els.push({ t: "text", id: "gx", x: X0, y: y + 52, anchor: "start", size: 12, label: "time 0", s: "idle" });
+  return els;
+}
+
+/* ---------- recorder: runs the comparator sort and the cost loop ---------- */
+function Recorder(J) {
+  const G = geomS(J), frames = [], ord = J.map((_, i) => i);
+  const snap = (say, line, opt, hold) => frames.push({ say, line, hold, els: stair(J, ord, G, opt) });
+  return {
+    G, frames, ord, snap,
+    run(verbose = true) {
+      let cost = costOf(J, ord);
+      if (verbose) snap(`Input order ${ord.map(i => NAMES[i]).join(", ")}. Ratios t/w: ${ord.map(i => NAMES[i] + " " + ratio(J, i)).join(", ")}. Cost ${cost}.`, LN.read, { cost }, 2200);
+      // insertion sort with the same comparator: every move is an exchange of two neighbours
+      let swaps = 0;
+      for (let p = 1; p < ord.length; p++) {
+        for (let q = p; q > 0 && less(J, ord[q], ord[q - 1]); q--) {
+          const a = ord[q - 1], b = ord[q], before = cost;
+          const lost = J[a][0] * J[b][1], gain = J[b][0] * J[a][1];
+          if (verbose) snap(`${NAMES[a]} sits before ${NAMES[b]} but <code>t<sub>${NAMES[a]}</sub>·w<sub>${NAMES[b]}</sub> = ${lost} &gt; t<sub>${NAMES[b]}</sub>·w<sub>${NAMES[a]}</sub> = ${gain}</code>: the comparator says swap. Only the red cell depends on their order.`, LN.cmp,
+            { cost, hl: { [a + "_" + b]: "bad" }, rows: { [a]: "plain", [b]: "plain" } }, 2300);
+          ord[q - 1] = b; ord[q] = a; cost = cost - lost + gain; swaps++;
+          if (verbose) snap(`Swapped: the cell ${lost} became ${gain}; every other cell just moved. Cost ${before} → <b>${cost}</b>.`, LN.cmp, { cost, costFrom: before, hl: { [b + "_" + a]: "done" } }, 2000);
+        }
+      }
+      if (verbose) snap(`Sorted by t/w: ${ord.map(i => NAMES[i]).join(", ")} after ${swaps} exchange${swaps === 1 ? "" : "s"}. (std::sort reaches the same order with O(n log n) comparisons.)`, LN.sort, { cost }, 2200);
+      // the cost loop
+      let now = 0, c = 0;
+      for (const i of ord) {
+        const pc = c; now += J[i][0]; c += J[i][1] * now;
+        const rows = {}; let seen = true; for (const k of ord) { rows[k] = k === i ? "cur" : seen ? "done" : "idle"; if (k === i) seen = false; }
+        if (verbose) snap(`Job ${NAMES[i]} finishes at <code>now = ${now}</code> and pays <code>w·now = ${J[i][1]}·${now} = ${J[i][1] * now}</code>: exactly the area of its bar.`, [LN.now, LN.cost], { cost: c, costFrom: pc, rows, costS: "active" }, 1800);
+      }
+      snap(`Minimum total weighted completion time: <b>${c}</b>.`, LN.out, { cost: c }, 2200);
+      return c;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const J0 = [[3, 1], [1, 2], [4, 4], [2, 1]];
+const G0 = geomS(J0);
+
+/* scene 1 */
+const s1 = [
+  { say: "One machine, n jobs. Job i takes <b>t<sub>i</sub></b> time and has weight <b>w<sub>i</sub></b>. Choose the order that minimises <b>Σ w<sub>i</sub>·C<sub>i</sub></b>, where C<sub>i</sub> is the time job i finishes.", els: gantt(J0, [0, 1, 2, 3], 200).concat([{ t: "text", id: "jobs", x: 10, y: 432, anchor: "start", size: 13, label: J0.map((j, k) => `${NAMES[k]}: t ${j[0]}, w ${j[1]}`).join("   "), s: "idle", mono: true }]) },
+  { say: `In this order: A ends at 3 (pays 1·3), B at 4 (2·4), C at 8 (4·8), D at 10 (1·10). Total <b>${costOf(J0, [0, 1, 2, 3])}</b>. Taller bars are heavier jobs.`, els: gantt(J0, [0, 1, 2, 3], 200).concat([{ t: "counter", id: "cst", x: 400, y: 320, size: 22, prefix: "cost = ", value: costOf(J0, [0, 1, 2, 3]), from: 0, s: "active" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const perms = [[0, 1, 2, 3], [3, 1, 0, 2], [2, 0, 3, 1], [1, 3, 2, 0]];
+  let best = 1e18; perms.forEach((p, k) => { const c = costOf(J0, p); best = Math.min(best, c);
+    s2.push({ say: k === 0 ? "Brute force: try every order and keep the cheapest." : `Order ${p.map(i => NAMES[i]).join("")}: cost ${c}.`, hold: 1300,
+      els: gantt(J0, p, 200).concat([{ t: "counter", id: "cst", x: 400, y: 320, size: 22, prefix: "cost = ", value: c, s: c === best ? "done" : "active" }, { t: "counter", id: "tried", x: 400, y: 370, size: 16, prefix: "orders tried: ", value: k + 1, s: "plain" }]) }); });
+  s2.push({ say: "But there are n! orders. Already n = 20 gives 2.4·10<sup>18</sup>.", els: gantt(J0, [1, 3, 2, 0], 200).concat([{ t: "counter", id: "tried", x: 400, y: 340, size: 24, prefix: "20! = ", from: 4, value: 2432902008176640000, dur: 1500, s: "bad" }, { t: "badge", id: "bb", x: 400, y: 390, label: "brute force O(n! · n)", s: "bad" }]) });
+  const sp = [1, 3, 0, 2], hv = [2, 1, 0, 3];
+  s2.push({ say: `Simple rules fail. <b>Shortest first</b> (B, D, A, C) costs ${costOf(J0, sp)}: it ignores that C is heavy.`, els: gantt(J0, sp, 200).concat([{ t: "counter", id: "cst", x: 400, y: 320, size: 22, prefix: "shortest first: ", value: costOf(J0, sp), s: "bad" }]) });
+  s2.push({ say: `<b>Heaviest first</b> (C, B, A, D) costs ${costOf(J0, hv)}: it ignores that C is long. The optimum is 39. We need the rule that weighs t against w, and a proof.`, els: gantt(J0, hv, 200).concat([{ t: "counter", id: "cst", x: 400, y: 320, size: 22, prefix: "heaviest first: ", value: costOf(J0, hv), s: "bad" }]) });
+}
+
+/* scene 3: key idea — the staircase */
+const s3 = [];
+{
+  const o = [0, 1, 2, 3], c = costOf(J0, o);
+  s3.push({ say: "Draw job i as a bar of <b>height w<sub>i</sub></b> and <b>length C<sub>i</sub></b>, stacked in schedule order. Bar area = w<sub>i</sub>·C<sub>i</sub>, so the cost is the <b>area of this staircase</b>.", els: stair(J0, o, G0, { cost: c, labels: false }), hold: 2800 });
+  s3.push({ say: "Cut along the job boundaries: the cell in column j, row i has area <b>t<sub>j</sub>·w<sub>i</sub></b>, present exactly when j runs no later than i. Amber cells are t<sub>i</sub>·w<sub>i</sub>, fixed whatever the order.", els: stair(J0, o, G0, { cost: c }), hold: 2800 });
+  s3.push({ say: "Now swap the neighbours A and B. Rows and columns of all other jobs keep their cells. The only cell that depends on the A–B order is <b>t<sub>A</sub>·w<sub>B</sub> = 3·2 = 6</b> (red).", els: stair(J0, o, G0, { cost: c, hl: { "0_1": "bad" }, rows: { 0: "plain", 1: "plain" } }), hold: 2800 });
+  const o2 = [1, 0, 2, 3];
+  s3.push({ say: "After the swap it is replaced by <b>t<sub>B</sub>·w<sub>A</sub> = 1·1 = 1</b> (green). Cost drops by 6 − 1 = 5. Watch the cells slide: nothing else changed size.", els: stair(J0, o2, G0, { cost: costOf(J0, o2), costFrom: c, hl: { "1_0": "done" } }), hold: 2800 });
+  s3.push({ say: "So a should precede b exactly when <b>t<sub>a</sub>·w<sub>b</sub> ≤ t<sub>b</sub>·w<sub>a</sub></b>, i.e. t<sub>a</sub>/w<sub>a</sub> ≤ t<sub>b</sub>/w<sub>b</sub>. The rule involves only the two jobs, so it is a sort key: <b>sort by t/w</b>.", els: stair(J0, o2, G0, { cost: costOf(J0, o2), extra: [{ t: "badge", id: "rule", x: 620, y: 34, label: "a before b  ⇔  t_a · w_b < t_b · w_a", s: "cur" }] }), hold: 3000 });
+}
+
+/* scene 4: run */
+const R4 = Recorder(J0); R4.run(true);
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Cost is the staircase area.</b> w<sub>i</sub>·C<sub>i</sub> = Σ<sub>j ≼ i</sub> t<sub>j</sub>·w<sub>i</sub>, so cost = Σ over pairs (j runs no later than i) of t<sub>j</sub>·w<sub>i</sub>.",
+    "<b>A neighbour swap changes one term.</b> Swapping adjacent a, b keeps every pair except {a, b}; that pair contributes t<sub>a</sub>w<sub>b</sub> before and t<sub>b</sub>w<sub>a</sub> after. Jobs before and after them keep their finish times.",
+    "<b>Inversions can be removed for free.</b> If an order has a neighbour pair with t<sub>a</sub>w<sub>b</sub> &gt; t<sub>b</sub>w<sub>a</sub>, swapping it lowers the cost (≥ for ties). Bubble-sorting any optimal order into t/w order never raises its cost.",
+    "<b>Ties do not matter.</b> Two t/w-sorted orders differ only inside groups of equal ratio, and swapping equal-ratio neighbours changes nothing. So every sorted order costs the optimum."
+  ];
+  const o = [0, 1, 2, 3], c = costOf(J0, o);
+  s5.push({ say: "Claim 1: row C (weight 4) is 4 tall and 8 long: 4·8 = 32 = 12 + 4 + 16, its cells for A, B and C itself.", extra: H.claims(claims, 0), els: stair(J0, o, G0, { cost: c, rows: { 2: "cur" } }) });
+  s5.push({ say: "Claim 2: swapping C and D (neighbours) only trades cell t<sub>C</sub>·w<sub>D</sub> = 4 for t<sub>D</sub>·w<sub>C</sub> = 8. Here that would be worse, so C correctly stays first.", extra: H.claims(claims, 1), els: stair(J0, o, G0, { cost: c, hl: { "2_3": "bad" }, rows: { 2: "plain", 3: "plain" } }) });
+  s5.push({ say: "Claim 3: each exchange in the run replaced a bigger cell with a smaller one, ending at the sorted order. Starting from an <i>optimal</i> order the same swaps never increase cost, so the sorted order is at least as good.", extra: H.claims(claims, 2), els: R4.frames[2].els });
+  s5.push({ say: "Claim 4: with equal ratios t<sub>a</sub>w<sub>b</sub> = t<sub>b</sub>w<sub>a</sub>, the two cells have the same area, so the comparator's tie-breaking is irrelevant.", extra: H.claims(claims, 3), els: R4.frames[R4.frames.length - 1].els });
+  s5.push({ say: "The general template behind every exchange argument:", extra: H.claims(claims, 4),
+    els: [{ t: "para", id: "tpl", x: 120, y: 90, w: 560, h: 220, s: "cur", html: "<b>Exchange argument, in general.</b><br>1. Take any optimal solution O.<br>2. If O differs from the greedy G, find a local difference (an adjacent inversion, the first differing choice).<br>3. Exchange it to agree more with G and show the cost does not get worse.<br>4. Repeat: O turns into G, so G is optimal too." }] });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const row = (id, y, label, from, value, s) => [{ t: "text", id: id + "t", x: 60, y, anchor: "start", size: 17, label, s: "plain" }, { t: "counter", id, x: 740, y, anchor: "end", size: 20, from, value, s },
+    { t: "box", id: id + "b", x: 60, y: y + 14, w: Math.max(4, 680 * Math.log10(Math.max(1, value)) / 19), h: 10, s }];
+  s6.push({ say: "For n = 2·10<sup>5</sup>: sorting with the cross-multiplied comparator is about n log<sub>2</sub> n ≈ 3.5·10<sup>6</sup> comparisons.", els: row("c1", 110, "sort: n log n comparisons", 0, 3521928, "active") });
+  s6.push({ say: "The cost loop is one pass: n steps.", els: row("c1", 110, "sort: n log n comparisons", 3521928, 3521928, "done").concat(row("c2", 180, "cost loop: n", 0, 200000, "done")) });
+  s6.push({ say: "Brute force over orders is n! even for n = 20 (bars on a log scale).", els: row("c1", 110, "sort: n log n comparisons", 3521928, 3521928, "done").concat(row("c2", 180, "cost loop: n", 200000, 200000, "done"), row("c3", 250, "brute force, n = 20: n!", 0, 2432902008176640000, "bad")) });
+  s6.push({ say: "Bound: <b>O(n log n)</b> time, <b>O(n)</b> memory. The proof costs nothing at runtime; it is what lets you trust a one-line comparator.",
+    els: row("c1", 110, "sort: n log n comparisons", 3521928, 3521928, "done").concat(row("c2", 180, "cost loop: n", 200000, 200000, "done"), row("c3", 250, "brute force, n = 20: n!", 2432902008176640000, 2432902008176640000, "bad"),
+      [{ t: "badge", id: "b1", x: 280, y: 350, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 520, y: 350, label: "memory O(n)", s: "done" }]) });
+}
+
+/* scene 7: code synced on 3 jobs */
+const s7 = [];
+{
+  const R = Recorder([[2, 1], [3, 3], [1, 2]]);
+  R.snap("Three jobs: A (t 2, w 1), B (t 3, w 3), C (t 1, w 2). Follow the comparator, then the cost loop.", LN.read, { cost: costOf([[2, 1], [3, 3], [1, 2]], [0, 1, 2]) });
+  R.run(true); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>No doubles.</b> Comparing t/w in floating point misorders near-ties and divides by zero when w = 0. Cross-multiply: t<sub>i</sub>·w<sub>j</sub> &lt; t<sub>j</sub>·w<sub>i</sub> in long long (or __int128 if t, w reach 10<sup>9</sup> and the cost too).",
+  "<b>Strict weak ordering.</b> Use &lt;, never ≤: std::sort may crash or loop on ≤. A job with t = w = 0 compares equal to everything and breaks transitivity: handle it separately.",
+  "<b>Check that swaps are local.</b> The argument needs \"swapping neighbours changes only their pair\". With deadlines or release times other jobs move too, the rule fails, and you need DP or a heap greedy."
+];
+const trig = [
+  "\"Find the order of items that minimises Σ …\" where an item's cost depends on what came before it: compare a·b against b·a.",
+  "The same comparator trick: concatenate strings so that a + b &lt; b + a; robots with s and h counts (pairs \"sh\"); tasks by duration.",
+  "To prove any greedy: take an optimal answer, find the first place it disagrees with greedy, exchange, show it is not worse."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 80, w: 240, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for an exchange argument when you see these. If a swap disturbs other items, switch to DP.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 80, w: 240, h: 250, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: jobs separated by <code>;</code>, each <code>t w</code> with t from 1 to 9 and w from 1 to 5, at most 5 jobs. The result is checked against brute force over all orders.",
+  value: "4 1; 1 3; 3 2; 2 5; 5 1",
+  tests: ["2 3", "1 1; 1 1", "3 1; 6 2", "9 5; 1 1; 5 5; 2 4"],
+  run(text) {
+    const jobs = text.split(";").map(s => s.trim()).filter(Boolean).map(s => s.split(/[\s,]+/).filter(Boolean).map(Number));
+    if (!jobs.length || jobs.some(j => j.length !== 2 || !Number.isInteger(j[0]) || !Number.isInteger(j[1]))) throw new Error("Each job must be two integers \"t w\", jobs separated by ;");
+    if (jobs.length > 5) throw new Error("Use at most 5 jobs so the chart stays readable.");
+    if (jobs.some(j => j[0] < 1 || j[0] > 9 || j[1] < 1 || j[1] > 5)) throw new Error("Use t from 1 to 9 and w from 1 to 5.");
+    const R = Recorder(jobs); const c = R.run(true);
+    // brute force over all orders
+    let best = Infinity; const n = jobs.length, p = jobs.map((_, i) => i);
+    const perm = k => { if (k === n) { best = Math.min(best, costOf(jobs, p)); return; } for (let i = k; i < n; i++) { [p[k], p[i]] = [p[i], p[k]]; perm(k + 1); [p[k], p[i]] = [p[i], p[k]]; } };
+    perm(0);
+    const last = R.frames[R.frames.length - 1];
+    R.frames.push({ ...last, say: `Brute force over all ${[1, 1, 2, 6, 24, 120][n]} orders finds ${best}; the greedy found ${c}. ${best === c ? "They agree." : "They differ!"}`, hold: 2400 });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Movie Festival", url: "https://cses.fi/problemset/task/1629", judge: "CSES", level: "easy", note: "earliest end first; prove it by exchange" },
+  { name: "Tasks and Deadlines", url: "https://cses.fi/problemset/task/1630", judge: "CSES", level: "easy", note: "this page with all w = 1: shortest first" },
+  { name: "The Smallest String Concatenation (632C)", url: "https://codeforces.com/problemset/problem/632/C", judge: "Codeforces", level: "medium", note: "compare a + b with b + a" },
+  { name: "Robot Vacuum Cleaner (922D)", url: "https://codeforces.com/problemset/problem/922/D", judge: "Codeforces", level: "medium", note: "a before b iff s_a·h_b > s_b·h_a" },
+  { name: "Protecting the Flowers (POJ 3262)", url: "http://poj.org/problem?id=3262", judge: "POJ", level: "medium", note: "weighted completion time, as above" }
+];
+const s10 = [{ say: "Practice, easy to hard. For each, write the pair comparison first, then the exchange proof, then the code.", extra: H.practice(practice), els: R4.frames[R4.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Greedy and the exchange argument",
+  subtitle: "Minimise Σ w·C on one machine. Swapping two neighbours changes only the cost they cause each other (t_a·w_b vs t_b·w_a), so sort by t/w; the same swap, applied to any optimal order, proves the greedy optimal.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: R4.frames },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

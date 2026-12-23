@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hall's theorem (the deficient set as a certificate) · CP Atlas</title>
+<meta name="description" content="A left-saturating matching exists iff every S has |N(S)| ≥ |S|; when Kuhn's search from u gets stuck, the alternating tree it built is exactly a set S with |N(S)| = |S| − 1.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;hall&quot;,&quot;bipartite matching&quot;,&quot;kuhn&quot;,&quot;certificate&quot;,&quot;pigeonhole&quot;,&quot;konig&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Hall's theorem (the deficient set as a certificate)
+// @blurb A left-saturating matching exists iff every S has |N(S)| ≥ |S|; when Kuhn's search from u gets stuck, the alternating tree it built is exactly a set S with |N(S)| = |S| − 1.
+// @tags hall, bipartite matching, kuhn, certificate, pigeonhole, konig
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, m;
+vector<vector<int>> adj;          // adj[u] = right neighbours of left vertex u
+vector<int> matchL, matchR;       // partners, -1 if free
+vector<char> usedR;               // right vertices reached by the current search
+
+bool tryKuhn(int u) {
+    for (int v : adj[u]) {
+        if (usedR[v]) continue;
+        usedR[v] = 1;                                    // v joins the alternating tree
+        if (matchR[v] == -1 || tryKuhn(matchR[v])) {     // v is free, or its partner can move
+            matchR[v] = u; matchL[u] = v;                // flip the augmenting path
+            return true;
+        }
+    }
+    return false;                                        // every reachable v is stuck
+}
+
+int main() {
+    int e;
+    cin >> n >> m >> e;
+    adj.assign(n, {});
+    for (int i = 0; i < e; i++) {
+        int u, v;
+        cin >> u >> v;
+        adj[u - 1].push_back(v - 1);
+    }
+    matchL.assign(n, -1); matchR.assign(m, -1);
+    for (int u = 0; u < n; u++) {
+        usedR.assign(m, 0);                              // fresh search for every u
+        if (tryKuhn(u)) continue;
+        // failed: S = {u} + partners of all reached right vertices, N(S) = reached right vertices
+        vector<int> S = {u}, NS;
+        for (int v = 0; v < m; v++)
+            if (usedR[v]) { NS.push_back(v); S.push_back(matchR[v]); }
+        sort(S.begin(), S.end());
+        cout << "NO\\n" << S.size() << ":";               // |N(S)| = |S| - 1 < |S|
+        for (int x : S) cout << " " << x + 1;
+        cout << "\\n" << NS.size() << ":";
+        for (int v : NS) cout << " " << v + 1;
+        cout << "\\n";
+        return 0;
+    }
+    cout << "YES\\n";                                     // Hall holds: every u was matched
+    for (int u = 0; u < n; u++) cout << u + 1 << " " << matchL[u] + 1 << "\\n";
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  head: L_("bool tryKuhn(int u)"), loop: L_("for (int v : adj[u])"), skip: L_("if (usedR[v]) continue;"), used: L_("v joins the alternating tree"),
+  cond: L_("v is free, or its partner"), flip: L_("flip the augmenting path"), stuck: L_("every reachable v is stuck"),
+  fresh: L_("fresh search for every u"), call: L_("if (tryKuhn(u)) continue;"), cert: L_("failed: S ="), certLoop: L_("if (usedR[v]) { NS.push_back"),
+  no: L_("|N(S)| = |S| - 1"), yes: L_("Hall holds")
+};
+
+/* ---------- layout ---------- */
+function layout(n, m) {
+  const yy = (k, cnt) => cnt === 1 ? 215 : 60 + k * Math.min(70, 330 / (cnt - 1)) + (330 - Math.min(70, 330 / (cnt - 1)) * (cnt - 1)) / 2;
+  return { L: [...Array(n)].map((_, i) => [140, yy(i, n)]), R: [...Array(m)].map((_, j) => [380, yy(j, m)]) };
+}
+const ln = i => "L" + (i + 1), rn = j => "R" + (j + 1);
+const setStr = (arr, f) => "{" + arr.map(f).join(", ") + "}";
+
+/* ---------- recorder: runs Kuhn exactly like the C++ and snapshots each step ---------- */
+function Recorder(n, m, edges) {
+  const P = layout(n, m);
+  const adj = [...Array(n)].map(() => []); edges.forEach(([u, v]) => adj[u].push(v));
+  const pairs = []; const seen = new Set(); edges.forEach(([u, v]) => { const k = u + "-" + v; if (!seen.has(k)) { seen.add(k); pairs.push([u, v]); } });
+  const matchL = Array(n).fill(-1), matchR = Array(m).fill(-1);
+  let usedR = Array(m).fill(0); const inTreeL = Array(n).fill(0); const treeE = new Set();
+  const frames = []; const st = { root: -1, info: [], cert: null, scans: 0, extra: [] };
+  const draw = () => {
+    const els = [];
+    pairs.forEach(([u, v]) => {
+      const k = u + "-" + v; let s = "idle", w = 2;
+      if (matchL[u] === v) { s = "done"; w = 4.5; } else if (treeE.has(k)) { s = "active"; w = 3; }
+      if (st.cert && st.cert.S.includes(u) && s === "idle") s = "bad";
+      if (st.cert && st.cert.S.includes(u) && st.cert.hlOut) { s = matchL[u] === v ? "done" : "bad"; w = matchL[u] === v ? 4.5 : 3; }
+      els.push({ t: "edge", id: "e" + k, x1: P.L[u][0], y1: P.L[u][1], x2: P.R[v][0], y2: P.R[v][1], r1: 20, r2: 20, s, w });
+    });
+    for (let u = 0; u < n; u++) {
+      let s = matchL[u] >= 0 ? "done" : "idle"; if (inTreeL[u]) s = "active"; if (u === st.root) s = "cur";
+      if (st.cert) s = st.cert.S.includes(u) ? "cur" : (matchL[u] >= 0 ? "done" : "idle");
+      els.push({ t: "node", id: "l" + u, x: P.L[u][0], y: P.L[u][1], r: 20, label: ln(u), s });
+    }
+    for (let v = 0; v < m; v++) {
+      let s = matchR[v] >= 0 ? "done" : "idle"; if (usedR[v]) s = "active";
+      if (st.cert) s = st.cert.NS.includes(v) ? "bad" : (matchR[v] >= 0 ? "done" : "idle");
+      els.push({ t: "node", id: "r" + v, x: P.R[v][0], y: P.R[v][1], r: 20, label: rn(v), s });
+    }
+    els.push({ t: "text", id: "hl", x: 140, y: 22, label: "left (must all be matched)", s: "idle", size: 13 });
+    els.push({ t: "text", id: "hr", x: 380, y: 22, label: "right", s: "idle", size: 13 });
+    const msize = matchL.filter(x => x >= 0).length;
+    els.push({ t: "counter", id: "msz", x: 470, y: 60, value: msize, prefix: "matching size: ", suffix: " / " + n, size: 17, s: msize === n ? "done" : "plain", anchor: "start" });
+    st.info.forEach((line, i) => els.push({ t: "text", id: "inf" + i, x: 470, y: 100 + i * 28, label: line.text, s: line.s || "idle", size: 13.5, anchor: "start" }));
+    return els;
+  };
+  const snap = (say, line, more) => frames.push({ say, line, els: draw().concat(st.extra || [], more || []) });
+  const treeInfo = () => {
+    const S = []; for (let u = 0; u < n; u++) if (inTreeL[u]) S.push(u);
+    const NS = []; for (let v = 0; v < m; v++) if (usedR[v]) NS.push(v);
+    st.info = [{ text: "search from " + ln(st.root), s: "cur" }, { text: "tree left:  " + setStr(S, ln), s: "active" }, { text: "tree right: " + setStr(NS, rn), s: "active" }];
+  };
+  function tryKuhn(u, verbose) {
+    inTreeL[u] = 1;
+    for (const v of adj[u]) {
+      st.scans++;
+      if (usedR[v]) continue;
+      usedR[v] = 1; treeE.add(u + "-" + v); treeInfo();
+      if (verbose) snap(`${ln(u)} looks at ${rn(v)}: it joins the alternating tree.`, LN.used, [{ t: "dot", id: "dot", path: [P.L[u], P.R[v]] }]);
+      if (matchR[v] === -1) {
+        if (verbose) snap(`${rn(v)} is free: an <b>augmenting path</b> ends here.`, LN.cond);
+        return [u, v];
+      }
+      const x = matchR[v];
+      if (verbose) snap(`${rn(v)} is taken by ${ln(x)}. Can ${ln(x)} move to another partner? Recurse into it.`, LN.cond, [{ t: "dot", id: "dot", path: [P.R[v], P.L[x]] }]);
+      const sub = tryKuhn(x, verbose);
+      if (sub) return [u, v].concat(sub);
+    }
+    treeInfo();
+    if (verbose) snap(`${ln(u)} is stuck: every neighbour of it is already in the tree.`, LN.stuck);
+    return null;
+  }
+  return {
+    P, st, frames, snap, matchL, matchR,
+    run(verbose = true, from = 0) {
+      for (let u = from; u < n; u++) {
+        usedR = Array(m).fill(0); inTreeL.fill(0); treeE.clear(); st.root = u; treeInfo();
+        if (verbose) snap(`New search from <b>${ln(u)}</b> with an empty tree.`, LN.fresh);
+        const path = tryKuhn(u, verbose);
+        if (path) {
+          const pts = path.map((x, i) => i % 2 ? P.R[x] : P.L[x]);
+          for (let i = 0; i < path.length; i += 2) { matchL[path[i]] = path[i + 1]; matchR[path[i + 1]] = path[i]; }
+          treeE.clear(); usedR.fill(0); inTreeL.fill(0); st.root = -1;
+          st.info = [{ text: "augmented along a path of " + (path.length - 1) + " edge" + (path.length > 2 ? "s" : ""), s: "done" }];
+          if (verbose) snap(path.length > 2 ? `Flip the path ${path.map((x, i) => i % 2 ? rn(x) : ln(x)).join(" → ")}: every unmatched edge on it becomes matched and vice versa. One more left vertex is matched.`
+            : `Match ${ln(path[0])} with ${rn(path[1])}.`, LN.flip, [{ t: "dot", id: "dot", path: pts }]);
+          continue;
+        }
+        const S = [u], NS = [];
+        for (let v = 0; v < m; v++) if (usedR[v]) { NS.push(v); S.push(matchR[v]); }
+        S.sort((a, b) => a - b);
+        st.cert = { S, NS }; st.root = -1;
+        st.info = [{ text: "S = " + setStr(S, ln), s: "cur" }, { text: "N(S) = " + setStr(NS, rn), s: "bad" }, { text: `|S| = ${S.length}  >  |N(S)| = ${NS.length}`, s: "bad" }];
+        snap(`The search from ${ln(u)} failed. Collect S = ${ln(u)} plus the partners of every reached right vertex: <b>${S.length}</b> left vertices whose neighbours are only <b>${NS.length}</b> right vertices. Hall's condition is violated: answer NO.`, [LN.cert, LN.certLoop, LN.no]);
+        return { ok: false, S, NS };
+      }
+      st.info = [{ text: "every left vertex is matched", s: "done" }];
+      snap("Every search succeeded: the matching saturates the left side. Answer YES.", LN.yes);
+      return { ok: true };
+    }
+  };
+}
+
+/* ---------- running example ---------- */
+const N0 = 5, M0 = 5;
+const E0 = [[0, 0], [0, 1], [1, 0], [2, 1], [2, 2], [3, 0], [3, 1], [4, 2], [4, 3], [4, 4]];
+const P0 = layout(N0, M0);
+const plain = (st) => { const els = [];
+  E0.forEach(([u, v]) => els.push({ t: "edge", id: "e" + u + "-" + v, x1: P0.L[u][0], y1: P0.L[u][1], x2: P0.R[v][0], y2: P0.R[v][1], r1: 20, r2: 20, s: (st && st.es && st.es[u + "-" + v]) || "idle", w: (st && st.es && st.es[u + "-" + v]) ? 3 : 2 }));
+  for (let u = 0; u < N0; u++) els.push({ t: "node", id: "l" + u, x: P0.L[u][0], y: P0.L[u][1], r: 20, label: ln(u), s: (st && st.ls && st.ls[u]) || "idle" });
+  for (let v = 0; v < M0; v++) els.push({ t: "node", id: "r" + v, x: P0.R[v][0], y: P0.R[v][1], r: 20, label: rn(v), s: (st && st.rs && st.rs[v]) || "idle" });
+  els.push({ t: "text", id: "hl", x: 140, y: 22, label: "left (must all be matched)", s: "idle", size: 13 });
+  els.push({ t: "text", id: "hr", x: 380, y: 22, label: "right", s: "idle", size: 13 });
+  return els; };
+const NofS = S => [...new Set(E0.filter(([u]) => S.includes(u)).map(([, v]) => v))].sort((a, b) => a - b);
+
+/* scene 1 */
+const s1 = [
+  { say: "A bipartite graph. Can every <b>left</b> vertex get its own right partner (a matching that saturates the left side)?", els: plain() },
+  { say: "If not, we want a short <b>proof of impossibility</b> that anyone can check, not just the word NO.", els: plain().concat([{ t: "para", id: "q", x: 470, y: 150, w: 310, h: 110, s: "cur", html: "Output either a matching of all left vertices, or a <b>certificate</b> that none exists." }]) }
+];
+
+/* scene 2: naive check of every subset */
+const s2 = [];
+{
+  let cnt = 0, bad = 0; const showAt = new Set([1, 2, 3, 5, 6, 7, 11, 13]);
+  for (let s = 1; s < (1 << N0); s++) {
+    const S = []; for (let u = 0; u < N0; u++) if (s >> u & 1) S.push(u);
+    const NS = NofS(S); cnt++; const viol = NS.length < S.length; if (viol) bad++;
+    if (!showAt.has(s)) continue;
+    const ls = {}, rs = {}, es = {}; S.forEach(u => ls[u] = "cur"); NS.forEach(v => rs[v] = viol ? "bad" : "done");
+    E0.forEach(([u, v]) => { if (S.includes(u)) es[u + "-" + v] = viol ? "bad" : "active"; });
+    s2.push({ say: cnt === 1 ? "Brute force: for every subset S of the left side, compute N(S) and compare sizes." : `S = ${setStr(S, ln)}, N(S) = ${setStr(NS, rn)}: ${viol ? "<b>too few</b>, violated." : "fine."}`, hold: 950,
+      els: plain({ ls, rs, es }).concat([{ t: "counter", id: "c", x: 470, y: 120, prefix: "subsets checked: ", value: s, size: 18, s: "active", anchor: "start" },
+        { t: "text", id: "st", x: 470, y: 160, label: `|S| = ${S.length}, |N(S)| = ${NS.length}`, s: viol ? "bad" : "done", size: 16, anchor: "start" }]) });
+  }
+  s2.push({ say: "All 2<sup>n</sup> − 1 subsets: hopeless for n = 1000. And even then it would only <b>decide</b>, not hand us the matching. We want a matching or a violating S, in polynomial time.",
+    els: plain().concat([{ t: "counter", id: "c", x: 470, y: 120, prefix: "n = 50: subsets = ", from: 31, value: 1125899906842623, dur: 1500, size: 15, s: "bad", anchor: "start" },
+      { t: "badge", id: "bo", x: 600, y: 190, label: "O(2ⁿ · m) just to decide", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(N0, M0, E0); const res = R.run(false);
+  const S = res.S, NS = res.NS, last = R.frames[R.frames.length - 1].els;
+  const ls = {}, rs = {}, es = {}; S.forEach(u => ls[u] = "cur"); NS.forEach(v => rs[v] = "bad"); E0.forEach(([u, v]) => { if (S.includes(u)) es[u + "-" + v] = "bad"; });
+  s3.push({ say: `Look at S = ${setStr(S, ln)}. All their edges land in N(S) = ${setStr(NS, rn)}: <b>3 vertices, 2 partners</b>. No matching can exist (pigeonhole), and anyone can check this in O(edges).`,
+    els: plain({ ls, rs, es }).concat([{ t: "para", id: "k", x: 470, y: 110, w: 310, h: 120, s: "bad", html: "|N(S)| &lt; |S| for some S<br>⇒ impossible.<br>This S is a <b>certificate</b>." }]) });
+  s3.push({ say: "<b>Hall's theorem:</b> this obstacle is the <i>only</i> one. If every S has |N(S)| ≥ |S|, a left-saturating matching exists.",
+    els: plain({ ls, rs, es }).concat([{ t: "para", id: "k", x: 470, y: 110, w: 310, h: 120, s: "cur", html: "matching exists<br>⇔ |N(S)| ≥ |S| for <b>every</b> S ⊆ left" }]) });
+  s3.push({ say: "And the proof is an algorithm: run Kuhn's augmenting-path search. When the search from a vertex gets stuck, the alternating tree it explored <b>is</b> such an S. Green = matched pairs inside it, plus the stuck root: |S| = |N(S)| + 1.",
+    els: last.concat([{ t: "dot", id: "dot", path: [P0.L[3], P0.R[0], P0.L[1]], loop: true }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0, M0, E0);
+  R.st.info = [{ text: "process left vertices in order", s: "idle" }];
+  R.snap("Kuhn's algorithm: for each left vertex in turn, search for an augmenting path with a fresh visited set.", LN.call);
+  R.run(true); R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Necessary.</b> A matching saturating S maps S injectively into N(S), so |N(S)| ≥ |S|.",
+    "<b>Every reached right vertex is matched.</b> If the search reached a free one, it would have found an augmenting path and succeeded.",
+    "<b>N(S) = the reached right vertices.</b> Each vertex of S was fully explored (the root, and the partner of each reached v), so all its neighbours got reached.",
+    "<b>Counting.</b> The partners of the reached right vertices are distinct and differ from the unmatched root, so |S| = |N(S)| + 1.",
+    "<b>Sufficient.</b> If Hall's condition holds, no search can fail, so every left vertex gets matched. Kuhn's loop is the proof."
+  ];
+  const R = Recorder(N0, M0, E0); const res = R.run(false); const S = res.S, NS = res.NS;
+  const base = R.frames[R.frames.length - 1].els;
+  const recolor = (f) => base.map(e => f(e) || e);
+  s5.push({ say: "Claim 1: partners must be distinct, so S needs at least |S| neighbours. That is why the certificate convinces.", extra: H.claims(claims, 0), els: base });
+  s5.push({ say: `Claim 2: the reached right vertices ${setStr(NS, rn)} each carry a matching edge (green) back into S.`, extra: H.claims(claims, 1),
+    els: recolor(e => e.t === "edge" && e.s === "done" && NS.some(v => e.id.endsWith("-" + v)) ? { ...e, s: "cur" } : null) });
+  s5.push({ say: "Claim 3: every edge leaving S (red) ends inside N(S). Nothing escapes, so N(S) is exactly the reached set.", extra: H.claims(claims, 2),
+    els: recolor(e => e.t === "edge" && S.some(u => e.id.startsWith("e" + u + "-")) ? { ...e, s: e.s === "done" ? "done" : "bad", w: 3.4 } : null) });
+  s5.push({ say: `Claim 4: pair each reached right vertex with its partner, and the root ${ln(S.find(u => R.matchL[u] < 0))} is left over. ${S.length} = ${NS.length} + 1.`, extra: H.claims(claims, 3),
+    els: base.concat([{ t: "counter", id: "cnt", x: 470, y: 230, prefix: "|S| − |N(S)| = ", value: S.length - NS.length, from: 0, size: 18, s: "cur", anchor: "start" }]) });
+  /* claim 5: a YES instance, same graph with one extra edge L4-R4 */
+  const E1 = E0.concat([[3, 3]]); const R2 = Recorder(N0, M0, E1); R2.run(false);
+  s5.push({ say: "Claim 5: give L4 one more edge (to R4) and Hall holds; every search succeeds and all 5 left vertices are matched.", extra: H.claims(claims, 4), els: R2.frames[R2.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(N0, M0, E0); R.run(false); const scans = R.st.scans;
+  const base = R.frames[R.frames.length - 1].els.filter(e => e.t !== "text" || e.id === "hl" || e.id === "hr").filter(e => e.t !== "counter");
+  s6.push({ say: "One search visits each right vertex at most once (usedR) and each left vertex at most once (it is reached only through its partner), so it scans each edge at most once.", els: base.concat([
+    { t: "counter", id: "c1", x: 470, y: 120, prefix: "edge scans in this run: ", value: scans, from: 0, size: 17, s: "cur", anchor: "start" }]) });
+  s6.push({ say: "n searches of O(n + E) each. Building the certificate is one extra pass over the right side.", els: base.concat([
+    { t: "counter", id: "c1", x: 470, y: 120, prefix: "edge scans in this run: ", value: scans, size: 17, s: "done", anchor: "start" },
+    { t: "badge", id: "b1", x: 600, y: 180, label: "Kuhn: O(n · (n + E))", s: "done" },
+    { t: "badge", id: "b2", x: 600, y: 220, label: "certificate: + O(m)", s: "done" },
+    { t: "badge", id: "b3", x: 600, y: 260, label: "Hopcroft–Karp: O(E √V)", s: "cur" },
+    { t: "badge", id: "b4", x: 600, y: 300, label: "vs brute Hall check: O(2ⁿ m)", s: "bad" }]) });
+}
+
+/* scene 7: code synced on a YES instance with a re-route */
+const s7 = [];
+{
+  const E = [[0, 0], [0, 1], [1, 0], [1, 2], [2, 0], [3, 1], [3, 3]];
+  const R = Recorder(4, 4, E);
+  R.st.info = [{ text: "4 × 4, should succeed", s: "idle" }];
+  R.snap("A YES instance. L2 and L3 each push an earlier vertex aside; L4 meets a dead end before finding R4.", LN.call);
+  R.run(true); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>|L| ≤ |R| is not enough.</b> Hall must hold for every subset; a crowded corner (three people who only accept two jobs) breaks it.",
+  "<b>Reset the visited set per search.</b> The certificate is the tree of the <i>last, failed</i> search. Reusing usedR from earlier searches (a common speed hack) gives a wrong S.",
+  "<b>Deficiency, not just yes/no.</b> Max matching = |L| − max<sub>S</sub>(|S| − |N(S)|). In structured problems (intervals, masks) check Hall only on the S that can be tight."
+];
+const trig = [
+  "\"Can every student / task / letter be assigned to a distinct slot?\" with a proof of impossibility wanted",
+  "Assignment feasibility under updates: maintain min over intervals of (capacity − demand) with a segment tree",
+  "Few types of left vertices (masks over ≤ 20 options): check |N(S)| ≥ |S| over masks with SOS DP instead of matching"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 240, html: p, s: "bad" })) },
+  { say: "Think Hall when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 240, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n m | u-v u-v ...</code> where u is a left vertex 1..n and v a right vertex 1..m (n, m ≤ 8, at most 24 edges).",
+  value: "4 4 | 1-1 1-2 2-1 2-2 3-1 3-2 3-3 4-3 4-4",
+  tests: ["1 1 |", "3 2 | 1-1 2-2 3-1", "5 5 | 1-1 1-2 2-1 3-2 3-3 4-1 4-2 4-4 5-3 5-4 5-5", "8 8 | 1-1 2-2 3-3 4-4 5-5 6-6 7-7 8-8 1-8"],
+  run(text) {
+    const parts = text.split("|");
+    const nm = (parts[0] || "").trim().split(/\s+/).map(Number);
+    if (nm.length !== 2 || nm.some(x => !Number.isInteger(x) || x < 1 || x > 8)) throw new Error("Start with n and m (1..8), then | and the edges.");
+    const [n, m] = nm;
+    const toks = (parts[1] || "").split(/[\s,]+/).filter(Boolean);
+    if (toks.length > 24) throw new Error("Use at most 24 edges.");
+    const E = toks.map(t => { const mm = t.match(/^(\d+)-(\d+)$/); if (!mm) throw new Error(`"${t}" is not an edge like 2-3.`);
+      const u = +mm[1] - 1, v = +mm[2] - 1; if (u < 0 || u >= n || v < 0 || v >= m) throw new Error(`Edge ${t}: left must be 1..${n}, right 1..${m}.`); return [u, v]; });
+    const R = Recorder(n, m, E);
+    R.st.info = [{ text: "your graph", s: "idle" }];
+    R.snap("Your bipartite graph.", LN.call);
+    const res = R.run(true);
+    /* brute force Hall check over all subsets */
+    let worst = 0, wS = 0;
+    for (let s = 1; s < (1 << n); s++) { let ns = 0; for (let u = 0; u < n; u++) if (s >> u & 1) E.forEach(([a, b]) => { if (a === u) ns |= 1 << b; });
+      const d = popc(s) - popc(ns); if (d > worst) { worst = d; wS = s; } }
+    const agree = (worst === 0) === res.ok;
+    R.snap(`Brute force over all ${(1 << n) - 1} subsets: ${worst === 0 ? "Hall's condition holds everywhere" : "the worst S has |S| − |N(S)| = " + worst + ", so the maximum matching is " + (n - worst)}. ${agree ? "It agrees with the algorithm." : "Mismatch!"}`, res.ok ? LN.yes : LN.no,
+      [{ t: "badge", id: "bf", x: 600, y: 420, label: "brute force: " + (worst === 0 ? "Hall holds" : "max deficiency " + worst), s: agree ? "done" : "bad" }]);
+    return R.frames;
+  }
+};
+function popc(x) { let c = 0; while (x) { c += x & 1; x >>= 1; } return c; }
+
+/* scene 10: practice */
+const practice = [
+  { name: "School Dance", url: "https://cses.fi/problemset/task/1696", judge: "CSES", level: "easy", note: "plain bipartite matching" },
+  { name: "Allowed Letters (1009G)", url: "https://codeforces.com/problemset/problem/1009/G", judge: "Codeforces", level: "medium", note: "greedy letter by letter, Hall over 64 masks" },
+  { name: "Round Marriage (981F)", url: "https://codeforces.com/problemset/problem/981/F", judge: "Codeforces", level: "hard", note: "binary search + Hall on circular intervals" },
+  { name: "Medals (ARC106 E)", url: "https://atcoder.jp/contests/arc106/tasks/arc106_e", judge: "AtCoder", level: "hard", note: "Hall + SOS DP over employee masks" },
+  { name: "Optimize! (338E)", url: "https://codeforces.com/problemset/problem/338/E", judge: "Codeforces", level: "hard", note: "sliding window, Hall as prefix condition in a segment tree" }
+];
+const s10 = [{ say: "Practice, easy to hard. From the second problem on, nobody runs a matching: they check Hall's condition on the few sets that can be tight.", extra: H.practice(practice), els: s3[0].els }];
+
+const TOPIC = {
+  title: "Hall's theorem: the deficient set as a certificate",
+  subtitle: "A matching of the whole left side exists iff every left set S has at least |S| neighbours. Kuhn's algorithm proves it: a failed search returns a set with |N(S)| = |S| − 1.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "matched"], ["active", "in the search tree"], ["cur", "current / set S"], ["bad", "N(S), too small"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

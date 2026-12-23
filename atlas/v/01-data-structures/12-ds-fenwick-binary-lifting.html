@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fenwick binary lifting (k-th element in O(log n)) · CP Atlas</title>
+<meta name="description" content="From a pos whose low bits are zero, bar pos + 2^k is exactly the next block of length 2^k, so the answer is built bit by bit with one array read per bit.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;fenwick&quot;,&quot;bit&quot;,&quot;binary lifting&quot;,&quot;order statistics&quot;,&quot;k-th element&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Fenwick binary lifting (k-th element in O(log n))
+// @blurb From a pos whose low bits are zero, bar pos + 2^k is exactly the next block of length 2^k, so the answer is built bit by bit with one array read per bit.
+// @tags fenwick, bit, binary lifting, order statistics, k-th element
+// @level advanced
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+
+// Multiset of values in [1, n]: t is a Fenwick tree over counts.
+struct Fenwick {
+    int n, LOG;
+    vector<long long> t;
+    Fenwick(int n) : n(n), LOG(1), t(n + 1, 0) {
+        while (LOG * 2 <= n) LOG *= 2;          // highest power of two <= n
+    }
+    void add(int i, long long d) { for (; i <= n; i += i & -i) t[i] += d; }
+    // smallest k with a[1] + ... + a[k] >= s (all a[i] >= 0); n + 1 if none
+    int lower_bound(long long s) {
+        int pos = 0;                            // invariant: sum(1..pos) < s
+        for (int pw = LOG; pw > 0; pw >>= 1) {
+            if (pos + pw <= n && t[pos + pw] < s) {   // t[pos+pw] = a(pos, pos+pw]
+                pos += pw;                      // the whole block fits: jump over it
+                s -= t[pos];
+            }
+        }
+        return pos + 1;                         // first index where the prefix reaches s
+    }
+};
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int n, q; cin >> n >> q;
+    Fenwick fw(n);
+    long long total = 0;
+    while (q--) {
+        int type; long long x; cin >> type >> x;
+        if (type == 1) { fw.add(x, 1); total++; }           // insert value x
+        else if (type == 2) { fw.add(x, -1); total--; }     // erase one copy of x
+        else cout << (x >= 1 && x <= total ? fw.lower_bound(x) : -1) << "\n"; // k-th smallest
+    }
+}
+`.replace(/\n$/, "");
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  lb: L("int lower_bound(long long s)"), init: L("int pos = 0;"), loop: L("for (int pw = LOG; pw > 0; pw >>= 1)"), test: L("if (pos + pw <= n && t[pos + pw] < s)"),
+  jump: L("pos += pw;"), sub: L("s -= t[pos];"), ret: L("return pos + 1;"), add: L("void add(int i"), log: L("while (LOG * 2 <= n)"), kth: L("// k-th smallest")
+};
+const lb = i => i & -i;
+const bin = (i, nb) => i.toString(2).padStart(nb, "0");
+const log2 = x => Math.round(Math.log2(x));
+
+/* ---------- geometry (same bar picture as the Fenwick tree topic) ---------- */
+function layout(n) {
+  const levels = Math.floor(Math.log2(n)) + 1;
+  const W = Math.min(47, 760 / n), X0 = 400 - W * n / 2;
+  const cx = i => X0 + (i - 1) * W + W / 2, edge = p => X0 + p * W;
+  const dy = levels > 1 ? Math.min(46, 190 / (levels - 1)) : 0;
+  const rowY = k => 330 - k * dy;
+  const bar = i => { const w = lb(i); return { x: X0 + (i - w) * W + (w * W) / 2, y: rowY(log2(w)), w: w * W - 4 }; };
+  return { n, levels, W, X0, cx, edge, rowY, bar, nb: levels };
+}
+const barLabel = (G, i, v) => lb(i) * G.W >= 88 ? `t[${i}]=${v}` : String(v);
+function draw(G, st) {
+  const els = [];
+  for (let i = 1; i <= G.n; i++) { const b = G.bar(i); els.push({ t: "cell", id: "b" + i, x: b.x, y: b.y, w: b.w, h: 28, label: barLabel(G, i, st.t[i]), s: (st.bs && st.bs[i]) || "idle" }); }
+  for (let i = 1; i <= G.n; i++) {
+    els.push({ t: "text", id: "ix" + i, x: G.cx(i), y: 364, size: 12, label: String(i), s: (st.cs && st.cs[i]) ? "plain" : "idle" });
+    els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: 392, w: G.W - 5, h: 34, label: String(st.a[i]), s: (st.cs && st.cs[i]) || "idle", sub: G.W >= 38 ? bin(i, G.nb) : "" });
+  }
+  if (st.pos != null) {
+    const x = G.edge(st.pos);
+    els.push({ t: "edge", id: "posl", x1: x, y1: 112, x2: x, y2: 418, s: st.posS || "cur", w: 2.5 });
+    els.push({ t: "text", id: "posT", x: x, y: 104, size: 13, label: "pos = " + st.pos, s: st.posS || "cur", anchor: x > 700 ? "end" : x < 100 ? "start" : "middle" });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const info = (label, s) => ({ t: "text", id: "info", x: 400, y: 32, size: 16, mono: true, label, s: s || "cur" });
+const info2 = (label, s) => ({ t: "text", id: "info2", x: 400, y: 62, size: 15, mono: true, label, s: s || "done" });
+
+/* Recorder: a real Fenwick tree over counts, real lower_bound */
+function Recorder(a1) {
+  const n = a1.length - 1, G = layout(n);
+  const t = new Array(n + 1).fill(0);
+  const add = (i, d) => { for (; i <= n; i += lb(i)) t[i] += d; };
+  for (let i = 1; i <= n; i++) add(i, a1[i]);
+  let LOG = 1; while (LOG * 2 <= n) LOG *= 2;
+  const st = { a: a1.slice(), t, bs: {}, cs: {}, pos: null, extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, t: t.slice(), bs: { ...st.bs }, cs: { ...st.cs }, extra: (st.extra || []).concat(more || []) }) });
+  return {
+    G, st, frames, snap, t, LOG, n,
+    total() { let s = 0; for (let i = 1; i <= n; i++) s += st.a[i]; return s; },
+    insert(v, d) {
+      st.bs = {}; st.cs = { [v]: "cur" }; st.pos = null; st.a[v] += d;
+      const ch = []; for (let i = v; i <= n; i += lb(i)) { t[i] += d; st.bs[i] = "active"; ch.push(i); }
+      snap(`${d > 0 ? "Insert" : "Erase"} value ${v}: <code>add(${v}, ${d > 0 ? "+1" : "−1"})</code> climbs bars ${ch.join(", ")} (see the Fenwick tree topic).`, LN.add, [info(`count[${v}] = ${st.a[v]}`, "active")]);
+    },
+    lowerBound(s0, label) {
+      st.bs = {}; st.cs = {}; st.pos = 0; st.posS = "cur";
+      let pos = 0, s = s0, pw = LOG;
+      snap(`${label || ""}Find the smallest k with <code>prefix(k) ≥ ${s0}</code>. Start at <code>pos = 0</code> with ${s0} still needed; LOG = ${LOG}, the highest power of two ≤ n.`, LN.init, [info(`pos = ${bin(0, G.nb)}   need s = ${s0}`)]);
+      for (; pw > 0; pw >>= 1) {
+        const j = pos + pw;
+        if (j > n) {
+          snap(`pw = ${pw}: <code>pos + pw = ${j} > n</code>, no such block. Bit stays 0.`, LN.test, [info(`pw = ${pw}:  ${j} > n,  skip`, "idle"), info2(`pos = ${bin(pos, G.nb)} = ${pos}   need s = ${s}`)]);
+          continue;
+        }
+        const from = pos;
+        const cov = {}; for (let k = from + 1; k <= j; k++) cov[k] = "cur";
+        if (t[j] < s) {
+          st.bs[j] = "done"; for (let k = from + 1; k <= j; k++) st.cs[k] = "done";
+          pos = j; s -= t[j]; st.pos = pos;
+          snap(`pw = ${pw}: bar ${j} is exactly the block <code>(${from}, ${j}]</code> (lowbit(${j}) = ${pw}). <code>t[${j}] = ${t[j]} < ${s + t[j]}</code>: the whole block is before the answer, so jump over it. Need ${s} more.`,
+            [LN.test, LN.jump, LN.sub], [info(`pw = ${pw}:  t[${j}] = ${t[j]} < ${s + t[j]}  →  pos = ${j}`, "done"), info2(`pos = ${bin(pos, G.nb)} = ${pos}   need s = ${s}`),
+              { t: "dot", id: "dot", path: [[G.edge(from), 112], [G.bar(j).x, G.bar(j).y], [G.edge(j), 112]] }]);
+        } else {
+          st.bs[j] = "bad";
+          snap(`pw = ${pw}: bar ${j} is exactly the block <code>(${from}, ${j}]</code>. <code>t[${j}] = ${t[j]} ≥ ${s}</code>: the answer lies inside it, so do not jump; try half the length.`,
+            LN.test, [info(`pw = ${pw}:  t[${j}] = ${t[j]} ≥ ${s}  →  stay`, "bad"), info2(`pos = ${bin(pos, G.nb)} = ${pos}   need s = ${s}`),
+              { t: "box", id: "probe", x: G.edge(from) + 1, y: 376, w: pw * G.W - 2, h: 32, s: "bad", dash: true },
+              { t: "dot", id: "dot", path: [[G.edge(from), 112], [G.bar(j).x, G.bar(j).y]] }]);
+          st.bs[j] = "idle";
+        }
+      }
+      const ans = pos + 1;
+      if (ans <= n) st.cs[ans] = "cur";
+      st.posS = "done";
+      snap(ans <= n ? `Done after ${log2(LOG) + 1} probes: <code>prefix(${pos}) < ${s0} ≤ prefix(${ans})</code>, so the answer is <b>${ans}</b>.` : `Done: even prefix(n) < ${s0}, so the answer is n + 1 = ${ans} (not found).`,
+        LN.ret, [info(`answer = pos + 1 = ${ans}`, "done")]);
+      return ans;
+    }
+  };
+}
+
+/* ---------- example: counts of a multiset of values in [1, 16] ---------- */
+const C = [0, 0, 1, 2, 0, 1, 0, 0, 3, 0, 0, 1, 0, 1, 1, 0, 1];
+const N = C.length - 1;
+const R0 = Recorder(C), G0 = R0.G;
+const sortedOf = a => { const r = []; for (let i = 1; i < a.length; i++) for (let k = 0; k < a[i]; k++) r.push(i); return r; };
+
+/* scene 1 */
+const s1 = [
+  { say: "A dynamic multiset of values in [1, n], stored as counts: cell v holds how many copies of v we have. Here {2, 3, 3, 5, 8, 8, 8, 11, 13, 14, 16}.", els: draw(G0, { ...R0.st }).filter(e => /^(a|ix)\d/.test(e.id)) },
+  { say: "Queries: insert, erase, and <b>the k-th smallest</b>. In counts language: the smallest k such that <code>c[1] + … + c[k] ≥ s</code>. Same thing for any non-negative array.",
+    els: draw(G0, { ...R0.st, cs: { 8: "cur" } }).filter(e => /^(a|ix)\d/.test(e.id)).concat([{ t: "text", id: "q", x: 400, y: 200, size: 19, mono: true, label: "7th smallest = ?   →   first k with prefix(k) ≥ 7", s: "cur" }]) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  // binary search over k with a full Fenwick prefix query per probe
+  let lo = 1, hi = N, probes = 0, reads = 0; const pre = k => { let s = 0, r = 0; for (let i = k; i > 0; i -= lb(i)) { s += R0.t[i]; r++; } return [s, r]; };
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1; const [p, r] = pre(mid); probes++; reads += r;
+    const cs = {}; for (let k = lo; k <= hi; k++) cs[k] = "active"; cs[mid] = "cur";
+    s2.push({ say: `Binary search on k: probe <code>mid = ${mid}</code>, compute <code>prefix(${mid}) = ${p}</code> with a full Fenwick query (${r} reads). ${p >= 7 ? "≥ 7, go left." : "< 7, go right."}`, hold: 1400,
+      els: draw(G0, { ...R0.st, cs }).filter(e => /^(a|ix)\d/.test(e.id)).concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 26, prefix: "bar reads: ", value: reads, s: "active" }]) });
+    if (p >= 7) hi = mid; else lo = mid + 1;
+  }
+  s2.push({ say: `Found ${lo}, but each of the log n probes re-walks a whole prefix from scratch: <b>O(log² n)</b>. The probes share almost all their bars.`,
+    els: draw(G0, { ...R0.st, cs: { [lo]: "done" } }).filter(e => /^(a|ix)\d/.test(e.id)).concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 26, prefix: "bar reads: ", value: reads, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 250, label: "binary search + prefix: O(log² n)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 290, label: "goal: O(log n)", s: "cur" }]) });
+}
+
+/* scene 3: blocks that start at pos */
+const s3 = [];
+{
+  const st = R0.st;
+  const starting = pos => { const r = []; for (let pw = 1; pos + pw <= N; pw <<= 1) { if (lb(pos + pw) === pw) r.push(pos + pw); if (pos && pw >= lb(pos)) break; } return r; };
+  const show = (pos, say, s) => {
+    const bs = {}, cs = {}; const js = starting(pos); js.forEach(j => bs[j] = s || "acc");
+    return { say, els: draw(G0, { ...st, bs, cs, pos, extra: [info(`pos = ${pos} = ${bin(pos, G0.nb)}:  bars ${js.join(", ")} start here`, "acc")] }) };
+  };
+  s3.push(show(0, "The trick: look at which bars <b>start</b> exactly at a position. At <code>pos = 0</code>: bars 1, 2, 4, 8, 16, one of every power-of-two length. A ready-made jump table."));
+  s3.push(show(4, "At <code>pos = 4 = 00100</code>: bars 5 and 6 start here, lengths 1 and 2: every power of two <b>below lowbit(pos)</b>. Bar 4 + pw has lowbit exactly pw as long as pw < lowbit(pos)."));
+  s3.push(show(12, "At <code>pos = 12 = 01100</code>: bars 13 and 14, lengths 1 and 2. Bar 16 does not start at 12: its lowbit is too big."));
+  // the descent picture
+  const R = Recorder(C); R.lowerBound(7); const fin = R.frames[R.frames.length - 1];
+  const path = [[G0.edge(0), 112]]; let pos = 0, s = 7;
+  const bs = {}, cs = {};
+  for (let pw = R.LOG; pw; pw >>= 1) { const j = pos + pw; if (j <= N && R.t[j] < s) { bs[j] = "done"; for (let k = pos + 1; k <= j; k++) cs[k] = "done"; path.push([G0.bar(j).x, G0.bar(j).y]); s -= R.t[j]; pos = j; path.push([G0.edge(pos), 112]); } else if (j <= N) bs[j] = "bad"; }
+  cs[pos + 1] = "cur";
+  s3.push({ say: "Now build the answer's bits from the top. Lengths 16, 8, 4, 2, 1 in turn: if the block starting at pos fits entirely before the answer (<code>t[pos + pw] < s</code>), jump over it. Low bits of pos are still 0, so that block always exists as one bar.",
+    els: draw(G0, { ...st, bs, cs, pos, extra: [{ t: "dot", id: "dot", path, dur: 2200 }, info("16 no, 8 no, 4 jump, 2 jump, 1 jump", "cur"), info2("pos = 0 → 4 → 6 → 7,  answer 8")] }) });
+  s3.push({ say: "Green blocks are skipped wholesale, red ones contain the answer. It is binary search where every probe is <b>one array read</b>, and the skipped blocks tile [1, pos] just like a prefix query read backwards.",
+    els: draw(G0, { ...st, bs, cs, pos, extra: [info("one read per bit  →  O(log n)", "done")] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(C);
+  R.lowerBound(7, "7th smallest. ");
+  R.insert(4, 1);
+  R.lowerBound(4, "4th smallest. ");
+  R.lowerBound(12, "12th smallest (the maximum). ");
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Monotone target.</b> With all a[i] ≥ 0, prefix(p) is non-decreasing, so the answer − 1 is the largest p with prefix(p) < s. Find that p bit by bit, high to low.",
+    "<b>Alignment invariant.</b> Before the step with length pw, pos only has bits above pw, i.e. pos is a multiple of 2·pw. Then lowbit(pos + pw) = pw.",
+    "<b>One read = one block.</b> So t[pos + pw] is exactly a(pos, pos + pw], and prefix(pos + pw) = prefix(pos) + t[pos + pw]. Keeping s = s₀ − prefix(pos), the test t[pos + pw] < s is prefix(pos + pw) < s₀.",
+    "<b>Greedy bits = largest p.</b> Setting a bit whenever the prefix stays < s₀ is the standard top-down binary construction of the largest such p (pos + pw > n means that bit cannot be set). Return pos + 1."
+  ];
+  const R = Recorder(C); R.lowerBound(7); const F = R.frames;
+  s5.push({ say: "Claim 1: we are really searching for where the prefix sum first reaches s.", extra: H.claims(claims, 0), els: F[0].els.filter(e => e.id !== "info").concat([info("largest p with prefix(p) < 7  is  7", "cur")]) });
+  s5.push({ say: "Claim 2: this pw = 2 step started from pos = 4 = 00100, which has nothing below bit 2, so 4 + 2 = 6 has lowbit exactly 2.", extra: H.claims(claims, 1), els: F[4].els });
+  s5.push({ say: "Claim 3: bar 6 covers exactly (4, 6], so one read extends the known prefix by a whole block.", extra: H.claims(claims, 2), els: F[4].els.concat([{ t: "box", id: "blk", x: G0.edge(4) + 1, y: 376, w: 2 * G0.W - 2, h: 32, s: "done", dash: true }]) });
+  s5.push({ say: "Claim 4: the bits that got set (4, 2, 1) spell pos = 7 = 00111, the largest p with prefix(p) < 7.", extra: H.claims(claims, 3), els: F[F.length - 1].els });
+  s5.push({ say: "So the loop returns the exact lower bound with one read per bit.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(C); R.lowerBound(12); const fin = R.frames[R.frames.length - 1].els.filter(e => e.id !== "info" && e.id !== "info2");
+  s6.push({ say: "The loop runs once per power of two ≤ n: <b>⌊log₂ n⌋ + 1</b> iterations, each one array read.", els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 40, size: 22, prefix: "reads = ", from: 0, value: 5, s: "cur" }]) });
+  s6.push({ say: "Binary search with a fresh prefix query costs up to (log n)² reads instead: 25 here, about 324 at n = 2·10<sup>5</sup> versus 18.", els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 40, size: 22, prefix: "binary search ≈ ", from: 5, value: 25, s: "bad" }]) });
+  s6.push({ say: "Every operation of the multiset is O(log n) with n + 1 integers of memory, which is why this beats a balanced BST or pbds when the value range is known.",
+    els: fin.concat([{ t: "badge", id: "k1", x: 210, y: 50, label: "insert O(log n)", s: "done" }, { t: "badge", id: "k2", x: 400, y: 50, label: "k-th O(log n)", s: "done" }, { t: "badge", id: "k3", x: 590, y: 50, label: "memory n + 1", s: "cur" }]) });
+}
+
+/* scene 7: code */
+const s7 = [];
+{
+  const R = Recorder([0, 2, 0, 1, 3, 0, 1, 2, 0, 1, 1]);   // n = 10: LOG = 8, shows the pos + pw > n branch
+  R.snap("n = 10, so <code>LOG = 8</code> (the loop doubles while LOG·2 ≤ n). Query: the 10th smallest. Watch the <code>pos + pw ≤ n</code> guard fire.", LN.log);
+  R.lowerBound(10);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Negative values break it.</b> The descent needs a non-decreasing prefix. Counts and lengths are fine; signed data is not.",
+  "<b>LOG is a power of two, not log₂ n.</b> Start at the highest 2<sup>k</sup> ≤ n and always test <code>pos + pw ≤ n</code> when n is not a power of two.",
+  "<b>Check k first.</b> If k > total, the loop returns n + 1. For \"first prefix > s\" (upper bound) use <code>t[pos + pw] ≤ s</code>."
+];
+const trig = [
+  "k-th smallest in a multiset with inserts and erases, values ≤ ~10<sup>6</sup> or compressible offline",
+  "\"Remove the k-th remaining element\" (Josephus, list removals, permutation from inversion counts)",
+  "First index where a running total reaches s, under point updates, and the memory limit is tight"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use the Fenwick descent when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>First index ≥ l with value ≥ x?</b> Segment tree descent: a Fenwick tree only searches prefixes from 1.","<b>Values unbounded and online?</b> A pbds tree (find_by_order) or a treap: no compression needed.","<b>Signed values?</b> Prefixes are not monotone: store max prefix sum in a segment tree and descend on that."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>non-negative numbers | s</code> (up to 16 numbers, e.g. counts). Finds the smallest k with prefix(k) ≥ s.",
+  value: "1 0 2 0 0 3 1 0 0 2 1 4 | 9",
+  tests: ["5 | 3", "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 | 16", "0 0 0 7 | 1", "2 2 2 | 100", "3 0 0 0 0 0 0 0 0 1 | 4"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 0 || x > 99)) throw new Error("Numbers must be integers from 0 to 99 (the descent needs non-negative values).");
+    if (a.length > 16) throw new Error("Use at most 16 numbers so the bars fit on screen.");
+    const s = Number(parts[1]);
+    if (!Number.isInteger(s) || s < 1 || s > 9999) throw new Error("Give a target s from 1 to 9999 after the bar.");
+    const R = Recorder([0].concat(a));
+    R.lowerBound(s);
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "List Removals", url: "https://cses.fi/problemset/task/1749", judge: "CSES", level: "easy", note: "counts of 1s, find the k-th remaining" },
+  { name: "Josephus Problem II", url: "https://cses.fi/problemset/task/2163", judge: "CSES", level: "medium", note: "repeated k-th removal" },
+  { name: "Sliding Window Median", url: "https://cses.fi/problemset/task/1076", judge: "CSES", level: "medium", note: "compress values, k-th in a moving window" },
+  { name: "Order statistic set (ORDERSET)", url: "https://www.spoj.com/problems/ORDERSET/", judge: "SPOJ", level: "medium", note: "offline compression + count + k-th" },
+  { name: "Multiset (1354D)", url: "https://codeforces.com/problemset/problem/1354/D", judge: "Codeforces", level: "hard", note: "28 MB limit: exactly this descent" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(G0, { ...R0.st }) }];
+
+const TOPIC = {
+  title: "Fenwick binary lifting: k-th element in O(log n)",
+  subtitle: "From a position with zero low bits, bar pos + 2^k is exactly the next block of length 2^k. Decide the answer's bits from the top, one array read each.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

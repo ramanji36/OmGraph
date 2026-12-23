@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minkowski sum of convex polygons · CP Atlas</title>
+<meta name="description" content="The boundary of A + B is just the edges of A and B sorted by angle: start both at their lowest vertex and merge the two edge lists like merge sort.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;minkowski sum&quot;,&quot;convex polygon&quot;,&quot;merge&quot;,&quot;cross product&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Minkowski sum of convex polygons
+// @blurb The boundary of A + B is just the edges of A and B sorted by angle: start both at their lowest vertex and merge the two edge lists like merge sort.
+// @tags geometry, minkowski sum, convex polygon, merge, cross product
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+struct P { ll x, y; };
+P operator+(P a, P b) { return {a.x + b.x, a.y + b.y}; }
+P operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }
+ll cross(P a, P b) { return a.x * b.y - a.y * b.x; }
+
+// rotate a CCW polygon so it starts at its lowest (then leftmost) vertex
+void reorder(vector<P>& p) {
+    int s = 0;
+    for (int i = 1; i < (int)p.size(); i++)
+        if (p[i].y < p[s].y || (p[i].y == p[s].y && p[i].x < p[s].x)) s = i;
+    rotate(p.begin(), p.begin() + s, p.end());
+}
+
+// A + B for strictly convex CCW polygons: merge the edge vectors by angle
+vector<P> minkowski(vector<P> a, vector<P> b) {
+    reorder(a); reorder(b);
+    int n = a.size(), m = b.size();
+    vector<P> ea(n), eb(m), res;
+    for (int i = 0; i < n; i++) ea[i] = a[(i + 1) % n] - a[i];  // angles increase from [0, pi)
+    for (int j = 0; j < m; j++) eb[j] = b[(j + 1) % m] - b[j];
+    P cur = a[0] + b[0];                         // lowest vertex of A + B
+    int i = 0, j = 0;
+    while (i < n || j < m) {
+        res.push_back(cur);
+        ll c;
+        if (i == n) c = -1;                      // only B's edges are left
+        else if (j == m) c = 1;                  // only A's edges are left
+        else c = cross(ea[i], eb[j]);            // > 0: A's edge has the smaller angle
+        P step = {0, 0};
+        if (c >= 0) step = step + ea[i++];       // take A's edge (both if parallel)
+        if (c <= 0) step = step + eb[j++];       // take B's edge
+        cur = cur + step;
+    }
+    return res;
+}
+
+int main() {
+    int n, m;
+    cin >> n;
+    vector<P> a(n);
+    for (auto& p : a) cin >> p.x >> p.y;
+    cin >> m;
+    vector<P> b(m);
+    for (auto& p : b) cin >> p.x >> p.y;
+    vector<P> s = minkowski(a, b);
+    cout << s.size() << "\\n";
+    for (auto& p : s) cout << p.x << " " << p.y << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  reorder: L("void reorder("), edges: L("ea[i] = a[(i + 1) % n] - a[i]"), start: L("P cur = a[0] + b[0];"), push: L("res.push_back(cur);"),
+  onlyB: L("if (i == n) c = -1;"), onlyA: L("else if (j == m) c = 1;"), cmp: L("else c = cross(ea[i], eb[j]);"),
+  takeA: L("if (c >= 0) step = step + ea[i++];"), takeB: L("if (c <= 0) step = step + eb[j++];"), adv: L("cur = cur + step;"), ret: L("return res;")
+};
+
+/* ---------- exact helpers (same as the C++) ---------- */
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+function reorder(p) {
+  let s = 0;
+  for (let i = 1; i < p.length; i++) if (p[i][1] < p[s][1] || (p[i][1] === p[s][1] && p[i][0] < p[s][0])) s = i;
+  return p.slice(s).concat(p.slice(0, s));
+}
+const edgesOf = p => p.map((q, i) => sub(p[(i + 1) % p.length], q));
+function minkowski(a, b) {      // returns vertices and the merge steps
+  a = reorder(a); b = reorder(b);
+  const n = a.length, m = b.length, ea = edgesOf(a), eb = edgesOf(b), res = [], steps = [];
+  let cur = add(a[0], b[0]), i = 0, j = 0;
+  while (i < n || j < m) {
+    res.push(cur);
+    const c = i === n ? -1 : j === m ? 1 : cross(ea[i], eb[j]);
+    const st = { i, j, c, from: cur, kind: i === n ? "onlyB" : j === m ? "onlyA" : "cmp" };
+    let step = [0, 0];
+    if (c >= 0) step = add(step, ea[i++]);
+    if (c <= 0) step = add(step, eb[j++]);
+    cur = add(cur, step); st.to = cur; st.takeA = c >= 0; st.takeB = c <= 0; steps.push(st);
+  }
+  return { a, b, ea, eb, res, steps };
+}
+const degOf = e => { let t = Math.atan2(e[1], e[0]) * 180 / Math.PI; if (t < 0) t += 360; return Math.round(t); };   // labels only
+
+/* ---------- drawing ---------- */
+function fitBox(pts, box, cap = 55, S0) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const S = S0 || Math.min(cap, (box[2] - box[0]) / Math.max(1, x1 - x0), (box[3] - box[1]) / Math.max(1, y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - S * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, P: p => [cx + p[0] * S, cy - p[1] * S] };
+}
+function layout(A, B) {
+  const M = minkowski(A, B);
+  const fa = fitBox(M.a, [24, 46, 214, 196], 45), fb = fitBox(M.b, [24, 262, 214, 412], 45), S = Math.min(fa.S, fb.S);
+  return { M, GA: fitBox(M.a, [24, 46, 214, 196], 45, S), GB: fitBox(M.b, [24, 262, 214, 412], 45, S), GS: fitBox(M.res, [350, 46, 780, 396], 55) };
+}
+const E = (id, P, Q, s, w, extra) => ({ t: "edge", id, x1: P[0], y1: P[1], x2: Q[0], y2: Q[1], s, w, ...(extra || {}) });
+
+function Recorder(A, B) {
+  const Lt = layout(A, B), { M, GA, GB, GS } = Lt, n = M.a.length, m = M.b.length, frames = [];
+  const st = { usedA: {}, usedB: {}, candA: -1, candB: -1, built: [], cur: null, cand: false };
+  const draw = more => {
+    const els = [
+      { t: "text", id: "tA", x: 24, y: 24, label: "A", s: "acc", size: 15, bold: true, anchor: "start" },
+      { t: "text", id: "tB", x: 24, y: 242, label: "B", s: "hi", size: 15, bold: true, anchor: "start" },
+      { t: "text", id: "tS", x: 360, y: 24, label: "A + B", s: "done", size: 15, bold: true, anchor: "start" },
+      { t: "poly", id: "polyA", pts: M.a.map(GA.P), s: "acc", filled: true, dash: true },
+      { t: "poly", id: "polyB", pts: M.b.map(GB.P), s: "hi", filled: true, dash: true }
+    ];
+    M.ea.forEach((e, i) => els.push(E("pa" + i, GA.P(M.a[i]), GA.P(M.a[(i + 1) % n]), i === st.candA ? "cur" : st.usedA[i] ? "idle" : "acc", i === st.candA ? 4.5 : 2.4, { dir: true, label: "a" + i })));
+    M.eb.forEach((e, j) => els.push(E("pb" + j, GB.P(M.b[j]), GB.P(M.b[(j + 1) % m]), j === st.candB ? "cur" : st.usedB[j] ? "idle" : "hi", j === st.candB ? 4.5 : 2.4, { dir: true, label: "b" + j })));
+    els.push({ t: "node", id: "a0", x: GA.P(M.a[0])[0], y: GA.P(M.a[0])[1], r: 6, label: "", s: "acc", sub: "lowest", subPos: undefined });
+    els.push({ t: "node", id: "b0", x: GB.P(M.b[0])[0], y: GB.P(M.b[0])[1], r: 6, label: "", s: "hi", sub: "lowest" });
+    if (st.fill) els.push({ t: "poly", id: "sumfill", pts: M.res.map(GS.P), s: "done", filled: true });
+    st.built.forEach((b, k) => els.push(E("se" + k, GS.P(b.from), GS.P(b.to), b.takeA && b.takeB ? "done" : b.takeA ? "acc" : "hi", 3.2, { label: b.takeA && b.takeB ? `a${b.i}+b${b.j}` : b.takeA ? "a" + b.i : "b" + b.j })));
+    if (st.cur) {
+      const C = GS.P(st.cur);
+      if (st.cand) {
+        if (st.candA >= 0) els.push(E("ca", C, GS.P(add(st.cur, M.ea[st.candA])), "acc", 1.8, { dir: true, r2: 2 }));
+        if (st.candB >= 0) els.push(E("cb", C, GS.P(add(st.cur, M.eb[st.candB])), "hi", 1.8, { dir: true, r2: 2 }));
+      }
+      els.push({ t: "node", id: "cur", x: C[0], y: C[1], r: 7, label: "", s: "cur" });
+    }
+    return els.concat(more || []);
+  };
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  const msg = s => [{ t: "text", id: "msg", x: 565, y: 432, label: s, s: "cur", size: 14 }];
+  return {
+    Lt, frames, snap, st, M,
+    run(verbose = true) {
+      st.cur = add(M.a[0], M.b[0]);
+      snap(`Both polygons start at their lowest (then leftmost) vertex, so each edge list starts with an angle in [0°, 180°) and increases from there. The sum starts at the vertex sum A[0] + B[0] = (${st.cur}).`, LN.start, msg(`start at (${st.cur[0]}, ${st.cur[1]})`));
+      M.steps.forEach((s, k) => {
+        st.candA = s.i < n ? s.i : -1; st.candB = s.j < m ? s.j : -1; st.cand = true;
+        if (verbose) {
+          const why = s.kind === "onlyB" ? `A's edges are used up: take b${s.j}.` : s.kind === "onlyA" ? `B's edges are used up: take a${s.i}.`
+            : s.c > 0 ? `cross(a${s.i}, b${s.j}) = ${s.c} &gt; 0: a${s.i} (${degOf(M.ea[s.i])}°) turns first.` : s.c < 0 ? `cross(a${s.i}, b${s.j}) = ${s.c} &lt; 0: b${s.j} (${degOf(M.eb[s.j])}°) turns first.` : `cross(a${s.i}, b${s.j}) = 0: parallel (${degOf(M.ea[s.i])}°), take both as one edge.`;
+          snap(`Candidates: A offers <b>${s.i < n ? "a" + s.i : "nothing"}</b>, B offers <b>${s.j < m ? "b" + s.j : "nothing"}</b>. ${why}`, s.kind === "cmp" ? LN.cmp : s.kind === "onlyA" ? LN.onlyA : LN.onlyB,
+            msg(s.kind === "cmp" ? `cross(a${s.i}, b${s.j}) = ${s.c}` : s.kind === "onlyA" ? "only A left" : "only B left"));
+        }
+        if (s.takeA) st.usedA[s.i] = 1; if (s.takeB) st.usedB[s.j] = 1;
+        st.built.push(s); st.cur = s.to; st.cand = false; st.candA = st.candB = -1;
+        if (verbose) snap(`Walk along ${s.takeA && s.takeB ? `a${s.i} + b${s.j}` : s.takeA ? "a" + s.i : "b" + s.j} to (${s.to}). That point is a vertex of A + B.`, s.takeA && s.takeB ? [LN.takeA, LN.takeB] : s.takeA ? LN.takeA : LN.takeB,
+          msg(`vertices so far: ${k + 1}`).concat([{ t: "dot", id: "dot", path: [GS.P(s.from), GS.P(s.to)] }]));
+      });
+      st.usedA = {}; st.usedB = {}; st.fill = true;
+      snap(`Back at the start: A + B has <b>${M.res.length}</b> vertices (${n} + ${m} edges, ${n + m - M.res.length} parallel pair${n + m - M.res.length === 1 ? "" : "s"} fused).`, LN.ret,
+        msg(`${M.res.length} vertices, O(n + m)`));
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const A0 = [[2, 3], [-1, 2], [0, 0], [3, 1]];   // CCW, not starting at its lowest vertex
+const B0 = [[0, 0], [2, 0], [1, 2]];
+const R0 = Recorder(A0, B0); R0.run(false);
+const FINAL = R0.frames[R0.frames.length - 1].els.filter(e => e.id !== "msg");
+const { M: M0, GA: GA0, GB: GB0, GS: GS0 } = R0.Lt;
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(A0, B0);
+  R.snap("Two convex polygons A and B, vertices counterclockwise.", null);
+  const a = M0.a[2], b = M0.b[2];
+  s1.push(R.frames[0]);
+  s1.push({ say: `Their Minkowski sum is every a + b. For example (${a}) + (${b}) = (${add(a, b)}). The sum of two convex polygons is a convex polygon: compute its vertices.`,
+    els: FINAL.concat([{ t: "node", id: "xa", x: GA0.P(a)[0], y: GA0.P(a)[1], r: 7, label: "", s: "cur" }, { t: "node", id: "xb", x: GB0.P(b)[0], y: GB0.P(b)[1], r: 7, label: "", s: "cur" },
+      { t: "node", id: "xs", x: GS0.P(add(a, b))[0], y: GS0.P(add(a, b))[1], r: 7, label: "", s: "cur", sub: "a + b" },
+      { t: "dot", id: "dot", path: [GA0.P(a), GS0.P(add(a, b))] }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(A0, B0); R.snap("", null); const bg = R.frames[0].els;
+  const all = []; M0.a.forEach(a => M0.b.forEach(b => all.push(add(a, b))));
+  const N = all.length; const chunks = [3, 6, 9, N];
+  chunks.forEach((c, k) => {
+    s2.push({ say: k === 0 ? "Naive: add every vertex of A to every vertex of B…" : k < 3 ? `${c} sums so far…` : `…all n·m = ${N} sums. Then run a convex hull on them.`, hold: 900,
+      els: bg.concat(all.slice(0, c).map((p, t) => ({ t: "node", id: "s" + t, x: GS0.P(p)[0], y: GS0.P(p)[1], r: 5, label: "", s: "active" })),
+        [{ t: "counter", id: "cnt", x: 565, y: 425, size: 18, prefix: "sums: ", value: c, s: "active" }]) });
+  });
+  s2.push({ say: "Correct, but n·m points and a hull on them: with n = m = 10<sup>5</sup> that is 10<sup>10</sup> points.",
+    els: bg.concat(all.map((p, t) => ({ t: "node", id: "s" + t, x: GS0.P(p)[0], y: GS0.P(p)[1], r: 5, label: "", s: "bad" })),
+      [{ t: "poly", id: "sumfill", pts: M0.res.map(GS0.P), s: "bad", filled: true }, { t: "counter", id: "cnt", x: 565, y: 425, size: 18, prefix: "sums ≈ ", from: N, value: 10000000000, dur: 1400, s: "bad" },
+        { t: "badge", id: "bo", x: 300, y: 425, label: "O(nm log nm)", s: "bad" }]) });
+}
+
+/* scene 3: key idea - edges fly to a common origin, then chain in angle order */
+const s3 = [];
+{
+  const R = Recorder(A0, B0); R.snap("", null); const bg = R.frames[0].els.filter(e => !/^p[ab]\d/.test(e.id));
+  const n = M0.a.length, m = M0.b.length;
+  const panelEdges = R.frames[0].els.filter(e => /^p[ab]\d/.test(e.id));
+  s3.push({ say: "Look at the boundaries only: A has edge vectors a0..a3, B has b0..b2.", els: bg.concat(panelEdges) });
+  const W = [430, 228], WS = 46;
+  const wheel = [];
+  M0.ea.forEach((e, i) => wheel.push(E("pa" + i, W, [W[0] + e[0] * WS, W[1] - e[1] * WS], "acc", 2.6, { dir: true, label: degOf(e) + "°" })));
+  M0.eb.forEach((e, j) => wheel.push(E("pb" + j, W, [W[0] + e[0] * WS, W[1] - e[1] * WS], "hi", 2.6, { dir: true, label: degOf(e) + "°" })));
+  s3.push({ say: "Move every edge vector to one origin. Each polygon's edges already come out sorted by angle (convexity), the first one pointing into [0°, 180°) because we start at the lowest vertex.", els: bg.concat(wheel) });
+  const chain = []; let cur = add(M0.a[0], M0.b[0]); const order = [];
+  for (const s of M0.steps) { if (s.takeA) order.push(["pa" + s.i, M0.ea[s.i], "acc"]); if (s.takeB) order.push(["pb" + s.j, M0.eb[s.j], "hi"]); }
+  order.forEach(([id, e, col]) => { const nx = add(cur, e); chain.push(E(id, GS0.P(cur), GS0.P(nx), col, 3, { dir: true })); cur = nx; });
+  s3.push({ say: "Now lay them tip to tail in angle order. The closed path is exactly the boundary of A + B: each edge of A and of B appears once, parallel ones (a1, b1) fuse into one side.",
+    els: bg.concat([{ t: "poly", id: "sumfill", pts: M0.res.map(GS0.P), s: "done", filled: true }], chain) });
+  s3.push({ say: "So no hull is needed: <b>merge two sorted lists of edges</b>, comparing angles with the cross product. Linear time, like the merge step of merge sort.",
+    els: bg.concat([{ t: "poly", id: "sumfill", pts: M0.res.map(GS0.P), s: "done", filled: true }], chain, [{ t: "badge", id: "bo", x: 300, y: 425, label: "merge: O(n + m)", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A0, B0);
+  R.snap("A is given starting at (2, 3). <code>reorder</code> rotates both lists to start at the lowest, then leftmost, vertex.", LN.reorder);
+  R.run(true); R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Extreme points add.</b> For any direction u, the point of A + B farthest along u is (farthest of A along u) + (farthest of B along u), because u·(a + b) = u·a + u·b is maximised term by term.",
+    "<b>Edges of the sum are edges of A and B.</b> Rotating u, the extreme vertex of A changes exactly when u crosses the outer normal of an edge of A. So the boundary of A + B uses each edge of A and of B once, in angle order; two parallel edges become one side.",
+    "<b>Start and order are right.</b> A[0] + B[0] (the two lowest vertices) is the lowest-then-leftmost point of A + B (extreme for \"down, then left\"), and from there both edge lists increase in angle over [0, 2π).",
+    "<b>The cross comparison is valid.</b> When a<sub>i</sub> and b<sub>j</sub> are compared, the last edge taken was at most both of their angles, and consecutive edges of a convex polygon turn by less than π, so their angles differ by less than π: cross sign = angle order. Once a list is empty the other is taken directly."
+  ];
+  const R = Recorder(A0, B0); R.snap("", null); const bg = R.frames[0].els;
+  const dirEl = (u, lab) => { const C = [282, 150]; return [E("dir", C, [C[0] + u[0] * 60, C[1] - u[1] * 60], "cur", 2, { dir: true, label: lab })]; };
+  const ext = (P, u) => P.reduce((b, p) => (p[0] * u[0] + p[1] * u[1] > b[0] * u[0] + b[1] * u[1] ? p : b), P[0]);
+  const u = [0.6, 0.8], ea = ext(M0.a, u), eb = ext(M0.b, u);
+  const mk = (id, G, p, s) => ({ t: "node", id, x: G.P(p)[0], y: G.P(p)[1], r: 8, label: "", s });
+  s5.push({ say: "Claim 1: pick a direction; the extreme points in A, in B and in A + B line up as a sum.", extra: H.claims(claims, 0),
+    els: FINAL.concat(dirEl(u, "u"), [mk("xa", GA0, ea, "cur"), mk("xb", GB0, eb, "cur"), mk("xs", GS0, add(ea, eb), "cur")]) });
+  s5.push({ say: "Claim 2: the sum's sides are coloured by where they came from; the green one is a1 + b1, two parallel edges fused.", extra: H.claims(claims, 1), els: FINAL });
+  s5.push({ say: "Claim 3: A[0] + B[0], the sum of the two lowest vertices, is the lowest point of the sum, the natural place to start the walk.", extra: H.claims(claims, 2),
+    els: FINAL.concat([mk("xa", GA0, M0.a[0], "cur"), mk("xb", GB0, M0.b[0], "cur"), mk("xs", GS0, add(M0.a[0], M0.b[0]), "cur")]) });
+  const st = M0.steps[1];
+  const R2 = Recorder(A0, B0); R2.st.cur = st.from; M0.steps.slice(0, 1).forEach(s => { R2.st.built.push(s); if (s.takeA) R2.st.usedA[s.i] = 1; if (s.takeB) R2.st.usedB[s.j] = 1; });
+  R2.st.candA = st.i; R2.st.candB = st.j; R2.st.cand = true; R2.snap("", null);
+  s5.push({ say: `Claim 4: candidates a${st.i} (${degOf(M0.ea[st.i])}°) and b${st.j} (${degOf(M0.eb[st.j])}°) are less than 180° apart, so the cross product orders them correctly.`, extra: H.claims(claims, 3), els: R2.frames[0].els });
+  s5.push({ say: "All four hold: the merged walk is the exact boundary of A + B.", extra: H.claims(claims, 4), els: FINAL });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  s6.push({ say: `Each loop iteration consumes at least one edge, so at most n + m = ${M0.a.length + M0.b.length} iterations; here ${M0.steps.length}.`,
+    els: FINAL.concat([{ t: "counter", id: "c1", x: 300, y: 425, size: 18, prefix: "iterations = ", from: 0, value: M0.steps.length, s: "cur" }]) });
+  s6.push({ say: "reorder is one scan per polygon. Compare with n·m sums plus a hull.",
+    els: FINAL.concat([{ t: "badge", id: "b1", x: 470, y: 410, label: "O(n + m) time", s: "done" }, { t: "badge", id: "b2", x: 640, y: 410, label: "≤ n + m vertices", s: "done" }, { t: "badge", id: "b3", x: 300, y: 425, label: "vs O(nm log nm)", s: "bad" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([[0, 0], [2, 0], [2, 2], [0, 2]], [[1, 0], [2, 2], [0, 1]]);
+  R.snap("A square and a triangle. No parallel edges this time, and B's last edge (315°) outlasts A's, so the <code>i == n</code> branch fires.", LN.reorder);
+  R.run(true); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Start both at the same extreme.</b> Lowest, then leftmost, for both. Any other start misaligns the two angle sequences and the merge produces garbage.",
+  "<b>The end of the merge.</b> When one list is exhausted, do not compare against its wrapped-around first edge: the cross sign lies there. Take the other list's edges directly.",
+  "<b>Inputs must be CCW and strictly convex.</b> Collinear input vertices give collinear output vertices; advancing only one side on a tie does the same. Both break strict point-in-polygon tests later."
+];
+const trig = [
+  "Do convex A and B intersect? 0 ∈ A + (−B). Distance between them = distance from 0 to A + (−B)",
+  "Robot / shape translation: configuration space obstacles, \"can it slide through\"",
+  "Max of linear functions over sums, or number of vertices of a sum = distinct edge directions"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a Minkowski sum when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parsePoly(s, name) {
+  let P = s.split(",").map(t => t.trim()).filter(Boolean).map(t => {
+    const v = t.split(/\s+/).map(Number);
+    if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 8)) throw new Error(`${name}: "${t}" must be two integers between -8 and 8.`);
+    return v;
+  });
+  if (P.length < 3 || P.length > 8) throw new Error(`${name} needs 3 to 8 vertices.`);
+  const n = P.length; let area = 0; for (let i = 0; i < n; i++) area += cross(P[i], P[(i + 1) % n]);
+  if (area === 0) throw new Error(`${name} has zero area.`);
+  if (area < 0) P = P.reverse();
+  for (let i = 0; i < n; i++) if (cross(sub(P[(i + 1) % n], P[i]), sub(P[(i + 2) % n], P[(i + 1) % n])) <= 0) throw new Error(`${name} must be strictly convex (no reflex or collinear vertices).`);
+  return P;
+}
+const tryIt = {
+  hint: "Format: <code>polygon A | polygon B</code>, vertices as <code>x y</code> separated by commas, 3 to 8 each, coordinates between -8 and 8. Clockwise input is reversed for you.",
+  value: "0 0, 3 0, 4 2, 1 3 | 0 0, 2 1, 0 2",
+  tests: ["0 0, 1 0, 0 1 | 0 0, 1 0, 0 1", "0 0, 2 0, 2 2, 0 2 | 0 0, -2 0, -2 -2, 0 -2", "-3 0, 0 -3, 3 0, 0 3 | 0 0, 4 1, 1 4"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Separate A and B with one |.");
+    const A = parsePoly(parts[0], "A"), B = parsePoly(parts[1], "B");
+    const R = Recorder(A, B); R.snap("Your polygons. Rotate both to start at the lowest vertex, then merge.", LN.reorder);
+    R.run(true); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Mogohu-Rea Idol (87E)", url: "https://codeforces.com/problemset/problem/87/E", judge: "Codeforces", level: "medium", note: "sum of three polygons, then point-in-convex queries" },
+  { name: "Geometrical Problem (1195F)", url: "https://codeforces.com/problemset/problem/1195/F", judge: "Codeforces", level: "hard", note: "vertices of a sum = distinct edge directions, offline counting" },
+  { name: "Raining season (1019E)", url: "https://codeforces.com/problemset/problem/1019/E", judge: "Codeforces", level: "hard", note: "centroid decomposition + Minkowski sums of upper hulls" }
+];
+const s10 = [{ say: "Practice. The first is the direct application; the other two use the merge-by-angle idea inside bigger machinery.", extra: H.practice(practice), els: FINAL }];
+
+const TOPIC = {
+  title: "Minkowski sum of convex polygons",
+  subtitle: "A + B's boundary is the edges of A and B in angle order. Start both at the lowest vertex and merge the edge lists with cross products: O(n + m).",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "A's edges"], ["hi", "B's edges"], ["cur", "candidate / current point"], ["done", "fused parallel edges / result"], ["idle", "already used"], ["bad", "naive work"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

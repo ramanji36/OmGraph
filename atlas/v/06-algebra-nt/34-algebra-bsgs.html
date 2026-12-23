@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Baby-step giant-step (discrete logarithm) · CP Atlas</title>
+<meta name="description" content="Write x = n·i − j with n ≈ √m: a^(n·i) = b·a^j splits the unknown into two halves, so store the n baby values b·a^j in a hash map and walk n giant steps a^(n·i) until one matches.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;bsgs&quot;,&quot;baby-step giant-step&quot;,&quot;discrete logarithm&quot;,&quot;meet in the middle&quot;,&quot;number theory&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Baby-step giant-step (discrete logarithm)
+// @blurb Write x = n·i − j with n ≈ √m: a^(n·i) = b·a^j splits the unknown into two halves, so store the n baby values b·a^j in a hash map and walk n giant steps a^(n·i) until one matches.
+// @tags bsgs, baby-step giant-step, discrete logarithm, meet in the middle, number theory
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+ll power(ll a, ll e, ll m) {
+    ll r = 1 % m; a %= m;
+    for (; e; e >>= 1, a = a * a % m)
+        if (e & 1) r = r * a % m;
+    return r;
+}
+
+// smallest x >= 0 with a^x = b (mod m), or -1. Works for any m >= 1.
+ll discreteLog(ll a, ll b, ll m) {
+    a %= m; b %= m;
+    ll k = 1 % m, add = 0;                  // invariant: a^x = b  <=>  k * a^(x-add) = b
+    for (ll g = gcd(a, m); g > 1; g = gcd(a, m)) {
+        if (b == k) return add;             // answer is one of the peeled steps
+        if (b % g) return -1;               // g | k*a^y but g does not divide b
+        b /= g; m /= g; add++;
+        k = k * (a / g) % m;                // peel one factor a off the left side
+    }
+    // now gcd(a, m) = 1: solve k * a^y = b with y = n*i - j
+    ll n = sqrtl(m) + 1;
+    unordered_map<ll, ll> baby;             // b * a^j  ->  largest j
+    baby.reserve(2 * n);
+    for (ll j = 0, cur = b; j <= n; j++, cur = cur * a % m)
+        baby[cur] = j;                      // baby steps: b, b*a, ..., b*a^n
+    ll an = power(a, n, m);
+    for (ll i = 1, cur = k; i <= n; i++) {
+        cur = cur * an % m;                 // giant step: k * a^(n*i)
+        auto it = baby.find(cur);
+        if (it != baby.end()) return n * i - it->second + add;   // k*a^(ni) = b*a^j
+    }
+    return -1;
+}
+
+int main() {
+    int t; cin >> t;
+    while (t--) {
+        ll a, b, m; cin >> a >> b >> m;
+        cout << discreteLog(a, b, m) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("ll discreteLog("), red: L("a %= m; b %= m;"), inv: L("// invariant: a^x = b"), loop: L("for (ll g = gcd(a, m); g > 1;"),
+  small: L("// answer is one of the peeled steps"), none: L("// g | k*a^y but g does not divide b"), div: L("b /= g; m /= g; add++;"), peel: L("// peel one factor a off"),
+  n: L("ll n = sqrtl(m) + 1;"), baby: L("// baby steps: b, b*a"), an: L("ll an = power(a, n, m);"), giant: L("// giant step: k * a^(n*i)"),
+  hit: L("return n * i - it->second + add;"), fail: L("    return -1;")
+};
+
+const gcd = (a, b) => { while (b) { [a, b] = [b, a % b]; } return a; };
+const pw = (a, e, m) => { let r = 1 % m; a %= m; while (e > 0) { if (e % 2) r = r * a % m; a = a * a % m; e = Math.floor(e / 2); } return r; };
+
+/* ---------- the run picture ---------- */
+const AX0 = 40, AX1 = 760, AY = 55;
+function drawRun(st, more) {
+  const els = [];
+  els.push({ t: "text", id: "ttl", x: 20, y: 20, anchor: "start", size: 15, bold: true, label: `solve ${st.a0}^x ≡ ${st.b0} (mod ${st.m0})` + (st.n ? `   ·   axis: ${st.add ? "y = x − " + st.add + " = " : "x = "}n·i − j` : ""), s: "plain" });
+  if (st.n) {
+    const N2 = st.n * st.n, X = e => AX0 + (AX1 - AX0) * e / N2;
+    els.push({ t: "poly", id: "axis", pts: [[AX0, AY], [AX1, AY]], closed: false, s: "idle" });
+    if (st.win) els.push({ t: "box", id: "win", x: X(st.n * (st.win - 1)), y: AY - 14, w: X(st.n) - X(0), h: 28, s: st.winS || "active" });
+    const step = Math.ceil(st.n / 9);
+    for (let i = 0; i <= st.n; i++) {
+      els.push({ t: "poly", id: "tm" + i, pts: [[X(st.n * i), AY - 7], [X(st.n * i), AY + 7]], closed: false, s: st.gs[i] ? "cur" : "idle" });
+      if (i % step === 0 || i === st.n) els.push({ t: "text", id: "tk" + i, x: X(st.n * i), y: AY + 24, size: 12, label: String(st.n * i), s: st.gs[i] ? "cur" : "plain" });
+    }
+    if (st.y != null) els.push({ t: "node", id: "xm", x: X(st.y), y: AY, r: 9, label: "", s: "done", sub: "y = " + st.y, subPos: "top" });
+  }
+  if (st.eq) els.push({ t: "text", id: "eq", x: 400, y: 190, size: 22, mono: true, label: st.eq, s: "cur" });
+  if (st.baby.length) {
+    els.push({ t: "text", id: "bt", x: 20, y: 118, anchor: "start", size: 14, bold: true, label: `baby steps: b · a^j mod ${st.m}, j = 0..${st.n}  (hash map value → j)`, s: st.phase === 2 ? "active" : "plain" });
+    const W = Math.min(52, 744 / (st.n + 1) - 4);
+    st.baby.forEach((c, j) => els.push({ t: "cell", id: "b" + j, x: 28 + j * (W + 4) + W / 2, y: 160, w: W, h: 38, label: String(c.v), sub: c.sub, s: c.s }));
+  }
+  if (st.giant.length) {
+    els.push({ t: "text", id: "gt", x: 20, y: 232, anchor: "start", size: 14, bold: true, label: `giant steps: k · a^(n·i) mod ${st.m}, i = 1..${st.n}  (look each one up)`, s: st.phase === 3 ? "active" : "plain" });
+    const W = Math.min(52, 744 / (st.n + 1) - 4);
+    st.giant.forEach((c, i) => els.push({ t: "cell", id: "g" + i, x: 28 + (i + 1) * (W + 4) + W / 2, y: 274, w: W, h: 38, label: String(c.v), sub: c.sub, s: c.s }));
+  }
+  const S = [["sm", "m = " + st.m], ["sb", "b = " + st.b], ["sk", "k = " + st.k], ["sa", "add = " + st.add], ["sn", st.n ? "n = " + st.n : ""], ["san", st.an == null ? "" : "a^n = " + st.an]];
+  const subs = ["modulus now", "right side", "left factor", "steps peeled", "≈ √m + 1", "giant stride"];
+  S.forEach(([id, lab], i) => els.push({ t: "cell", id, x: 75 + i * 128, y: 375, w: 118, h: 36, label: lab, sub: subs[i], s: lab === "" ? "ghost" : (st.hl && st.hl[id]) || "idle" }));
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(a0, b0, m0) {
+  const st = { a0, b0, m0, a: a0 % m0, b: b0 % m0, m: m0, k: 1 % m0, add: 0, n: 0, an: null, baby: [], giant: [], gs: {}, win: 0, y: null, eq: null, phase: 0, hl: {} };
+  const frames = [];
+  const copy = () => ({ ...st, baby: st.baby.map(c => ({ ...c })), giant: st.giant.map(c => ({ ...c })), gs: { ...st.gs }, hl: { ...st.hl } });
+  const snap = (say, line, more) => frames.push({ say, line, els: drawRun(copy(), more) });
+  const eqOf = () => `${st.k} · ${st.a}^(x${st.add ? " − " + st.add : ""}) ≡ ${st.b}  (mod ${st.m})`;
+  const result = (x, say, line) => { snap(say, line, [{ t: "badge", id: "res", x: 640, y: 20, label: x < 0 ? "no solution: −1" : "x = " + x, s: x < 0 ? "bad" : "done" }]); return x; };
+  function run() {
+    let { a, b, m, k, add } = st;
+    st.eq = eqOf(); st.hl = { sm: "cur", sb: "cur", sk: "cur", sa: "cur" };
+    snap(`Reduce a and b mod m. Keep the equation in the form <code>k · a<sup>x − add</sup> ≡ b</code>, starting with k = 1, add = 0. Every step below keeps it <b>equivalent</b> to the original.`, LN.inv);
+    st.hl = {};
+    for (let g = gcd(a, m); g > 1; g = gcd(a, m)) {
+      if (b === k) { st.hl = { sb: "done", sk: "done" };
+        return result(add, `gcd(${a}, ${m}) = ${g} &gt; 1, but first check <code>b == k</code>: ${b} = ${k}, so x = add = <b>${add}</b> already works. It is the smallest, since every smaller x was ruled out by an earlier peel.`, LN.small); }
+      if (b % g) { st.hl = { sb: "bad" };
+        return result(-1, `gcd(${a}, ${m}) = ${g} divides the left side <code>k·a<sup>y</sup></code> for every y ≥ 1 (and modulus), but not <code>b = ${b}</code>. No x can work: <b>−1</b>.`, LN.none); }
+      const ob = b, om = m, ok = k;
+      b /= g; m /= g; add++; k = k * (a / g) % m;
+      st.b = b; st.m = m; st.add = add; st.k = k; st.eq = eqOf(); st.hl = { sm: "active", sb: "active", sk: "active", sa: "active" };
+      snap(`gcd(${a}, ${om}) = ${g}, so a is not invertible and BSGS cannot start. Since b ≠ k, x ≥ ${add}: split off one factor a and divide everything by ${g}: m ${om} → ${m}, b ${ob} → ${b}, k ${ok} → ${ok}·${a / g} mod ${m} = ${k}.`, [LN.div, LN.peel]);
+    }
+    st.hl = {};
+    const n = Math.floor(Math.sqrt(m)) + 1; st.n = n; st.eq = null; st.phase = 2; st.hl = { sn: "cur" };
+    snap(`Now gcd(${a}, ${m}) = 1, so a is invertible mod ${m}. Pick <code>n = ⌊√${m}⌋ + 1 = ${n}</code>. Any y in 0..${n * n} is <code>n·i − j</code> with 1 ≤ i ≤ ${n}, 0 ≤ j ≤ ${n}: the axis is cut into ${n} windows of width ${n}.`, LN.n);
+    st.hl = {};
+    const map = new Map();
+    for (let j = 0, cur = b; j <= n; j++, cur = cur * a % m) {
+      const prev = map.get(cur);
+      st.baby.forEach(c => { if (c.s === "cur") c.s = "acc"; });
+      if (prev !== undefined) { st.baby[prev].s = "idle"; st.baby[prev].sub = "j=" + prev + " old"; }
+      map.set(cur, j); st.baby.push({ v: cur, sub: "j=" + j, s: "cur" });
+      const bx = 28 + j * (Math.min(52, 744 / (n + 1) - 4) + 4) + Math.min(52, 744 / (n + 1) - 4) / 2;
+      snap(j === 0 ? `Baby step j = 0: store <code>b = ${cur}</code> with j = 0. Each baby value is <code>b · a<sup>j</sup></code>, the right side of the meeting equation.`
+             : prev !== undefined ? `j = ${j}: <code>${cur}</code> is already stored (j = ${prev}). a has small order here; overwrite with the <b>larger j</b>, which later gives the smaller y.`
+             : `j = ${j}: multiply by a: <code>${st.baby[j - 1].v} · ${a} mod ${m} = ${cur}</code>. Store ${cur} → ${j}.`, LN.baby,
+        j > 0 ? [{ t: "dot", id: "dt", path: [[bx - Math.min(52, 744 / (n + 1) - 4) - 4, 160], [bx, 160]], dur: 500 }] : []);
+    }
+    st.baby.forEach(c => { if (c.s === "cur" || c.s === "acc") c.s = "acc"; });
+    const an = pw(a, n, m); st.an = an; st.hl = { san: "cur" };
+    snap(`The table holds ${map.size} distinct value${map.size > 1 ? "s" : ""}. Giant stride: <code>a<sup>n</sup> = ${a}<sup>${n}</sup> mod ${m} = ${an}</code>. Each giant step multiplies by it, jumping the exponent by n.`, LN.an);
+    st.hl = {}; st.phase = 3;
+    const W = Math.min(52, 744 / (n + 1) - 4), bxOf = j => 28 + j * (W + 4) + W / 2, gxOf = i => 28 + i * (W + 4) + W / 2;
+    for (let i = 1, cur = k; i <= n; i++) {
+      cur = cur * an % m; st.giant.forEach(c => { if (c.s === "cur") c.s = "bad"; });
+      st.giant.push({ v: cur, sub: "i=" + i, s: "cur" }); st.gs[i] = true; st.win = i; st.winS = "active";
+      const j = map.get(cur);
+      if (j !== undefined) {
+        const y = n * i - j, x = y + add; st.giant[i - 1].s = "done"; st.baby[j].s = "done"; st.y = y; st.winS = "done";
+        snap(`i = ${i}: <code>k · a<sup>${n * i}</sup> = ${cur}</code> is in the table with j = ${j}. So k·a<sup>${n * i}</sup> ≡ b·a<sup>${j}</sup>; cancel a<sup>${j}</sup> (a is invertible): y = ${n}·${i} − ${j} = <b>${y}</b>.`, LN.hit,
+          [{ t: "dot", id: "dm", path: [[gxOf(i), 255], [bxOf(j), 181]], dur: 900 }]);
+        return result(x, add ? `Add back the ${add} peeled step${add > 1 ? "s" : ""}: x = ${y} + ${add} = <b>${x}</b>. Check: ${a0}<sup>${x}</sup> mod ${m0} = ${pw(a0, x, m0)}.`
+                             : `x = <b>${x}</b>. Check: ${a0}<sup>${x}</sup> mod ${m0} = ${pw(a0, x, m0)}. It is the smallest: a smaller x would sit in an earlier window and would have matched at an earlier i.`, LN.hit);
+      }
+      snap(`i = ${i}: <code>${i === 1 ? "k = " + k + ", " + k : st.giant[i - 2].v} · ${an} mod ${m} = ${cur}</code>. Not in the table, so no y in the window (${n * (i - 1)}, ${n * i}] works. Jump on.`, LN.giant);
+    }
+    st.giant.forEach(c => { if (c.s === "cur") c.s = "bad"; }); st.win = 0;
+    return result(-1, `All ${n} windows checked, up to y = ${n * n} &gt; ${m} ≥ ord(a). Any solution would repeat inside that range, so none exists: <b>−1</b>.`, LN.fail);
+  }
+  return { st, frames, snap, run };
+}
+
+/* ---------- example values ---------- */
+const MA = 3, MM = 31, MX = 23, MB = pw(MA, MX, MM), MN = Math.floor(Math.sqrt(MM)) + 1;
+
+/* ---------- scene 1 ---------- */
+const pw3 = []; for (let x = 0; x <= 12; x++) pw3.push(pw(MA, x, MM));
+const s1 = [
+  { say: `Given a, b, m, find the <b>smallest x ≥ 0</b> with <code>a<sup>x</sup> ≡ b (mod m)</code>: the discrete logarithm. Example: <code>${MA}<sup>x</sup> ≡ ${MB} (mod ${MM})</code>.`,
+    els: [{ t: "text", id: "q", x: 400, y: 200, size: 26, mono: true, label: `${MA}^x ≡ ${MB}  (mod ${MM})`, s: "cur" }, { t: "text", id: "q2", x: 400, y: 260, size: 16, label: "x = ?   (powers wrap around, so there is no logarithm formula)", s: "plain" }] },
+  { say: "The powers jump around the residues with no visible pattern, so binary search or a formula is out. We need a search that is much faster than trying every x.",
+    els: H.arr("p", pw3, { x: 62, y: 200, w: 48, gap: 6, subs: pw3.map((_, i) => MA + "^" + i) }).concat([{ t: "text", id: "q", x: 400, y: 110, size: 20, mono: true, label: `${MA}^x mod ${MM}`, s: "cur" }]) }
+];
+
+/* ---------- scene 2 ---------- */
+const s2 = [];
+{
+  const cells = pw3.slice(0, 12);
+  for (let x = 0; x < 6; x++) s2.push({ say: x === 0 ? "Naive: compute a⁰, a¹, a², … and compare each with b." : `x = ${x}: ${cells[x]} ≠ ${MB}. Keep going…`, hold: 800,
+    els: H.arr("p", cells, { x: 80, y: 200, w: 48, gap: 6, subs: cells.map((_, i) => "x=" + i), states: cells.map((_, i) => i < x ? "bad" : i === x ? "cur" : "idle") }).concat([{ t: "counter", id: "ct", x: 400, y: 120, size: 26, prefix: "multiplications: ", value: x, s: "active" }]) });
+  s2.push({ say: "The answer can be as large as the order of a, up to φ(m) ≈ m. For m = 10<sup>9</sup> + 7 that is a billion multiplications for a single query.", hold: 2100,
+    els: [{ t: "counter", id: "ct", x: 400, y: 170, size: 28, prefix: "multiplications: ", from: 6, value: 1000000006, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 230, label: "try every x: O(m)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 275, label: "goal: O(√m) with a hash map", s: "cur" }] });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const N2 = MN * MN, X = e => AX0 + (AX1 - AX0) * e / N2, Y = 120;
+  const axis = (ws, more) => {
+    const els = [{ t: "poly", id: "axis", pts: [[AX0, Y], [AX1, Y]], closed: false, s: "idle" }];
+    if (ws) els.push({ t: "box", id: "win", x: X(MN * (ws.i - 1)), y: Y - 16, w: X(MN) - X(0), h: 32, s: ws.s || "active", label: ws.label });
+    for (let e = 0; e <= N2; e++) { const big = e % MN === 0; els.push({ t: "poly", id: "tm" + e, pts: [[X(e), Y - (big ? 9 : 4)], [X(e), Y + (big ? 9 : 4)]], closed: false, s: big ? "cur" : "idle" });
+      if (big) els.push({ t: "text", id: "tk" + e, x: X(e), y: Y + 28, size: 13, label: String(e), s: "cur" }); }
+    els.push({ t: "text", id: "axl", x: 20, y: 60, anchor: "start", size: 15, bold: true, label: `exponents 0..${N2},  n = ${MN}`, s: "plain" });
+    return els.concat(more || []);
+  };
+  s3.push({ say: `The unknown x is somewhere in 0..${MM - 1}. Cut the exponent axis into windows of width <b>n = ${MN} ≈ √${MM}</b>. The right end of window i is the landmark n·i.`, els: axis(null) });
+  const path = []; for (let i = 0; i <= 4; i++) path.push([X(MN * i), Y - 30]);
+  s3.push({ say: `Every x is a landmark minus a short backward step: <code>x = n·i − j</code> with 0 ≤ j ≤ n. Giant steps visit landmarks; baby steps cover the n positions before each landmark.`, hold: 3000,
+    els: axis({ i: 4, label: "window i = 4: x = 24 − j" }, [{ t: "dot", id: "gd", path, dur: 2400 }]) });
+  const eqEls = [{ t: "text", id: "eq", x: 400, y: 200, size: 22, mono: true, label: "a^x ≡ b   ⇔   a^(n·i) ≡ b · a^j", s: "cur" },
+    { t: "text", id: "eq2", x: 230, y: 245, size: 14, label: "depends only on i: giant steps", s: "acc" }, { t: "text", id: "eq3", x: 560, y: 245, size: 14, label: "depends only on j: baby steps", s: "active" }];
+  s3.push({ say: "Multiply <code>a<sup>n·i − j</sup> ≡ b</code> by a<sup>j</sup> (allowed when gcd(a, m) = 1). Now i and j sit on different sides: the equation is a <b>meet in the middle</b>.", els: axis(null, eqEls) });
+  const baby = [], giant = []; for (let j = 0; j <= MN; j++) baby.push(MB * pw(MA, j, MM) % MM); for (let i = 1; i <= MN; i++) giant.push(pw(MA, MN * i, MM));
+  const jHit = (() => { for (let i = 1; i <= MN; i++) { const j = baby.lastIndexOf(giant[i - 1]); if (j >= 0) return [i, j]; } return [0, 0]; })();
+  const bEls = H.arr("bb", baby, { x: 40, y: 330, w: 44, gap: 6, subs: baby.map((_, j) => "j=" + j), states: baby.map((_, j) => j === jHit[1] ? "done" : "active") });
+  const gEls = H.arr("gg", giant, { x: 440, y: 330, w: 44, gap: 6, subs: giant.map((_, i) => "i=" + (i + 1)), states: giant.map((_, i) => i + 1 === jHit[0] ? "done" : i + 1 < jHit[0] ? "bad" : "idle") });
+  const bx = 40 + jHit[1] * 50 + 22, gx = 440 + (jHit[0] - 1) * 50 + 22;
+  s3.push({ say: `Store all ${MN + 1} baby values <code>b·a<sup>j</sup></code> in a hash map, then walk the ${MN} giant values <code>a<sup>${MN}i</sup></code> and look each one up. The first hit is i = ${jHit[0]}, j = ${jHit[1]}: x = ${MN}·${jHit[0]} − ${jHit[1]} = <b>${MN * jHit[0] - jHit[1]}</b>.`, hold: 2600,
+    els: axis({ i: jHit[0], s: "done", label: `x = ${MN * jHit[0]} − ${jHit[1]}` }, eqEls.concat(bEls, gEls, [{ t: "text", id: "bl", x: 40, y: 290, anchor: "start", size: 13, label: "baby: b·a^j", s: "active" }, { t: "text", id: "gl", x: 440, y: 290, anchor: "start", size: 13, label: "giant: a^(n·i)", s: "acc" },
+      { t: "edge", id: "meet", x1: gx, y1: 310, x2: bx, y2: 310, bend: 40, dir: true, s: "done" }, { t: "dot", id: "md", path: [[gx, 308], [(gx + bx) / 2, 268], [bx, 308]], dur: 1200 }])) });
+  s3.push({ say: `Cost: ${MN + 1} baby + at most ${MN} giant steps ≈ 2√m operations instead of m. Same trick as 4-sum or meet-in-the-middle subset sums: split the unknown into two halves that can be matched by value.`,
+    els: axis({ i: jHit[0], s: "done", label: `x = ${MN * jHit[0] - jHit[1]}` }, [{ t: "badge", id: "c1", x: 400, y: 220, label: `${MN + 1} + ${jHit[0]} lookups instead of ${MN * jHit[0] - jHit[1] + 1} tries`, s: "done" }, { t: "badge", id: "c2", x: 400, y: 265, label: "O(√m) time and memory", s: "cur" }]) });
+}
+
+/* ---------- scene 4 ---------- */
+const R4 = Recorder(MA, MB, MM); R4.run();
+const s4 = R4.frames.slice();
+
+/* ---------- scene 5: proof ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Coverage.</b> For 0 ≤ y ≤ n², take i = max(1, ⌈y/n⌉) and j = n·i − y; then 1 ≤ i ≤ n and 0 ≤ j ≤ n. With gcd(a, m) = 1 the smallest solution is below ord(a) ≤ φ(m) &lt; m &lt; n², so it is covered.",
+    "<b>Matching is exact.</b> a is invertible mod m, so k·a<sup>ni</sup> ≡ b·a<sup>j</sup> ⇔ k·a<sup>ni−j</sup> ≡ b. A hit is a solution, and a solution produces a hit at its own (i, j).",
+    "<b>The first hit is the smallest.</b> Windows are scanned left to right. Inside window i the largest stored j gives the smallest y. A smaller solution would lie in an earlier window and would have matched there.",
+    "<b>Peeling keeps the answer.</b> If g = gcd(a, m) &gt; 1 and x ≥ add + 1, then k·a·a<sup>y−1</sup> ≡ b (mod m) ⇔ k·(a/g)·a<sup>y−1</sup> ≡ b/g (mod m/g), which needs g | b. x = add is tested first (b == k). Each peel at least halves m, so there are ≤ log₂ m peels, and the final a/g part is coprime to the new m."
+  ];
+  const fHit = R4.frames.find(f => f.line === LN.hit) || R4.frames[R4.frames.length - 1];
+  const fN = R4.frames.find(f => f.line === LN.n);
+  s5.push({ say: `Claim 1: n = ${MN}, so the windows reach ${MN * MN} &gt; ${MM}. Every candidate exponent below m has an address (i, j).`, extra: H.claims(claims, 0), els: fN.els });
+  s5.push({ say: "Claim 2: the matching cells (green) are equal values; cancelling a<sup>j</sup> on both sides turns the hit into a<sup>x</sup> ≡ b.", extra: H.claims(claims, 1), els: fHit.els });
+  s5.push({ say: "Claim 3: the red giant steps had no match, so no solution lies in their windows. The green window is the first one that contains a solution.", extra: H.claims(claims, 2), els: R4.frames[R4.frames.length - 1].els });
+  const RP = Recorder(6, 16, 40); RP.run(); const fP = RP.frames.filter(f => f.line && Array.isArray(f.line));
+  s5.push({ say: "Claim 4: 6<sup>x</sup> ≡ 16 (mod 40). Three peels divide m by 2 each time and keep the equation equivalent; then 6 is coprime to the remaining modulus 5.", extra: H.claims(claims, 3), els: (fP[fP.length - 1] || RP.frames[1]).els });
+  s5.push({ say: "All four hold: BSGS with peeling returns the smallest x for any a, b and m ≥ 1, or −1 exactly when none exists.", extra: H.claims(claims, 4), els: R4.frames[R4.frames.length - 1].els });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const M = 100, PX = n => 120 + (n - 2) * 560 / 48, PY = v => 400 - (v - 20) * 300 / 32;
+  const curve = []; for (let n = 2; n <= 50; n++) curve.push([PX(n), PY(Math.min(52, n + M / n))]);
+  const path = []; for (let n = 40; n >= 10; n -= 2) path.push([PX(n), PY(Math.min(52, n + M / n))]);
+  const base = [{ t: "poly", id: "ax1", pts: [[100, 400], [700, 400]], closed: false, s: "idle" }, { t: "poly", id: "ax2", pts: [[100, 400], [100, 90]], closed: false, s: "idle" },
+    { t: "poly", id: "cv", pts: curve, closed: false, s: "active" }, { t: "text", id: "xl", x: 700, y: 425, anchor: "end", size: 13, label: "n (baby steps)", s: "plain" },
+    { t: "text", id: "yl", x: 110, y: 80, anchor: "start", size: 13, label: "n + m/n  (m = 100)", s: "plain" }];
+  s6.push({ say: "Baby steps cost n (time and memory); giant steps cost about m/n. The total n + m/n is a U-shaped curve.", els: base });
+  s6.push({ say: "It is smallest at n = √m, where both halves cost √m. For m = 100: 10 + 10 = 20 operations instead of 100.", hold: 2400,
+    els: base.concat([{ t: "dot", id: "cd", path, dur: 1800 }, { t: "node", id: "opt", x: PX(10), y: PY(20), r: 8, label: "", s: "done", sub: "n = 10", subPos: "top" }]) });
+  s6.push({ say: "For m = 10<sup>9</sup>: about 31 623 baby and 31 623 giant steps with O(1) hash lookups, versus 10<sup>9</sup> naive tries. Peeling adds ≤ log₂ m gcds.",
+    els: [{ t: "counter", id: "k1", x: 400, y: 150, size: 26, prefix: "operations ≈ 2·√m = ", from: 0, value: 63246, s: "cur" },
+      { t: "badge", id: "g1", x: 400, y: 210, label: "time: O(√m) expected (hash map)", s: "done" }, { t: "badge", id: "g2", x: 400, y: 250, label: "memory: O(√m)", s: "done" }, { t: "badge", id: "g3", x: 400, y: 290, label: "peeling: O(log² m)", s: "done" },
+      { t: "badge", id: "g4", x: 400, y: 340, label: "many b, same a and m: n = √(m·Q) balances Q queries", s: "acc" }] });
+}
+
+/* ---------- scene 7: code synced on a non-coprime case ---------- */
+const s7 = [];
+{
+  const R = Recorder(6, 16, 40); R.snap("<code>discreteLog(6, 16, 40)</code>: gcd(6, 40) = 2, so plain BSGS would be invalid. Watch the peeling loop first.", LN.head); R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Forgetting gcd(a, m) &gt; 1.</b> Cancelling a<sup>j</sup> needs a invertible. For composite m, peel first, or check gcd = 1 before running plain BSGS.",
+  "<b>Off-by-one and minimality.</b> Let j reach n (or start i at 0) so y = 0 is found; store the <b>largest</b> j per value so the first hit is minimal. b ≡ 1 must give 0.",
+  "<b>Hash map cost.</b> unordered_map with 4·10<sup>4</sup> entries per query is fine, but thousands of queries need reuse: keep a<sup>j</sup> fixed and move b to the giant side."
+];
+const trig = [
+  "\"Find the smallest x with a<sup>x</sup> ≡ b (mod m)\" with m up to about 10<sup>12</sup>",
+  "Order of an element, or the period of a<sup>x</sup> mod m, when φ(m) is unknown or unfactorable",
+  "A step inside bigger methods: discrete roots, Pohlig–Hellman subgroups, x<sup>k</sup> ≡ a mod p"
+];
+const sib = [
+  "<b>φ(m) is smooth</b> (998244353 − 1 = 2<sup>23</sup>·7·17): Pohlig–Hellman needs only √q per prime q.",
+  "<b>Many queries, one modulus:</b> one big baby table of size √(mQ) and Q short giant walks.",
+  "<b>Memory-tight:</b> Pollard rho or kangaroo for logs, O(1) memory and still √m time."
+];
+const card = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s }));
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(pit, "bad") },
+  { say: "Reach for BSGS when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(trig, "done") },
+  { say: "…and pick a sibling when it fits better.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(sib, "acc") }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Format: <code>a b m</code> with 1 ≤ m ≤ 300 and 0 ≤ a, b ≤ 10<sup>6</sup>. Try a non-coprime case such as <code>4 16 48</code> or one with no answer such as <code>2 3 7</code>.",
+  value: "5 2 97",
+  tests: ["6 16 40", "2 3 7", "0 0 5", "7 1 1", "4 16 48", "2 1 3", "10 0 300", "3 20 289", "12 0 18"],
+  run(text) {
+    const p = text.trim().split(/\s+/).map(Number);
+    if (p.length !== 3 || p.some(x => !Number.isInteger(x))) throw new Error("Give three integers: a b m.");
+    const [a, b, m] = p;
+    if (m < 1 || m > 300) throw new Error("m must be between 1 and 300 so the tables fit on screen.");
+    if (a < 0 || b < 0 || a > 1e6 || b > 1e6) throw new Error("a and b must be between 0 and 10^6.");
+    const R = Recorder(a, b, m); R.run(); return R.frames;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Discrete Logging (POJ 2417)", url: "http://poj.org/problem?id=2417", judge: "POJ", level: "easy", note: "prime modulus, plain BSGS" },
+  { name: "Discrete Logarithm", url: "https://judge.yosupo.jp/problem/discrete_logarithm_mod", judge: "Library Checker", level: "medium", note: "any m: peeling needed, smallest x" },
+  { name: "Power Modulo Inverted (MOD)", url: "https://www.spoj.com/problems/MOD/", judge: "SPOJ", level: "medium", note: "non-coprime a and m" },
+  { name: "Lunar New Year and a Recursive Sequence (1106F)", url: "https://codeforces.com/problemset/problem/1106/F", judge: "Codeforces", level: "hard", note: "log base 3, matrix power, then a discrete root" }
+];
+const s10 = [{ say: "Practice, easy to hard. The middle two are exactly the peeling version shown here.", extra: H.practice(practice), els: R4.frames[R4.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Baby-step giant-step",
+  subtitle: "Write x = n·i − j with n ≈ √m. Then a^(n·i) ≡ b·a^j, so tabulate the n baby values b·a^j and walk n giant steps until one matches: O(√m). Peel common factors first when gcd(a, m) > 1.",
+  code: CODE, tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

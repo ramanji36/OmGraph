@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Borůvka · CP Atlas</title>
+<meta name="description" content="Every component grabs its cheapest outgoing edge at the same time; under one strict edge order all those picks lie in the MST, and each round at least halves the number of components.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;minimum spanning tree&quot;,&quot;boruvka&quot;,&quot;sollin&quot;,&quot;cut property&quot;,&quot;dsu&quot;,&quot;implicit graphs&quot;,&quot;xor mst&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Borůvka
+// @blurb Every component grabs its cheapest outgoing edge at the same time; under one strict edge order all those picks lie in the MST, and each round at least halves the number of components.
+// @tags minimum spanning tree, boruvka, sollin, cut property, dsu, implicit graphs, xor mst
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct DSU {
+    vector<int> p, sz;
+    DSU(int n) : p(n + 1), sz(n + 1, 1) { iota(p.begin(), p.end(), 0); }
+    int find(int x) { return p[x] == x ? x : p[x] = find(p[x]); }
+    bool unite(int a, int b) {
+        a = find(a); b = find(b);
+        if (a == b) return false;                   // both sides picked it: joined already
+        if (sz[a] < sz[b]) swap(a, b);              // union by size
+        p[b] = a; sz[a] += sz[b];
+        return true;
+    }
+};
+
+int main() {
+    int n, m; cin >> n >> m;                        // vertices 1..n, undirected edges
+    vector<array<long long, 3>> e(m);               // {a, b, w}
+    for (auto& [a, b, w] : e) cin >> a >> b >> w;
+    auto lighter = [&](int i, int j) {              // strict order: weight, then index
+        return j == -1 || e[i][2] < e[j][2] || (e[i][2] == e[j][2] && i < j);
+    };
+    DSU dsu(n);
+    long long total = 0; int comps = n;
+    while (comps > 1) {                             // one Boruvka round
+        vector<int> best(n + 1, -1);                // best[root] = cheapest edge leaving it
+        for (int i = 0; i < m; i++) {
+            int ra = dsu.find(e[i][0]), rb = dsu.find(e[i][1]);
+            if (ra == rb) continue;                 // inside one component: ignore
+            if (lighter(i, best[ra])) best[ra] = i;
+            if (lighter(i, best[rb])) best[rb] = i;
+        }
+        bool merged = false;
+        for (int r = 1; r <= n; r++)
+            if (best[r] != -1 && dsu.unite(e[best[r]][0], e[best[r]][1])) {
+                total += e[best[r]][2]; comps--; merged = true;   // add every chosen edge
+            }
+        if (!merged) break;                         // no edge leaves any component
+    }
+    if (comps == 1) cout << total << "\\n";
+    else cout << "IMPOSSIBLE\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  dsuInit: L("DSU dsu(n);"), lighter: L("auto lighter = [&]"), tie: L("return j == -1 ||"), loop: L("while (comps > 1)"), bestInit: L("vector<int> best(n + 1, -1);"),
+  scan: L("for (int i = 0; i < m; i++) {"), find: L("int ra = dsu.find(e[i][0])"), skip: L("if (ra == rb) continue;"),
+  updA: L("if (lighter(i, best[ra])) best[ra] = i;"), updB: L("if (lighter(i, best[rb])) best[rb] = i;"),
+  roots: L("for (int r = 1; r <= n; r++)"), unite: L("if (best[r] != -1 && dsu.unite("), add: L("total += e[best[r]][2]; comps--;"),
+  dup: L("// both sides picked it: joined already"), link: L("p[b] = a; sz[a] += sz[b];"), noMerge: L("if (!merged) break;"),
+  out: L("if (comps == 1) cout"), imp: L("else cout << \"IMPOSSIBLE")
+};
+
+/* ---------- geometry ---------- */
+function region(pts, pad) {
+  const K = 28, h = [], U = [];
+  for (let k = 0; k < K; k++) { const a = 2 * Math.PI * k / K, u = [Math.cos(a), Math.sin(a)]; U.push(u); h.push(Math.max(...pts.map(p => p[0] * u[0] + p[1] * u[1])) + pad); }
+  const out = [];
+  for (let k = 0; k < K; k++) {
+    const u1 = U[k], u2 = U[(k + 1) % K], h1 = h[k], h2 = h[(k + 1) % K], det = u1[0] * u2[1] - u1[1] * u2[0];
+    out.push([(h1 * u2[1] - h2 * u1[1]) / det, (u1[0] * h2 - u2[0] * h1) / det]);
+  }
+  return out;
+}
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    if (e.bend != null) return { ...e };
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (g.length === 1 || e.a === e.b) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 34;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let q = 0; q <= 12; q++) { const t = q / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+function loopPts(P) { const [x, y] = P; const pts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * 0.5 + 2 * Math.PI * i / 14; pts.push([x + 15 * Math.cos(a), y - 33 + 15 * Math.sin(a)]); } return pts; }
+function walkEdge(P, i, x) { const e = P.edges[i]; if (e.a === e.b) return loopPts(P.pos[e.a]); const pts = edgePath(P.pos[e.a], P.pos[e.b], e.bend); return x === e.a ? pts : pts.slice().reverse(); }
+
+/* ---------- example graphs ---------- */
+const mkGraph = (n, pos, list) => ({ n, pos, edges: withBends(list.map(([a, b, w]) => ({ a, b, w }))) });
+const EX = mkGraph(8, { 1: [70, 95], 2: [210, 60], 3: [360, 95], 4: [505, 70], 5: [80, 300], 6: [220, 235], 7: [370, 300], 8: [510, 260] },
+  [[1, 2, 3], [1, 5, 7], [2, 6, 2], [2, 3, 9], [5, 6, 4], [3, 7, 1], [3, 4, 8], [4, 8, 5], [7, 8, 6], [6, 7, 10], [3, 6, 12]]);
+const SMALL = mkGraph(4, { 1: [90, 110], 2: [320, 80], 3: [120, 300], 4: [350, 280] },
+  [[1, 2, 3], [1, 3, 1], [2, 4, 2], [3, 4, 2], [1, 4, 4]]);
+const PATH8 = mkGraph(8, Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map(v => [v, [55 + (v - 1) * 64, 200]])),
+  [[1, 2, 1], [2, 3, 5], [3, 4, 2], [4, 5, 7], [5, 6, 3], [6, 7, 6], [7, 8, 4]]);
+const idx = (P, a, b) => P.edges.findIndex(e => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+const desc = (P, i) => `${P.edges[i].a}–${P.edges[i].b} (w ${P.edges[i].w})`;
+
+/* ---------- drawing ----------
+   V = { p, es, ns, ps, rows:[{label,s}], title, comps, used, total, noPanel, noDsu, noRegions, under } */
+function rootOf(p, x) { while (p[x] !== x) x = p[x]; return x; }
+function compsOf(P, p) { const c = {}; for (let v = 1; v <= P.n; v++) { const r = rootOf(p, v); (c[r] = c[r] || []).push(v); } return c; }
+function draw(P, V, more) {
+  const els = [], n = P.n;
+  if (V.p && !V.noRegions) { const c = compsOf(P, V.p); Object.keys(c).forEach(r => els.push({ t: "poly", id: "R" + r, pts: region(c[r].map(v => P.pos[v]), 28), s: "acc", filled: true })); }
+  (V.under || []).forEach(e => els.push(e));
+  P.edges.forEach((e, i) => {
+    const s = (V.es && V.es[i]) || "idle";
+    if (e.a === e.b) { els.push({ t: "poly", id: "e" + i, pts: loopPts(P.pos[e.a]), closed: false, s }); els.push({ t: "text", id: "el" + i, x: P.pos[e.a][0] + 24, y: P.pos[e.a][1] - 46, size: 12, label: String(e.w), s: "idle" }); return; }
+    const A = P.pos[e.a], B = P.pos[e.b];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, bend: e.bend, label: String(e.w), s, w: s === "done" ? 3.5 : s === "bad" ? 1.6 : 2.2 });
+  });
+  for (let v = 1; v <= n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s: (V.ns && V.ns[v]) || "idle" });
+  if (!V.noPanel) {
+    const rows = V.rows || [], dy = rows.length ? Math.min(28, 240 / rows.length) : 28;
+    els.push({ t: "text", id: "lt", x: 672, y: 26, size: 13, label: V.title || "", s: "idle" });
+    rows.forEach((r, k) => els.push({ t: "cell", id: "rw" + k, x: 672, y: 52 + k * dy, w: 228, h: dy - 4, size: 13, label: r.label, s: r.s || "idle" }));
+    const y2 = 52 + Math.max(rows.length, 1) * dy + 22;
+    els.push({ t: "counter", id: "cc", x: 672, y: y2, size: 15, bold: true, prefix: "components: ", value: V.comps, s: V.comps === 1 ? "done" : "active" });
+    els.push({ t: "text", id: "tot", x: 672, y: y2 + 28, size: 14, label: `MST edges ${V.used}/${n - 1} · weight ${V.total}`, s: V.used === n - 1 ? "done" : "plain" });
+  }
+  if (V.p && !V.noDsu) {
+    els.push({ t: "text", id: "pl", x: 18, y: 409, size: 13, anchor: "start", label: "parent", s: "idle" });
+    for (let v = 1; v <= n; v++) els.push({ t: "cell", id: "p" + v, x: 100 + (v - 1) * 52, y: 405, w: 44, h: 30, label: String(V.p[v]), s: (V.ps && V.ps[v]) || (V.p[v] === v ? "acc" : "idle"), sub: "p[" + v + "]" });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm: same edge order, same lighter(), same DSU (path compression + union by size) as the C++ */
+function Recorder(P, opts = {}) {
+  const n = P.n, m = P.edges.length, fine = !!opts.fine, quiet = !!opts.quiet, E = P.edges;
+  const st = { p: [0], sz: [0], taken: new Set(), total: 0, comps: n, round: 0, rows: [], best: [], hl: {}, ns: {}, ps: {}, scanned: false };
+  for (let v = 1; v <= n; v++) { st.p[v] = v; st.sz[v] = 1; }
+  const frames = [], keys = {}, roundEnds = [];
+  const root = x => rootOf(st.p, x);
+  const find = x => { if (st.p[x] === x) return x; const r = find(st.p[x]); if (st.p[x] !== r) { st.p[x] = r; st.ps[x] = "cur"; } return r; };
+  const lighter = (i, j) => j === -1 || E[i].w < E[j].w || (E[i].w === E[j].w && i < j);
+  const name = r => "{" + compsOf(P, st.p)[r].join(",") + "}";
+  const rowLabel = row => { const b = st.best[row.r]; return row.name + (b == null || b === -1 ? (st.scanned ? "  → none" : "  → ?") : `  → ${E[b].a}–${E[b].b} (${E[b].w})`); };
+  const view = () => {
+    const es = {};
+    E.forEach((e, i) => { es[i] = st.taken.has(i) ? "done" : (e.a === e.b || root(e.a) === root(e.b)) ? "bad" : "idle"; });
+    Object.assign(es, st.hl);
+    return { p: st.p.slice(), es, ns: { ...st.ns }, ps: { ...st.ps }, rows: st.rows.map(r => ({ label: rowLabel(r), s: r.s })),
+      title: st.finished ? `finished after ${st.round} round${st.round === 1 ? "" : "s"}` : st.round ? `round ${st.round}: cheapest edge out of each component` : "every vertex is a component",
+      comps: st.comps, used: st.taken.size, total: st.total };
+  };
+  const snap = (say, line, more, hold) => { if (quiet) return; const f = { say, line, els: draw(P, view(), more) }; if (hold) f.hold = hold; frames.push(f); };
+  const scanLook = (i, changed) => {
+    st.rows.forEach(r => { r.s = changed.includes(r.r) ? "cur" : st.best[r.r] !== -1 ? "active" : "idle"; });
+    st.hl = {}; st.rows.forEach(r => { const b = st.best[r.r]; if (b !== -1) st.hl[b] = "active"; }); st.hl[i] = "cur";
+  };
+  const pickHl = () => { const h = {}; st.rows.forEach(r => { const b = st.best[r.r]; if (b != null && b !== -1 && !st.taken.has(b)) h[b] = "cur"; }); return h; };
+  return {
+    st, frames, keys, roundEnds, view,
+    run() {
+      keys.start = view();
+      snap(`Every vertex starts as its own component (purple blob), <code>p[v] = v</code>. ${n} components, no edges taken.`, LN.dsuInit);
+      while (st.comps > 1) {
+        st.round++; st.best = new Array(n + 1).fill(-1); st.scanned = false; st.hl = {}; st.ps = {};
+        const before = st.comps, start = {};
+        for (let v = 1; v <= n; v++) start[v] = root(v);
+        st.rows = Object.keys(compsOf(P, st.p)).map(Number).sort((a, b) => a - b).map(r => ({ r, name: name(r), s: "idle" }));
+        keys["start" + st.round] = view();
+        snap(`<b>Round ${st.round}</b>: ${st.comps} components. Reset <code>best[]</code> and scan every edge once; skip edges inside a component.`, [LN.loop, LN.bestInit]);
+        for (let i = 0; i < m; i++) {
+          st.ps = {};
+          const e = E[i], ra = find(e.a), rb = find(e.b);
+          if (ra === rb) {
+            if (fine) { scanLook(i, []); snap(`${desc(P, i)}: both ends lie in ${name(ra)}, so it can never leave the component. Skip.`, [LN.find, LN.skip]); }
+            continue;
+          }
+          const parts = [], changed = [];
+          for (const r of [ra, rb]) {
+            const old = st.best[r];
+            if (lighter(i, old)) { st.best[r] = i; changed.push(r); parts.push(`${name(r)}: ${old === -1 ? "first candidate" : "beats " + desc(P, old)}`); }
+            else parts.push(`${name(r)} keeps ${desc(P, old)}${E[old].w === e.w ? " (same weight, lower index)" : ""}`);
+          }
+          if (fine) {
+            scanLook(i, changed);
+            snap(`${desc(P, i)} leaves both ${name(ra)} and ${name(rb)}. ${parts.join("; ")}.`, [LN.find, LN.updA, LN.updB]);
+          }
+        }
+        st.scanned = true; st.ps = {};
+        st.rows.forEach(r => { r.s = st.best[r.r] === -1 ? "idle" : "cur"; });
+        st.hl = pickHl();
+        const picks = st.rows.filter(r => st.best[r.r] !== -1);
+        if (picks.length) {
+          const dots = picks.map((r, k) => { const i = st.best[r.r]; const inside = start[E[i].a] === r.r ? E[i].a : E[i].b; return { t: "dot", id: "d" + k, path: walkEdge(P, i, inside), s: "cur", dur: 1300 }; });
+          const mutual = picks.filter(r => picks.some(q => q !== r && st.best[q.r] === st.best[r.r])).length / 2;
+          keys["pick" + st.round] = view();
+          snap(`Scan done: every component holds the lightest edge leaving it (cyan, one dot per component).${mutual ? ` ${mutual === 1 ? "One edge was picked from both sides; it is" : mutual + " edges were picked from both sides; each is"} added once.` : ""}`, [LN.updA, LN.updB], dots, 2600);
+        }
+        let merged = false;
+        for (const row of st.rows) {
+          const i = st.best[row.r]; if (i === -1) continue;
+          const e = E[i]; st.ps = {};
+          let a = find(e.a), b = find(e.b);
+          const inside = start[e.a] === row.r ? e.a : e.b;
+          if (a === b) {
+            row.s = "acc"; st.hl = pickHl();
+            snap(`${row.name}'s pick ${e.a}–${e.b} is already taken: ${e.a} and ${e.b} are both in ${name(a)} now. <code>unite</code> returns false, nothing is added twice.`, [LN.unite, LN.dup]);
+            continue;
+          }
+          const na = name(a), nb = name(b);
+          if (st.sz[a] < st.sz[b]) [a, b] = [b, a];
+          st.p[b] = a; st.sz[a] += st.sz[b]; st.ps[b] = "cur";
+          st.taken.add(i); st.total += e.w; st.comps--; merged = true; row.s = "done"; st.hl = pickHl();
+          snap(`${row.name} adds its pick ${e.a}–${e.b} (w ${e.w}): ${na} and ${nb} merge, root ${b} goes under ${a}. Total ${st.total}.`, [LN.unite, LN.add, LN.link], [{ t: "dot", id: "dm", path: walkEdge(P, i, inside), s: "done", dur: 800 }]);
+        }
+        st.ps = {}; st.hl = {};
+        if (!merged) { snap(`No edge leaves any component: <code>merged</code> stays false and the loop stops with ${st.comps} components.`, LN.noMerge); break; }
+        roundEnds.push(view()); keys["end" + st.round] = view();
+        snap(`End of round ${st.round}: ${before} → <b>${st.comps}</b> component${st.comps > 1 ? "s" : ""}. Every component found a partner, so the count at least halved.`, LN.loop);
+      }
+      st.rows = []; st.hl = {}; st.ps = {}; st.finished = true;
+      keys.final = view();
+      snap(st.comps === 1 ? `One component after ${st.round} round${st.round === 1 ? "" : "s"}: the ${n - 1} taken edges form the MST, weight <b>${st.total}</b>.` : `${st.comps} components remain and nothing connects them: the graph is disconnected, print <b>IMPOSSIBLE</b>.`, st.comps === 1 ? LN.out : LN.imp);
+    }
+  };
+}
+
+/* ---------- shared runs ---------- */
+const FIN = Recorder(EX, { quiet: true }); FIN.run();
+const K = FIN.keys;
+const bare = (v, extra) => ({ ...v, noPanel: true, noDsu: true, ...(extra || {}) });
+
+/* ---------- scene 1 ---------- */
+const s1 = [
+  { say: "A connected undirected weighted graph. Choose n − 1 edges that connect every vertex with the <b>smallest total weight</b>: a minimum spanning tree.", els: draw(EX, { noPanel: true }) },
+  { say: `Here the MST weighs <b>${FIN.st.total}</b>. Borůvka finds it in rounds where <b>every component moves at once</b>, which is what makes it work even when the edges are never listed (complete graphs with a weight formula).`,
+    els: draw(EX, { noPanel: true, es: Object.fromEntries([...FIN.st.taken].map(i => [i, "done"])) }, [{ t: "badge", id: "b", x: 660, y: 190, label: `MST weight = ${FIN.st.total}`, s: "done" }]) }
+];
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const P = EX, inT = new Set([1]), m = P.edges.length; let scanned = 0; const tree = [];
+  const step = () => { let best = -1; P.edges.forEach((e, i) => { if (inT.has(e.a) !== inT.has(e.b) && (best === -1 || e.w < P.edges[best].w)) best = i; }); return best; };
+  const V = (cur) => { const es = {}; P.edges.forEach((e, i) => es[i] = "active"); tree.forEach(i => es[i] = "done"); if (cur != null) es[cur] = "cur"; const ns = {}; inT.forEach(v => ns[v] = "done"); return { noPanel: true, es, ns }; };
+  for (let k = 0; k < 3; k++) {
+    const b = step(); scanned += m;
+    s2.push({ say: k === 0 ? `Naive greedy: grow one tree from vertex 1. To add one edge, scan <b>all ${m} edges</b> for the cheapest one leaving the tree.` : `Tree {${[...inT].join(",")}}: scan all ${m} edges again to add just ${desc(P, b)}.`, hold: 1500,
+      els: draw(P, V(b), [{ t: "counter", id: "sc", x: 672, y: 190, size: 18, prefix: "edges scanned: ", from: scanned - m, value: scanned, s: "active" }]) });
+    tree.push(b); inT.add(inT.has(P.edges[b].a) ? P.edges[b].b : P.edges[b].a);
+  }
+  while (inT.size < P.n) { const b = step(); tree.push(b); inT.add(inT.has(P.edges[b].a) ? P.edges[b].b : P.edges[b].a); scanned += m; }
+  s2.push({ say: `n − 1 = ${P.n - 1} additions × m = ${m} scans each: <b>O(nm)</b>. On n = m = 2·10<sup>5</sup> that is 4·10<sup>10</sup>.`,
+    els: draw(P, V(null), [{ t: "counter", id: "sc", x: 672, y: 190, size: 18, prefix: "edges scanned: ", from: 3 * m, value: scanned, s: "bad" }, { t: "badge", id: "bn", x: 672, y: 230, label: "O(n·m)", s: "bad" }]) });
+  const dots = [], picks = K.pick1; const es = {}; Object.keys(picks.es).forEach(i => es[i] = picks.es[i] === "cur" ? "cur" : "idle");
+  let k = 0; const seen = {};
+  for (let v = 1; v <= EX.n; v++) { let b = -1; EX.edges.forEach((e, i) => { if ((e.a === v) !== (e.b === v) && (b === -1 || e.w < EX.edges[b].w)) b = i; }); dots.push({ t: "dot", id: "dw" + k++, path: walkEdge(EX, b, v), s: "cur", dur: 1300 }); }
+  s2.push({ say: "The waste: that very first scan already knew the cheapest edge out of <b>every</b> vertex, and each of those is safe by the cut property. Kruskal avoids rescans but needs all m edges sorted up front.", hold: 2600,
+    els: draw(EX, { noPanel: true, es }, dots.concat([{ t: "counter", id: "sc", x: 672, y: 190, size: 18, prefix: "edges scanned: ", value: m, s: "done" }])) });
+  s2.push({ say: "And sometimes the edges cannot even be listed: a complete graph on n = 2·10<sup>5</sup> points with weight a<sub>i</sub> xor a<sub>j</sub> has about 2·10<sup>10</sup> edges. We want few <b>rounds</b>, each answering \"cheapest edge out of every component\" in one pass.",
+    els: draw(EX, { noPanel: true, es }, [{ t: "counter", id: "sc", x: 672, y: 170, size: 16, prefix: "edges of K_n: ", from: m, value: 19999900000, s: "bad" }, { t: "badge", id: "bn", x: 672, y: 215, label: "goal: O(log n) rounds", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const pickDots = (v, P) => { const out = []; let k = 0; const comps = compsOf(P, v.p); Object.keys(comps).map(Number).sort((a, b) => a - b).forEach(r => {
+    let b = -1; P.edges.forEach((e, i) => { const ia = rootOf(v.p, e.a) === r, ib = rootOf(v.p, e.b) === r; if (ia !== ib && (b === -1 || e.w < P.edges[b].w || (e.w === P.edges[b].w && i < b))) b = i; });
+    if (b !== -1) out.push({ t: "dot", id: "d" + k++, path: walkEdge(P, b, rootOf(v.p, P.edges[b].a) === r ? P.edges[b].a : P.edges[b].b), s: "cur", dur: 1300 }); }); return out; };
+  s3.push({ say: "Kruskal lets the <b>edges</b> take turns. Borůvka lets the <b>components</b> act, all at once. At the start every vertex is a component.",
+    els: draw(EX, bare(K.start1), [{ t: "counter", id: "cc", x: 672, y: 190, size: 18, prefix: "components: ", value: 8, s: "active" }]) });
+  s3.push({ say: "Each component, independently, grabs the <b>cheapest edge leaving it</b>. One pass over the edge list finds all of these picks.", hold: 2800,
+    els: draw(EX, bare(K.pick1), pickDots(K.start1, EX).concat([{ t: "counter", id: "cc", x: 672, y: 190, size: 18, prefix: "components: ", value: 8, s: "active" }])) });
+  {
+    const es = {}; EX.edges.forEach((e, i) => es[i] = "idle"); es[idx(EX, 1, 5)] = "active"; es[idx(EX, 5, 6)] = "done";
+    s3.push({ say: "Why a pick is safe: look at component {5} and the cut ({5} | everything else). Its pick 5–6 (w 4) is the <b>lightest edge crossing that cut</b>, so by the cut property it belongs to the MST.",
+      els: draw(EX, { noPanel: true, es, ns: { 5: "cur" }, under: [{ t: "poly", id: "cut", pts: region([EX.pos[5]], 36), s: "cur", dash: true }] }, [{ t: "badge", id: "cb", x: 672, y: 190, label: "lightest across a cut: safe", s: "done" }]) });
+  }
+  const labelsFor = (vStart, vEnd, P) => { const c = compsOf(P, vEnd.p), out = []; Object.keys(c).forEach(r => { const vs = c[r], old = new Set(vs.map(v => rootOf(vStart.p, v))).size; const xs = vs.map(v => P.pos[v][0]), ys = vs.map(v => P.pos[v][1]);
+    out.push({ t: "text", id: "ol" + r, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.min(...ys) - 36, size: 13, label: `${old} old`, s: "acc" }); }); return out; };
+  s3.push({ say: "Add every pick at the same time. 2–6 was picked by both 2 and 6: it is one edge, added once. Eight components became three.",
+    els: draw(EX, bare(K.end1), labelsFor(K.start1, K.end1, EX).concat([{ t: "counter", id: "cc", x: 672, y: 190, size: 18, prefix: "components: ", from: 8, value: 3, s: "active" }])) });
+  s3.push({ say: "Why it is fast: every component's pick leads to a <b>different</b> component, so each new component swallows <b>at least two</b> old ones. The count at least halves, so there are at most log₂ n rounds of one O(m) pass each.",
+    els: draw(EX, bare(K.end1), labelsFor(K.start1, K.end1, EX).concat([{ t: "counter", id: "cc", x: 672, y: 170, size: 18, prefix: "components: ", value: 3, s: "active" }, { t: "badge", id: "rb", x: 672, y: 212, label: "≤ log₂ n rounds", s: "cur" }])), hold: 2600 });
+  s3.push({ say: "Round 2 on the three components: picks 2–3 (from the left) and 7–8 (from both {3,7} and {4,8}).", hold: 2600,
+    els: draw(EX, bare(K.pick2), pickDots(K.start2, EX).concat([{ t: "counter", id: "cc", x: 672, y: 170, size: 18, prefix: "components: ", value: 3, s: "active" }])) });
+  s3.push({ say: `One component after two passes over the edges: MST weight ${FIN.st.total}. The one condition: all picks must compare edges by the <b>same strict order</b> (weight, then index), or ties can make picks close a cycle.`,
+    els: draw(EX, bare(K.final), [{ t: "counter", id: "cc", x: 672, y: 170, size: 18, prefix: "components: ", from: 3, value: 1, s: "done" }, { t: "para", id: "kp", x: 560, y: 205, w: 228, h: 92, s: "cur", html: "repeat until 1 component:<br>&nbsp; each comp: cheapest outgoing edge<br>&nbsp; add all of them (dedupe)" }]), hold: 3000 });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>One strict order.</b> <code>lighter</code> compares (w, index), i.e. weights w + ε·index with ε tiny: all distinct, and an MST for them is an MST for w. With distinct weights the MST T* is <b>unique</b>: if T₁ ≠ T₂ were both minimum, the lightest edge e of their symmetric difference (say in T₁) closes a cycle in T₂ with an edge f ∉ T₁, f heavier than e, and T₂ + e − f is lighter.",
+    "<b>Every pick is in T*.</b> Let e be component C's pick: strictly the lightest edge crossing (C | rest). If a spanning tree T misses e, then T + e has a cycle, which crosses the cut a second time at some f, heavier than e, and T + e − f is strictly lighter. So T* contains e.",
+    "<b>All picks of a round together lie in T*</b>, so they cannot form a cycle. Directly: follow picks C → C' → C'' …; C' also saw the edge that led to it, so its own pick is strictly lighter or is that very edge. Weights cannot drop forever, so the walk ends in two components picking the <b>same</b> edge, which unite takes once. Invariant: each component is a connected piece of T*.",
+    "<b>Halving and termination.</b> In a connected graph every component has a pick, so it merges with at least one other: each new component holds ≥ 2 old ones and the count at least halves, ≤ ⌈log₂ n⌉ rounds. When one component is left, its n − 1 edges all lie in T*, so they are T*. If a round has no pick at all, the graph is disconnected."
+  ];
+  {
+    const tri = (ox, pref, picks, sts) => { const pos = [[ox + 95, 95], [ox, 285], [ox + 190, 285]], E3 = [[0, 1], [1, 2], [2, 0]], out = [];
+      E3.forEach(([a, b], k) => out.push({ t: "edge", id: pref + "e" + k, x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1], r1: 20, r2: 20, label: `1 #${k}`, s: sts[k], w: sts[k] === "idle" ? 2.2 : 3.5 }));
+      pos.forEach((p, v) => out.push({ t: "node", id: pref + "n" + v, x: p[0], y: p[1], r: 20, label: String(v + 1), s: "idle" }));
+      picks.forEach(([v, k], j) => { const [a, b] = E3[k], from = pos[v], to = pos[v === a ? b : a]; out.push({ t: "dot", id: pref + "d" + j, path: [from, to], s: sts[k] === "bad" ? "bad" : "cur", dur: 1300 }); });
+      return out; };
+    const els = [].concat(
+      tri(50, "L", [[0, 0], [1, 1], [2, 2]], ["bad", "bad", "bad"]),
+      tri(430, "R", [[0, 0], [1, 0], [2, 1]], ["done", "done", "idle"]),
+      [{ t: "text", id: "tl", x: 145, y: 345, size: 14, label: "ties broken any way: a cycle", s: "bad" },
+       { t: "text", id: "tr", x: 525, y: 345, size: 14, label: "ties by index: a tree", s: "done" },
+       { t: "text", id: "tn", x: 400, y: 40, size: 13, label: "all weights 1, #k = input index", s: "idle" }]);
+    s5.push({ say: "Claim 1: why the order must be strict. Equal weights, each vertex picks \"a\" cheapest edge: 1 → 1–2, 2 → 2–3, 3 → 3–1 is a cycle. Comparing (w, index), all three agree on one order and the picks form a tree.", extra: H.claims(claims, 0), els, hold: 3000 });
+  }
+  {
+    const v = K.start2, es = {}; EX.edges.forEach((e, i) => es[i] = FIN.st.taken.has(i) && v.es[i] === "done" ? "done" : "idle");
+    const C = new Set([3, 7]); EX.edges.forEach((e, i) => { if (C.has(e.a) !== C.has(e.b)) es[i] = "active"; }); es[idx(EX, 7, 8)] = "cur";
+    s5.push({ say: "Claim 2: in round 2, component {3,7} and its cut. Of the five crossing edges (amber), 7–8 (w 6) is strictly the lightest, so every spanning tree without it can be improved by swapping it in.", extra: H.claims(claims, 1),
+      els: draw(EX, { ...bare(v), es, under: [{ t: "poly", id: "cut", pts: region([EX.pos[3], EX.pos[7]], 38), s: "cur", dash: true }] }) });
+  }
+  {
+    const v = K.pick1, e12 = idx(EX, 1, 2), e26 = idx(EX, 2, 6), es = { ...v.es };
+    Object.keys(es).forEach(i => { if (es[i] === "cur") es[i] = "idle"; }); es[e12] = "cur"; es[e26] = "cur";
+    const path = walkEdge(EX, e12, 1).concat(walkEdge(EX, e26, 2).slice(1)).concat(walkEdge(EX, e26, 6).slice(1));
+    s5.push({ say: "Claim 3: follow the picks from {1}: 1–2 (w 3) leads to {2}, whose pick 2–6 (w 2) is lighter and leads to {6}, whose pick is 2–6 again. Weights strictly drop along the walk, so it can only end in a shared edge, never a longer cycle.", extra: H.claims(claims, 2),
+      els: draw(EX, { ...bare(v), es, ns: { 1: "cur", 2: "cur", 6: "cur" } }, [{ t: "dot", id: "dc", path, s: "cur", dur: 2400, loop: true }]), hold: 3000 });
+  }
+  {
+    const c = compsOf(EX, K.end1.p), lab = [];
+    Object.keys(c).forEach(r => { const vs = c[r], xs = vs.map(v => EX.pos[v][0]), ys = vs.map(v => EX.pos[v][1]); lab.push({ t: "text", id: "ol" + r, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.min(...ys) - 36, size: 13, label: `${vs.length} old`, s: "acc" }); });
+    s5.push({ say: "Claim 4: after round 1 every new component holds at least two old ones (here 4, 2 and 2), so 8 → 3 ≤ 8 / 2.", extra: H.claims(claims, 3),
+      els: draw(EX, bare(K.end1), lab.concat([{ t: "counter", id: "cc", x: 672, y: 190, size: 18, prefix: "components: ", from: 8, value: 3, s: "active" }])) });
+  }
+  s5.push({ say: `So every round adds only edges of T*, and the loop ends with all of T*: weight ${FIN.st.total}, the same as Kruskal on this graph.`, extra: H.claims(claims, 4),
+    els: draw(EX, bare(K.final), [{ t: "badge", id: "fb", x: 672, y: 190, label: `T*: weight ${FIN.st.total}`, s: "done" }]) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const m = EX.edges.length, rounds = FIN.st.round;
+  s6.push({ say: `One round = one pass over the m edges (two <code>find</code>s each) plus an O(n) loop over roots. Our example needed ${rounds} rounds.`,
+    els: draw(EX, bare(K.final), [{ t: "counter", id: "k1", x: 672, y: 170, size: 16, prefix: "edges scanned: ", from: 0, value: rounds * m, suffix: ` = ${rounds} × ${m}`, s: "active" }]) });
+  const PR = Recorder(PATH8, { quiet: true }); PR.run();
+  const views = [PR.keys.start].concat(PR.roundEnds);
+  views.forEach((v, k) => s6.push({
+    say: k === 0 ? "Worst case: every pick is shared by exactly two components, so the count only halves. This path is built that way." : `After round ${k}: ${views[k - 1].comps} → ${v.comps}.${k === views.length - 1 ? ` ${PATH8.n} vertices took exactly log₂ ${PATH8.n} = ${k} rounds.` : ""}`,
+    hold: 1500,
+    els: draw(PATH8, bare(v), [{ t: "counter", id: "cc", x: 280, y: 330, size: 18, prefix: "components: ", from: k ? views[k - 1].comps : PATH8.n, value: v.comps, s: v.comps === 1 ? "done" : "active" },
+      { t: "text", id: "rd", x: 280, y: 360, size: 14, label: `round ${k}`, s: "idle" }])
+  }));
+  s6.push({ say: "So ≤ ⌈log₂ n⌉ rounds × O(m α(n)) each: <b>O(m log n)</b> time, O(n + m) memory. For n = 2·10<sup>5</sup> that is at most 18 passes over the edges.",
+    els: draw(PATH8, bare(views[views.length - 1]), [{ t: "badge", id: "b1", x: 200, y: 330, label: "time O(m log n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 330, label: "≤ 18 rounds at n = 2·10⁵", s: "cur" }, { t: "badge", id: "b3", x: 600, y: 330, label: "memory O(n + m)", s: "done" }]) });
+  s6.push({ say: "The real power: a round only needs \"cheapest edge out of each component\". If a data structure answers that for every vertex in O(log A) without listing edges (a binary trie for xor, sorted neighbours for |a<sub>i</sub> − a<sub>j</sub>|), the total is O(n log n · log A) on a complete graph.",
+    els: draw(PATH8, bare(views[views.length - 1]), [{ t: "badge", id: "b1", x: 200, y: 330, label: "time O(m log n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 330, label: "implicit: O(n log n · cost)", s: "cur" }, { t: "badge", id: "b3", x: 600, y: 330, label: "memory O(n + m)", s: "done" }]), hold: 3000 });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{ const R = Recorder(SMALL, { fine: true }); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Compare by (w, index), never by w alone.</b> With ties, two components can each pick a different \"cheapest\" edge and the picks close a cycle (the all-1 triangle). The proof needs one strict order shared by everyone.",
+  "<b>A shared pick is one edge.</b> Two components often pick the same edge. Add weight only when <code>unite</code> succeeds; doing <code>comps -= picks</code> or summing all picks counts it twice.",
+  "<b>Disconnected input loops forever</b> unless you stop when a round merges nothing (<code>merged</code> flag). Also finish the scan before any <code>unite</code>: <code>best[]</code> is keyed by the roots at scan time."
+];
+const trig = [
+  "A complete graph with a weight formula (a<sub>i</sub> xor a<sub>j</sub>, |a<sub>i</sub> − a<sub>j</sub>|, distance on a line): find each component's cheapest outgoing edge with a structure that excludes your own component",
+  "You need few <b>phases</b> of \"every component merges\": parallel or distributed MST, contraction arguments, O(log n) depth",
+  "Explicit edge list: Kruskal is simpler. Dense n × n matrix: Prim in O(n²). Borůvka wins when edges are implicit or rounds matter"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 22 + i * 256, y: 70, w: 244, h: 290, html: p, s: "bad" })) },
+  { say: "Reach for Borůvka when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 22 + i * 256, y: 70, w: 244, h: 290, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseW(text) {
+  const items = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!items.length) throw new Error("Give undirected edges as \"a b w\" separated by commas.");
+  if (items.length > 12) throw new Error("Use at most 12 edges so the picture stays readable.");
+  const edges = items.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > 8 || t[1] > 8) throw new Error("Vertices must be 1..8.");
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / Math.max(n, 2); pos[v] = [275 + 205 * Math.cos(ang), 185 + 125 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Undirected edges <code>a b w</code> separated by commas (vertices 1..8, weights -99..99, at most 12 edges). Vertex count n is the largest label. Ties are broken like the C++: by weight, then input order.",
+  value: "1 2 4, 2 3 1, 3 4 5, 4 5 2, 5 6 6, 6 7 3, 7 8 7, 8 1 8, 1 5 9, 2 6 2, 3 7 4",
+  tests: ["1 2 3", "1 1 4, 1 2 2", "1 2 1, 3 4 1", "1 2 1, 2 3 1, 3 1 1", "1 2 5, 1 2 3, 2 3 3, 1 3 3, 3 4 -2, 4 1 0", "1 3 2"],
+  run(text) { const P = parseW(text); const R = Recorder(P); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Road Reparation", url: "https://cses.fi/problemset/task/1675", judge: "CSES", level: "easy", note: "plain MST: submit this exact code" },
+  { name: "0-1 MST (1242B)", url: "https://codeforces.com/problemset/problem/1242/B", judge: "Codeforces", level: "medium", note: "complement graph: merge components without listing the n² edges" },
+  { name: "Connecting Cities (KEYENCE 2019 E)", url: "https://atcoder.jp/contests/keyence2019/tasks/keyence2019_e", judge: "AtCoder", level: "medium", note: "cost |i − j|·D + A_i + A_j: cheapest outgoing edge via prefix/suffix minima per round" },
+  { name: "Xor-MST (888G)", url: "https://codeforces.com/problemset/problem/888/G", judge: "Codeforces", level: "hard", note: "the classic: binary trie answers each component's cheapest xor edge" },
+  { name: "Jumping Around (1550F)", url: "https://codeforces.com/problemset/problem/1550/F", judge: "Codeforces", level: "hard", note: "Borůvka with a sorted set to find each component's nearest jump" }
+];
+const s10 = [{ say: "Practice, easy to hard. From the second problem on, the edges are implicit: the whole job is computing each component's cheapest outgoing edge fast.", extra: H.practice(practice), els: draw(EX, bare(K.final)) }];
+
+const TOPIC = {
+  title: "Borůvka",
+  subtitle: "Every component grabs its cheapest outgoing edge at once. With one strict edge order all picks lie in the unique MST, and every round at least halves the component count: O(m log n), and it works on implicit graphs.",
+  code: CODE,
+  legend: [["done", "taken (in the MST)"], ["cur", "a component's pick / current edge"], ["active", "best so far in the scan / crossing edge"], ["acc", "component (DSU root)"], ["bad", "inside a component: ignored"], ["idle", "not looked at yet"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

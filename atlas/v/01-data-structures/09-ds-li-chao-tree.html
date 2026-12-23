@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Li Chao tree (keep the line that wins at mid, push the loser to one side) · CP Atlas</title>
+<meta name="description" content="Each node keeps the line that is lowest at its midpoint; two lines cross at most once, so the loser can only matter on one half and sinks into that child alone.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;li chao tree&quot;,&quot;convex hull trick&quot;,&quot;lines&quot;,&quot;dp optimization&quot;,&quot;segment tree&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Li Chao tree (keep the line that wins at mid, push the loser to one side)
+// @blurb Each node keeps the line that is lowest at its midpoint; two lines cross at most once, so the loser can only matter on one half and sinks into that child alone.
+// @tags li chao tree, convex hull trick, lines, dp optimization, segment tree
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Line {
+    long long k, b;                            // y = k*x + b
+    long long operator()(long long x) const { return k * x + b; }
+};
+const int MAXX = 100000;                       // queries ask x in [0, MAXX]
+const long long INF = 4e18;
+vector<Line> t(4 * (MAXX + 1), Line{0, INF});  // empty node: y = +inf
+
+void add(Line nw, int v = 1, int l = 0, int r = MAXX) {
+    if (t[v].b == INF) { t[v] = nw; return; }  // empty node: just take the line
+    int m = (l + r) / 2;
+    bool lef = nw(l) < t[v](l);                // who wins at the left end?
+    bool mid = nw(m) < t[v](m);                // who wins at mid?
+    if (mid) swap(t[v], nw);                   // node keeps the winner at mid
+    if (l == r) return;                        // a single x: loser is useless
+    if (lef != mid) add(nw, 2 * v, l, m);      // crossing in [l, m]: loser goes left
+    else            add(nw, 2 * v + 1, m + 1, r);  // else it can only win on the right
+}
+long long query(int x, int v = 1, int l = 0, int r = MAXX) {
+    long long best = t[v](x);                  // every node on the path is a candidate
+    if (l == r) return best;
+    int m = (l + r) / 2;
+    if (x <= m) return min(best, query(x, 2 * v, l, m));
+    return min(best, query(x, 2 * v + 1, m + 1, r));
+}
+
+int main() {
+    int q; cin >> q;                           // first operation adds a line
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) { long long k, b; cin >> k >> b; add({k, b}); }
+        else { int x; cin >> x; cout << query(x) << "\\n"; }   // min over lines at x
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  aHead: L("void add(Line nw"), empty: L("// empty node: just take the line"), lef: L("bool lef = nw(l) < t[v](l);"), mid: L("bool mid = nw(m) < t[v](m);"),
+  swap: L("if (mid) swap(t[v], nw);"), leaf: L("// a single x"), goL: L("if (lef != mid) add(nw, 2 * v, l, m);"), goR: L("else            add(nw, 2 * v + 1"),
+  qHead: L("long long query(int x"), best: L("long long best = t[v](x);"), qLeaf: L("if (l == r) return best;"), qL: L("if (x <= m) return min(best"), qR: L("return min(best, query(x, 2 * v + 1"),
+  out: L("cout << query(x)")
+};
+
+/* ---------- geometry: plot of the lines over x in [0, X] and the tree under it ---------- */
+const X = 15;
+const px = x => 70 + x * (660 / X);
+function mkPlot(lines, yr) {
+  const [ylo, yhi] = yr, py = y => 196 - (y - ylo) * (162 / (yhi - ylo));
+  const clip = ln => {
+    const f = x => ln.k * x + ln.b; let lo = 0, hi = X;
+    if (ln.k === 0) { if (ln.b < ylo || ln.b > yhi) return null; }
+    else { const x1 = (ylo - ln.b) / ln.k, x2 = (yhi - ln.b) / ln.k; lo = Math.max(0, Math.min(x1, x2)); hi = Math.min(X, Math.max(x1, x2)); if (lo > hi) return null; }
+    return [[px(lo), py(f(lo))], [px(hi), py(f(hi))]];
+  };
+  const pyc = y => py(Math.max(ylo, Math.min(yhi, y)));
+  return { py, pyc, clip };
+}
+const TREE = (() => {
+  const P = {};
+  (function rec(hv, l, r, d) { P[hv] = { x: (px(l) + px(r)) / 2, y: 250 + d * 46, l, r, d }; if (l < r) { const m = (l + r) >> 1; rec(2 * hv, l, m, d + 1); rec(2 * hv + 1, m + 1, r, d + 1); } })(1, 0, X, 0);
+  return P;
+})();
+
+/* draw: o.t = heap slot -> line index, o.ls = line states, o.ns = node states */
+function draw(lines, shown, PL, o) {
+  o = o || {}; const els = [], ls = o.ls || {}, ns = o.ns || {}, es = o.es || {};
+  els.push({ t: "poly", id: "ax", pts: [[px(0) - 14, 204], [px(X) + 14, 204]], closed: false, s: "idle" });
+  for (let x = 0; x <= X; x++) els.push({ t: "text", id: "tk" + x, x: px(x), y: 216, size: 12, label: String(x), s: o.tk && o.tk[x] || "idle" });
+  if (o.band) { const [l, r] = o.band; els.push({ t: "box", id: "band", x: px(l) - 20, y: 28, w: px(r) - px(l) + 40, h: 178, s: "active", dash: true }); }
+  (o.under || []).forEach(e => els.push(e));
+  if (o.mid != null) els.push({ t: "poly", id: "midln", pts: [[px(o.mid), 30], [px(o.mid), 204]], closed: false, s: "cur", dash: true });
+  for (const i of shown) {
+    const seg = PL.clip(lines[i]); if (!seg) continue;
+    els.push({ t: "poly", id: "L" + i, pts: seg, closed: false, s: ls[i] || "idle" });
+    const e = seg[1], lx = Math.min(e[0] + 8, 788);
+    els.push({ t: "text", id: "lb" + i, x: lx, y: Math.max(36, Math.min(196, e[1])), size: 13, anchor: e[0] + 8 > 760 ? "end" : "start", bold: true, label: lines[i].name, s: ls[i] || "idle" });
+  }
+  { /* keep line-name labels apart when two lines end at the same spot */
+    const lbs = els.filter(e => e.t === "text" && /^lb/.test(e.id)).sort((a, b) => a.y - b.y);
+    for (let a = 1; a < lbs.length; a++) for (let b = 0; b < a; b++)
+      if (Math.abs(lbs[a].x - lbs[b].x) < 24 && lbs[a].y - lbs[b].y < 15) lbs[a].y = lbs[b].y + 15;
+    lbs.forEach(e => { if (e.y > 200) e.y = 200; });
+  }
+  for (const hv in TREE) if (hv > 1) { const p = TREE[hv >> 1], c = TREE[hv]; els.push({ t: "edge", id: "e" + hv, x1: p.x, y1: p.y, x2: c.x, y2: c.y, r1: 9, r2: 9, s: es[hv] || "idle", w: es[hv] ? 2.2 : 1.2 }); }
+  for (const hv in TREE) {
+    const p = TREE[hv], li = o.t[hv];
+    if (li == null) els.push({ t: "node", id: "n" + hv, x: p.x, y: p.y, r: 8, label: "", s: ns[hv] || "ghost" });
+    else els.push({ t: "node", id: "n" + hv, x: p.x, y: p.y, r: 13, label: lines[li].name, s: ns[hv] || "idle" });
+  }
+  if (o.info) els.push({ t: "text", id: "info", x: 400, y: 14, size: 14, label: o.info, s: "cur" });
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const fmt = ln => `${ln.name}: y = ${ln.k === 0 ? "" : ln.k === 1 ? "x" : ln.k === -1 ? "−x" : (ln.k < 0 ? "−" : "") + Math.abs(ln.k) + "x"}${ln.k === 0 ? ln.b : ln.b === 0 ? "" : (ln.b < 0 ? " − " : " + ") + Math.abs(ln.b)}`;
+const v2s = v => v >= 1e17 ? "+∞" : String(v).replace("-", "−");
+
+/* ---------- Recorder: the real add / query on slots 1..4(X+1) ---------- */
+function Recorder(lines, yr) {
+  const PL = mkPlot(lines, yr), t = {}, shown = [], frames = [];
+  const f = (i, x) => i == null ? Infinity : lines[i].k * x + lines[i].b;
+  const snap = (say, line, o) => frames.push({ say, line, els: draw(lines, shown, PL, { t: { ...t }, ...o }) });
+  const evalDots = (pairs) => pairs.map(([id, i, x, s]) => ({ t: "node", id, x: px(x), y: PL.pyc(f(i, x)), r: 5, label: "", s }));
+  return { PL, t, frames, snap, shown,
+    add(i, verbose = true) {
+      shown.push(i); const nm = lines[i].name;
+      if (verbose) snap(`Add ${fmt(lines[i])}. It starts at the root.`, LN.aHead, { ls: { [i]: "cur" }, ns: { 1: "cur" }, info: "add " + fmt(lines[i]) });
+      const rec = (nw, v, l, r, from) => {
+        const dot = from ? [{ t: "dot", id: "dot", path: [[TREE[from].x, TREE[from].y], [TREE[v].x, TREE[v].y]] }] : [];
+        if (t[v] == null) {
+          t[v] = nw;
+          if (verbose) snap(`<code>[${l},${r}]</code> is empty: <b>${lines[nw].name}</b> simply takes it. Done.`, LN.empty, { band: [l, r], ls: { [nw]: "cur" }, ns: { [v]: "done" }, info: "add " + fmt(lines[i]), extra: dot });
+          return;
+        }
+        const m = (l + r) >> 1, old = t[v];
+        const lef = f(nw, l) < f(old, l), mid = f(nw, m) < f(old, m);
+        if (mid) { t[v] = nw; nw = old; }
+        const W = t[v], Lo = nw, wn = lines[W].name, lnm = lines[Lo].name;
+        const ls = { [W]: "done", [Lo]: "bad" };
+        const dots = evalDots([["evm1", W, m, "done"], ["evm2", Lo, m, "bad"], ["evl1", W, l, "done"], ["evl2", Lo, l, "bad"]]);
+        let say = `<code>[${l},${r}]</code> holds ${lines[old].name}. At mid <code>x = ${m}</code>: ${wn} = ${v2s(f(W, m))}, ${lnm} = ${v2s(f(Lo, m))}, so <b>${wn}</b> ${mid ? "wins mid and takes the node" : "keeps the node"}. `;
+        let line, next = null;
+        if (l === r) { say += `This is a single x: ${lnm} can never win here, <b>drop it</b>.`; line = [LN.mid, LN.swap, LN.leaf]; }
+        else if (lef !== mid) { say += `At <code>x = ${l}</code> ${lnm} is lower (${v2s(f(Lo, l))} &lt; ${v2s(f(W, l))}), so they cross in [${l}, ${m}]: ${lnm} can only win on the <b>left</b>, push it to <code>[${l},${m}]</code>.`; line = [LN.lef, LN.mid, LN.swap, LN.goL]; next = [2 * v, l, m]; }
+        else { say += `${wn} is also lower at <code>x = ${l}</code>, so any crossing is right of mid: ${lnm} can only win on the <b>right</b>, push it to <code>[${m + 1},${r}]</code>.`; line = [LN.lef, LN.mid, LN.swap, LN.goR]; next = [2 * v + 1, m + 1, r]; }
+        if (verbose) {
+          const ns = { [v]: "cur" }, es = {}; if (next) { ns[next[0]] = "active"; es[next[0]] = "active"; }
+          snap(say, line, { band: [l, r], mid: m, ls, ns, es, info: "add " + fmt(lines[i]), extra: dots.concat(dot), tk: { [l]: "active", [m]: "cur" } });
+        }
+        if (next) rec(Lo, next[0], next[1], next[2], v);
+      };
+      rec(i, 1, 0, X, 0);
+    },
+    query(x) {
+      let best = Infinity, bi = null; const ns = {}, es = {};
+      const qln = [{ t: "poly", id: "qx", pts: [[px(x), 30], [px(x), 204]], closed: false, s: "cur" }];
+      const status = () => `query x = ${x}: best so far ${best === Infinity ? "+∞" : v2s(best) + " (" + lines[bi].name + ")"}`;
+      snap(`Query <code>x = ${x}</code>: walk from the root to the leaf of x, and take the minimum of the lines stored on that path.`, LN.qHead, { ns: { 1: "cur" }, info: status(), under: qln, tk: { [x]: "cur" } });
+      let v = 1, l = 0, r = X, from = 0;
+      while (true) {
+        const li = t[v], val = f(li, x);
+        if (val < best) { best = val; bi = li; }
+        ns[v] = "cur"; if (from) es[v] = "done";
+        const ls = {}; if (li != null) ls[li] = "active"; if (bi != null) ls[bi] = "done";
+        const marks = [];
+        if (li != null) marks.push({ t: "node", id: "qv", x: px(x), y: PL.pyc(val), r: 6, label: "", s: "active" });
+        if (bi != null) marks.push({ t: "node", id: "qb", x: px(x), y: PL.pyc(best), r: 7, label: "", s: "done" });
+        const dot = from ? [{ t: "dot", id: "dot", path: [[TREE[from].x, TREE[from].y], [TREE[v].x, TREE[v].y]] }] : [];
+        const m = (l + r) >> 1;
+        snap(li == null ? `<code>[${l},${r}]</code> is empty (+∞). ${l === r ? "Leaf reached." : `Go ${x <= m ? "left" : "right"}.`}`
+          : `<code>[${l},${r}]</code> stores ${lines[li].name}: ${lines[li].name}(${x}) = ${v2s(val)}. Best so far <b>${v2s(best)}</b>. ${l === r ? "Leaf reached." : `Go ${x <= m ? "left" : "right"}.`}`,
+          l === r ? [LN.best, LN.qLeaf] : [LN.best, x <= m ? LN.qL : LN.qR], { ns: { ...ns }, es: { ...es }, ls, info: status(), under: qln, extra: marks.concat(dot), tk: { [x]: "cur" } });
+        ns[v] = "done";
+        if (l === r) break;
+        from = v; if (x <= m) { v = 2 * v; r = m; } else { v = 2 * v + 1; l = m + 1; }
+      }
+      let trueMin = Infinity; shown.forEach(i => trueMin = Math.min(trueMin, f(i, x)));
+      snap(`Answer: <b>${v2s(best)}</b> from line ${lines[bi].name}, exactly the lowest of all ${shown.length} lines at x = ${x} (check: ${v2s(trueMin)}), after reading only ${TREE[v].d + 1} nodes.`, LN.out,
+        { ns: { ...ns }, es: { ...es }, ls: { [bi]: "done" }, info: status(), under: qln, extra: [{ t: "node", id: "qb", x: px(x), y: PL.pyc(best), r: 7, label: "", s: "done" }], tk: { [x]: "done" } });
+      return best;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const LINES = [{ k: -1, b: 19 }, { k: -2, b: 24 }, { k: 1, b: 3 }, { k: 2, b: -1 }, { k: -1, b: 15 }].map((ln, i) => ({ ...ln, name: "ABCDEFGH"[i] }));
+const YR = [-8, 26];
+function builtR(k) { const R = Recorder(LINES, YR); for (let i = 0; i < (k == null ? LINES.length : k); i++) R.add(i, false); return R; }
+const envPts = (lines, idx, PL) => { const pts = []; for (let s = 0; s <= 4 * X; s++) { const x = s / 4; let mn = Infinity; idx.forEach(i => mn = Math.min(mn, lines[i].k * x + lines[i].b)); pts.push([px(x), PL.pyc(mn)]); } return pts; };
+
+/* scene 1 */
+const s1 = (() => {
+  const R = builtR();
+  const all = draw(LINES, [0, 1, 2, 3, 4], R.PL, { t: {} }).filter(e => !/^n|^e/.test(e.id));
+  return [
+    { say: "Lines <code>y = kx + b</code> arrive one by one, online.", els: all },
+    { say: "Interleaved queries: <b>the minimum of all lines so far at a given x</b>, i.e. a point on the lower envelope (green). Here at <code>x = 5</code> the answer is 8.",
+      els: all.concat([{ t: "poly", id: "env", pts: envPts(LINES, [0, 1, 2, 3, 4], R.PL), closed: false, s: "done" }, { t: "poly", id: "qx", pts: [[px(5), 30], [px(5), 204]], closed: false, s: "cur" }, { t: "node", id: "qb", x: px(5), y: R.PL.pyc(8), r: 7, label: "", s: "done" },
+        { t: "text", id: "q", x: 400, y: 300, size: 18, mono: true, label: "add(k, b)    min over lines at x = ?", s: "cur" }]) }
+  ];
+})();
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = builtR(); const x = 5;
+  const base = draw(LINES, [0, 1, 2, 3, 4], R.PL, { t: {} }).filter(e => !/^n|^e/.test(e.id));
+  let best = Infinity;
+  LINES.forEach((ln, i) => {
+    const v = ln.k * x + ln.b; best = Math.min(best, v);
+    s2.push({ say: i === 0 ? "The direct way evaluates every line at x." : `Evaluate ${ln.name}(5) = ${v}…`, hold: 800,
+      els: base.map(e => e.id === "L" + i ? { ...e, s: "active" } : e).concat([{ t: "poly", id: "qx", pts: [[px(x), 30], [px(x), 204]], closed: false, s: "cur" }, { t: "node", id: "qv", x: px(x), y: R.PL.pyc(v), r: 6, label: "", s: "active" },
+        { t: "counter", id: "ops", x: 400, y: 290, size: 24, prefix: "lines evaluated: ", value: i + 1, s: "active" }, { t: "text", id: "bs", x: 400, y: 330, size: 15, label: `min so far = ${best}`, s: "done" }]) });
+  });
+  s2.push({ say: "That is O(n) per query: 2·10<sup>5</sup> lines and queries make 4·10<sup>10</sup> evaluations. The monotone convex hull trick needs sorted slopes or sorted queries; we have neither.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 170, size: 26, prefix: "total ≈ ", from: 5, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "k1", x: 400, y: 230, label: "O(n) per query", s: "bad" }, { t: "badge", id: "k2", x: 400, y: 270, label: "goal: O(log C) add and query, any order", s: "cur" }] });
+}
+
+/* scene 3: key idea (insert B into a root holding A) */
+const s3 = [];
+{
+  const R = Recorder(LINES, YR); R.add(0, false); R.frames.length = 0; R.add(1, true);
+  const cmp = R.frames[1], ix = { x: 5, y: 14 };      // A and B cross at x = 5
+  const base = cmp.els.filter(e => !/^evl|^dot|^info/.test(e.id));
+  s3.push({ say: "Root <code>[0,15]</code> holds A; B arrives. Two lines cross <b>at most once</b>. Compare them at the midpoint <code>x = 7</code>: B is lower there, so B keeps the node.",
+    els: base.map(e => e.id === "n2" ? { ...e, s: "ghost" } : e.id === "e2" ? { ...e, s: "idle", w: 1.2 } : e) });
+  s3.push({ say: "Where can the loser A still be lower? Only on the side of mid that contains the crossing. Compare at the left end: A is lower at <code>x = 0</code>, so the crossing (x = 5) is in [0, 7].",
+    els: cmp.els.filter(e => !/^dot|^info/.test(e.id)).map(e => e.id === "n2" ? { ...e, s: "ghost" } : e.id === "e2" ? { ...e, s: "idle", w: 1.2 } : e)
+      .concat([{ t: "node", id: "ix", x: px(ix.x), y: R.PL.pyc(ix.y), r: 7, label: "", s: "hi" }]) });
+  s3.push({ say: "On [8, 15] B beats A everywhere, so A is useless there. A sinks into the <b>left child only</b>: one root-to-leaf walk per insertion, never a split.",
+    els: cmp.els.filter(e => !/^info/.test(e.id)).concat([{ t: "node", id: "ix", x: px(ix.x), y: R.PL.pyc(ix.y), r: 7, label: "", s: "hi" },
+      { t: "box", id: "dom", x: px(8) - 18, y: 32, w: px(15) - px(8) + 36, h: 170, s: "done", dash: true },
+      { t: "box", id: "can", x: px(0) - 18, y: 32, w: px(7) - px(0) + 36, h: 170, s: "bad", dash: true },
+      { t: "text", id: "dt", x: (px(8) + px(15)) / 2, y: 48, size: 13, label: "B below A everywhere", s: "done" },
+      { t: "text", id: "ct", x: (px(0) + px(7)) / 2, y: 48, size: 13, label: "A may still win here", s: "bad" }]) });
+  const F = builtR();
+  s3.push({ say: "Invariant: for every x, the best line at x sits on the path from the root to leaf x. A query just takes the minimum along that one path.",
+    els: draw(LINES, [0, 1, 2, 3, 4], F.PL, { t: { ...F.t }, extra: [{ t: "poly", id: "env", pts: envPts(LINES, [0, 1, 2, 3, 4], F.PL), closed: false, s: "done" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(LINES, YR);
+  R.snap("Every node starts empty (+∞). Each node will hold at most one line.", LN.aHead, { ns: {} });
+  for (let i = 0; i < LINES.length; i++) R.add(i, true);
+  R.query(5); R.query(12);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>One crossing.</b> For distinct lines f − g is linear, so on [l, r] its sign changes at most once.",
+    "<b>The loser matters on one half only.</b> W keeps the node (lower at m). If the loser is lower at l, the crossing is in [l, m): on [m, r] W is at least as good, so the loser goes left. Otherwise W is also lower at l, any crossing is right of m, and the loser goes right.",
+    "<b>Invariant.</b> For every inserted line g and every x, some node on the root-to-leaf path of x holds a line h with h(x) ≤ g(x). Claim 2 keeps it at every step; at a leaf (one x) the dropped loser is beaten right there.",
+    "<b>Queries are exact.</b> The query reads every node on the path of x, so by the invariant its minimum is ≤ g(x) for every inserted g, and it is the value of an inserted line."
+  ];
+  const R = Recorder(LINES, YR); R.add(0, false); R.frames.length = 0; R.add(1, true); const cmp = R.frames[1].els.filter(e => !/^info|^dot/.test(e.id));
+  s5.push({ say: "Claim 1: A and B cross once (pink); every pair of lines behaves like this.", extra: H.claims(claims, 0), els: cmp.concat([{ t: "node", id: "ix", x: px(5), y: R.PL.pyc(14), r: 7, label: "", s: "hi" }]) });
+  s5.push({ say: "Claim 2: the two comparisons (at l and at m) say on which side of m the crossing lies.", extra: H.claims(claims, 1), els: R.frames[1].els.filter(e => !/^info/.test(e.id)) });
+  const F = builtR(); const x = 5; const path = {}; let v = 1, l = 0, r = X; while (true) { path[v] = "cur"; if (l === r) break; const m = (l + r) >> 1; if (x <= m) { v = 2 * v; r = m; } else { v = 2 * v + 1; l = m + 1; } }
+  const es = {}; for (const h in path) if (h > 1) es[h] = "cur";
+  s5.push({ say: "Claim 3: the cyan path of x = 5 holds E, D, C: the lowest line at 5 (C, value 8) is among them.", extra: H.claims(claims, 2),
+    els: draw(LINES, [0, 1, 2, 3, 4], F.PL, { t: { ...F.t }, ns: path, es, under: [{ t: "poly", id: "qx", pts: [[px(x), 30], [px(x), 204]], closed: false, s: "cur" }], ls: { 2: "done" } }) });
+  const Q = builtR(); Q.query(5); const last = Q.frames[Q.frames.length - 1].els;
+  s5.push({ say: "Claim 4: the query's minimum over that path is the true lower envelope.", extra: H.claims(claims, 3), els: last.concat([{ t: "poly", id: "env", pts: envPts(LINES, [0, 1, 2, 3, 4], Q.PL), closed: false, s: "done" }]) });
+  s5.push({ say: "So every insertion keeps the invariant and every query is exact.", extra: H.claims(claims, 4), els: last.concat([{ t: "poly", id: "env", pts: envPts(LINES, [0, 1, 2, 3, 4], Q.PL), closed: false, s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(LINES, YR); let visits = 0;
+  for (let i = 0; i < LINES.length; i++) {
+    R.frames.length = 0; R.add(i, true); const steps = R.frames.length - 1; visits += steps;
+    s6.push({ say: `Adding ${LINES[i].name} touched ${steps} node${steps > 1 ? "s" : ""}: one per level, at most ⌈log₂ C⌉ + 1.`, hold: 1100,
+      els: R.frames[R.frames.length - 1].els.filter(e => !/^info|^dot|^ev/.test(e.id)).concat([{ t: "counter", id: "c1", x: 400, y: 14, size: 15, prefix: "nodes touched so far: ", value: visits, s: "cur" }]) });
+  }
+  const F = builtR();
+  s6.push({ say: "For x in [0, 10⁵]: 18 levels, so ≤ 18 comparisons per add and 18 reads per query. Memory is one line per node, 4·C slots.",
+    els: draw(LINES, [0, 1, 2, 3, 4], F.PL, { t: { ...F.t } }).concat([{ t: "badge", id: "k1", x: 170, y: 14, label: "add O(log C)", s: "done" }, { t: "badge", id: "k2", x: 400, y: 14, label: "query O(log C)", s: "done" }, { t: "badge", id: "k3", x: 630, y: 14, label: "memory O(C)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = builtR(3); R.add(3, true); R.query(5);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Compare before you swap.</b> lef and mid must compare the same two lines; computing one before the swap and one after sends the loser to the wrong side.",
+  "<b>Overflow and +∞.</b> Empty = line (0, INF) so k·x + b never overflows. With |k|, |x| up to 10⁹ and big b, compare in __int128 or long double.",
+  "<b>Fixed integer domain.</b> x must lie in [0, C]. For x up to 10⁹ use dynamic nodes or the sorted query points as leaves; for max, negate k and b."
+];
+const trig = [
+  "dp[i] = min over j of (m_j · x_i + c_j) where slopes and queries come in any order",
+  "Online \"insert a line, ask the min/max at a point\" (convex hull trick without sorting)",
+  "Lines restricted to x-ranges (insert into O(log C) nodes), or Li Chao trees merged up a rooted tree"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Use a Li Chao tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Slopes sorted and queries sorted?</b> Monotone convex hull trick with a deque: O(1) amortised, less code.","<b>Slopes sorted, queries in any order?</b> Build the hull once and binary search each query: O(log n), no domain limit.","<b>Huge or real x, online?</b> Create Li Chao nodes lazily, or use a multiset line container (KACTL LineContainer)."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>k b; k b; … | x x</code>. Up to 6 lines y = kx + b (|k| ≤ 5, |b| ≤ 50), then up to 3 query points x in 0..15. Each line is added in order, then each x is queried.",
+  value: "3 -4; -1 12; 0 6; -3 40; 1 0 | 2 9",
+  tests: ["0 5 | 7", "1 0; 1 0; 1 0 | 0 15", "-5 50; 5 -20; 0 3; 2 1; -2 30; 1 -2 | 0 8 15", "2 3 | 0"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const ls = (parts[0] || "").split(";").map(s => s.trim()).filter(Boolean).map(s => s.split(/[\s,]+/).map(Number));
+    if (!ls.length) throw new Error('Give at least one line as "k b".');
+    if (ls.length > 6) throw new Error("Use at most 6 lines.");
+    for (const p of ls) {
+      if (p.length !== 2 || p.some(v => !Number.isInteger(v))) throw new Error('Each line must be "k b" with integers.');
+      if (Math.abs(p[0]) > 5 || Math.abs(p[1]) > 50) throw new Error("Keep |k| <= 5 and |b| <= 50.");
+    }
+    const xs = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!xs.length || xs.length > 3 || xs.some(x => !Number.isInteger(x) || x < 0 || x > 15)) throw new Error("Give 1 to 3 query points x in 0..15.");
+    const lines = ls.map(([k, b], i) => ({ k, b, name: "ABCDEF"[i] }));
+    let lo = Infinity, hi = -Infinity;
+    for (let x = 0; x <= X; x++) { let mn = Infinity; lines.forEach(ln => mn = Math.min(mn, ln.k * x + ln.b)); lo = Math.min(lo, mn); hi = Math.max(hi, mn); }
+    let top = -Infinity; lines.forEach(ln => top = Math.max(top, ln.b, ln.k * X + ln.b));
+    const yr = [lo - 2, Math.max(lo + 12, Math.min(top + 2, lo + 3 * (hi - lo + 10)))];
+    const R = Recorder(lines, yr);
+    R.snap("Your lines will be added in order; every node starts empty (+∞).", LN.aHead, {});
+    lines.forEach((_, i) => R.add(i, true));
+    xs.forEach(x => R.query(x));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Frog 3 (EDPC Z)", url: "https://atcoder.jp/contests/dp/tasks/dp_z", judge: "AtCoder", level: "easy", note: "dp with squared cost, one line per j" },
+  { name: "Monster Game I", url: "https://cses.fi/problemset/task/2084", judge: "CSES", level: "easy" },
+  { name: "Monster Game II", url: "https://cses.fi/problemset/task/2085", judge: "CSES", level: "medium", note: "slopes not monotone: Li Chao shines" },
+  { name: "Kalila and Dimna in the Logging Industry (319C)", url: "https://codeforces.com/problemset/problem/319/C", judge: "Codeforces", level: "medium" },
+  { name: "Escape Through Leaf (932F)", url: "https://codeforces.com/problemset/problem/932/F", judge: "Codeforces", level: "hard", note: "merge Li Chao trees up the tree" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: (() => { const F = builtR(); return draw(LINES, [0, 1, 2, 3, 4], F.PL, { t: { ...F.t }, extra: [{ t: "poly", id: "env", pts: envPts(LINES, [0, 1, 2, 3, 4], F.PL), closed: false, s: "done" }] }); })() }];
+
+const TOPIC = {
+  title: "Li Chao tree: min of lines at a point",
+  subtitle: "A segment tree over x where every node keeps the line that is lowest at its midpoint. Two lines cross at most once, so the losing line is only useful on one half and sinks into that child alone: O(log C) per insertion and per query, in any order.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "winner / best so far / envelope"], ["bad", "loser being pushed down"], ["cur", "current node / mid / query x"], ["active", "next node / candidate"], ["hi", "crossing point"], ["ghost", "empty node (+∞)"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

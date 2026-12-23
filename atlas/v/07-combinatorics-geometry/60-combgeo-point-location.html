@@ -1,0 +1,392 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Point location: the slab method · CP Atlas</title>
+<meta name="description" content="Vertical lines through every endpoint cut the plane into slabs; inside a slab the segments are rungs of a ladder, so one binary search on x and one on y find the segment below any point.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;point location&quot;,&quot;slabs&quot;,&quot;binary search&quot;,&quot;ray shooting&quot;,&quot;planar subdivision&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Point location: the slab method
+// @blurb Vertical lines through every endpoint cut the plane into slabs; inside a slab the segments are rungs of a ladder, so one binary search on x and one on y find the segment below any point.
+// @tags geometry, point location, slabs, binary search, ray shooting, planar subdivision
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+typedef __int128 i128;
+
+struct Seg { ll x1, y1, x2, y2; };   // x1 < x2, segments pairwise disjoint
+vector<Seg> s;
+
+// y of segment g at x = X2 / 2, as the fraction num / den (den > 0)
+i128 num(const Seg& g, ll X2) { return (i128)g.y1 * (2 * g.x2 - X2) + (i128)g.y2 * (X2 - 2 * g.x1); }
+i128 den(const Seg& g) { return 2 * (i128)(g.x2 - g.x1); }
+bool lowerAt(int a, int b, ll X2) {                  // is s[a] below s[b] at x = X2 / 2 ?
+    return num(s[a], X2) * den(s[b]) < num(s[b], X2) * den(s[a]);
+}
+bool onOrBelow(int a, ll qx, ll qy) {                // y of s[a] at qx <= qy ?
+    return num(s[a], 2 * qx) <= (i128)qy * den(s[a]);
+}
+
+int main() {
+    int n, q; cin >> n >> q;
+    s.resize(n);
+    vector<ll> xs;
+    for (auto& g : s) {
+        cin >> g.x1 >> g.y1 >> g.x2 >> g.y2;
+        if (g.x1 > g.x2) { swap(g.x1, g.x2); swap(g.y1, g.y2); }
+        xs.push_back(g.x1); xs.push_back(g.x2);
+    }
+    sort(xs.begin(), xs.end());
+    xs.erase(unique(xs.begin(), xs.end()), xs.end());
+    int m = xs.size();
+    // slab k = [xs[k], xs[k+1]]: no endpoint strictly inside, so every
+    // segment that meets it spans it, and they never cross inside it
+    vector<vector<int>> slab(m - 1);
+    for (int k = 0; k + 1 < m; k++) {
+        for (int i = 0; i < n; i++)
+            if (s[i].x1 <= xs[k] && s[i].x2 >= xs[k + 1]) slab[k].push_back(i);
+        ll X2 = xs[k] + xs[k + 1];                   // compare at the slab's middle
+        sort(slab[k].begin(), slab[k].end(), [&](int a, int b) { return lowerAt(a, b, X2); });
+    }
+    // highest segment of slab k whose y at qx is <= qy, or -1
+    auto inSlab = [&](int k, ll qx, ll qy) {
+        const vector<int>& v = slab[k];
+        int lo = -1, hi = v.size();                  // v[lo] on/below, v[hi] above
+        while (hi - lo > 1) {
+            int mid = (lo + hi) / 2;
+            if (onOrBelow(v[mid], qx, qy)) lo = mid; else hi = mid;
+        }
+        return lo < 0 ? -1 : v[lo];
+    };
+    while (q--) {
+        ll qx, qy; cin >> qx >> qy;
+        int best = -1;
+        if (xs[0] <= qx && qx <= xs[m - 1]) {
+            int k = upper_bound(xs.begin(), xs.end(), qx) - xs.begin() - 1;  // xs[k] <= qx
+            vector<int> cand;
+            if (k + 1 < m) cand.push_back(inSlab(k, qx, qy));
+            if (xs[k] == qx && k > 0) cand.push_back(inSlab(k - 1, qx, qy));  // on a slab wall
+            for (int c : cand)
+                if (c >= 0 && (best < 0 || lowerAt(best, c, 2 * qx))) best = c;
+        }
+        cout << (best < 0 ? -1 : best + 1) << "\\n";  // 1-based id of the segment below
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  xs: L("xs.erase(unique("), slabFor: L("for (int k = 0; k + 1 < m; k++) {"), span: L("if (s[i].x1 <= xs[k] && s[i].x2 >= xs[k + 1])"),
+  sort: L("sort(slab[k].begin()"), lam: L("auto inSlab = [&]"), init: L("int lo = -1, hi = v.size();"), probe: L("if (onOrBelow(v[mid], qx, qy)) lo = mid;"),
+  ret: L("return lo < 0 ? -1 : v[lo];"), range: L("if (xs[0] <= qx && qx <= xs[m - 1])"), ub: L("int k = upper_bound("), c1: L("if (k + 1 < m) cand.push_back"),
+  wall: L("// on a slab wall"), best: L("if (c >= 0 && (best < 0"), out: L("cout << (best < 0 ? -1"), on: L("bool onOrBelow(")
+};
+
+/* ---------- exact helpers (same as the C++, with BigInt-free small numbers) ---------- */
+const yAt = (g, x) => g[1] + (g[3] - g[1]) * (x - g[0]) / (g[2] - g[0]);
+const onOrBelow = (g, qx, qy) => (g[1] * (g[2] - qx) + g[3] * (qx - g[0])) <= qy * (g[2] - g[0]);   // exact for small ints
+function buildSlabs(S) {
+  const xs = [...new Set(S.flatMap(g => [g[0], g[2]]))].sort((a, b) => a - b), slabs = [];
+  for (let k = 0; k + 1 < xs.length; k++) {
+    const v = []; S.forEach((g, i) => { if (g[0] <= xs[k] && g[2] >= xs[k + 1]) v.push(i); });
+    const xm = (xs[k] + xs[k + 1]) / 2; v.sort((a, b) => yAt(S[a], xm) - yAt(S[b], xm)); slabs.push(v);
+  }
+  return { xs, slabs };
+}
+
+/* ---------- drawing ---------- */
+const PB = [36, 30, 494, 396];   // plot box
+function fit(S, Q) {
+  const xs = S.flatMap(g => [g[0], g[2]]).concat(Q.map(q => q[0])), ys = S.flatMap(g => [g[1], g[3]]).concat(Q.map(q => q[1]));
+  const x0 = Math.min(...xs) - 1, x1 = Math.max(...xs) + 1, y0 = Math.min(...ys) - 1, y1 = Math.max(...ys) + 1;
+  const sx = (PB[2] - PB[0]) / (x1 - x0), sy = (PB[3] - PB[1]) / (y1 - y0);
+  return { X: x => PB[0] + (x - x0) * sx, Y: y => PB[3] - (y - y0) * sy, ybot: PB[3], ytop: PB[1] };
+}
+const COLX = 640, colY = (j, sz) => 360 - j * 38;
+function scene(G, S, D, o = {}) {
+  const els = [], xs = D.xs, m = xs.length;
+  if (o.slab != null) { const k = o.slab; els.push({ t: "box", id: "slab", x: G.X(xs[k]) + 1, y: G.ytop - 6, w: G.X(xs[k + 1]) - G.X(xs[k]) - 2, h: G.ybot - G.ytop + 12, s: o.slabS || "cur", label: o.slabLabel || "" }); }
+  if (o.xrange) { const [a, b] = o.xrange; const xa = a < m ? G.X(xs[a]) - 18 : G.X(xs[m - 1]) + 18, xb = b - 1 < 0 ? xa : G.X(xs[Math.min(b - 1, m - 1)]) + 18;
+    els.push({ t: "box", id: "xr", x: Math.min(xa, xb), y: 412, w: Math.max(6, Math.abs(xb - xa)), h: 34, s: "acc", dash: true }); }
+  if (o.walls !== false) xs.forEach((x, i) => {
+    els.push({ t: "edge", id: "w" + i, x1: G.X(x), y1: G.ytop, x2: G.X(x), y2: G.ybot, s: (o.ws && o.ws[i]) || "idle", w: 1 });
+    els.push({ t: "cell", id: "xc" + i, x: G.X(x), y: 429, w: 34, h: 24, label: String(x), s: (o.xcs && o.xcs[i]) || "idle" });
+  });
+  S.forEach((g, i) => {
+    const st = (o.gs && o.gs[i]) || "idle";
+    els.push({ t: "edge", id: "g" + i, x1: G.X(g[0]), y1: G.Y(g[1]), x2: G.X(g[2]), y2: G.Y(g[3]), s: st, w: st === "idle" ? 2.4 : 3.6 });
+    els.push({ t: "text", id: "gl" + i, x: G.X(g[0]) - 4, y: G.Y(g[1]) - 9, label: "s" + (i + 1), s: st === "idle" ? "plain" : st, size: 12, anchor: "end" });
+  });
+  if (o.rungs) o.rungs.forEach((r, j) => els.push({ t: "text", id: "rg" + r.i, x: r.x, y: r.y - 8, label: String(j + 1), s: "acc", size: 13, bold: true }));
+  if (o.order) {
+    const sz = o.order.length;
+    els.push({ t: "text", id: "colh", x: COLX, y: 438, label: `slab [${xs[o.slab]}, ${xs[o.slab + 1]}], low to high`, s: "plain", size: 12 });
+    o.order.forEach((gi, j) => els.push({ t: "cell", id: "o" + gi, x: COLX, y: colY(j, sz), w: 64, h: 30, label: "s" + (gi + 1), s: (o.os && o.os[j]) || "idle" }));
+    if (o.lohi) { const [lo, hi] = o.lohi;
+      els.push({ t: "text", id: "plo", x: COLX - 44, y: colY(lo, sz) + 5, label: "lo", s: "done", size: 13, anchor: "end" });
+      els.push({ t: "text", id: "phi", x: COLX + 44, y: colY(hi, sz) + 5, label: "hi", s: "bad", size: 13, anchor: "start" }); }
+  }
+  if (o.q) {
+    const [qx, qy] = o.q;
+    if (o.ray) els.push({ t: "edge", id: "ray", x1: G.X(qx), y1: G.Y(qy), x2: G.X(qx), y2: o.ray === "bot" ? G.ybot : G.Y(o.ray), s: o.rayS || "cur", w: 2, dir: true });
+    if (o.probe) els.push({ t: "node", id: "pr", x: G.X(qx), y: G.Y(o.probe[0]), r: 5, label: "", s: o.probe[1] });
+    els.push({ t: "node", id: "q", x: G.X(qx), y: G.Y(qy), r: 7, label: "", s: o.qS || "cur", sub: o.qLab || "q", subPos: "top" });
+  }
+  (o.info || []).forEach((l, i) => els.push({ t: "text", id: "i" + i, x: 512, y: 46 + i * 26, label: l[0], s: l[1] || "plain", size: 13.5, anchor: "start" }));
+  return els.concat(o.more || []);
+}
+
+/* ---------- recorder ---------- */
+function Recorder(S, Q) {
+  const G = fit(S, Q || []), D = buildSlabs(S), frames = [];
+  const snap = (say, line, o) => frames.push({ say, line, els: scene(G, S, D, o || {}) });
+  return {
+    G, D, frames, snap,
+    build(verbose = true) {
+      const total = D.slabs.reduce((a, v) => a + v.length, 0); let sofar = 0;
+      snap(`Sort the ${D.xs.length} distinct endpoint x's. The walls through them cut the plane into ${D.slabs.length} slabs.`, LN.xs, { ws: D.xs.map(() => "acc") });
+      if (!verbose) return;
+      D.slabs.forEach((v, k) => {
+        sofar += v.length; const gs = {}; v.forEach(i => gs[i] = "active");
+        snap(`Slab [${D.xs[k]}, ${D.xs[k + 1]}]: ${v.length ? v.map(i => "s" + (i + 1)).join(", ") + (v.length === 1 ? " spans it" : " span it") : "empty"}; sorted bottom to top by y at the middle x = ${(D.xs[k] + D.xs[k + 1]) / 2}.`, [LN.span, LN.sort],
+          { slab: k, gs, order: v, info: [[`stored entries: ${sofar} of ${total}`, "acc"]] });
+      });
+    },
+    query(qx, qy, name = "q") {
+      const xs = D.xs, m = xs.length, base = { q: [qx, qy], qLab: name };
+      snap(`Query <b>${name} = (${qx}, ${qy})</b>: which segment does a ray shot straight down hit first?`, LN.range, { ...base, ray: "bot", info: [[`${name} = (${qx}, ${qy})`, "cur"]], more: [{ t: "dot", id: "dot", path: [[G.X(qx), G.Y(qy)], [G.X(qx), G.ybot]] }] });
+      const fin = (best, why, line, extra) => {
+        const gs = {}; if (best >= 0) gs[best] = "done";
+        const yb = best >= 0 ? yAt(S[best], qx) : null;
+        snap(why, line, { ...base, ...extra, gs, qS: best >= 0 ? "done" : "bad", ray: best >= 0 ? yb : "bot", rayS: best >= 0 ? "done" : "bad",
+          info: [[`${name} = (${qx}, ${qy})`, "cur"], [best >= 0 ? `answer: s${best + 1}` : "answer: -1 (nothing below)", best >= 0 ? "done" : "bad"]],
+          more: [{ t: "dot", id: "dot", path: [[G.X(qx), G.Y(qy)], [G.X(qx), best >= 0 ? G.Y(yb) : G.ybot]] }] });
+        return best;
+      };
+      if (!(xs[0] <= qx && qx <= xs[m - 1])) return fin(-1, `x = ${qx} is outside [${xs[0]}, ${xs[m - 1]}]: no segment covers it, answer <b>-1</b>.`, LN.out);
+      // upper_bound on xs, step by step
+      let first = 0, count = m;
+      while (count > 0) {
+        const step = count >> 1, it = first + step, xcs = {}; for (let i = first; i < first + count; i++) xcs[i] = "acc"; xcs[it] = "active";
+        const gt = qx < xs[it];
+        snap(`Binary search on the walls (upper_bound): is xs[${it}] = ${xs[it]} &gt; ${qx}? <b>${gt ? "yes" : "no"}</b>, keep the ${gt ? "left" : "right"} part.`, LN.ub,
+          { ...base, xrange: [first, first + count], xcs, ws: { [it]: "active" }, info: [[`${name} = (${qx}, ${qy})`, "cur"], [`search walls ${first}..${first + count - 1}`, "acc"]] });
+        if (!gt) { first = it + 1; count -= step + 1; } else count = step;
+      }
+      const k = first - 1, cands = [];
+      if (k + 1 < m) cands.push(k);
+      if (xs[k] === qx && k > 0) cands.push(k - 1);
+      if (cands.length === 2) snap(`x = ${qx} is exactly on wall xs[${k}]. A segment that <b>ends</b> on this wall lives only in the slab to its left, so search both slabs.`, LN.wall,
+        { ...base, slab: k - 1, slabS: "acc", xcs: { [k]: "cur" }, ws: { [k]: "cur" }, info: [[`${name} = (${qx}, ${qy})`, "cur"], [`walls: xs[${k}] = ${qx}`, "acc"]] });
+      let best = -1;
+      for (const sk of cands) {
+        const v = D.slabs[sk]; let lo = -1, hi = v.length;
+        const gsBase = {}; v.forEach(i => gsBase[i] = "acc");
+        const os = () => { const r = {}; for (let j = 0; j < v.length; j++) r[j] = j <= lo ? "done" : j >= hi ? "bad" : "idle"; return r; };
+        snap(`x = ${qx} lies in slab [${xs[sk]}, ${xs[sk + 1]}]. Its segments, low to high: ${v.length ? v.map(i => "s" + (i + 1)).join(", ") : "none"}. Invariant: v[lo] is on/below q, v[hi] is above q.`, LN.init,
+          { ...base, slab: sk, gs: gsBase, order: v, lohi: [lo, hi], os: os(), info: [[`${name} = (${qx}, ${qy})`, "cur"], [`lo = ${lo}, hi = ${hi}`, "acc"]] });
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1, g = S[v[mid]], ok = onOrBelow(g, qx, qy), ym = yAt(g, qx);
+          const gs = { ...gsBase, [v[mid]]: ok ? "done" : "bad" }, o2 = os(); o2[mid] = "active";
+          snap(`Probe s${v[mid] + 1}: at x = ${qx} it is at y = ${+ym.toFixed(2)} ${ok ? "≤" : "&gt;"} ${qy}, so it is ${ok ? "below q: lo = " + mid : "above q: hi = " + mid}.`, LN.probe,
+            { ...base, slab: sk, gs, order: v, lohi: [lo, hi], os: o2, probe: [ym, ok ? "done" : "bad"], info: [[`${name} = (${qx}, ${qy})`, "cur"], [`lo = ${lo}, hi = ${hi}, mid = ${mid}`, "acc"], [`y(s${v[mid] + 1}, ${qx}) = ${+ym.toFixed(2)}`, ok ? "done" : "bad"]],
+              more: [{ t: "dot", id: "dot", path: [[G.X(qx), G.Y(qy)], [G.X(qx), G.Y(ym)]] }] });
+          if (ok) lo = mid; else hi = mid;
+        }
+        const c = lo < 0 ? -1 : v[lo];
+        snap(c < 0 ? `lo stayed at -1: nothing in this slab is on or below q.` : `hi − lo = 1: <b>s${c + 1}</b> is the highest segment of this slab that is on or below q.`, LN.ret,
+          { ...base, slab: sk, gs: c >= 0 ? { ...gsBase, [c]: "done" } : gsBase, order: v, lohi: [lo, hi], os: os(), info: [[`${name} = (${qx}, ${qy})`, "cur"], [`slab answer: ${c < 0 ? "-1" : "s" + (c + 1)}`, c < 0 ? "bad" : "done"]] });
+        if (c >= 0 && (best < 0 || yAt(S[best], qx) < yAt(S[c], qx))) best = c;
+      }
+      return fin(best, best < 0 ? `No candidate: the ray hits nothing, answer <b>-1</b>.` : `The ray from ${name} hits <b>s${best + 1}</b> first (at y = ${+yAt(S[best], qx).toFixed(2)}). In a subdivision, the face above s${best + 1} is the answer.`, cands.length === 2 ? LN.best : LN.out);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const SEG = [[1, 2, 9, 1], [3, 6, 13, 8], [7, 4, 17, 3], [11, 10, 19, 11], [15, 6, 19, 5], [5, 10, 9, 11]];
+const QS = [[8, 8], [16, 7], [9, 2], [4, 0]];
+const R0 = Recorder(SEG, QS), G0 = R0.G, D0 = R0.D;
+const sc = o => scene(G0, SEG, D0, o);
+
+/* scene 1 */
+const s1 = [
+  { say: "Given n non-crossing segments (the edges of a map / planar subdivision).", els: sc({ walls: false }) },
+  { say: "Then q online queries: for a point, which segment is <b>directly below</b> it? That segment's upper face is the region containing the point.",
+    els: sc({ walls: false, q: [8, 8], ray: 7, rayS: "done", gs: { 1: "done" }, more: [{ t: "dot", id: "dot", path: [[G0.X(8), G0.Y(8)], [G0.X(8), G0.Y(7)]] }] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0, best = -1;
+  SEG.forEach((g, i) => {
+    ops++; const cov = g[0] <= 8 && 8 <= g[2], ok = cov && onOrBelow(g, 8, 8);
+    if (ok && (best < 0 || yAt(SEG[best], 8) < yAt(g, 8))) best = i;
+    const gs = {}; for (let j = 0; j < i; j++) gs[j] = "idle"; gs[i] = ok ? "done" : "bad"; if (best >= 0 && best !== i) gs[best] = "done";
+    s2.push({ say: i === 0 ? "Direct way: test every segment. Does it cover x = 8, is it below q, is it the highest so far?" : `s${i + 1}: ${!cov ? "does not cover x = 8" : ok ? "below q" + (best === i ? ", highest so far" : "") : "above q"}.`, hold: 800,
+      els: sc({ walls: false, q: [8, 8], gs, ray: "bot" }).concat([{ t: "counter", id: "ops", x: 650, y: 160, size: 22, prefix: "segments tested: ", value: ops, s: "active" }]) });
+  });
+  s2.push({ say: "n tests per query, so O(n·q) overall. A map with n = 10<sup>5</sup> edges and q = 10<sup>5</sup> clicks: 10<sup>10</sup> tests.",
+    els: sc({ walls: false, q: [8, 8], gs: { 1: "done" }, ray: 7, rayS: "done" }).concat([{ t: "counter", id: "ops", x: 650, y: 160, size: 22, prefix: "total ≈ ", from: SEG.length, value: 1e10, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 650, y: 210, label: "O(n) per query → O(n·q)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Draw a vertical wall through <b>every endpoint</b>. The walls cut the plane into slabs.", els: sc({ ws: D0.xs.map(() => "acc") }) });
+  const k = 3, v = D0.slabs[k], gs = {}; v.forEach(i => gs[i] = "active");
+  const xm = (D0.xs[k] + D0.xs[k + 1]) / 2;
+  const rungs = v.map(i => ({ i, x: G0.X(xm), y: G0.Y(yAt(SEG[i], xm)) }));
+  s3.push({ say: `No endpoint lies strictly inside a slab. So every segment that enters slab [${D0.xs[k]}, ${D0.xs[k + 1]}] crosses it wall to wall, and since segments do not cross, they are stacked like <b>rungs of a ladder</b>.`,
+    els: sc({ slab: k, gs, rungs }) });
+  s3.push({ say: "Store each slab's rungs sorted bottom to top. The order is the same at every x in the slab, so it is computed once.",
+    els: sc({ slab: k, gs, rungs, order: v }) });
+  const yb = yAt(SEG[1], 8);
+  s3.push({ say: "A query is then two binary searches: <b>which slab</b> (on the wall x's), then <b>which rung</b> is the highest one below q (on that slab's list). O(log n).",
+    els: sc({ slab: k, gs: { ...gs, 1: "done" }, order: v, os: { 0: "done", 1: "done", 2: "done", 3: "bad" }, q: [8, 8], ray: yb, rayS: "done", xcs: { 3: "cur", 4: "cur" },
+      more: [{ t: "dot", id: "dot", path: [[G0.X(8), 446], [G0.X(8), G0.Y(8)], [G0.X(8), G0.Y(yb)]], dur: 1800 }, { t: "badge", id: "bo", x: 650, y: 110, label: "log(#slabs) + log(#rungs)", s: "done" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(SEG, QS);
+  R.build(true); R.query(8, 8, "q1"); R.query(16, 7, "q2");
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Slabs are clean.</b> Every endpoint x is a wall, so a segment that meets the open slab (x<sub>k</sub>, x<sub>k+1</sub>) has x1 ≤ x<sub>k</sub> and x2 ≥ x<sub>k+1</sub>: it spans the slab. That is exactly the filter in the build loop.",
+    "<b>One order per slab.</b> Two disjoint segments spanning the same slab never meet on the closed slab, so y<sub>a</sub>(x) − y<sub>b</sub>(x) keeps one sign for all x in it. Sorting at the middle x gives the order valid at every query x.",
+    "<b>Monotone predicate.</b> At the query's x the rungs' heights increase along the list, so \"y ≤ q<sub>y</sub>\" is true for a prefix. The last true index is the highest segment on or below q: the first one a downward ray hits.",
+    "<b>Walls need both sides.</b> If q<sub>x</sub> = x<sub>k</sub>, a segment containing q<sub>x</sub> either crosses the wall (in both slabs), starts there (slab k) or ends there (slab k − 1 only). Searching both slabs and taking the higher answer misses nothing."
+  ];
+  const k = 3, v = D0.slabs[k], gs = {}; v.forEach(i => gs[i] = "active");
+  s5.push({ say: "Claim 1: inside a slab every segment is a full rung (no endpoint in the open slab).", extra: H.claims(claims, 0), els: sc({ slab: k, gs }) });
+  s5.push({ say: "Claim 2: the rungs never swap order within the slab, so one sorted list serves every x in it.", extra: H.claims(claims, 1), els: sc({ slab: k, gs, order: v }) });
+  s5.push({ say: "Claim 3: along the list, \"below q\" is yes, yes, yes, no: binary search finds the switch.", extra: H.claims(claims, 2),
+    els: sc({ slab: k, gs: { ...gs, 0: "done", 2: "done", 1: "done", 5: "bad" }, order: v, os: { 0: "done", 1: "done", 2: "done", 3: "bad" }, q: [8, 8], ray: yAt(SEG[1], 8), rayS: "done" }) });
+  s5.push({ say: "Claim 4: q3 sits on the wall x = 9. The segment under it, s1, ends on that wall, so it is only in the slab to the left.", extra: H.claims(claims, 3),
+    els: sc({ slab: 3, slabS: "acc", gs: { 0: "done", 2: "bad" }, q: [9, 2], qLab: "q3", ray: 1, rayS: "done", xcs: { 4: "cur" }, ws: { 4: "cur" } }) });
+  s5.push({ say: "All four hold, so the two binary searches return exactly the first segment under the point.", extra: H.claims(claims, 4), els: sc({ gs: { 1: "done" }, q: [8, 8], ray: yAt(SEG[1], 8), rayS: "done" }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const total = D0.slabs.reduce((a, v) => a + v.length, 0), n = SEG.length;
+  s6.push({ say: `Memory: each slab stores its rungs. Here ${D0.slabs.length} slabs hold ${total} entries in total.`,
+    els: sc({ ws: D0.xs.map(() => "acc") }).concat([{ t: "counter", id: "c1", x: 650, y: 120, size: 20, prefix: "stored = ", from: 0, value: total, s: "cur" }]) });
+  s6.push({ say: "Worst case: n/2 long segments stacked across n/2 short ones' walls. Each of ~n slabs holds ~n/2 rungs: <b>Θ(n²)</b> memory and O(n² log n) build.",
+    els: sc({ ws: D0.xs.map(() => "acc") }).concat([{ t: "counter", id: "c1", x: 650, y: 120, size: 20, prefix: "n = 2000: ≈ ", from: total, value: 2000 * 1000, s: "bad" }]) });
+  s6.push({ say: "Query: two binary searches. Neighbouring slabs differ by only O(1) segments, so a <b>persistent</b> balanced tree (one version per slab) cuts memory to O(n log n): Sarnak and Tarjan.",
+    els: sc({ ws: D0.xs.map(() => "acc") }).concat([{ t: "badge", id: "b1", x: 650, y: 120, label: "query O(log n)", s: "done" }, { t: "badge", id: "b2", x: 650, y: 160, label: "memory O(n²), build O(n² log n)", s: "active" },
+      { t: "badge", id: "b3", x: 650, y: 200, label: "persistent: O(n log n) memory", s: "cur" }, { t: "badge", id: "b4", x: 650, y: 240, label: "offline sweep + set: O((n+q) log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced (wall case, then nothing below) */
+const s7 = [];
+{
+  const R = Recorder(SEG, QS);
+  R.build(false); R.query(9, 2, "q3"); R.query(4, 0, "q4");
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Points on a wall.</b> With q<sub>x</sub> = x<sub>k</sub>, slab k alone misses segments that end at x<sub>k</sub>. Search slab k − 1 too and keep the higher hit.",
+  "<b>Exact comparisons.</b> Compare y's as fractions: compare at x = (x<sub>k</sub> + x<sub>k+1</sub>)/2 by doubling x, and multiply out with __int128. Vertical segments need their own check.",
+  "<b>Θ(n²) memory.</b> Fine to n ≈ 3000. Beyond that go offline (sweep x, std::set of segments ordered at the sweep line) or persistent."
+];
+const trig = [
+  "Many online \"which region / room / country is this point in\" queries on a fixed map",
+  "Vertical ray shooting: first segment below or above a point",
+  "Locating points in a Voronoi diagram, a triangulation, or bins split by non-crossing walls (TOYS)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use the slab method when you see… (single slab special case: binary search over ordered walls).", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function segInter(a, b) {     // closed segments touch or cross?
+  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  const on = (p, q, r) => Math.min(p[0], q[0]) <= r[0] && r[0] <= Math.max(p[0], q[0]) && Math.min(p[1], q[1]) <= r[1] && r[1] <= Math.max(p[1], q[1]);
+  const A = [a[0], a[1]], B = [a[2], a[3]], C = [b[0], b[1]], Dd = [b[2], b[3]];
+  const o1 = o(A, B, C), o2 = o(A, B, Dd), o3 = o(C, Dd, A), o4 = o(C, Dd, B);
+  if (o1 !== o2 && o3 !== o4) return true;
+  return (o1 === 0 && on(A, B, C)) || (o2 === 0 && on(A, B, Dd)) || (o3 === 0 && on(C, Dd, A)) || (o4 === 0 && on(C, Dd, B));
+}
+function parseNums(s, k, what) {
+  return s.split(",").map(t => t.trim()).filter(Boolean).map(t => {
+    const v = t.split(/\s+/).map(Number);
+    if (v.length !== k || v.some(x => !Number.isInteger(x) || Math.abs(x) > 40)) throw new Error(`${what}: "${t}" must be ${k} integers between -40 and 40.`);
+    return v;
+  });
+}
+const tryIt = {
+  hint: "Format: <code>segments | points</code>. Each segment is <code>x1 y1 x2 y2</code>, separated by commas (2 to 6 segments, no vertical ones, no two touching). Each query point is <code>x y</code>; up to 3 points.",
+  value: "0 0 10 2, 2 5 8 4, 4 9 12 8, 6 3 12 5 | 7 7, 10 4, 4 1",
+  tests: ["0 0 4 0, 0 2 4 2 | 2 1, 4 2, 5 5", "0 0 6 6, 1 5 3 9, 4 1 9 0 | 2 4, 3 9, 0 0", "-5 0 5 0, -3 3 3 3, -1 6 1 6 | 0 7, 4 2, -6 1"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Separate the segments and the points with one |.");
+    const S = parseNums(parts[0], 4, "segment").map(g => g[0] > g[2] ? [g[2], g[3], g[0], g[1]] : g);
+    const Q = parseNums(parts[1], 2, "point");
+    if (S.length < 2 || S.length > 6) throw new Error("Give 2 to 6 segments.");
+    if (!Q.length || Q.length > 3) throw new Error("Give 1 to 3 query points.");
+    S.forEach((g, i) => { if (g[0] === g[2]) throw new Error(`Segment ${i + 1} is vertical; this demo needs x1 ≠ x2.`); });
+    for (let i = 0; i < S.length; i++) for (let j = i + 1; j < S.length; j++) if (segInter(S[i], S[j])) throw new Error(`Segments ${i + 1} and ${j + 1} touch or cross; the slab method needs disjoint segments.`);
+    const R = Recorder(S, Q);
+    R.build(S.length <= 5);
+    Q.forEach((q, k) => R.query(q[0], q[1], "q" + (k + 1)));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "TOYS (POJ 2318)", url: "http://poj.org/problem?id=2318", judge: "POJ", level: "easy", note: "one slab: binary search over ordered walls" },
+  { name: "Toy Storage (POJ 2398)", url: "http://poj.org/problem?id=2398", judge: "POJ", level: "easy", note: "same, walls given unsorted" },
+  { name: "Point in Polygon", url: "https://cses.fi/problemset/task/2192", judge: "CSES", level: "medium", note: "one face: count rungs above the point (ray parity)" },
+  { name: "Polygons (166B)", url: "https://codeforces.com/problemset/problem/166/B", judge: "Codeforces", level: "hard", note: "up to 2·10<sup>4</sup> points against a convex polygon: sort the fan of triangles from one vertex by angle, then one binary search per point" }
+];
+const s10 = [{ say: "Practice, easy to hard. TOYS is the one-slab warm-up, Point in Polygon is ray shooting against a single face, and the last one locates many points in one convex face with a binary search each.", extra: H.practice(practice), els: sc({ ws: D0.xs.map(() => "acc") }) }];
+
+const TOPIC = {
+  title: "Point location: the slab method",
+  subtitle: "Walls through every endpoint make slabs; inside a slab the segments are a sorted ladder. Binary search the slab, then the rung: the first segment below any point in O(log n).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "below q / answer"], ["bad", "above q / no answer"], ["active", "probe / in slab"], ["acc", "walls, search range"], ["cur", "query / slab"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

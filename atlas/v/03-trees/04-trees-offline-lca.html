@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offline LCA (Tarjan) · CP Atlas</title>
+<meta name="description" content="Answer all queries in one DFS: every finished subtree is merged into its parent, so a DSU find from u lands on the open node where u's branch meets the current path, which is the LCA.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;lca&quot;,&quot;tarjan&quot;,&quot;offline&quot;,&quot;dsu&quot;,&quot;union find&quot;,&quot;dfs&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Offline LCA (Tarjan)
+// @blurb Answer all queries in one DFS: every finished subtree is merged into its parent, so a DSU find from u lands on the open node where u's branch meets the current path, which is the LCA.
+// @tags lca, tarjan, offline, dsu, union find, dfs
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<vector<int>> adj(n);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    vector<vector<pair<int,int>>> ask(n);          // ask[v] = {other end, query id}
+    for (int i = 0; i < q; i++) {
+        int a, b; cin >> a >> b;
+        ask[a].push_back({b, i}); ask[b].push_back({a, i});
+    }
+    vector<int> dsu(n), ans(q);
+    vector<bool> done(n, false);
+    auto find = [&](int x) {
+        int r = x;
+        while (dsu[r] != r) r = dsu[r];
+        while (dsu[x] != r) { int nx = dsu[x]; dsu[x] = r; x = nx; } // compress
+        return r;
+    };
+    auto dfs = [&](auto&& self, int v, int p) -> void {
+        dsu[v] = v;                                // v opens its own set
+        for (int c : adj[v]) if (c != p) {
+            self(self, c, v);
+            dsu[c] = v;                            // c's finished set hangs off v
+        }
+        done[v] = true;
+        for (auto [u, id] : ask[v])
+            if (done[u]) ans[id] = find(u);        // where u's branch meets the stack
+    };
+    dfs(dfs, 0, -1);
+    for (int i = 0; i < q; i++) cout << ans[i] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  ask: L("// ask[v] = {other end, query id}"), find: L("auto find = "), comp: L("// compress"), open: L("// v opens its own set"),
+  rec: L("self(self, c, v);"), hang: L("// c's finished set hangs off v"), done: L("done[v] = true;"), ans: L("// where u's branch meets the stack"), out: L("for (int i = 0; i < q; i++) cout")
+};
+
+/* ---------- tree facts and layout ---------- */
+function prep(par) {
+  const n = par.length, ch = [...Array(n)].map(() => []); par.forEach((p, v) => { if (p >= 0) ch[p].push(v); });
+  const depth = Array(n).fill(0), order = [0];
+  for (let i = 0; i < order.length; i++) { const v = order[i]; for (const c of ch[v]) { depth[c] = depth[v] + 1; order.push(c); } }
+  return { n, ch, depth, maxd: Math.max(...depth) };
+}
+function geom(par, nq) {
+  const P = prep(par);
+  const dy = Math.min(60, 190 / Math.max(1, P.maxd));
+  const T = H.tree(par, { x: 50, x1: 530, y: 40, dy });
+  const r = Math.max(8, Math.min(18, dy * 0.34));
+  const w = Math.min(40, Math.floor(500 / P.n) - 4);
+  return { ...P, pos: T.pos, dy, r, w, dx: v => 70 + v * (w + 4) + w / 2, dyRow: 318, qy: i => 66 + i * Math.min(40, 260 / Math.max(1, nq)) };
+}
+/* shortcut arcs bulge to whichever side stays farther from the other nodes */
+function bendTo(G, a, b) {
+  const [x1, y1] = G.pos[a], [x2, y2] = G.pos[b], L0 = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L0, uy = (y2 - y1) / L0, mag = Math.min(50, 14 + L0 * 0.22);
+  let best = mag, bs = -1e9;
+  for (const sg of [1, -1, 1.8, -1.8]) {
+    const pts = [0.25, 0.5, 0.75].map(t => { const k = 4 * t * (1 - t) * mag * sg; return [x1 + (x2 - x1) * t - uy * k, y1 + (y2 - y1) * t + ux * k]; });
+    let sc = Math.min(...Object.keys(G.pos).filter(v => +v !== a && +v !== b).flatMap(v => pts.map(p => Math.hypot(G.pos[v][0] - p[0], G.pos[v][1] - p[1]))).concat([999]));
+    if (pts.some(p => p[0] < 20 || p[0] > 570 || p[1] < 15)) sc -= 300;
+    if (Math.abs(sg) > 1) sc -= 8;
+    if (sc > bs + 0.5) { bs = sc; best = mag * sg; }
+  }
+  return best;
+}
+
+function draw(G, st) {
+  const els = [];
+  for (let v = 0; v < G.n; v++) if (st.par[v] >= 0) { const p = st.par[v]; els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: st.es[v] || "idle" }); }
+  /* path-compression shortcuts: dsu[x] that is not the tree parent */
+  for (let v = 0; v < G.n; v++) { const d = st.dsu[v]; if (d !== undefined && d !== v && d !== st.par[v]) els.push({ t: "edge", id: "sc" + v, x1: G.pos[v][0], y1: G.pos[v][1], x2: G.pos[d][0], y2: G.pos[d][1], r1: G.r, r2: G.r, dir: true, bend: bendTo(G, v, d), s: "acc" }); }
+  for (let v = 0; v < G.n; v++) els.push({ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label: String(v), s: st.ns[v] || "idle" });
+  /* dsu array */
+  els.push({ t: "text", id: "dl", x: G.dx(0) - G.w / 2 - 8, y: G.dyRow + 4, label: "dsu", size: 12, anchor: "end", s: "idle", mono: true });
+  for (let v = 0; v < G.n; v++) {
+    const d = st.dsu[v];
+    els.push({ t: "cell", id: "d" + v, x: G.dx(v), y: G.dyRow, w: G.w, h: 30, label: d === undefined ? "" : String(d), s: st.ds[v] || (d === undefined ? "ghost" : st.done[v] ? "done" : "active"), sub: "v=" + v, subPos: "top", size: 14 });
+  }
+  /* queries */
+  els.push({ t: "text", id: "qh", x: 680, y: 30, label: "queries", size: 13, s: "idle", mono: true });
+  st.qs.forEach((q, i) => {
+    els.push({ t: "text", id: "qt" + i, x: 600, y: G.qy(i) + 4, label: `lca(${q[0]}, ${q[1]})`, size: 14, anchor: "start", s: st.qS[i] || "plain", mono: true });
+    els.push({ t: "cell", id: "qa" + i, x: 750, y: G.qy(i), w: 40, h: 28, label: st.ans[i] === undefined ? "?" : String(st.ans[i]), s: st.ans[i] === undefined ? (st.qS[i] === "cur" ? "cur" : "ghost") : (st.qS[i] === "cur" ? "cur" : "done"), size: 14 });
+  });
+  if (st.log) els.push({ t: "text", id: "log", x: 400, y: 380, label: st.log, size: 15, s: "cur", mono: true });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Recorder: the real offline algorithm ---------- */
+function Recorder(par, qs) {
+  const G = geom(par, qs.length);
+  const ask = [...Array(G.n)].map(() => []);
+  qs.forEach((q, i) => { ask[q[0]].push([q[1], i]); ask[q[1]].push([q[0], i]); });
+  const st = { par, qs, dsu: Array(G.n).fill(undefined), done: Array(G.n).fill(false), ans: Array(qs.length).fill(undefined), ns: {}, es: {}, ds: {}, qS: {}, log: "", extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, dsu: st.dsu.slice(), done: st.done.slice(), ans: st.ans.slice(), ns: { ...st.ns }, es: { ...st.es }, ds: { ...st.ds }, qS: { ...st.qS }, extra: (st.extra || []).concat(more || []) }) });
+  const find = x => { const path = [x]; let r = x; while (st.dsu[r] !== r) { r = st.dsu[r]; path.push(r); } while (st.dsu[x] !== r) { const nx = st.dsu[x]; st.dsu[x] = r; x = nx; } return { r, path }; };
+  const stackNs = () => { /* colours: finished = done, open = active */ for (let v = 0; v < G.n; v++) if (st.dsu[v] !== undefined) st.ns[v] = st.done[v] ? "done" : "active"; };
+  return {
+    G, st, frames, snap,
+    run(quiet = {}) {
+      const dfs = (v, p) => {
+        st.dsu[v] = v; stackNs(); st.ns[v] = "cur"; st.ds = { [v]: "cur" }; if (p >= 0) st.es[v] = "active"; st.qS = {}; st.log = "";
+        if (!quiet.enter) snap(p < 0 ? "Start the DFS at root 0. It opens its own set: <code>dsu[0] = 0</code>." : `Enter <b>${v}</b>: a new open set {${v}}.` + (v === G.ch[0][0] ? " Amber nodes are the open path from the root; open nodes are their own DSU roots." : ""), LN.open, p >= 0 ? [{ t: "dot", id: "dot", path: [G.pos[p], G.pos[v]], dur: 700 }] : [], 900);
+        for (const c of G.ch[v]) {
+          dfs(c, v);
+          st.dsu[c] = v; st.es[c] = "done"; stackNs(); st.ns[v] = "cur"; st.ns[c] = "done"; st.ds = { [c]: "cur" }; st.qS = {}; st.log = "";
+          snap(`Back at <b>${v}</b>: child ${c} is finished, so its whole set hangs off ${v}: <code>dsu[${c}] = ${v}</code>.`, LN.hang, [{ t: "dot", id: "dot", path: [G.pos[c], G.pos[v]], dur: 700 }], 1000);
+        }
+        st.done[v] = true; stackNs(); st.ns[v] = "cur";
+        for (const [u, id] of ask[v]) {
+          st.qS = { [id]: "cur" }; st.ds = {};
+          if (!st.done[u]) {
+            st.log = `done[${u}] is false: wait`;
+            snap(`<b>${v}</b> is finished and asks about <code>lca(${qs[id][0]}, ${qs[id][1]})</code>, but ${u} is not finished yet. Skip: the query is answered when ${u} finishes.`, LN.done, null, 1300);
+            continue;
+          }
+          const before = st.dsu.slice();
+          const again = u === v && st.ans[id] !== undefined && st.ans[id] !== null && st.ans[id] >= 0;
+          const { r, path } = find(u);
+          st.ans[id] = r;
+          path.forEach(x => st.ds[x] = "acc"); st.ds[r] = "cur";
+          const save = { ...st.ns }; path.forEach(x => { if (x !== r) st.ns[x] = "acc"; }); st.ns[r] = "hi"; st.ns[v] = v === r ? "hi" : "cur";
+          const changed = path.filter(x => before[x] !== st.dsu[x]);
+          st.log = `find(${u}): ${path.join(" → ")}`;
+          if (u === v) snap(again ? `The query <code>lca(${v}, ${v})</code> was pushed to <code>ask[${v}]</code> once per endpoint, so it comes up a second time. It writes the same value again: harmless.` : `Query <code>lca(${v}, ${v})</code>: both ends are ${v}, and <code>done[${v}]</code> was set just above, so <code>find(${v}) = ${v}</code> answers it at once.`, LN.ans, [], 1700);
+          else snap(`${u} is finished: <code>find(${u})</code> climbs ${path.join(" → ")} and stops at the open node <b>${r}</b>, where ${u}'s branch meets the path to ${v}. <code>lca = ${r}</code>.` + (changed.length ? ` Path compression points ${changed.join(", ")} straight at ${r} (purple).` : ""),
+            LN.ans, path.length > 1 ? [{ t: "dot", id: "dot", path: path.map(x => G.pos[x]), dur: 600 * path.length }] : [], 1900);
+          st.ns = save;
+        }
+        st.qS = {}; st.log = "";
+      };
+      dfs(0, -1);
+      stackNs(); st.ds = {}; st.qS = {}; st.log = "";
+      snap(`DFS over: all ${qs.length} answers filled in one pass, then printed in input order.`, LN.out);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const PAR = [-1, 0, 0, 1, 1, 2, 3, 3, 5, 5];
+const QS = [[6, 4], [7, 8], [8, 9], [4, 7]];
+const G0 = geom(PAR, QS.length);
+const plainSt = (o = {}) => ({ par: PAR, qs: QS, dsu: o.dsu || Array(PAR.length).fill(undefined), done: o.done || Array(PAR.length).fill(false), ans: o.ans || [], ns: o.ns || {}, es: o.es || {}, ds: o.ds || {}, qS: o.qS || {}, log: o.log || "", extra: o.extra || [] });
+const plain = o => draw(G0, plainSt(o));
+/* state right after node 4 finished (the scene-3 snapshot) */
+const at4 = { dsu: [0, 1, undefined, 1, 4, undefined, 3, 3, undefined, undefined], done: [false, false, false, true, true, false, true, true, false, false] };
+
+/* scene 1 */
+const s1 = [
+  { say: "All LCA queries are known <b>before</b> we start (offline). Answer every one of them during a single DFS.", els: plain({}) },
+  { say: "For instance <code>lca(6, 4) = 1</code>, <code>lca(7, 8) = 0</code>, <code>lca(8, 9) = 5</code>, <code>lca(4, 7) = 1</code>.", els: plain({ ans: [1, 0, 5, 1], ns: { 1: "done", 0: "done", 5: "done" } }) }
+];
+
+/* scene 2: naive */
+const s2 = [
+  { say: "Per query, walking up from both ends costs O(depth): O(n·q) overall on a path-shaped tree.", els: plain({ ns: { 6: "cur", 4: "acc" }, extra: [{ t: "counter", id: "ops", x: 400, y: 390, size: 22, prefix: "steps: ", value: 3, s: "active" }, { t: "dot", id: "dot", path: [G0.pos[6], G0.pos[3], G0.pos[1]], dur: 1200 }] }) },
+  { say: "Online methods pay O(log n) per query or O(n log n) memory. Offline, one DFS plus a DSU gives near-linear time and O(n + q) memory.", els: plain({ extra: [{ t: "counter", id: "ops", x: 400, y: 390, size: 22, prefix: "naive ≈ ", from: 3, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 425, label: "naive O(n·q)  vs  offline O((n + q)·α)", s: "active" }] }) }
+];
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const ns = { 0: "active", 1: "active", 4: "cur", 3: "done", 6: "done", 7: "done" }, es = { 1: "active", 4: "active", 3: "done", 6: "done", 7: "done" };
+  s3.push({ say: "Freeze the DFS the moment node 4 finishes. Amber: the open path 0 → 1 → 4 (ancestors of 4). Green: subtrees already finished; each hangs off some open node.",
+    els: plain({ ...at4, ns, es }) });
+  s3.push({ say: "Query <code>lca(6, 4)</code>: climb from 6 through finished nodes until you hit the open path. You land on <b>1</b>, and that is the LCA: it is an ancestor of 4 (on its path) and the lowest one whose subtree holds 6.",
+    els: plain({ ...at4, ns: { ...ns, 6: "acc", 3: "acc", 1: "hi" }, es, extra: [{ t: "dot", id: "dot", path: [G0.pos[6], G0.pos[3], G0.pos[1]], dur: 1300 }] }) });
+  s3.push({ say: "Climbing could be slow, so keep each hanging group as a <b>DSU set</b>: when a child finishes, union its set into the parent. <code>find(u)</code> then returns the open node directly.",
+    els: plain({ ...at4, ns: { ...ns, 6: "acc", 3: "acc", 1: "hi" }, es, ds: { 6: "acc", 3: "acc", 1: "cur" }, log: "find(6) = 1 = lca(6, 4)" }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(PAR, QS); R.snap("Each query is stored at both endpoints. Every node starts unvisited (dashed).", LN.ask); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Set invariant.</b> At any moment, every visited node u is in the set whose root is the deepest <i>open</i> ancestor of u. A child's set is attached to its parent exactly when the child closes, and the parent is still open.",
+    "<b>The open path is v's root path.</b> When v finishes, the open nodes are v's ancestors (v itself is still a root: it is hung only after it returns).",
+    "<b>find(u) = lca(u, v).</b> w = lca(u, v) is open (ancestor of v or v). u ≠ w lies in a finished child subtree of w, or in v's subtree if w = v, so the deepest open ancestor of u is w.",
+    "<b>Each query answered once.</b> When the first endpoint finishes the other is not done, so it is skipped; when the second finishes, the first is done. A query (v, v) is answered at once with v."
+  ];
+  const ns = { 0: "active", 1: "active", 4: "cur", 3: "done", 6: "done", 7: "done" }, es = { 1: "active", 4: "active", 3: "done", 6: "done", 7: "done" };
+  s5.push({ say: "Claim 1: the green group {3, 6, 7} is one set with root 1, the deepest open ancestor of each of them.", extra: H.claims(claims, 0), els: plain({ ...at4, ns, es, ds: { 3: "acc", 6: "acc", 7: "acc", 1: "cur" } }) });
+  s5.push({ say: "Claim 2: while 4 finishes, the open path is exactly 0 → 1, plus 4 itself.", extra: H.claims(claims, 1), els: plain({ ...at4, ns: { ...ns, 0: "hi", 1: "hi" }, es }) });
+  s5.push({ say: "Claim 3: lca(7, 4) = 1: 7 lies in the finished child subtree of 3, which hangs off 1.", extra: H.claims(claims, 2), els: plain({ ...at4, ns: { ...ns, 7: "acc", 3: "acc", 1: "hi" }, es, extra: [{ t: "dot", id: "dot", path: [G0.pos[7], G0.pos[3], G0.pos[1]], dur: 1300 }] }) });
+  s5.push({ say: "Claim 4: lca(6, 4) was skipped at 6 (4 unseen) and is answered now at 4.", extra: H.claims(claims, 3), els: plain({ ...at4, ns, es, qS: { 0: "cur", 3: "cur" }, ans: [1, undefined, undefined, 1] }) });
+  s5.push({ say: "So every answer is exactly the LCA.", extra: H.claims(claims, 4), els: plain({ ans: [1, 0, 5, 1] }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = (() => { const R = Recorder(PAR, QS); R.run({ enter: true }); return R.frames[R.frames.length - 1].els; })();
+  s6.push({ say: "The DFS touches each node and edge once: O(n). Each query is looked at twice (once per endpoint): O(q).", els: fin.concat([{ t: "counter", id: "c1", x: 680, y: 260, size: 18, prefix: "finds = ", from: 0, value: QS.length, s: "cur" }]) });
+  s6.push({ say: "Finds with path compression alone cost O(log n) amortised. Add union by rank (and keep a separate <code>anc[]</code> per set root) for O(α(n)).", els: fin.concat([{ t: "badge", id: "b1", x: 680, y: 240, label: "time O((n + q) α(n))", s: "done" }, { t: "badge", id: "b2", x: 680, y: 275, label: "memory O(n + q)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const QS2 = [[6, 7], [9, 4], [2, 2]];
+  const R = Recorder(PAR, QS2);
+  R.snap("Different queries this time. <code>ask[v]</code> lists (other end, id) for every query touching v.", LN.ask);
+  R.snap("<code>find</code> walks to the root, then a second pass re-points every node on the way straight at it.", LN.comp);
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Storing a query at one endpoint only.</b> If that endpoint finishes first, the other is not done and the query is never answered.",
+  "<b>Union by size without anc[].</b> If the parent's set may hang under the child's root, find returns some node, not the open ancestor. Keep <code>anc[root]</code> or always attach child under v.",
+  "<b>Online queries.</b> If a query depends on the previous answer (\"xor with last\"), offline is impossible. Use lifting or Euler + RMQ."
+];
+const trig = [
+  "All queries are read before you must answer any of them",
+  "q up to 10<sup>6</sup> with a tight memory limit (no n log n table)",
+  "You already run one DFS for other offline work (difference arrays on paths, DSU on tree)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for Tarjan's offline LCA when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parsePar(txt) {
+  const p = txt.split(/[\s,]+/).filter(Boolean).map(Number);
+  const n = p.length + 1;
+  if (p.some(x => !Number.isInteger(x))) throw new Error("Parents must be whole numbers.");
+  if (n > 12) throw new Error("Use at most 11 parents (12 nodes) so everything fits.");
+  const par = [-1].concat(p);
+  for (let v = 1; v < n; v++) if (par[v] < 0 || par[v] >= n || par[v] === v) throw new Error(`Parent of node ${v} must be another node between 0 and ${n - 1}.`);
+  for (let v = 1; v < n; v++) { let u = v, s = 0; while (u !== 0) { u = par[u]; if (++s > n) throw new Error("Those parents form a cycle; every node must reach root 0."); } }
+  return par;
+}
+const tryIt = {
+  hint: "Format: <code>parents of nodes 1..n-1 | a b | a b ...</code> (root 0, at most 12 nodes, up to 6 queries).",
+  value: "0 0 1 1 2 3 3 5 5 | 6 9 | 7 6 | 3 4 | 8 2",
+  tests: ["0 | 1 0", "0 1 2 3 4 5 6 7 8 9 10 | 11 5 | 0 11", "0 0 0 0 0 0 0 0 0 0 0 | 3 8 | 5 5 | 11 1 | 2 10 | 4 6 | 7 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (!parts[0]) throw new Error("Give the parent list first, e.g. 0 0 1 1 | 3 4");
+    const par = parsePar(parts[0]);
+    const qs = parts.slice(1).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Add at least one query \"a b\" after a bar.");
+    if (qs.length > 6) throw new Error("At most 6 queries.");
+    for (const q of qs) if (q.length !== 2 || q.some(x => !Number.isInteger(x) || x < 0 || x >= par.length)) throw new Error(`Each query is "a b" with nodes between 0 and ${par.length - 1}.`);
+    const R = Recorder(par, qs);
+    R.snap("Your tree and queries. One DFS answers them all.", LN.ask);
+    R.run({ enter: par.length > 8 });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Company Queries II", url: "https://cses.fi/problemset/task/1688", judge: "CSES", level: "easy", note: "all queries known: run it offline" },
+  { name: "Lowest Common Ancestor", url: "https://judge.yosupo.jp/problem/lca", judge: "Library Checker", level: "easy", note: "5·10<sup>5</sup> queries" },
+  { name: "Counting Paths", url: "https://cses.fi/problemset/task/1136", judge: "CSES", level: "medium", note: "LCA of every path, then a subtree sum" },
+  { name: "Fools and Roads (191C)", url: "https://codeforces.com/problemset/problem/191/C", judge: "Codeforces", level: "medium" },
+  { name: "Tree Queries (1328E)", url: "https://codeforces.com/problemset/problem/1328/E", judge: "Codeforces", level: "hard", note: "ancestor checks; tin/tout also work" }
+];
+const s10 = [{ say: "Practice, easy to hard. All of them read every query up front, so the offline method applies.", extra: H.practice(practice), els: plain({ ans: [1, 0, 5, 1] }) }];
+
+const TOPIC = {
+  title: "Offline LCA (Tarjan)",
+  subtitle: "Run one DFS. When a child finishes, union its set into the parent. When v finishes, for each query (v, u) with u already finished, find(u) is the open node where u's branch meets v's root path: the LCA.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

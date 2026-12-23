@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monotonic stack (next greater, largest rectangle) · CP Atlas</title>
+<meta name="description" content="Keep only the indices still waiting for an answer: they form a monotone staircase, and the element that pops one is exactly its answer, so every index is pushed and popped once.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;monotonic stack&quot;,&quot;next greater element&quot;,&quot;nearest smaller&quot;,&quot;largest rectangle&quot;,&quot;histogram&quot;,&quot;amortized&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Monotonic stack (next greater, largest rectangle)
+// @blurb Keep only the indices still waiting for an answer: they form a monotone staircase, and the element that pops one is exactly its answer, so every index is pushed and popped once.
+// @tags monotonic stack, next greater element, nearest smaller, largest rectangle, histogram, amortized
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n; cin >> n;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;                // heights, a[i] >= 0
+
+    // 1) next greater: nxt[i] = first j > i with a[j] > a[i], else -1
+    vector<int> nxt(n, -1), st;                // st: indices still waiting for an answer
+    for (int i = 0; i < n; i++) {
+        while (!st.empty() && a[st.back()] < a[i]) {   // a[i] beats the top
+            nxt[st.back()] = i;                // ... and is the first to do so
+            st.pop_back();
+        }
+        st.push_back(i);                       // values in st never increase
+    }
+
+    // 2) largest rectangle in the histogram a
+    long long best = 0;
+    st.clear();                                // indices, heights strictly increasing
+    for (int i = 0; i <= n; i++) {
+        long long h = (i == n ? 0 : a[i]);     // sentinel 0 flushes the stack
+        while (!st.empty() && a[st.back()] >= h) {
+            long long height = a[st.back()];
+            st.pop_back();                     // i = first bar to the right that is <= height
+            int left = st.empty() ? -1 : st.back();        // last bar lower than height
+            best = max(best, height * (i - left - 1));     // bar spans (left, i)
+        }
+        st.push_back(i);
+    }
+
+    for (int i = 0; i < n; i++) cout << nxt[i] << " \\n"[i == n - 1];
+    cout << best << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  nHead: L("// 1) next greater"), nFor: L("for (int i = 0; i < n; i++) {"), nWhile: L("a[st.back()] < a[i]"), nSet: L("nxt[st.back()] = i;"),
+  nPush: L("// values in st never increase"), rHead: L("// 2) largest rectangle"), rSent: L("// sentinel 0 flushes"), rWhile: L("a[st.back()] >= h"),
+  rPop: L("// i = first bar to the right"), rLeft: L("// last bar lower than height"), rArea: L("best = max(best"),
+  out: L("cout << best")
+};
+/* rPush: the second "st.push_back(i);" — find it robustly */
+LN.rPush = (function () { const ls = CODE.split("\n"); let c = 0; for (let k = 0; k < ls.length; k++) if (ls[k].includes("st.push_back(i);")) { c++; if (c === 2) return k + 1; } return LN.nPush; })();
+
+/* ---------- geometry ---------- */
+const YB = 336;                                  // baseline of the bars
+function layout(a) {
+  const n = a.length, slots = n + 1, W = Math.min(64, 600 / slots), X0 = 335 - W * slots / 2;
+  const mx = Math.max(1, ...a);
+  const hp = v => v <= 0 ? 4 : 24 + (v / mx) * 176;
+  return { n, W, X0, cx: i => X0 + i * W + W / 2, hp, top: i => YB - hp(i < n ? a[i] : 0), sx: k => 132 + k * 46 };
+}
+
+/* state -> elements */
+function draw(G, a, st, more) {
+  const els = [], n = a.length;
+  els.push({ t: "text", id: "stl", x: 20, y: 52, anchor: "start", size: 14, label: "stack", s: "idle" });
+  els.push({ t: "text", id: "stl2", x: 20, y: 70, anchor: "start", size: 11.5, label: "bottom → top", s: "idle" });
+  for (let i = 0; i < n; i++) {
+    const h = G.hp(a[i]);
+    els.push({ t: "cell", id: "b" + i, x: G.cx(i), y: YB - h / 2, w: G.W - 8, h, label: a[i] > 0 && h >= 22 ? String(a[i]) : "", s: (st.bs && st.bs[i]) || "idle", sub: String(i) });
+    if (a[i] <= 0) els.push({ t: "text", id: "z" + i, x: G.cx(i), y: YB - 14, size: 13, label: "0", s: "idle" });
+  }
+  if (st.rect) {   // drawn on top of the bars so the measured area reads clearly
+    const r = st.rect;
+    els.push({ t: "box", id: "rect", x: G.X0 + r.l * G.W + 2, y: YB - G.hp(r.h), w: (r.r - r.l + 1) * G.W - 4, h: G.hp(r.h), s: r.s || "hi", dash: true, label: r.h + " × " + (r.r - r.l + 1) });
+  }
+  if (st.mode === "rect") {
+    els.push({ t: "cell", id: "b" + n, x: G.cx(n), y: YB - 2, w: G.W - 8, h: 4, label: "", s: (st.bs && st.bs[n]) || "ghost", sub: String(n) });
+    els.push({ t: "text", id: "sent", x: G.cx(n), y: YB - 30, size: 12, label: "h = 0", s: "idle" });
+  }
+  for (const j in (st.arcs || {})) {
+    const A = st.arcs[j], d = A.to - A.from;
+    els.push({ t: "edge", id: "g" + j, x1: G.cx(A.from), y1: G.top(A.from), x2: G.cx(A.to), y2: G.top(A.to), r1: 2, r2: 4, dir: true, bend: -Math.min(26, 10 + 5 * d), s: A.s || "done", w: 1.8 });
+  }
+  if (st.mode === "nge") {
+    for (let i = 0; i < n; i++) {
+      const v = st.nxt[i];
+      els.push({ t: "cell", id: "x" + i, x: G.cx(i), y: 398, w: G.W - 12, h: 28, label: v == null ? "" : String(v), s: v == null ? "idle" : v < 0 ? "acc" : "done" });
+    }
+    els.push({ t: "text", id: "xl", x: G.cx(n) - G.W / 2 + 6, y: 398, anchor: "start", size: 13, label: "← nxt[i]", s: "idle" });
+  }
+  (st.stack || []).forEach((idx, k) => els.push({ t: "cell", id: "s" + idx, x: G.sx(k), y: 52, w: 40, h: 32, label: String(idx < n ? a[idx] : 0), sub: "i=" + idx, s: k === st.stack.length - 1 ? "cur" : "active" }));
+  if (st.i != null) els.push({ t: "text", id: "ptr", x: G.cx(st.i), y: YB + 30, size: 14, bold: true, label: "i", s: "cur" });
+  if (st.panel) st.panel.forEach((p, k) => els.push({ t: "text", id: "pn" + k, x: 722, y: 150 + k * 26, size: 14, label: p, s: k === st.panel.length - 1 && st.panelS ? st.panelS : "plain" }));
+  if (st.eq) els.push({ t: "text", id: "eq", x: 400, y: 440, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* the real algorithm, recording frames */
+function Recorder(a, opt = {}) {
+  const G = layout(a), n = a.length;
+  const st = { mode: "nge", i: null, stack: [], nxt: Array(n).fill(null), bs: {}, arcs: {}, rect: null, panel: null, eq: "" };
+  const frames = [];
+  let pushes = 0, pops = 0, quiet = !!opt.quiet;
+  const copy = () => ({ ...st, stack: st.stack.slice(), nxt: st.nxt.slice(), bs: { ...st.bs }, arcs: H.clone(st.arcs), rect: st.rect && { ...st.rect }, panel: st.panel && st.panel.slice() });
+  const snap = (say, line, more, tag) => { if (!quiet) frames.push({ say, line, els: draw(G, a, copy(), more), tag }); };
+  const dot = (x1, y1, x2, y2, s) => ({ t: "dot", id: "dot", path: [[x1, y1], [x2, y2]], s: s || "cur" });
+  const ops = () => { st.panel = ["pushes: " + pushes, "pops: " + pops]; };
+  return {
+    G, st, frames, snap,
+    loud(on) { quiet = !on; },
+    nge() {
+      st.mode = "nge"; st.stack = []; st.nxt = Array(n).fill(null); st.bs = {}; st.arcs = {}; st.rect = null; pushes = pops = 0; ops();
+      st.eq = "next greater: scan left to right";
+      snap("Next greater: walk i from left to right. The stack holds the indices that have <b>not found</b> a bigger value yet.", LN.nHead);
+      for (let i = 0; i < n; i++) {
+        st.i = i; st.bs[i] = "cur"; let popped = 0;
+        while (st.stack.length && a[st.stack[st.stack.length - 1]] < a[i]) {
+          const j = st.stack.pop(); st.nxt[j] = i; st.arcs[j] = { from: j, to: i, s: "cur" }; st.bs[j] = "done"; pops++; popped++; ops();
+          st.eq = `nxt[${j}] = ${i}`;
+          snap(`a[${j}] = ${a[j]} &lt; a[${i}] = ${a[i]}: bar ${i} is the <b>first</b> bar right of ${j} that is higher (everything between was ≤ ${a[j]}, or ${j} would be gone already). Set <code>nxt[${j}] = ${i}</code> and pop.`,
+            [LN.nWhile, LN.nSet], [dot(G.cx(j), G.top(j), G.cx(i), G.top(i), "done")]);
+          st.arcs[j].s = "done";
+        }
+        const t = st.stack.length ? st.stack[st.stack.length - 1] : null;
+        st.stack.push(i); pushes++; ops();
+        st.eq = `push ${i}`;
+        const say = t == null
+          ? (popped ? `Stack is empty now: nobody left to answer. Push ${i}; it waits for its own bigger value.` : `Stack is empty: push ${i} (a = ${a[i]}). It waits for a bigger value.`)
+          : `Top a[${t}] = ${a[t]} ≥ ${a[i]}: stop. Everything below the top is even higher, so it cannot be answered by ${a[i]} either. Push ${i}.`;
+        snap(say, t == null ? LN.nPush : [LN.nWhile, LN.nPush], [dot(G.cx(i), G.top(i), G.sx(st.stack.length - 1), 70, "cur")]);
+        st.bs[i] = "active";
+      }
+      st.i = null;
+      st.stack.forEach(j => { st.nxt[j] = -1; st.bs[j] = "acc"; });
+      st.eq = "done: " + st.nxt.join(" ");
+      snap(st.stack.length ? `Scan finished. Indices still on the stack (${st.stack.join(", ")}) never met a bigger value: <code>nxt = -1</code>. ${pushes} pushes, ${pops} pops.` : `Scan finished with an empty stack: every index got an answer. ${pushes} pushes, ${pops} pops.`, LN.nFor);
+      return st.nxt.slice();
+    },
+    rect() {
+      st.mode = "rect"; st.stack = []; st.nxt = Array(n).fill(null); st.bs = {}; st.arcs = {}; st.rect = null; pushes = pops = 0;
+      let best = 0, bestR = null;
+      const panel = () => { st.panel = ["pushes: " + pushes, "pops: " + pops, "best = " + best]; st.panelS = "done"; };
+      panel(); st.eq = "largest rectangle: scan left to right";
+      snap("Largest rectangle: same scan, flipped rule. The stack keeps bar indices with <b>strictly increasing</b> heights; a bar is popped as soon as a bar that is not taller arrives.", LN.rHead);
+      for (let i = 0; i <= n; i++) {
+        const h = i === n ? 0 : a[i]; st.i = i; st.bs[i] = "cur";
+        while (st.stack.length && a[st.stack[st.stack.length - 1]] >= h) {
+          const j = st.stack.pop(); pops++;
+          const left = st.stack.length ? st.stack[st.stack.length - 1] : -1, w = i - left - 1, area = a[j] * w;
+          const better = area > best; if (better) { best = area; bestR = { l: left + 1, r: i - 1, h: a[j] }; }
+          panel();
+          st.bs[j] = "active"; if (left >= 0) st.bs[left] = "acc";
+          st.rect = { l: left + 1, r: i - 1, h: a[j], s: "hi" };
+          st.eq = `height ${a[j]} × width ${w} = ${area}` + (better ? "  (new best)" : "");
+          snap(`Pop ${j} (height ${a[j]}). Right wall: bar ${i}${i === n ? " (the sentinel)" : ""} is the first one to its right that is not taller. Left wall: ${left >= 0 ? `bar ${left} (height ${a[left]}), the new top, is the last lower bar on its left` : "the stack is empty, so no lower bar exists on its left"}. Height ${a[j]} fits on bars ${left + 1}..${i - 1}: <b>${a[j]} × ${w} = ${area}</b>.` + (h === a[j] && i < n ? ` (Bar ${i} has the same height; its own pop later counts this width and more.)` : ""),
+            [LN.rWhile, LN.rLeft, LN.rArea], [], better ? "best" + best : "pop");
+          st.bs[j] = "done"; if (left >= 0) st.bs[left] = "active"; st.rect = null;
+        }
+        if (i < n) {
+          st.stack.push(i); pushes++; panel(); st.eq = `push ${i}`;
+          snap(st.stack.length > 1 ? `a[${st.stack[st.stack.length - 2]}] = ${a[st.stack[st.stack.length - 2]]} &lt; ${a[i]}: the staircase still rises. Push ${i}.` : `Stack empty: push ${i} (height ${a[i]}).`, LN.rPush, [{ t: "dot", id: "dot", path: [[G.cx(i), G.top(i)], [G.sx(st.stack.length - 1), 70]], s: "cur" }]);
+          st.bs[i] = "active";
+        }
+      }
+      st.i = null; st.bs = {}; if (bestR) { st.rect = { ...bestR, s: "done" }; for (let k = bestR.l; k <= bestR.r; k++) st.bs[k] = "done"; }
+      st.eq = "largest rectangle = " + best; st.eqS = "done";
+      snap(`The sentinel of height 0 popped everything. Every bar was popped exactly once, and the best of those n areas is the answer: <b>${best}</b>.`, LN.out);
+      st.eqS = null;
+      return best;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const A = [2, 1, 5, 6, 2, 3];
+const G0 = layout(A);
+function pic(a, o = {}, more) { const G = layout(a); return draw(G, a, { mode: o.mode || "nge", i: o.i, stack: o.stack || [], nxt: o.nxt || Array(a.length).fill(null), bs: o.bs || {}, arcs: o.arcs || {}, rect: o.rect, panel: o.panel, panelS: o.panelS, eq: o.eq, eqS: o.eqS }, more); }
+function ngeFinal(a) { const R = Recorder(a, { quiet: true }); const nx = R.nge(); const arcs = {}; nx.forEach((v, j) => { if (v >= 0) arcs[j] = { from: j, to: v, s: "done" }; }); return { nx, arcs }; }
+
+/* scene 1 */
+const s1 = [];
+{
+  const { nx, arcs } = ngeFinal(A);
+  s1.push({ say: "For every position i, find the <b>next greater</b> element: the first j &gt; i with a[j] &gt; a[i] (or −1).",
+    els: pic(A, { nxt: nx, arcs, bs: Object.fromEntries(nx.map((v, j) => [j, v < 0 ? "acc" : "done"])) }).filter(e => e.id !== "stl" && e.id !== "stl2") });
+  s1.push({ say: "Same family: the <b>largest rectangle</b> that fits under a histogram. For a = [2, 1, 5, 6, 2, 3] it is 5 × 2 = 10. Both in O(n).",
+    els: pic(A, { mode: "rect", rect: { l: 2, r: 3, h: 5, s: "done" }, bs: { 2: "done", 3: "done" }, eq: "largest rectangle = 10", eqS: "done" }).filter(e => e.id !== "stl" && e.id !== "stl2" && e.id !== "b6" && e.id !== "sent") });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const D = [8, 7, 6, 5, 4, 3, 2, 9];
+  const G = layout(D); let cmp = 0;
+  for (let j = 1; j < D.length; j++) {
+    cmp++; const bs = { 0: "cur" }; for (let k = 1; k < j; k++) bs[k] = "bad"; bs[j] = D[j] > D[0] ? "done" : "active";
+    s2.push({ say: j === 1 ? "Naive: from each i, scan right until something is bigger. Here from i = 0…" : j < D.length - 1 ? `…${D[j]} ≤ 8, keep walking…` : "…found 9 at the very end, after 7 comparisons.", hold: 800,
+      els: pic(D, { bs }, [{ t: "dot", id: "dot", path: [[G.cx(j - 1), G.top(j - 1) - 6], [G.cx(j), G.top(j) - 6]], s: "active" }, { t: "counter", id: "cmp", x: 722, y: 200, size: 22, prefix: "cmp: ", value: cmp, s: "active" }]) });
+  }
+  s2.push({ say: "On a decreasing array every i walks to the end: n(n−1)/2 comparisons. For n = 2·10<sup>5</sup> that is 2·10<sup>10</sup>. The largest rectangle by trying every (l, r) is just as bad.",
+    els: pic(D, { bs: Object.fromEntries(D.map((_, k) => [k, "bad"])) }, [{ t: "counter", id: "cmp", x: 700, y: 200, size: 20, prefix: "≈ ", from: 7, value: 20000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 722, y: 250, label: "O(n²)", s: "bad" }]) });
+  s2.push({ say: "The waste: after 8 failed, the scan from i = 1 re-reads the same bars. Bars that are already beaten should never be looked at again.",
+    els: pic(D, { bs: { 1: "cur", 2: "bad", 3: "bad", 4: "bad", 5: "bad", 6: "bad" } }, [{ t: "badge", id: "bo", x: 722, y: 250, label: "goal: O(n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const K = [7, 5, 4, 2, 6, 3];
+  const G = layout(K);
+  s3.push({ say: "Scan left to right and keep only the indices that are <b>still waiting</b> for a bigger value. Look at them: 7, 5, 4, 2 — always a <b>descending staircase</b>.",
+    els: pic(K, { stack: [0, 1, 2, 3], bs: { 0: "active", 1: "active", 2: "active", 3: "active", 4: "ghost", 5: "ghost" } }) });
+  s3.push({ say: "Why descending? If a later bar were higher than an earlier waiting one, it would already be that bar's answer. So waiting bars only get lower, and the lowest are on top.",
+    els: pic(K, { stack: [0, 1, 2, 3], bs: { 0: "active", 1: "active", 2: "active", 3: "active", 4: "ghost", 5: "ghost" } }) });
+  s3.push({ say: "Bar 4 (height 6) arrives. Every waiting bar lower than 6 is answered by it, and those are exactly a <b>top segment</b> of the stack: 2, 4, 5. The 7 below stops the search.",
+    els: pic(K, { i: 4, stack: [0, 1, 2, 3], bs: { 0: "active", 1: "bad", 2: "bad", 3: "bad", 4: "cur", 5: "ghost" } }, [{ t: "dot", id: "dot", path: [[G.cx(3), G.top(3) - 4], [G.cx(2), G.top(2) - 4], [G.cx(1), G.top(1) - 4], [G.cx(0), G.top(0) - 4]], s: "cur" }]) });
+  s3.push({ say: "Pop them, write <code>nxt = 4</code> for each, push 4. The staircase is 7, 6 again: still descending. <b>The element that pops you is your answer.</b>",
+    els: pic(K, { i: 4, stack: [0, 4], nxt: [null, 4, 4, 4, null, null], arcs: { 1: { from: 1, to: 4 }, 2: { from: 2, to: 4 }, 3: { from: 3, to: 4 } }, bs: { 0: "active", 1: "done", 2: "done", 3: "done", 4: "active", 5: "ghost" } }) });
+  s3.push({ say: "Cost: each index is pushed once and popped at most once, so at most <b>2n</b> stack operations in total, even though one step can pop many.",
+    els: pic(K, { stack: [0, 4, 5], nxt: [-1, 4, 4, 4, -1, -1], arcs: { 1: { from: 1, to: 4 }, 2: { from: 2, to: 4 }, 3: { from: 3, to: 4 } }, bs: { 0: "acc", 1: "done", 2: "done", 3: "done", 4: "acc", 5: "acc" } }, [{ t: "badge", id: "b2n", x: 722, y: 200, label: "≤ 2n operations", s: "done" }]) });
+  // histogram twist, taken from the real run
+  const R = Recorder(A); R.rect();
+  const f10 = R.frames.find(f => f.tag === "best10");
+  s3.push({ say: "Histogram twist: keep heights <b>increasing</b>. When bar j is popped by i, <b>i is the first bar to its right that is not taller</b> and <b>the new top is the last bar to its left that is lower</b>: the two walls of the widest rectangle of height a[j].",
+    els: f10.els, line: f10.line });
+  s3.push({ say: "So every bar's own best rectangle is computed at the moment it is popped, in O(1). The optimum uses some bar as its lowest one, so the max over all pops is the answer.",
+    els: f10.els.map(e => e.id === "eq" ? { ...e, label: "5 × 2 = 10 = answer", s: "done" } : e) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.nge(); R.rect();
+  R.frames.forEach(f => s4.push({ say: f.say, line: f.line, els: f.els }));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Staircase invariant.</b> Before pushing i we pop every top with value &lt; a[i], so the stack values never increase from bottom to top (and indices increase).",
+    "<b>Popped means answered correctly.</b> If j is popped at i, then a[i] &gt; a[j], and every k in (j, i) has a[k] ≤ a[j]: when k arrived, j survived on the stack, so some element at or above j was ≥ a[k], and by claim 1 a[j] is ≥ it.",
+    "<b>Never popped means −1.</b> The same argument for every later k shows a[k] ≤ a[j], so no bigger value exists to the right.",
+    "<b>Rectangle walls.</b> With pop on ≥, heights on the stack strictly increase. When j is popped by i: all bars in (j, i) are taller than a[j] and a[i] ≤ a[j]; the new top L is lower and all bars in (L, j) are ≥ a[j]. So (L, i) is the widest run where a[j] is the minimum.",
+    "<b>The optimum is found.</b> Take an optimal rectangle and its rightmost lowest bar m. Its walls are exactly the last lower bar to the left and the first not-taller bar to the right, which is the span computed when m is popped. The sentinel makes sure every bar is popped."
+  ];
+  const { nx, arcs } = ngeFinal(A);
+  s5.push({ say: "Claim 1: waiting bars form a staircase going down (here at i = 4: 6 then 2).", extra: H.claims(claims, 0),
+    els: pic(A, { i: 4, stack: [3, 4], nxt: [2, 2, 3, null, null, null], arcs: { 0: arcs[0], 1: arcs[1], 2: arcs[2] }, bs: { 0: "done", 1: "done", 2: "done", 3: "active", 4: "cur" } }) });
+  s5.push({ say: "Claim 2: index 0 (value 2) is popped at i = 2 (value 5). Bar 1 in between has value 1 ≤ 2: it was pushed on top of 0 without removing it, which is only possible because it is not bigger. So 2 really is the <b>first</b> bigger one.", extra: H.claims(claims, 1),
+    els: pic(A, { nxt: nx, arcs: { 0: { from: 0, to: 2, s: "cur" } }, bs: { 0: "active", 1: "hi", 2: "done" } }) });
+  s5.push({ say: "Claim 3: 6 and 3 are never popped: nothing after them is bigger, so −1 is right.", extra: H.claims(claims, 2),
+    els: pic(A, { nxt: nx, arcs, stack: [3, 5], bs: { 3: "acc", 5: "acc" } }) });
+  const R = Recorder(A); R.rect(); const f = R.frames.find(x => x.tag === "best10");
+  s5.push({ say: "Claim 4: when 5 (index 2) is popped by bar 4, the walls are bar 1 (lower, left) and bar 4 (not taller, right). Everything inside is ≥ 5.", extra: H.claims(claims, 3), els: f.els, line: f.line });
+  s5.push({ say: "Claim 5: the best rectangle's lowest bar is popped at some point, and that pop computes exactly its area. Max over all pops = answer.", extra: H.claims(claims, 4),
+    els: R.frames[R.frames.length - 1].els });
+  s5.push({ say: "All five hold: both outputs are exact, and the scan never looks at a bar after it is popped.", extra: H.claims(claims, 5), els: R.frames[R.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const C = [5, 4, 3, 2, 1, 6, 2, 7];
+  const R = Recorder(C); R.nge();
+  const pick = R.frames.filter(f => /^Top a|^Stack is empty|^Stack empty/.test(f.say));
+  const i4 = R.frames[R.frames.indexOf(pick[4])], i5 = R.frames[R.frames.indexOf(pick[5])], last = R.frames[R.frames.length - 1];
+  s6.push({ say: "Count the work on a nasty input. After i = 4: 5 pushes, 0 pops. The staircase is as tall as it gets.", els: i4.els.filter(e => e.id !== "eq") });
+  s6.push({ say: "i = 5 (height 6) pops five bars in <b>one</b> step. Expensive moment, but each of those bars can never be popped again.", els: i5.els.filter(e => e.id !== "eq") });
+  s6.push({ say: "End: 8 pushes, 7 pops. Pops can never exceed pushes, and pushes are exactly n, so the whole scan is at most 2n stack operations.",
+    els: last.els.filter(e => e.id !== "eq").concat([{ t: "counter", id: "tot", x: 700, y: 230, size: 20, prefix: "total ", from: 0, value: 15, suffix: " ≤ 2n = 16", s: "done" }]) });
+  s6.push({ say: "Final bounds. This is the textbook amortized argument: charge each pop to the push of the same index.",
+    els: last.els.filter(e => e.id !== "eq" && !/^pn/.test(e.id)).concat([{ t: "badge", id: "c1", x: 630, y: 30, label: "time O(n)", s: "done" }, { t: "badge", id: "c2", x: 630, y: 62, label: "memory O(n)", s: "done" }, { t: "badge", id: "c3", x: 630, y: 94, label: "per step: O(1) amortized", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([4, 2, 3, 1, 5]); R.nge();
+  const Q = Recorder([3, 1, 3, 2]); Q.rect();
+  R.frames.concat(Q.frames).forEach(f => s7.push({ say: f.say, line: f.line, els: f.els }));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Strict or not?</b> &lt; gives next <i>greater</i>, ≤ gives next greater-or-equal. When counting over all subarrays (sum of minimums), use strict on one side and non-strict on the other, or equal values are counted twice.",
+  "<b>Push indices, not values.</b> Widths, distances and answers all need the position. Read the value as a[st.back()].",
+  "<b>Flush and overflow.</b> Bars left on the stack at the end still need their area: add a 0 sentinel. Area = height × width reaches 10<sup>9</sup>·2·10<sup>5</sup>: use long long."
+];
+const trig = [
+  "\"For each i, the nearest / next / previous greater or smaller\" — stock span, temperatures, who can see whom",
+  "\"How far can element i extend while it stays the min (max)?\" — largest rectangle, maximal all-ones submatrix row by row",
+  "Sums over all subarrays of min or max: contribution a[i] · (i − L) · (R − i) with L, R from two stacks"
+];
+const sib = [
+  "<b>Sliding window max / min</b>: a monotonic <b>deque</b> (pop expired indices from the front too).",
+  "<b>Arbitrary range min queries</b>: sparse table or segment tree. The stack answers one fixed question per index, offline.",
+  "<b>Array changes between queries</b>: segment tree descent (first index right of i with value &gt; x) in O(log n)."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for a monotonic stack when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 250, html: p, s: "done" })) },
+  { say: "When a sibling fits better.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 250, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>heights</code> (integers 0..99, at most 12). Add <code>| next</code> or <code>| rect</code> to run only one of the two scans; by default both run.",
+  value: "3 1 4 1 5 9 2 6",
+  tests: ["7", "5 4 3 2 1 | next", "2 2 2 2 | rect", "0 3 0 3 0 | rect", "1 2 3 4 5 6 7 8 9 10 11 12"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length > 2) throw new Error("Use at most one | (then next or rect).");
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length) throw new Error("Type at least one height.");
+    if (a.some(x => !Number.isInteger(x) || x < 0 || x > 99)) throw new Error("Heights must be integers from 0 to 99.");
+    if (a.length > 12) throw new Error("Use at most 12 heights so the bars fit.");
+    const mode = (parts[1] || "both").toLowerCase();
+    if (!["both", "next", "rect"].includes(mode)) throw new Error("After | write next or rect.");
+    const R = Recorder(a);
+    if (mode !== "rect") R.nge();
+    if (mode !== "next") R.rect();
+    return R.frames.map(f => ({ say: f.say, line: f.line, els: f.els }));
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Nearest Smaller Values", url: "https://cses.fi/problemset/task/1645", judge: "CSES", level: "easy", note: "previous smaller with one stack" },
+  { name: "Advertisement", url: "https://cses.fi/problemset/task/1142", judge: "CSES", level: "easy", note: "exactly the largest rectangle" },
+  { name: "Maximum Building I", url: "https://cses.fi/problemset/task/1147", judge: "CSES", level: "medium", note: "histogram per row, then largest rectangle" },
+  { name: "Imbalanced Array (817D)", url: "https://codeforces.com/problemset/problem/817/D", judge: "Codeforces", level: "medium", note: "sum of max − min over all subarrays, 4 stacks" },
+  { name: "Discrete Centrifugal Jumps (1407D)", url: "https://codeforces.com/problemset/problem/1407/D", judge: "Codeforces", level: "hard", note: "DP whose transitions are stack pops" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two combine the stack with counting and DP.", extra: H.practice(practice), els: pic(A, { mode: "rect", rect: { l: 2, r: 3, h: 5, s: "done" }, bs: { 2: "done", 3: "done" } }).filter(e => e.id !== "b6" && e.id !== "sent") }];
+
+const TOPIC = {
+  title: "Monotonic stack: next greater and largest rectangle",
+  subtitle: "Scan once and keep only the indices still waiting for an answer. They form a monotone staircase, the element that pops an index is its answer, and each index is pushed and popped once: O(n).",
+  code: CODE,
+  tryIt,
+  legend: [["active", "on the stack (waiting)"], ["cur", "current i / top"], ["done", "answered / popped"], ["acc", "no answer (−1) / left wall"], ["hi", "rectangle being measured"], ["idle", "not reached"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binary lifting and k-th ancestor · CP Atlas</title>
+<meta name="description" content="Store only the jumps of length 1, 2, 4, 8, ... from every node; the k-th ancestor is one jump per set bit of k.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;binary lifting&quot;,&quot;k-th ancestor&quot;,&quot;doubling&quot;,&quot;jump pointers&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Binary lifting and k-th ancestor
+// @blurb Store only the jumps of length 1, 2, 4, 8, ... from every node; the k-th ancestor is one jump per set bit of k.
+// @tags binary lifting, k-th ancestor, doubling, jump pointers
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<vector<int>> adj(n);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    int LOG = 1;
+    while ((1 << LOG) < n) LOG++;                 // 2^LOG >= n > any depth
+    vector<vector<int>> up(LOG, vector<int>(n, -1)); // up[j][v] = 2^j-th ancestor
+    vector<int> depth(n, 0), bfs = {0};
+    vector<bool> seen(n, false); seen[0] = true;
+    for (size_t i = 0; i < bfs.size(); i++) {      // BFS from root 0
+        int v = bfs[i];
+        for (int c : adj[v]) if (!seen[c]) {
+            seen[c] = true; up[0][c] = v;           // direct parent
+            depth[c] = depth[v] + 1; bfs.push_back(c);
+        }
+    }
+    for (int j = 1; j < LOG; j++)
+        for (int v = 0; v < n; v++) {
+            int mid = up[j - 1][v];                 // 2^(j-1) up
+            up[j][v] = mid < 0 ? -1 : up[j - 1][mid]; // then 2^(j-1) more
+        }
+    auto kth = [&](int v, int k) {
+        if (k > depth[v]) return -1;               // above the root
+        for (int j = 0; j < LOG; j++)
+            if (k >> j & 1) v = up[j][v];          // bit j set: jump 2^j
+        return v;
+    };
+    while (q--) {
+        int v, k; cin >> v >> k;
+        cout << kth(v, k) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  log: L("while ((1 << LOG) < n)"), upDecl: L("vector<vector<int>> up(LOG"), bfs: L("// BFS from root 0"), par: L("// direct parent"),
+  jloop: L("for (int j = 1; j < LOG; j++)"), mid: L("// 2^(j-1) up"), comb: L("// then 2^(j-1) more"),
+  kHead: L("auto kth = "), above: L("// above the root"), bit: L("// bit j set: jump 2^j"), loop: L("for (int j = 0; j < LOG; j++)"), ret: L("return v;"), out: L("cout << kth(v, k)")
+};
+
+/* ---------- tree facts ---------- */
+function prep(par) {
+  const n = par.length; let LOG = 1; while ((1 << LOG) < n) LOG++;
+  const ch = [...Array(n)].map(() => []); par.forEach((p, v) => { if (p >= 0) ch[p].push(v); });
+  const depth = Array(n).fill(0), order = [0];
+  for (let i = 0; i < order.length; i++) { const v = order[i]; for (const c of ch[v]) { depth[c] = depth[v] + 1; order.push(c); } }
+  return { n, LOG, ch, depth, order, maxd: Math.max(...depth) };
+}
+
+/* ---------- geometry: tree on top-left, k panel on the right, table at the bottom ---------- */
+function geom(par) {
+  const P = prep(par);
+  const dy = Math.min(40, 250 / Math.max(1, P.maxd));
+  const T = H.tree(par, { x: 95, x1: 560, y: 34, dy });
+  const r = Math.max(8, Math.min(14, dy * 0.4));
+  const w = Math.min(29, Math.floor(512 / P.n) - 3), gap = 3, tx0 = 92;
+  const up = [...Array(P.LOG)].map(() => Array(P.n).fill(-1)); /* the finished table, used by queries */
+  for (let v = 0; v < P.n; v++) up[0][v] = par[v];
+  for (let j = 1; j < P.LOG; j++) for (let v = 0; v < P.n; v++) { const m = up[j - 1][v]; up[j][v] = m < 0 ? -1 : up[j - 1][m]; }
+  return { ...P, up, pos: T.pos, dy, r, w, gap, cx: v => tx0 + v * (w + gap) + w / 2, ry: j => 330 + 30 * j };
+}
+/* arcs bulge to whichever side keeps their label farthest from other nodes */
+function bendFor(G, a, b) {
+  const [x1, y1] = G.pos[a], [x2, y2] = G.pos[b], L0 = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L0, uy = (y2 - y1) / L0;
+  const mag = Math.min(70, 14 + L0 * 0.3);
+  let best = mag, bestScore = -1;
+  for (const sg of [1, -1]) {
+    const mx = (x1 + x2) / 2 - uy * mag * sg, my = (y1 + y2) / 2 + ux * mag * sg;
+    let sc = Math.min(...Object.keys(G.pos).filter(v => +v !== a && +v !== b).map(v => Math.hypot(G.pos[v][0] - mx, G.pos[v][1] - my)).concat([999]));
+    if (mx < 45 || mx > 590) sc -= 200;
+    if (sc > bestScore + 0.5) { bestScore = sc; best = mag * sg; }
+  }
+  return best;
+}
+function arc(G, id, a, b, s, label) {
+  const [x1, y1] = G.pos[a], [x2, y2] = G.pos[b];
+  return { t: "edge", id, x1, y1, x2, y2, r1: G.r, r2: G.r, dir: true, bend: bendFor(G, a, b), s, label, w: 2.6 };
+}
+function pathPts(G, a, b) { /* points along a drawn arc a -> b (quadratic) for the travelling dot */
+  const [x1, y1] = G.pos[a], [x2, y2] = G.pos[b], L0 = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / L0, uy = (y2 - y1) / L0, bd = bendFor(G, a, b);
+  const mx = (x1 + x2) / 2 - uy * bd, my = (y1 + y2) / 2 + ux * bd, cx = 2 * mx - (x1 + x2) / 2, cy = 2 * my - (y1 + y2) / 2, out = [];
+  for (let i = 0; i <= 10; i++) { const t = i / 10; out.push([(1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * cx + t * t * x2, (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * cy + t * t * y2]); }
+  return out;
+}
+
+/* state -> elements */
+function draw(G, st) {
+  const els = [];
+  for (let d = 0; d <= G.maxd; d++) els.push({ t: "text", id: "dl" + d, x: 16, y: 34 + d * G.dy + 4, label: "d" + d, size: 12, anchor: "start", s: "idle" });
+  for (let v = 0; v < G.n; v++) if (st.par[v] >= 0) { const p = st.par[v]; els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: st.es[v] || "idle" }); }
+  for (let v = 0; v < G.n; v++) els.push({ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label: String(v), s: st.ns[v] || "idle" });
+  (st.arcs || []).forEach(a => els.push(a));
+  if (st.table) {
+    for (let j = 0; j < G.LOG; j++) {
+      els.push({ t: "text", id: "rl" + j, x: G.cx(0) - G.w / 2 - 8, y: G.ry(j) + 4, label: "up[" + j + "]", size: 12, anchor: "end", s: "idle", mono: true });
+      for (let v = 0; v < G.n; v++) {
+        const val = st.up[j][v];
+        els.push({ t: "cell", id: "u" + j + "_" + v, x: G.cx(v), y: G.ry(j), w: G.w, h: 26, label: val === undefined ? "" : String(val), s: (st.cs[j + "_" + v]) || (val === undefined ? "ghost" : val < 0 ? "idle" : "idle"), sub: j === 0 ? String(v) : undefined, subPos: "top", size: 13 });
+      }
+    }
+    els.push({ t: "text", id: "rlv", x: G.cx(0) - G.w / 2 - 8, y: G.ry(0) - 19, label: "v", size: 12, anchor: "end", s: "idle", mono: true });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* k panel (right side): bits of k, the jump log, the answer */
+function kPanel(G, k, cur, done, log, ansLabel, ansS) {
+  const out = [{ t: "text", id: "kt", x: 700, y: 46, label: "k = " + k + " = " + k.toString(2).padStart(G.LOG, "0") + "₂", size: 17, bold: true, s: "plain", mono: true }];
+  for (let j = G.LOG - 1; j >= 0; j--) {
+    const i = G.LOG - 1 - j, on = (k >> j) & 1;
+    out.push({ t: "cell", id: "kb" + j, x: 700 - (G.LOG - 1) * 19 + i * 38, y: 88, w: 32, h: 30, label: String(on), s: j === cur ? "cur" : done.includes(j) ? "done" : on ? "active" : "idle", sub: "+" + (1 << j) });
+  }
+  log.forEach((l, i) => out.push({ t: "text", id: "lg" + i, x: 612, y: 140 + i * 22, label: l, size: 13, anchor: "start", s: i === log.length - 1 ? "cur" : "done", mono: true }));
+  if (ansLabel) out.push({ t: "badge", id: "ans", x: 700, y: 140 + Math.max(log.length, 1) * 22 + 16, label: ansLabel, s: ansS || "done" });
+  return out;
+}
+
+/* ---------- Recorder: runs the real build and the real query ---------- */
+function Recorder(par) {
+  const G = geom(par);
+  const up = [...Array(G.LOG)].map(() => Array(G.n).fill(undefined));
+  const st = { par, up, ns: {}, es: {}, cs: {}, arcs: [], table: true, extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, up: st.up.map(r => r.slice()), extra: (st.extra || []).concat(more || []) }) });
+  const clear = () => { st.ns = {}; st.es = {}; st.cs = {}; st.arcs = []; st.extra = []; };
+  return {
+    G, st, frames, snap, clear,
+    build(detail) { /* detail: {j: [v, ...]} nodes to narrate one by one */
+      clear();
+      for (let v = 0; v < G.n; v++) { up[0][v] = par[v]; st.cs["0_" + v] = "cur"; }
+      if (detail) snap("BFS from the root hands every node its parent. That is row <code>up[0]</code>: jumps of length 1 (<code>-1</code> = no such ancestor).", LN.par);
+      for (let v = 0; v < G.n; v++) st.cs["0_" + v] = "done";
+      for (let j = 1; j < G.LOG; j++) {
+        const show = (detail && detail[j]) || [];
+        const order = show.concat([...Array(G.n).keys()].filter(v => !show.includes(v)));
+        for (const v of order) {
+          const mid = up[j - 1][v];
+          up[j][v] = mid < 0 ? -1 : up[j - 1][mid];
+          if (show.includes(v)) {
+            st.ns = { [v]: "cur" }; st.arcs = [];
+            st.cs = {}; for (let jj = 0; jj < j; jj++) for (let u = 0; u < G.n; u++) st.cs[jj + "_" + u] = "done";
+            for (let u = 0; u < G.n; u++) if (up[j][u] !== undefined) st.cs[j + "_" + u] = "done";
+            st.cs[(j - 1) + "_" + v] = "acc"; st.cs[j + "_" + v] = "cur";
+            const h = 1 << (j - 1);
+            if (mid < 0) {
+              snap(`<code>up[${j}][${v}]</code>: the first half-jump of ${h} already leaves the tree (<code>up[${j - 1}][${v}] = -1</code>), so the ${2 * h}-jump is <code>-1</code> too.`, LN.comb);
+            } else {
+              st.ns[mid] = "acc"; st.cs[(j - 1) + "_" + mid] = "acc";
+              st.arcs = [arc(G, "a1", v, mid, "acc", "+" + h)];
+              snap(`<code>up[${j}][${v}]</code>: first jump ${h} to <b>${mid}</b> (read <code>up[${j - 1}][${v}]</code>)...`, LN.mid, [{ t: "dot", id: "dot", path: pathPts(G, v, mid) }]);
+              if (up[j][v] >= 0) {
+                st.ns[up[j][v]] = "done";
+                st.arcs = [arc(G, "a1", v, mid, "acc", "+" + h), arc(G, "a2", mid, up[j][v], "acc", "+" + h), arc(G, "a3", v, up[j][v], "cur", "+" + (2 * h))];
+                snap(`...then ${h} more from ${mid} (read <code>up[${j - 1}][${mid}]</code>) lands on <b>${up[j][v]}</b>. Two half-jumps make one jump of ${2 * h}.`, LN.comb, [{ t: "dot", id: "dot", path: pathPts(G, mid, up[j][v]) }]);
+              } else {
+                st.arcs = [arc(G, "a1", v, mid, "acc", "+" + h)];
+                snap(`...but <code>up[${j - 1}][${mid}] = -1</code>: ${mid} has fewer than ${h} ancestors. So <code>up[${j}][${v}] = -1</code>.`, LN.comb);
+              }
+            }
+          }
+        }
+        st.ns = {}; st.arcs = []; st.cs = {};
+        for (let jj = 0; jj <= j; jj++) for (let u = 0; u < G.n; u++) st.cs[jj + "_" + u] = jj === j ? "cur" : "done";
+        if (detail) snap(`Row <code>up[${j}]</code> done: every node now knows its ${1 << j}-th ancestor. Each entry cost O(1) because row ${j - 1} was already complete.`, LN.jloop);
+      }
+      st.cs = {}; for (let jj = 0; jj < G.LOG; jj++) for (let u = 0; u < G.n; u++) st.cs[jj + "_" + u] = "done";
+    },
+    query(v0, k, opts = {}) {
+      clear(); let v = v0; const log = [], doneBits = [];
+      for (let jj = 0; jj < G.LOG; jj++) for (let u = 0; u < G.n; u++) st.cs[jj + "_" + u] = "done";
+      st.ns[v0] = "cur";
+      const kbits = k >= (1 << G.LOG) || k > G.maxd + 100;
+      if (k > G.depth[v0]) {
+        st.ns[v0] = "bad";
+        snap(`Query <code>kth(${v0}, ${k})</code>: node ${v0} has depth ${G.depth[v0]} &lt; ${k}, so it has no ${k}-th ancestor. Answer <b>-1</b> without jumping.`, LN.above,
+          kbits ? [{ t: "text", id: "kt", x: 700, y: 46, label: "k = " + k, size: 17, bold: true, s: "plain", mono: true }, { t: "badge", id: "ans", x: 700, y: 120, label: "answer = -1", s: "bad" }] : kPanel(G, k, -1, [], [], "answer = -1", "bad"));
+        return -1;
+      }
+      if (k === 0) { st.ns[v0] = "done"; snap(`Query <code>kth(${v0}, 0)</code>: k has no set bits, so no jump at all. The answer is ${v0} itself.`, LN.ret, kPanel(G, 0, -1, [], [], "answer = " + v0)); return v0; }
+      snap(`Query <code>kth(${v0}, ${k})</code>. Write ${k} in binary: <code>${k.toString(2)}</code>. Each set bit is one jump; we read bits from low to high.`, LN.kHead, kPanel(G, k, -1, [], []));
+      for (let j = 0; j < G.LOG; j++) {
+        if (!((k >> j) & 1)) { if (!opts.quiet) snap(`Bit ${j} of k is 0: no jump of ${1 << j}.`, LN.loop, kPanel(G, k, j, doneBits.slice(), log.slice()), 900); continue; }
+        const to = G.up[j][v];
+        st.cs[j + "_" + v] = "cur"; st.ns = { [v0]: "acc" }; st.ns[v] = "active"; st.ns[to] = "cur";
+        st.arcs = st.arcs.map(a => ({ ...a, s: "done" })).concat([arc(G, "j" + j, v, to, "cur", "+" + (1 << j))]);
+        log.push(`+${1 << j}: ${v} → ${to}`); doneBits.push(j);
+        snap(`Bit ${j} is set: jump ${1 << j} from ${v} straight to <code>up[${j}][${v}] = ${to}</code>, one table read.`, LN.bit, kPanel(G, k, j, doneBits.slice(0, -1), log.slice()).concat([{ t: "dot", id: "dot", path: pathPts(G, v, to) }]));
+        st.cs[j + "_" + v] = "done"; v = to;
+      }
+      st.ns = { [v0]: "acc", [v]: "done" }; st.arcs = st.arcs.map(a => ({ ...a, s: "done" }));
+      snap(`All bits used: ${doneBits.map(j => 1 << j).join(" + ")} = ${k} steps up. The ${k}-th ancestor of ${v0} is <b>${v}</b>, after only ${doneBits.length} jump${doneBits.length > 1 ? "s" : ""}.`, LN.ret, kPanel(G, k, -1, doneBits.slice(), log.slice(), "answer = " + v));
+      return v;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const PAR = [-1, 0, 0, 1, 1, 2, 2, 3, 5, 5, 7, 7, 8, 10, 12, 13];
+const G0 = geom(PAR);
+const built = () => { const R = Recorder(PAR); R.build(null); return R; };
+const plain = (o = {}) => draw(G0, { par: PAR, up: [], ns: o.ns || {}, es: o.es || {}, cs: {}, arcs: o.arcs || [], table: false, extra: o.extra || [] });
+const pathUp = (v, k) => { const p = [v]; while (k-- > 0 && PAR[v] >= 0) { v = PAR[v]; p.push(v); } return p; };
+
+/* scene 1 */
+const s1 = [];
+{
+  s1.push({ say: "A rooted tree (root 0) with <b>n</b> nodes, and <b>q</b> queries: <b>what is the k-th ancestor of v?</b> (or -1 if v is less than k deep).", els: plain() });
+  const p = pathUp(15, 5), ns = {}, es = {}; p.forEach((u, i) => { ns[u] = i === 0 ? "cur" : i === p.length - 1 ? "done" : "active"; if (i) es[p[i - 1]] = "active"; });
+  s1.push({ say: "Example: the 5th ancestor of 15 is <b>1</b>: walk 15, 13, 10, 7, 3, 1. With n, q up to 2·10<sup>5</sup> we cannot walk.", els: plain({ ns, es, extra: [{ t: "text", id: "q", x: 690, y: 160, label: "kth(15, 5) = 1", size: 20, s: "cur", mono: true }] }) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const p = pathUp(15, 6);
+  for (let i = 1; i < p.length; i++) {
+    const ns = { [15]: "acc" }, es = {}; for (let t = 1; t < i; t++) { ns[p[t]] = "done"; es[p[t - 1]] = "done"; } ns[p[i]] = "cur"; es[p[i - 1]] = "active";
+    s2.push({ say: i === 1 ? "The direct way: follow the parent pointer k times." : `Step ${i}: up to ${p[i]}. One step per edge, every query.`, hold: 800,
+      els: plain({ ns, es, extra: [{ t: "counter", id: "ops", x: 690, y: 150, size: 26, prefix: "steps: ", value: i, s: "active" }, { t: "dot", id: "dot", path: [G0.pos[p[i - 1]], G0.pos[p[i]]], dur: 700 }] }) });
+  }
+  s2.push({ say: "On a path of 2·10<sup>5</sup> nodes every query can cost 2·10<sup>5</sup> steps: <b>4·10<sup>10</sup></b> in total. Storing every ancestor of every node instead costs O(n<sup>2</sup>) memory.",
+    els: plain({ extra: [{ t: "counter", id: "ops", x: 690, y: 150, size: 24, prefix: "≈ ", from: 6, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 690, y: 200, label: "walk: O(k) per query", s: "bad" }, { t: "badge", id: "b2", x: 690, y: 236, label: "all ancestors: O(n²) memory", s: "bad" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const v = 15, a1 = [arc(G0, "x0", 15, 13, "acc", "+1"), arc(G0, "x1", 15, 10, "acc", "+2"), arc(G0, "x2", 15, 3, "acc", "+4")];
+  s3.push({ say: "Store only <b>power-of-two jumps</b>: from every node, its 1st, 2nd, 4th, 8th, ... ancestor. That is ⌈log n⌉ numbers per node, not n.", els: plain({ ns: { 15: "cur", 13: "acc", 10: "acc", 3: "acc" }, arcs: a1 }) });
+  const kb = [{ t: "text", id: "kt", x: 690, y: 60, label: "5 = 101₂ = 4 + 1", size: 18, bold: true, s: "plain", mono: true }];
+  s3.push({ say: "Any k is a sum of distinct powers of two: <b>5 = 4 + 1</b>. So the 5th ancestor is a jump of 1 followed by a jump of 4.", els: plain({ ns: { 15: "cur" }, extra: kb }) });
+  s3.push({ say: "Jump 1: 15 to 13...", els: plain({ ns: { 15: "acc", 13: "cur" }, arcs: [arc(G0, "y0", 15, 13, "cur", "+1")], extra: kb.concat([{ t: "dot", id: "dot", path: pathPts(G0, 15, 13) }]) }) });
+  s3.push({ say: "...jump 4 from 13 lands on <b>1</b>. Two table reads instead of five steps; for any k at most log k reads.", els: plain({ ns: { 15: "acc", 13: "active", 1: "done" }, arcs: [arc(G0, "y0", 15, 13, "done", "+1"), arc(G0, "y1", 13, 1, "cur", "+4")], extra: kb.concat([{ t: "dot", id: "dot", path: pathPts(G0, 13, 1) }, { t: "badge", id: "ans", x: 690, y: 110, label: "kth(15, 5) = 1", s: "done" }]) }) });
+  s3.push({ say: "And the table builds itself: a jump of 4 is two jumps of 2. <code>up[j][v] = up[j-1][ up[j-1][v] ]</code>, so row j is filled from row j-1 in O(n).",
+    els: plain({ ns: { 15: "cur", 10: "acc", 3: "done" }, arcs: [arc(G0, "z0", 15, 10, "acc", "+2"), arc(G0, "z1", 10, 3, "acc", "+2"), arc(G0, "z2", 15, 3, "cur", "+4")], extra: [{ t: "text", id: "kt", x: 690, y: 60, label: "4 = 2 + 2", size: 18, bold: true, s: "plain", mono: true }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(PAR);
+  R.snap(`n = ${PAR.length}, so <code>LOG = ${G0.LOG}</code> (2<sup>${G0.LOG}</sup> ≥ n, deeper than any node). The table has LOG rows of n entries, all unknown.`, LN.upDecl);
+  R.build({ 1: [15, 14], 2: [15, 13], 3: [15] });
+  R.query(15, 5); R.query(14, 3); R.query(9, 4);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>The table is right (induction on j).</b> 2<sup>j</sup> = 2<sup>j-1</sup> + 2<sup>j-1</sup>, and row j-1 is correct, so <code>up[j-1][up[j-1][v]]</code> is the 2<sup>j</sup>-th ancestor. If the half-way node does not exist, neither does the target: -1 propagates.",
+    "<b>Jumps compose.</b> anc<sub>a</sub>(anc<sub>b</sub>(v)) = anc<sub>a+b</sub>(v): going up a then b edges is going up a + b. So the jumps along the bits of k, in any order, total exactly k.",
+    "<b>No -1 mid-walk.</b> If k ≤ depth(v), every partial sum of the jumps is ≤ k ≤ depth(v), so every intermediate ancestor exists. One check up front suffices.",
+    "<b>LOG rows are enough.</b> k ≤ depth(v) ≤ n - 1 &lt; 2<sup>LOG</sup>, so k has no set bit at position ≥ LOG."
+  ];
+  const R = built();
+  const tab = draw(G0, { ...R.st, ns: { 15: "cur", 10: "acc", 3: "done" }, arcs: [arc(G0, "z0", 15, 10, "acc", "+2"), arc(G0, "z1", 10, 3, "acc", "+2"), arc(G0, "z2", 15, 3, "cur", "+4")], cs: { "1_15": "acc", "1_10": "acc", "2_15": "cur" } });
+  s5.push({ say: "Claim 1: each entry of row j is two entries of row j-1 chained.", extra: H.claims(claims, 0), els: tab });
+  const two = draw(G0, { ...R.st, ns: { 15: "acc", 13: "active", 7: "active", 1: "done" }, cs: {}, arcs: [arc(G0, "y0", 15, 13, "done", "+1"), arc(G0, "y1", 13, 1, "done", "+4"), arc(G0, "w0", 15, 7, "acc", "+4"), arc(G0, "w1", 7, 1, "acc", "+1")] });
+  s5.push({ say: "Claim 2: 1 then 4 (green) and 4 then 1 (purple) both land on 1. Low-to-high or high-to-low bit order both work.", extra: H.claims(claims, 1), els: two });
+  const dps = draw(G0, { ...R.st, ns: { 15: "cur", 13: "done", 1: "done" }, cs: {}, arcs: [arc(G0, "y0", 15, 13, "done", "+1"), arc(G0, "y1", 13, 1, "done", "+4")], extra: [{ t: "text", id: "kt", x: 700, y: 60, label: "depth(15) = 6 \u2265 5", size: 17, bold: true, s: "plain", mono: true }, { t: "text", id: "k2", x: 700, y: 95, label: "stops at +1 and +5", size: 14, s: "done", mono: true }] });
+  s5.push({ say: "Claim 3: depth(15) = 6 ≥ 5, so the stops after 1 and after 1 + 4 steps both exist.", extra: H.claims(claims, 2), els: dps });
+  s5.push({ say: "Claim 4: with n = 16 nodes, LOG = 4 rows cover every k up to 15 ≥ any depth.", extra: H.claims(claims, 3), els: draw(G0, { ...R.st, ns: {}, cs: Object.fromEntries([...Array(G0.n).keys()].map(v => ["3_" + v, "cur"])), arcs: [] }) });
+  s5.push({ say: "So every answer is exactly the k-th ancestor, or -1 exactly when depth(v) &lt; k.", extra: H.claims(claims, 4), els: draw(G0, { ...R.st, ns: {}, cs: {}, arcs: [] }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = built();
+  const base = draw(G0, { ...R.st, ns: {}, cs: {}, arcs: [] });
+  s6.push({ say: "Build: LOG rows × n entries, each one O(1) (two reads).", els: base.concat([{ t: "counter", id: "c1", x: 700, y: 120, size: 20, prefix: "entries = ", from: 0, value: G0.LOG * G0.n, s: "cur" }]) });
+  s6.push({ say: "For n = 2·10<sup>5</sup>: LOG = 18, so 3.6·10<sup>6</sup> ints (about 14 MB). A query is at most popcount(k) ≤ 18 jumps.", els: base.concat([{ t: "counter", id: "c1", x: 700, y: 120, size: 20, prefix: "entries ≈ ", from: 64, value: 3600000, s: "done" }, { t: "counter", id: "c2", x: 700, y: 160, size: 20, prefix: "jumps ≤ ", from: 0, value: 18, s: "cur" }]) });
+  s6.push({ say: "Total O((n + q) log n): about 7·10<sup>6</sup> steps instead of 4·10<sup>10</sup>.", els: base.concat([{ t: "badge", id: "b1", x: 700, y: 110, label: "build O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 700, y: 145, label: "query O(log n)", s: "done" }, { t: "badge", id: "b3", x: 700, y: 180, label: "memory O(n log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(PAR);
+  R.snap("The C++ reads the tree, fixes <code>LOG</code> so that 2<sup>LOG</sup> ≥ n...", LN.log);
+  R.snap("...and BFS from the root gives each node its parent and depth, parents always before children.", LN.bfs);
+  R.build({ 1: [12], 2: [14] });
+  R.query(13, 3); R.query(11, 6);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Indexing with -1.</b> <code>up[j-1][-1]</code> is out of bounds. Guard it (as here) or make the root its own parent and compare depths instead.",
+  "<b>Too few rows, or trusting huge k.</b> Need 2<sup>LOG</sup> &gt; max depth. Check <code>k &gt; depth[v]</code> first; k can be 10<sup>9</sup>.",
+  "<b>Filling in the wrong order.</b> Loop j outside, v inside (row by row). Filling per node in DFS order also works only if ancestors are finished first."
+];
+const trig = [
+  "\"k-th ancestor\", \"k-th boss\", \"go up k levels\" on a static tree",
+  "\"after k moves\" in a functional graph (every node has one successor): same table, same jumps",
+  "Binary search over ancestors: highest ancestor with value ≥ x, LCA, max on a path"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for binary lifting when you see... Better siblings: if all queries are offline, one DFS keeping the root path on a stack answers each in O(1) with O(n) memory; for O(1) online, long-path ladders.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parsePar(txt) {
+  const p = txt.split(/[\s,]+/).filter(Boolean).map(Number);
+  const n = p.length + 1;
+  if (p.some(x => !Number.isInteger(x))) throw new Error("Parents must be whole numbers.");
+  if (n > 16) throw new Error("Use at most 15 parents (16 nodes) so the tree and table fit.");
+  const par = [-1].concat(p);
+  for (let v = 1; v < n; v++) if (par[v] < 0 || par[v] >= n || par[v] === v) throw new Error(`Parent of node ${v} must be another node between 0 and ${n - 1}.`);
+  for (let v = 1; v < n; v++) { let u = v, s = 0; while (u !== 0) { u = par[u]; if (++s > n) throw new Error("Those parents form a cycle; every node must reach root 0."); } }
+  return par;
+}
+const tryIt = {
+  hint: "Format: <code>parents of nodes 1..n-1 | v k | v k ...</code> (root is 0, at most 16 nodes, up to 3 queries).",
+  value: "0 0 1 1 2 2 3 5 5 7 7 8 10 12 13 | 15 6 | 12 3",
+  tests: ["0 | 1 1", "0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 | 15 15 | 15 16", "0 0 0 1 | 4 2 | 3 1000000000"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (!parts[0]) throw new Error("Give the parent list first, e.g. 0 0 1 1 | 4 2");
+    const par = parsePar(parts[0]);
+    const qs = parts.slice(1).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Add at least one query \"v k\" after a bar.");
+    if (qs.length > 3) throw new Error("At most 3 queries.");
+    for (const q of qs) if (q.length !== 2 || !Number.isInteger(q[0]) || !Number.isInteger(q[1]) || q[0] < 0 || q[0] >= par.length || q[1] < 0 || q[1] > 1e9) throw new Error(`Each query is "v k" with 0 <= v <= ${par.length - 1} and 0 <= k <= 10^9.`);
+    const R = Recorder(par);
+    R.snap(`Your tree: n = ${par.length}, LOG = ${R.G.LOG}. Building the table row by row...`, LN.upDecl);
+    const deep = [...Array(par.length).keys()].sort((a, b) => R.G.depth[b] - R.G.depth[a])[0];
+    const det = {}; for (let j = 1; j < R.G.LOG; j++) det[j] = [deep];
+    R.build(det);
+    qs.forEach(q => R.query(q[0], q[1]));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Company Queries I", url: "https://cses.fi/problemset/task/1687", judge: "CSES", level: "easy", note: "exactly this" },
+  { name: "Planets Queries I", url: "https://cses.fi/problemset/task/1750", judge: "CSES", level: "easy", note: "k-th successor in a functional graph" },
+  { name: "Cut (1516D)", url: "https://codeforces.com/problemset/problem/1516/D", judge: "Codeforces", level: "medium", note: "lift over next-pointers on an array" },
+  { name: "Minimal Segment Cover (1175E)", url: "https://codeforces.com/problemset/problem/1175/E", judge: "Codeforces", level: "medium", note: "greedy jump, then lift" },
+  { name: "Tree (932D)", url: "https://codeforces.com/problemset/problem/932/D", judge: "Codeforces", level: "hard", note: "two lifting tables built online" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last three use the same jump table on things that are not literally trees.", extra: H.practice(practice), els: draw(G0, { ...built().st, ns: {}, cs: {}, arcs: [] }) }];
+
+const TOPIC = {
+  title: "Binary lifting and the k-th ancestor",
+  subtitle: "Keep, for every node, its 2^j-th ancestor for each j. Row j is two steps of row j-1, and any k-th ancestor is one jump per set bit of k.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

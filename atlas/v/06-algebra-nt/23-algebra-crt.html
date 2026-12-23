@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Chinese remainder theorem (merging any moduli) · CP Atlas</title>
+<meta name="description" content="Fold the congruences in one at a time: walk the progression r + k·m and solve k·m ≡ d (mod m2) with one extended Euclid, so x ≡ r (mod lcm) always describes every solution so far.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;crt&quot;,&quot;chinese remainder theorem&quot;,&quot;congruences&quot;,&quot;extended euclid&quot;,&quot;lcm&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Chinese remainder theorem (merging any moduli)
+// @blurb Fold the congruences in one at a time: walk the progression r + k·m and solve k·m ≡ d (mod m2) with one extended Euclid, so x ≡ r (mod lcm) always describes every solution so far.
+// @tags crt, chinese remainder theorem, congruences, extended euclid, lcm
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+typedef __int128 i128;
+
+// g = gcd(a, b) and a*x + b*y = g
+ll extgcd(ll a, ll b, ll& x, ll& y) {
+    if (b == 0) { x = 1; y = 0; return a; }
+    ll x1, y1;
+    ll g = extgcd(b, a % b, x1, y1);
+    x = y1;
+    y = x1 - (a / b) * y1;
+    return g;
+}
+
+// fold x = r2 (mod m2) into x = r (mod m); false if they contradict
+bool merge(ll& r, ll& m, ll r2, ll m2) {
+    ll p, q;
+    ll g = extgcd(m, m2, p, q);                 // m*p + m2*q = g
+    ll d = r2 - r;                              // need k with k*m = d (mod m2)
+    if (d % g != 0) return false;               // the two progressions never meet
+    ll step = m2 / g;                           // k is unique modulo m2/g
+    ll inv = (p % step + step) % step;          // (m/g)*p = 1 (mod m2/g)
+    ll k = (ll)((i128)((d / g) % step + step) % step * inv % step);
+    ll M = m / g * m2;                          // lcm(m, m2)
+    r = (ll)(((i128)k * m + r) % M);            // jump k steps of size m
+    m = M;
+    return true;
+}
+
+int main() {
+    int n;
+    cin >> n;                                   // n congruences x = r_i (mod m_i)
+    ll r = 0, m = 1;                            // x = 0 (mod 1): every integer
+    bool ok = true;
+    for (int i = 0; i < n; i++) {
+        ll ri, mi;
+        cin >> ri >> mi;                        // 1 <= m_i, lcm of all fits in 1e18
+        ri = (ri % mi + mi) % mi;
+        if (ok && !merge(r, m, ri, mi)) ok = false;
+    }
+    if (ok) cout << r << " " << m << "\\n";      // smallest x >= 0 and the lcm
+    else cout << -1 << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  egHead: L("ll extgcd(ll a, ll b"), mHead: L("bool merge(ll& r, ll& m"), mG: L("// m*p + m2*q = g"), mD: L("ll d = r2 - r;"),
+  mFail: L("// the two progressions never meet"), mStep: L("// k is unique modulo m2/g"), mInv: L("ll inv = (p % step"),
+  mK: L("ll k = (ll)"), mM: L("// lcm(m, m2)"), mR: L("// jump k steps of size m"), main0: L("ll r = 0, m = 1;"),
+  loop: L("if (ok && !merge("), norm: L("ri = (ri % mi + mi) % mi;"), out: L("// smallest x >= 0 and the lcm"), outNo: L("else cout << -1")
+};
+const sg = v => v < 0 ? "−" + (-v) : String(v);
+const par = v => v < 0 ? "(" + sg(v) + ")" : String(v);
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+const md = (a, m) => ((a % m) + m) % m;
+function egcd(a, b) { if (b === 0) return [a, 1, 0]; const [g, x1, y1] = egcd(b, a % b); return [g, y1, x1 - Math.floor(a / b) * y1]; }
+function egcdDepth(a, b) { let d = 1; while (b) { const t = a % b; a = b; b = t; d++; } return d; }
+const cong = (r, m) => `x ≡ ${r} (mod ${m})`;
+
+/* ---------- merge panel: state -> elements ---------- */
+const CW = 56, CG = 8;
+function chips(cs, ss) {
+  const n = cs.length, sp = Math.min(160, 780 / n), w = sp - 12;
+  return cs.map(([r, m], i) => ({ t: "cell", id: "ch" + i, x: 400 + (i - (n - 1) / 2) * sp, y: 30, w, h: 32, size: 13, label: cong(r, m), s: ss[i] || "idle" }));
+}
+function drawMerge(st) {
+  const els = chips(st.cs, st.chipS);
+  els.push({ t: "text", id: "stl", x: 180, y: 76, size: 13, label: "everything folded so far", s: "plain" });
+  els.push({ t: "cell", id: "state", x: 180, y: 104, w: 250, h: 38, size: 16, label: cong(st.r, st.m), s: st.stateS || "done" });
+  if (st.inc) {
+    els.push({ t: "text", id: "inl", x: 620, y: 76, size: 13, label: "folding in", s: "plain" });
+    els.push({ t: "cell", id: "inc", x: 620, y: 104, w: 250, h: 38, size: 16, label: cong(st.inc[0], st.inc[1]), s: st.incS || "cur" });
+    els.push({ t: "edge", id: "inarr", x1: 494, y1: 104, x2: 306, y2: 104, dir: true, s: st.incS === "bad" ? "bad" : "active", w: 2.4 });
+  }
+  if (st.prog) {
+    const P = st.prog, W = P.ks.length, x0 = 400 - (W * (CW + CG) - CG) / 2;
+    const cx = j => x0 + j * (CW + CG) + CW / 2;
+    els.push({ t: "text", id: "pgl", x: 400, y: 140, size: 13, label: P.title, s: "plain" });
+    P.ks.forEach((k, j) => {
+      els.push({ t: "text", id: "pk" + j, x: cx(j), y: 172, size: 12, label: "k=" + k, s: "plain" });
+      els.push({ t: "cell", id: "pc" + j, x: cx(j), y: 198, w: CW, h: 34, label: String(P.r0 + k * P.m0), s: P.cs[k] || "idle", sub: P.showRes ? "≡ " + md(P.r0 + k * P.m0, P.m2) : "" });
+    });
+    if (P.more) els.push({ t: "text", id: "pmore", x: cx(W - 1) + 34, y: 198, size: 15, label: "…", s: "plain" });
+    if (P.dotTo != null) {
+      const j1 = P.ks.indexOf(P.dotTo), j0 = Math.max(0, P.ks.indexOf(P.dotFrom == null ? P.ks[0] : P.dotFrom));
+      if (j1 > j0) { const path = []; for (let j = j0; j <= j1; j++) path.push([cx(j), 160]); els.push({ t: "dot", id: "pdot", path, dur: 500 + 260 * (j1 - j0) }); }
+    }
+  }
+  (st.math || []).forEach((ln, i) => els.push({ t: "text", id: "mt" + i, x: 40, y: 272 + i * 34, anchor: "start", size: 15, mono: true, label: ln[0], s: ln[1] || "plain" }));
+  return els.concat(st.extra || []);
+}
+
+/* ---------- recorder: runs the real merge ---------- */
+function Recorder(cs, opt) {
+  opt = opt || {};
+  const st = { cs, chipS: {}, r: 0, m: 1, math: [], extra: [] };
+  const frames = [];
+  const R = { st, frames, ok: true, quiet: false };
+  R.snap = (say, line, more, hold) => { if (!R.quiet) frames.push({ say, line, els: drawMerge(H.clone(st)).concat(more || []), hold }); };
+  R.merge = (i) => {
+    let [r2, m2] = cs[i];
+    r2 = md(r2, m2);
+    const r = st.r, m = st.m;
+    st.chipS[i] = "cur"; st.inc = [r2, m2]; st.incS = "cur"; st.prog = null; st.math = []; st.stateS = "done";
+    if (m === 1) {
+      st.r = r2; st.m = m2; st.chipS[i] = "done"; st.inc = null;
+      R.snap(`Start from <code>x ≡ 0 (mod 1)</code>, which every integer satisfies. Folding in the first congruence just copies it: <code>${cong(r2, m2)}</code>.`, [LN.main0, LN.loop]);
+      return true;
+    }
+    const [g, p, q] = egcd(m, m2), d = r2 - r, step = m2 / g;
+    // which k values to draw
+    const W = Math.min(step, 12);
+    const kStar = d % g === 0 ? (((d / g) % step + step) % step) * (((p % step) + step) % step) % step : null;
+    let lo = 0; if (kStar != null && kStar >= W) lo = Math.min(step - W, kStar - W + 2);
+    const ks = []; for (let k = lo; k < lo + W; k++) ks.push(k);
+    st.prog = { ks, m2, r0: r, m0: m, cs: {}, showRes: false, more: lo + W < step, title: `candidates x = ${r} + k·${m}  (all of them satisfy the left congruence)` };
+    R.snap(`Fold <code>${cong(r2, m2)}</code> into <code>${cong(r, m)}</code>. Every solution of the left side is <code>${r} + k·${m}</code>; we need the k whose value is <code>≡ ${r2} (mod ${m2})</code>.`, LN.mHead);
+    st.math.push([`g = gcd(${m}, ${m2}) = ${g}      ${m}·${par(p)} + ${m2}·${par(q)} = ${g}`, "cur"]);
+    R.snap(`One extended Euclid on the two moduli gives <code>g = ${g}</code> and Bezout coefficients <code>p = ${sg(p)}, q = ${sg(q)}</code>.`, LN.mG);
+    st.math[0][1] = "plain";
+    const k = kStar;
+    if (d % g !== 0) {
+      st.prog.showRes = true; ks.forEach(kk => st.prog.cs[kk] = "bad");
+      st.math.push([`d = ${r2} − ${r} = ${sg(d)}      ${g} does not divide ${sg(d)}`, "bad"]);
+      st.incS = "bad"; st.chipS[i] = "bad";
+      R.snap(`We need <code>k·${m} ≡ d = ${sg(d)} (mod ${m2})</code>. But <code>k·${m}</code> mod ${m2} is always a multiple of g = ${g}, and ${sg(d)} is not. The residues below never show <code>${r2}</code>: <b>no solution</b>.`, [LN.mD, LN.mFail]);
+      R.ok = false; return false;
+    }
+    st.prog.showRes = true; ks.forEach(kk => { if (md(r + kk * m, m2) === r2) st.prog.cs[kk] = "active"; });
+    st.math.push([`d = ${r2} − ${r} = ${sg(d)}      ${g} divides ${sg(d)}`, "cur"]);
+    R.snap(g === 1 ? `We need <code>k·${m} ≡ d = ${sg(d)} (mod ${m2})</code>. Stepping k adds ${m} each time; the moduli are coprime, so the residue (sub-labels) runs through <b>every</b> value mod ${m2} and the target <code>${r2}</code> (amber) is certainly among them.`
+      : `We need <code>k·${m} ≡ d = ${sg(d)} (mod ${m2})</code>. Stepping k adds ${m} each time, so the residue (sub-labels) moves in steps of ${m} mod ${m2}: it only visits <code>${r} + multiples of ${g}</code>. Since ${g} divides d, the target <code>${r2}</code> (amber) is among them.`, LN.mD);
+    st.math[1][1] = "plain";
+    const inv = ((p % step) + step) % step;
+    st.math.push([`${g === 1 ? "" : "divide by g:  "}k·${m / g} ≡ ${sg(d / g)}  (mod ${step})      inverse of ${m / g} mod ${step} = ${inv}`, "cur"]);
+    R.snap((g === 1 ? `Here g = 1, so the equation is already <code>k·${m} ≡ ${sg(d)} (mod ${m2})</code> with coprime ${m} and ${m2}. Bezout read mod ${m2} says <code>${m}·${par(p)} ≡ 1</code>, so the inverse is <code>${inv}</code>.`
+      : `Divide everything by g: <code>k·${m / g} ≡ ${sg(d / g)} (mod ${step})</code>. Now ${m / g} and ${step} are coprime, and dividing Bezout by g shows <code>${m / g}·${par(p)} ≡ 1 (mod ${step})</code>, so the inverse is <code>${inv}</code>.`) + ` The residues repeat every <b>${step}</b> values of k.`, [LN.mStep, LN.mInv]);
+    st.math[2][1] = "plain";
+    st.prog.cs[k] = "done"; ks.forEach(kk => { if (kk !== k) st.prog.cs[kk] = "idle"; });
+    st.prog.dotTo = k; st.prog.dotFrom = ks[0];
+    st.math.push([`k = ${md(d / g, step)}·${inv} mod ${step} = ${k}      x = ${r} + ${k}·${m} = ${r + k * m}`, "cur"]);
+    R.snap(`<code>k = (d/g)·inv mod ${step} = ${md(d / g, step)}·${inv} mod ${step} = ${k}</code>. Jump k steps of ${m}: <code>${r} + ${k}·${m} = ${r + k * m}</code>, and indeed <code>${r + k * m} mod ${m2} = ${r2}</code>.`, LN.mK);
+    st.prog.dotTo = null;
+    const M = m / g * m2, nr = (k * m + r) % M;
+    st.r = nr; st.m = M; st.stateS = "cur"; st.chipS[i] = "done"; st.incS = "done";
+    st.math[3][1] = "plain";
+    st.math.push([`new modulus = ${m}/${g}·${m2} = lcm = ${M}`, "done"]);
+    R.snap(`k is only fixed mod ${step}, so the solutions repeat every <code>${step}·${m} = lcm(${m}, ${m2}) = ${M}</code>. The two congruences collapse into <b>${cong(nr, M)}</b>.`, [LN.mM, LN.mR]);
+    st.stateS = "done";
+    return true;
+  };
+  R.run = (intro) => {
+    if (intro) R.snap(intro, LN.main0);
+    for (let i = 0; i < cs.length; i++) if (!R.merge(i)) break;
+    st.prog = null; st.inc = null; st.math = [];
+    if (R.ok) {
+      st.stateS = "cur";
+      const checks = cs.map(([r, m]) => `${st.r} mod ${m} = ${md(st.r, m)}`).join(",  ");
+      st.extra = [{ t: "text", id: "fin", x: 400, y: 210, size: checks.length > 60 ? 14 : 17, mono: true, label: checks, s: "done" }];
+      R.snap(`Answer: smallest <code>x = ${st.r}</code>, and all solutions are <code>${st.r} + t·${st.m}</code>. Check against every input congruence.`, LN.out);
+    } else {
+      st.stateS = "bad";
+      R.snap(`One contradiction is enough: the system has no solution, print -1.`, LN.outNo);
+    }
+    return R;
+  };
+  return R;
+}
+
+/* ---------- residue grid (scene 3 and 5) ---------- */
+function gridEls(m1, m2, opt) {
+  opt = opt || {};
+  const cw = opt.cw || 58, ch = opt.ch || 46, X0 = 400 - (m2 * cw) / 2 + 40, Y0 = opt.y0 || 120;
+  const cx = j => X0 + j * cw + cw / 2, cy = i => Y0 + i * ch + ch / 2;
+  const els = [];
+  if (opt.rowBox != null) els.push({ t: "box", id: "rowbox", x: X0 - 4, y: Y0 + opt.rowBox * ch - 2, w: m2 * cw + 8, h: ch + 4, s: "active", label: "" });
+  if (opt.colBox != null) els.push({ t: "box", id: "colbox", x: X0 + opt.colBox * cw - 2, y: Y0 - 4, w: cw + 4, h: m1 * ch + 8, s: "acc", label: "" });
+  els.push({ t: "text", id: "gtl", x: X0 + m2 * cw / 2, y: Y0 - 34, size: 14, label: `column = x mod ${m2}`, s: "plain" });
+  els.push({ t: "text", id: "gll", x: X0 - 40, y: Y0 - 34, size: 14, label: `row = x mod ${m1}`, s: "plain", anchor: "end" });
+  for (let j = 0; j < m2; j++) els.push({ t: "text", id: "gcl" + j, x: cx(j), y: Y0 - 12, size: 13, label: String(j), s: "plain" });
+  for (let i = 0; i < m1; i++) els.push({ t: "text", id: "grl" + i, x: X0 - 16, y: cy(i), size: 13, label: String(i), s: "plain", anchor: "end" });
+  const fill = opt.fill || {};
+  for (let i = 0; i < m1; i++) for (let j = 0; j < m2; j++) {
+    const f = fill[i + "_" + j];
+    els.push({ t: "cell", id: "g" + i + "_" + j, x: cx(j), y: cy(i), w: cw - 6, h: ch - 6, label: f ? f.label : "", s: f ? f.s : (opt.emptyS || "ghost") });
+  }
+  return { els, cx, cy };
+}
+function placed(m1, m2, upto, s, hl) {
+  const f = {};
+  for (let x = 0; x <= upto; x++) f[(x % m1) + "_" + (x % m2)] = { label: String(x), s: hl && hl[x] ? hl[x] : s };
+  return f;
+}
+
+/* ================= scenes ================= */
+const EX = [[2, 6], [8, 10], [5, 7]];
+
+/* scene 1 */
+const s1 = [
+  { say: "Find an integer x that satisfies <b>several congruences at once</b>, x ≡ r<sub>i</sub> (mod m<sub>i</sub>). The moduli need <b>not</b> be coprime.",
+    els: chips(EX, {}).concat([{ t: "text", id: "q", x: 400, y: 170, size: 30, mono: true, label: "x = ?", s: "cur" }]) },
+  { say: "Report the smallest x ≥ 0 and the period of all solutions, or say there is none. Here <b>x = 68</b>, and every solution is <code>68 + t·210</code>; 210 = lcm(6, 10, 7).",
+    els: chips(EX, { 0: "done", 1: "done", 2: "done" }).concat([{ t: "text", id: "q", x: 400, y: 170, size: 30, mono: true, label: "x ≡ 68 (mod 210)", s: "done" },
+      { t: "text", id: "q2", x: 400, y: 230, size: 16, mono: true, label: "68 = 11·6 + 2 = 6·10 + 8 = 9·7 + 5", s: "plain" },
+      { t: "text", id: "q3", x: 400, y: 300, size: 16, label: "but x ≡ 1 (mod 4) and x ≡ 2 (mod 6) has no solution: one says odd, the other even", s: "bad" }]) }
+];
+
+/* scene 2: naive walk along the first progression */
+const s2 = [];
+{
+  const n = 12, x0 = 400 - (n * 62 - 6) / 2;
+  const row = k => { const out = []; for (let j = 0; j < n; j++) { const v = 2 + 6 * j; const ok10 = v % 10 === 8, ok7 = v % 7 === 5;
+    out.push({ t: "cell", id: "nv" + j, x: x0 + j * 62 + 28, y: 190, w: 56, h: 36, label: String(v), s: j > k ? "idle" : j === k ? (ok10 && ok7 ? "done" : "cur") : (ok10 ? "acc" : "bad"), sub: j <= k ? `${v % 10} · ${v % 7}` : "" }); } return out; };
+  const lab = [{ t: "text", id: "nl", x: 400, y: 120, size: 15, label: "walk x = 2, 8, 14, … (all ≡ 2 mod 6); sub-label = x mod 10 · x mod 7", s: "plain" }];
+  [0, 1, 2, 3].forEach(k => s2.push({ say: k === 0 ? "The obvious way: list the numbers that satisfy the first congruence and test the rest." : `x = ${2 + 6 * k}: x mod 10 = ${(2 + 6 * k) % 10}, x mod 7 = ${(2 + 6 * k) % 7}. Keep walking.`, hold: 800,
+    els: lab.concat(row(k), [{ t: "counter", id: "c", x: 400, y: 300, size: 24, prefix: "tries: ", value: k + 1, s: "active" }]) }));
+  s2.push({ say: "x = 68 finally matches both (purple cells matched mod 10 only). That took 12 tries; in general up to lcm / m<sub>1</sub> tries.",
+    els: lab.concat(row(11), [{ t: "counter", id: "c", x: 400, y: 300, size: 24, prefix: "tries: ", from: 4, value: 12, s: "active" }]) });
+  s2.push({ say: "With moduli near 10<sup>9</sup> the lcm reaches 10<sup>18</sup>: walking is hopeless. And the textbook formula Σ r<sub>i</sub>·M<sub>i</sub>·M<sub>i</sub><sup>−1</sup> needs <b>pairwise coprime</b> moduli, which 6 and 10 are not.",
+    els: [{ t: "counter", id: "c", x: 400, y: 170, size: 28, prefix: "tries ≈ ", from: 12, value: 1000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 235, label: "walk: O(lcm / m1)", s: "bad" },
+      { t: "badge", id: "bf", x: 400, y: 275, label: "classic formula: coprime moduli only", s: "bad" },
+      { t: "badge", id: "bg", x: 400, y: 315, label: "goal: O(n log M), any moduli", s: "cur" }] });
+}
+
+/* scene 3: key idea, the residue grid */
+const s3 = [];
+{
+  const dotPath = (m1, m2, a, b, G) => { const p = []; for (let x = a; x <= b; x++) p.push([G.cx(x % m2), G.cy(x % m1) - 17]); return p; };
+  const G = gridEls(3, 5);
+  s3.push({ say: "Put each integer x into the cell <b>(x mod 3, x mod 5)</b>. A congruence system with moduli 3 and 5 asks: which x lands in a given cell?", els: G.els });
+  [[0, 4], [5, 9], [10, 14]].forEach(([a, b], t) => {
+    const g = gridEls(3, 5, { fill: placed(3, 5, b, "done", Object.fromEntries(Array.from({ length: b - a + 1 }, (_, i) => [a + i, "cur"]))) });
+    s3.push({ say: t === 0 ? "x = 0, 1, 2, … moves one step right and one step down, wrapping around both ways." : t === 1 ? "It keeps wrapping diagonally and never lands on a used cell…" : "…until x = 15 = lcm(3, 5) is back at (0, 0). All 15 cells got exactly one number in 0..14: the map x → (x mod 3, x mod 5) is a <b>bijection</b>. That is the theorem for coprime moduli.",
+      els: g.els.concat([{ t: "dot", id: "gdot", path: dotPath(3, 5, a, b, g), dur: 1500 }]), hold: 2300 });
+  });
+  {
+    const hl = { 2: "active", 5: "active", 8: "cur" };
+    const g = gridEls(3, 5, { fill: placed(3, 5, 14, "idle", hl), rowBox: 2, colBox: 3 });
+    s3.push({ say: "Solve x ≡ 2 (mod 3), x ≡ 3 (mod 5) without the table: stay in <b>row 2</b> by jumping x = 2, 5, 8, … Each jump of 3 moves the column by <b>3 mod 5</b>. We need the jump count k with <code>2 + 3k ≡ 3 (mod 5)</code>: k = 2, x = 8.",
+      els: g.els.concat([{ t: "dot", id: "gdot", path: [[g.cx(2), g.cy(2) - 17], [g.cx(0), g.cy(2) - 17], [g.cx(3), g.cy(2) - 17]], dur: 1400 }]), hold: 2600 });
+  }
+  {
+    const g = gridEls(4, 6, { cw: 56, ch: 44, fill: placed(4, 6, 11, "done"), emptyS: "bad", y0: 118 });
+    s3.push({ say: "Now moduli 4 and 6, gcd 2. The walk returns to (0, 0) after only <b>lcm = 12</b> steps, so just 12 of the 24 cells are ever used: exactly those where <b>row ≡ column (mod 2)</b>. A red cell, like x ≡ 1 (mod 4), x ≡ 2 (mod 6), has no solution.", els: g.els, hold: 2600 });
+  }
+  s3.push({ say: "So the whole method is: keep <code>x ≡ r (mod m)</code>; to add <code>x ≡ r2 (mod m2)</code>, solve <code>k·m ≡ r2 − r (mod m2)</code> for the jump count k. That is a linear congruence: one <b>extended Euclid</b>.",
+    els: [{ t: "text", id: "f1", x: 400, y: 110, size: 20, mono: true, label: "x = r + k·m", s: "done" },
+      { t: "text", id: "f2", x: 400, y: 165, size: 20, mono: true, label: "k·m ≡ r2 − r  (mod m2)", s: "cur" },
+      { t: "text", id: "f3", x: 400, y: 220, size: 17, mono: true, label: "solvable iff g = gcd(m, m2) divides r2 − r", s: "active" },
+      { t: "text", id: "f4", x: 400, y: 270, size: 17, mono: true, label: "k ≡ (d/g)·inv(m/g)  (mod m2/g)", s: "active" },
+      { t: "text", id: "f5", x: 400, y: 325, size: 20, mono: true, label: "x ≡ r + k·m  (mod lcm(m, m2))", s: "done" }] });
+}
+
+/* scene 4: run */
+const s4 = Recorder(EX).run("Three congruences, moduli 6, 10, 7 (6 and 10 share a factor 2). Keep one running congruence and fold the others in.").frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Solvable iff g | d.</b> k·m + t·m2 is always a multiple of g = gcd(m, m2), so k·m ≡ d (mod m2) needs g | d. Conversely, scaling the Bezout pair m·p + m2·q = g by d/g gives k = p·d/g.",
+    "<b>k is unique mod m2/g.</b> If k and k′ both work, m(k − k′) ≡ 0 (mod m2), so (m/g)(k − k′) ≡ 0 (mod m2/g); m/g and m2/g are coprime, so m2/g divides k − k′.",
+    "<b>p is the inverse we need.</b> Divide m·p + m2·q = g by g: (m/g)·p + (m2/g)·q = 1, so (m/g)·p ≡ 1 (mod m2/g) and k ≡ (d/g)·p.",
+    "<b>Invariant after each fold.</b> x ≡ r (mod m) holds exactly for the solutions of the congruences folded so far, with m = their lcm. Induction over the folds gives the answer; the empty start x ≡ 0 (mod 1) is every integer.",
+    "<b>No overflow.</b> Every running m divides the final lcm ≤ 10^18, and k < m2/g keeps k·m < lcm. Only (d/g mod step)·inv can reach 10^36, so that one product uses __int128."
+  ];
+  const A = Recorder([[2, 6], [8, 10]]); A.run();
+  const kFrame = A.frames.find(f => /Jump k steps/.test(f.say)).els;
+  const dFrame = A.frames.find(f => /multiples of 2/.test(f.say)).els;
+  const B = Recorder([[1, 4], [2, 6]]); B.run();
+  const failFrame = B.frames.find(f => /no solution/.test(f.say)).els;
+  s5.push({ say: "Claim 1: from 2 (mod 6), stepping by 6 mod 10 only reaches the even residues 2, 8, 4, 0, 6. Target 8 is even, so it is hit.", extra: H.claims(claims, 0), els: dFrame });
+  s5.push({ say: "Claim 1, the other side: from 1 (mod 4), steps of 4 mod 6 only reach odd residues, so x ≡ 2 (mod 6) is never hit.", extra: H.claims(claims, 0), els: failFrame });
+  s5.push({ say: "Claim 2: the five candidates k = 0..4 show five different residues; k = 5 would repeat k = 0. So exactly one k in each block of m2/g = 5.", extra: H.claims(claims, 1), els: kFrame });
+  s5.push({ say: "Claim 3: 6·2 + 10·(−1) = 2 divided by 2 is 3·2 + 5·(−1) = 1, so 2 inverts 3 mod 5, which the code reads straight from p.", extra: H.claims(claims, 2), els: kFrame });
+  const fin = Recorder(EX).run().frames; const last = fin[fin.length - 1].els;
+  s5.push({ say: "Claim 4: each fold replaces two congruences by one with the same solution set, so after the last fold we have all of them: x ≡ 68 (mod 210).", extra: H.claims(claims, 3), els: last });
+  s5.push({ say: "Claim 5: the numbers never outgrow the final lcm, so long long is enough everywhere except one product.", extra: H.claims(claims, 4), els: last });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const ms = [1, 6, 30, 210], maxL = Math.log2(210);
+  const bars = (k, s) => ms.map((m, i) => [
+    { t: "text", id: "bl" + i, x: 150, y: 92 + i * 52, anchor: "end", size: 13, mono: true, label: i === 0 ? "start" : "after fold " + i, s: "plain" },
+    { t: "box", id: "bb" + i, x: 160, y: 78 + i * 52, w: i <= k ? 6 + 380 * Math.log2(m) / maxL : 0, h: 28, s: i === k ? s : "done", label: "" },
+    { t: "text", id: "bv" + i, x: 176 + (i <= k ? 380 * Math.log2(m) / maxL : 0), y: 92 + i * 52, anchor: "start", size: 13, mono: true, label: i <= k ? "m = " + m : "", s: "plain" }]).flat();
+  let steps = 0; const depth = [];
+  for (let i = 1; i < 3; i++) { const d = egcdDepth(ms[i], EX[i][1]); steps += d; depth.push(d); }
+  s6.push({ say: "Each fold costs one extended Euclid on (m, m<sub>2</sub>) plus O(1) arithmetic. The bar shows log<sub>2</sub> of the running modulus.", els: bars(1, "cur").concat([{ t: "counter", id: "c6", x: 650, y: 130, size: 18, prefix: "Euclid steps: ", value: 0, s: "active" }]) });
+  s6.push({ say: `Fold 2: Euclid on (6, 10) takes ${depth[0]} steps. The running modulus can only grow, up to the final lcm.`, els: bars(2, "cur").concat([{ t: "counter", id: "c6", x: 650, y: 130, size: 18, prefix: "Euclid steps: ", from: 0, value: depth[0], s: "active" }]) });
+  s6.push({ say: `Fold 3: Euclid on (30, 7) takes ${depth[1]} steps. Each Euclid is O(log min(m, m<sub>2</sub>)) by Lamé, so n folds cost O(n log M) for M = lcm ≤ 10<sup>18</sup>.`,
+    els: bars(3, "cur").concat([{ t: "counter", id: "c6", x: 650, y: 130, size: 18, prefix: "Euclid steps: ", from: depth[0], value: steps, s: "active" },
+      { t: "badge", id: "b1", x: 400, y: 310, label: "time O(n log M)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 350, label: "memory O(1) beyond the input", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 390, label: "one __int128 product per fold", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = Recorder([[1, 4], [3, 6], [0, 5], [2, 10]]).run("New system: 1 (mod 4), 3 (mod 6), 0 (mod 5), 2 (mod 10). Watch the highlighted lines; the last congruence will contradict the first three.").frames;
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Overflow.</b> (d/g mod step)·inv can be 10<sup>36</sup>: use __int128 there. Compute the lcm as m/g·m2 (divide first). If the true lcm can pass 10<sup>18</sup>, you need Garner or big integers instead.",
+  "<b>Signs.</b> d = r2 − r and p can be negative, and C++ % keeps the sign. Normalise d/g and p into [0, step) before multiplying, and r<sub>i</sub> into [0, m<sub>i</sub>) on input.",
+  "<b>Coprime-only formula.</b> Σ r<sub>i</sub>·M<sub>i</sub>·inv(M<sub>i</sub>) silently breaks when moduli share factors (inverse does not exist). Merging handles any moduli and detects contradictions. If the task wants x > 0, print M when x = 0."
+];
+const trig = [
+  "\"x leaves remainder r<sub>i</sub> when divided by m<sub>i</sub>\", or several periodic events (lights, buses, planets) that must line up at one time.",
+  "Work modulo a composite: solve mod each prime power (e.g. C(n, k) via Lucas or factorial tricks) and glue the answers with CRT.",
+  "Enumerate a few phases per period and CRT each pair, keeping the minimum (e.g. two blinking lights with on-windows)."
+];
+const sib = [
+  "<b>Garner</b>: pairwise coprime moduli whose product overflows (three NTT primes) and you only need x mod P.",
+  "<b>Extended Euclid alone</b>: one congruence a·x ≡ c (mod m) is a single merge.",
+  "<b>Fixed coprime moduli</b>: precompute M<sub>i</sub>·inv(M<sub>i</sub>) once and answer each query with a dot product."
+];
+const card = (arr, s) => arr.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 220, html: p, s }));
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(pit, "bad") },
+  { say: "Reach for CRT merging when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(trig, "done") },
+  { say: "Close relatives, and when they are the better pick.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(sib, "acc") }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "One congruence per line or separated by <code>;</code>, each as <code>r m</code> meaning x ≡ r (mod m). Up to 5 congruences, 1 ≤ m ≤ 999, and the running lcm must stay ≤ 10<sup>7</sup> so the numbers fit.",
+  value: "2 6; 8 10; 5 7",
+  tests: ["1 4; 2 6", "2 3; 3 5; 2 7", "0 1", "5 12; 11 18; 3 8", "7 999; 0 1", "-1 5; 4 5"],
+  run(text) {
+    const parts = text.split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+    if (!parts.length) throw new Error("Give at least one congruence as \"r m\".");
+    if (parts.length > 5) throw new Error("Use at most 5 congruences so the chips fit.");
+    const cs = parts.map(p => {
+      const v = p.split(/[\s,]+/).filter(Boolean).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isInteger(x))) throw new Error(`"${p}" should be two integers: r m.`);
+      if (v[1] < 1 || v[1] > 999) throw new Error("Each modulus m must be between 1 and 999.");
+      if (Math.abs(v[0]) > 99999) throw new Error("Keep |r| ≤ 99999.");
+      return [md(v[0], v[1]), v[1]];
+    });
+    let l = 1; for (const [, m] of cs) { l = l / gcd(l, m) * m; if (l > 1e7) throw new Error("The lcm of the moduli passes 10^7; pick smaller moduli so the numbers fit on screen."); }
+    return Recorder(cs).run("Your system (residues normalised into [0, m)). Fold the congruences in one by one.").frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "No.186 中華風 (Easy)", url: "https://yukicoder.me/problems/no/186", judge: "yukicoder", level: "easy", note: "three congruences, non-coprime, print smallest positive" },
+  { name: "Remainders Game (687B)", url: "https://codeforces.com/problemset/problem/687/B", judge: "Codeforces", level: "medium", note: "what CRT can determine: k | lcm(c)" },
+  { name: "Oversleeping (ABC193 E)", url: "https://atcoder.jp/contests/abc193/tasks/abc193_e", judge: "AtCoder", level: "medium", note: "enumerate phases, CRT each pair" },
+  { name: "GCD Table (338D)", url: "https://codeforces.com/problemset/problem/338/D", judge: "Codeforces", level: "hard", note: "x ≡ −i (mod a_i), merge with overflow checks" },
+  { name: "No.187 中華風 (Hard)", url: "https://yukicoder.me/problems/no/187", judge: "yukicoder", level: "hard", note: "lcm too big: answer mod 1e9+7, needs Garner" }
+];
+const PF = Recorder(EX).run().frames;
+const s10 = [{ say: "Practice, easy to hard. The last one is the bridge to Garner: the lcm overflows, so only x mod P is asked.", extra: H.practice(practice), els: PF[PF.length - 1].els }];
+
+const TOPIC = {
+  title: "Chinese remainder theorem: merging congruences",
+  subtitle: "Keep one running congruence x ≡ r (mod m). To add x ≡ r2 (mod m2), solve k·m ≡ r2 − r (mod m2) with extended Euclid: it fails iff gcd(m, m2) does not divide the difference, and otherwise leaves x ≡ r + k·m (mod lcm).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current"], ["done", "solved / merged"], ["active", "reachable"], ["acc", "partial match"], ["bad", "impossible"], ["ghost", "empty"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

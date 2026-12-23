@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sweep line: any segment intersection (Shamos–Hoey) · CP Atlas</title>
+<meta name="description" content="Keep the segments cut by a vertical sweep line in bottom-to-top order; the leftmost crossing pair must become neighbours at some insert or erase, so each event tests at most two pairs.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;sweep line&quot;,&quot;segment intersection&quot;,&quot;shamos-hoey&quot;,&quot;std::set&quot;,&quot;events&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Sweep line: any segment intersection (Shamos–Hoey)
+// @blurb Keep the segments cut by a vertical sweep line in bottom-to-top order; the leftmost crossing pair must become neighbours at some insert or erase, so each event tests at most two pairs.
+// @tags geometry, sweep line, segment intersection, shamos-hoey, std::set, events
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+typedef __int128 LL;
+
+struct P { ll x, y; };
+P operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }
+int orient(P a, P b, P c) {                       // sign of cross(b - a, c - a)
+    ll v = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+    return (v > 0) - (v < 0);
+}
+bool inBox(P a, P b, P c) {                       // c inside the bounding box of ab
+    return min(a.x, b.x) <= c.x && c.x <= max(a.x, b.x) && min(a.y, b.y) <= c.y && c.y <= max(a.y, b.y);
+}
+struct Seg { P p, q; int id; };                   // p = left end (smaller x, then smaller y)
+bool intersect(const Seg& s, const Seg& t) {      // closed segments: touching counts
+    int o1 = orient(s.p, s.q, t.p), o2 = orient(s.p, s.q, t.q);
+    int o3 = orient(t.p, t.q, s.p), o4 = orient(t.p, t.q, s.q);
+    if (o1 * o2 < 0 && o3 * o4 < 0) return true;  // proper crossing
+    return (o1 == 0 && inBox(s.p, s.q, t.p)) || (o2 == 0 && inBox(s.p, s.q, t.q)) ||
+           (o3 == 0 && inBox(t.p, t.q, s.p)) || (o4 == 0 && inBox(t.p, t.q, s.q));
+}
+// y of s at abscissa x as the exact fraction num / den (den > 0); a vertical s gives its lower end
+pair<LL, LL> yAt(const Seg& s, ll x) {
+    if (s.p.x == s.q.x) return {s.p.y, 1};
+    return {(LL)s.p.y * (s.q.x - s.p.x) + (LL)(s.q.y - s.p.y) * (x - s.p.x), s.q.x - s.p.x};
+}
+struct Below {                                    // a below b, compared where both exist
+    bool operator()(const Seg& a, const Seg& b) const {
+        ll x = max(a.p.x, b.p.x);
+        auto [na, da] = yAt(a, x);
+        auto [nb, db] = yAt(b, x);
+        return na * db < nb * da;
+    }
+};
+
+// returns the ids of some intersecting pair, or {-1, -1}
+pair<int, int> anyIntersection(vector<Seg> s) {
+    int n = s.size();
+    vector<array<ll, 3>> ev;                       // (x, type, id): type 0 = insert, 1 = erase
+    for (int i = 0; i < n; i++) {
+        if (s[i].q.x < s[i].p.x || (s[i].q.x == s[i].p.x && s[i].q.y < s[i].p.y)) swap(s[i].p, s[i].q);
+        ev.push_back({s[i].p.x, 0, i});
+        ev.push_back({s[i].q.x, 1, i});
+    }
+    sort(ev.begin(), ev.end());                    // left to right; inserts before erases
+    set<Seg, Below> act;                           // active segments, bottom to top
+    vector<set<Seg, Below>::iterator> where(n);
+    for (auto [x, type, i] : ev) {
+        if (type == 0) {
+            auto nxt = act.lower_bound(s[i]);      // first active segment not below s[i]
+            if (nxt != act.end() && intersect(*nxt, s[i])) return {nxt->id, s[i].id};
+            if (nxt != act.begin() && intersect(*prev(nxt), s[i])) return {prev(nxt)->id, s[i].id};
+            where[i] = act.insert(nxt, s[i]);      // only the two neighbours were checked
+        } else {
+            auto it = where[i], nxt = next(it);
+            if (it != act.begin() && nxt != act.end() && intersect(*prev(it), *nxt))
+                return {prev(it)->id, nxt->id};    // they become neighbours: check them
+            act.erase(it);
+        }
+    }
+    return {-1, -1};
+}
+
+int main() {
+    int n; cin >> n;                               // |coordinates| <= 1e9
+    vector<Seg> s(n);
+    for (int i = 0; i < n; i++) { cin >> s[i].p.x >> s[i].p.y >> s[i].q.x >> s[i].q.y; s[i].id = i + 1; }
+    auto [a, b] = anyIntersection(s);
+    if (a < 0) cout << "NO\\n";
+    else cout << "YES\\n" << min(a, b) << " " << max(a, b) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  orient: L("int orient(P a, P b, P c)"), inter: L("bool intersect(const Seg& s, const Seg& t)"), yAt: L("pair<LL, LL> yAt("), below: L("struct Below {"), cmpX: L("ll x = max(a.p.x, b.p.x);"),
+  swap: L("swap(s[i].p, s[i].q);"), sortEv: L("sort(ev.begin(), ev.end());"), ins: L("if (type == 0) {"), lb: L("auto nxt = act.lower_bound(s[i]);"),
+  up: L("if (nxt != act.end() && intersect(*nxt, s[i]))"), down: L("if (nxt != act.begin() && intersect(*prev(nxt), s[i]))"), insert: L("where[i] = act.insert(nxt, s[i]);"),
+  er: L("auto it = where[i], nxt = next(it);"), erChk: L("if (it != act.begin() && nxt != act.end() && intersect(*prev(it), *nxt))"), erase: L("act.erase(it);"),
+  none: L("return {-1, -1};"), out: L("if (a < 0) cout")
+};
+
+/* ---------- exact predicates, identical to the C++ ---------- */
+const orient = (a, b, c) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+const inBox = (a, b, c) => Math.min(a[0], b[0]) <= c[0] && c[0] <= Math.max(a[0], b[0]) && Math.min(a[1], b[1]) <= c[1] && c[1] <= Math.max(a[1], b[1]);
+function intersect(s, t) {
+  const o1 = orient(s.p, s.q, t.p), o2 = orient(s.p, s.q, t.q), o3 = orient(t.p, t.q, s.p), o4 = orient(t.p, t.q, s.q);
+  if (o1 * o2 < 0 && o3 * o4 < 0) return true;
+  return (o1 === 0 && inBox(s.p, s.q, t.p)) || (o2 === 0 && inBox(s.p, s.q, t.q)) || (o3 === 0 && inBox(t.p, t.q, s.p)) || (o4 === 0 && inBox(t.p, t.q, s.q));
+}
+const yAt = (s, x) => s.p[0] === s.q[0] ? [s.p[1], 1] : [s.p[1] * (s.q[0] - s.p[0]) + (s.q[1] - s.p[1]) * (x - s.p[0]), s.q[0] - s.p[0]];
+function below(a, b) { const x = Math.max(a.p[0], b.p[0]), [na, da] = yAt(a, x), [nb, db] = yAt(b, x); return na * db < nb * da; }
+const yF = (s, x) => { if (s.p[0] === s.q[0]) return s.p[1]; const [n, d] = yAt(s, Math.max(s.p[0], Math.min(s.q[0], x))); return n / d; };
+function meet(s, t) {   // a common point of two intersecting segments, for drawing only
+  const r = [s.q[0] - s.p[0], s.q[1] - s.p[1]], u = [t.q[0] - t.p[0], t.q[1] - t.p[1]], den = r[0] * u[1] - r[1] * u[0];
+  if (den !== 0) { const k = ((t.p[0] - s.p[0]) * u[1] - (t.p[1] - s.p[1]) * u[0]) / den; return [s.p[0] + k * r[0], s.p[1] + k * r[1]]; }
+  for (const [a, b, c] of [[s.p, s.q, t.p], [s.p, s.q, t.q], [t.p, t.q, s.p], [t.p, t.q, s.q]]) if (orient(a, b, c) === 0 && inBox(a, b, c)) return c;
+  return s.p;
+}
+const fmt = v => String(Math.round(v * 10) / 10);
+
+/* ---------- drawing ---------- */
+function fit(S) {
+  const xs = S.flatMap(s => [s.p[0], s.q[0]]), ys = S.flatMap(s => [s.p[1], s.q[1]]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), box = [48, 52, 548, 418];
+  const K = Math.min(40, (box[2] - box[0]) / Math.max(1, x1 - x0), (box[3] - box[1]) / Math.max(1, y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - K * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + K * (y0 + y1) / 2;
+  return { K, X: x => cx + x * K, Y: y => cy - y * K };
+}
+const TOP = 34, BOT = 432;
+
+/* Runs the real sweep and records one frame per event. */
+function Recorder(input) {
+  const S = input.map((q, i) => { let p = [q[0], q[1]], r = [q[2], q[3]];
+    if (r[0] < p[0] || (r[0] === p[0] && r[1] < p[1])) [p, r] = [r, p];
+    return { p, q: r, id: i + 1, k: i }; });
+  const n = S.length, G = fit(S), frames = [];
+  const ev = []; S.forEach((s, i) => { ev.push([s.p[0], 0, i]); ev.push([s.q[0], 1, i]); });
+  ev.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  const act = [], st = { x: null, seen: new Set(), gone: new Set(), segS: {}, cellS: {}, checks: 0, found: null, ev: "" };
+  const gap = Math.min(42, 330 / Math.max(1, n));
+  function draw(more) {
+    const els = [];
+    if (st.x != null) { const X = G.X(st.x);
+      els.push({ t: "edge", id: "sweep", x1: X, y1: TOP, x2: X, y2: BOT, s: "cur", w: 2 }, { t: "text", id: "swx", x: X, y: TOP - 14, label: `x = ${fmt(st.x)}`, s: "cur", size: 13 }); }
+    S.forEach(s => {
+      const def = st.gone.has(s.k) ? "done" : st.seen.has(s.k) ? "active" : "idle", sS = st.segS[s.k] || def;
+      const A = [G.X(s.p[0]), G.Y(s.p[1])], B = [G.X(s.q[0]), G.Y(s.q[1])];
+      els.push({ t: "edge", id: "g" + s.id, x1: A[0], y1: A[1], x2: B[0], y2: B[1], s: sS, w: sS === "idle" || sS === "done" ? 2 : 3.2 });
+      els.push({ t: "node", id: "ea" + s.id, x: A[0], y: A[1], r: 3.5, label: "", s: sS }, { t: "node", id: "eb" + s.id, x: B[0], y: B[1], r: 3.5, label: "", s: sS });
+      els.push({ t: "text", id: "gl" + s.id, x: A[0] - 7, y: A[1] - 10, label: "S" + s.id, s: sS === "idle" ? "idle" : "plain", size: 13, anchor: "end" });
+    });
+    act.forEach((s, k) => els.push({ t: "cell", id: "st" + s.id, x: 690, y: 412 - k * gap, w: 74, h: Math.min(30, gap - 5), label: "S" + s.id, s: st.cellS[s.k] || "active" }));
+    els.push({ t: "text", id: "sth", x: 690, y: 443, label: "status: bottom → top", s: "idle", size: 12 });
+    els.push({ t: "text", id: "i0", x: 578, y: 22, label: st.ev, s: "plain", size: 14, anchor: "start" },
+      { t: "text", id: "i1", x: 578, y: 46, label: `pair checks: ${st.checks}`, s: "acc", size: 14, anchor: "start" });
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  const dotAt = (ks, x) => { const pts = ks.map(s => [G.X(x), G.Y(yF(s, x))]); return pts.length >= 2 ? [{ t: "dot", id: "dot", path: pts, s: "hi" }] : []; };
+  const check = (a, b) => { st.checks++; return intersect(a, b); };
+  const foundEls = (a, b) => { const m = meet(a, b); return [{ t: "node", id: "hit", x: G.X(m[0]), y: G.Y(m[1]), r: 8, label: "", s: "bad" }]; };
+  return {
+    S, G, frames, snap, st, act,
+    run() {
+      snap(`${n} segments. Each becomes two events: insert at its left end, erase at its right end. Sort the 2n events by x, inserts before erases on ties.`, [LN.swap, LN.sortEv]);
+      for (const [x, type, i] of ev) {
+        const s = S[i]; st.x = x; st.segS = {}; st.cellS = {};
+        if (type === 0) {
+          let pos = act.findIndex(e => !below(e, s)); if (pos < 0) pos = act.length;
+          const up = act[pos], dn = pos > 0 ? act[pos - 1] : null, msgs = [], lines = [LN.lb];
+          st.seen.add(i); st.segS[i] = "cur"; st.ev = `insert S${s.id}`;
+          let hit = null;
+          if (up) { lines.push(LN.up); st.segS[up.k] = "hi"; st.cellS[up.k] = "hi"; const r = check(up, s); msgs.push(`S${up.id} above: ${r ? "<b>they intersect</b>" : "no"}`); if (r) hit = up; }
+          if (!hit && dn) { lines.push(LN.down); st.segS[dn.k] = "hi"; st.cellS[dn.k] = "hi"; const r = check(dn, s); msgs.push(`S${dn.id} below: ${r ? "<b>they intersect</b>" : "no"}`); if (r) hit = dn; }
+          const where = up && dn ? `between S${dn.id} (below) and S${up.id} (above)` : up ? `at the bottom, under S${up.id}` : dn ? `on top, over S${dn.id}` : "in the empty status";
+          if (hit) {
+            st.segS[hit.k] = st.segS[i] = "bad"; st.cellS[hit.k] = "bad"; st.found = [hit, s];
+            snap(`x = ${x}: S${s.id} starts ${where}. Check ${msgs.join("; ")}, at (${fmt(meet(hit, s)[0])}, ${fmt(meet(hit, s)[1])}). Report S${Math.min(s.id, hit.id)} and S${Math.max(s.id, hit.id)} and stop.`, lines, dotAt([s, hit], x).concat(foundEls(hit, s)));
+            return [hit.id, s.id];
+          }
+          if (!hit) lines.push(LN.insert);
+          act.splice(pos, 0, s); st.cellS[i] = "cur";
+          snap(`x = ${x}: <b>S${s.id} starts</b> and lands ${where}. Only its new neighbours form new adjacent pairs: ${msgs.length ? "check " + msgs.join("; ") : "it has none yet"}.`, lines, dotAt([up, s, dn].filter(Boolean), x));
+        } else {
+          const pos = act.indexOf(s), dn = pos > 0 ? act[pos - 1] : null, up = pos + 1 < act.length ? act[pos + 1] : null;
+          st.segS[i] = "cur"; st.ev = `erase S${s.id}`;
+          if (dn && up) {
+            st.segS[dn.k] = st.segS[up.k] = "hi"; st.cellS[dn.k] = st.cellS[up.k] = "hi";
+            const r = check(dn, up);
+            if (r) {
+              st.segS[dn.k] = st.segS[up.k] = "bad"; st.cellS[dn.k] = st.cellS[up.k] = "bad"; st.found = [dn, up];
+              snap(`x = ${x}: <b>S${s.id} ends</b>, so S${dn.id} (below it) and S${up.id} (above it) become neighbours. Check them: <b>they intersect</b>, at (${fmt(meet(dn, up)[0])}, ${fmt(meet(dn, up)[1])}). Report and stop.`, [LN.er, LN.erChk], dotAt([up, s, dn], x).concat(foundEls(dn, up)));
+              return [dn.id, up.id];
+            }
+            act.splice(pos, 1); st.gone.add(i);
+            snap(`x = ${x}: <b>S${s.id} ends</b>. Its neighbours S${dn.id} and S${up.id} now touch in the order: check them: no.`, [LN.er, LN.erChk, LN.erase], dotAt([up, dn], x));
+          } else {
+            act.splice(pos, 1); st.gone.add(i);
+            snap(`x = ${x}: <b>S${s.id} ends</b>. It was ${act.length === 0 && !dn && !up ? "alone" : dn ? "on top" : "at the bottom"}, so no two segments become newly adjacent: nothing to check.`, [LN.er, LN.erase]);
+          }
+        }
+      }
+      st.x = null; st.ev = "done: NO";
+      snap(`All ${2 * n} events processed and no adjacent pair ever intersected: the answer is <b>NO</b>, after ${st.checks} pair checks (all pairs: ${n * (n - 1) / 2}).`, [LN.none, LN.out]);
+      return null;
+    }
+  };
+}
+
+/* ---------- examples ---------- */
+const SEGS = [[0, 2, 14, 4], [1, 11, 5, 12], [2, 9, 9, 10], [3, 5, 8, 6], [4, 0, 7, 1], [6, 8, 17, 1]];
+const R0 = Recorder(SEGS), ANS = R0.run(), G0 = R0.G, SS = R0.S;
+const segEl = (G, s, st, w) => { const A = [G.X(s.p[0]), G.Y(s.p[1])], B = [G.X(s.q[0]), G.Y(s.q[1])];
+  return [{ t: "edge", id: "g" + s.id, x1: A[0], y1: A[1], x2: B[0], y2: B[1], s: st, w: w || 2.6 }, { t: "node", id: "ea" + s.id, x: A[0], y: A[1], r: 3.5, label: "", s: st },
+    { t: "node", id: "eb" + s.id, x: B[0], y: B[1], r: 3.5, label: "", s: st }, { t: "text", id: "gl" + s.id, x: A[0] - 7, y: A[1] - 10, label: "S" + s.id, s: "plain", size: 13, anchor: "end" }]; };
+const allSegs = (G, S, f) => S.flatMap(s => segEl(G, s, f(s)));
+const bad = new Set(ANS || []);
+const HIT = meet(SS[ANS[0] - 1], SS[ANS[1] - 1]);
+
+/* scene 1 */
+const s1 = [
+  { say: "Given <b>n</b> line segments (n up to 2·10<sup>5</sup>, integer endpoints).", els: allSegs(G0, SS, () => "idle") },
+  { say: `Decide whether <b>any two</b> of them intersect (touching counts), and if so name a pair. Here S${ANS[0]} and S${ANS[1]} cross.`,
+    els: allSegs(G0, SS, s => bad.has(s.id) ? "bad" : "idle").concat([{ t: "node", id: "hit", x: G0.X(HIT[0]), y: G0.Y(HIT[1]), r: 8, label: "", s: "bad" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const pairs = []; for (let i = 0; i < SS.length; i++) for (let j = i + 1; j < SS.length; j++) pairs.push([SS[i], SS[j]]);
+  const show = [0, 3, 6, 9, 12]; let first = -1; pairs.forEach((p, k) => { if (first < 0 && intersect(p[0], p[1])) first = k; });
+  show.forEach((k, t) => {
+    const [a, b] = pairs[k], r = intersect(a, b);
+    s2.push({ say: t === 0 ? "Brute force: test every pair with the orientation test." : `S${a.id} vs S${b.id}: ${r ? "intersect" : "no"}.`, hold: 800,
+      els: allSegs(G0, SS, s => s === a || s === b ? (r ? "bad" : "active") : "idle").concat([{ t: "counter", id: "cnt", x: 672, y: 120, size: 20, prefix: "pairs tested: ", from: t ? show[t - 1] + 1 : 0, value: k + 1, s: "active" }]) });
+  });
+  s2.push({ say: "n(n−1)/2 pairs. For n = 2·10<sup>5</sup> that is 2·10<sup>10</sup> tests, and when the answer is NO every one of them must run.",
+    els: allSegs(G0, SS, () => "idle").concat([{ t: "counter", id: "cnt", x: 672, y: 120, size: 20, prefix: "pairs ≈ ", from: 15, value: 2e10, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 672, y: 175, label: "O(n²) pairs", s: "bad" }, { t: "badge", id: "b2", x: 672, y: 215, label: "goal: O(n log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const xs = HIT[0] - 0.7, X = G0.X(xs);
+  const crossing = SS.filter(s => s.p[0] <= xs && xs <= s.q[0]).sort((a, b) => yF(a, xs) - yF(b, xs));
+  const sw = [{ t: "edge", id: "sweep", x1: X, y1: TOP, x2: X, y2: BOT, s: "cur", w: 2 }];
+  const ticks = crossing.map(s => ({ t: "node", id: "tk" + s.id, x: X, y: G0.Y(yF(s, xs)), r: 5, label: "", s: bad.has(s.id) ? "bad" : "cur" }));
+  const stack = crossing.map((s, k) => ({ t: "cell", id: "st" + s.id, x: 690, y: 412 - k * 42, w: 74, h: 30, label: "S" + s.id, s: bad.has(s.id) ? "bad" : "active" }));
+  s3.push({ say: `Sweep a vertical line from left to right. Along it, the segments it crosses have a <b>bottom-to-top order</b>, kept in a balanced BST (std::set). Just left of the first crossing point, S${ANS[0]} and S${ANS[1]} are <b>neighbours</b> in that order.`, line: LN.below,
+    els: allSegs(G0, SS, s => bad.has(s.id) ? "bad" : crossing.includes(s) ? "active" : "idle").concat(sw, ticks, stack, [{ t: "node", id: "hit", x: G0.X(HIT[0]), y: G0.Y(HIT[1]), r: 8, label: "", s: "bad" }]) });
+  s3.push({ say: "Why must they be neighbours? Anything between them on the sweep line would have to cross one of them first (an even earlier crossing) or end before the crossing. So <b>only adjacent pairs ever need testing</b>.", line: LN.up,
+    els: allSegs(G0, SS, s => bad.has(s.id) ? "bad" : "idle").concat(sw, ticks.filter(e => bad.has(+e.id.slice(2))), stack.filter(e => bad.has(+e.id.slice(2))), [{ t: "node", id: "hit", x: G0.X(HIT[0]), y: G0.Y(HIT[1]), r: 8, label: "", s: "bad" }]) });
+  s3.push({ say: "The order changes only at events: an <b>insert</b> creates two new neighbour pairs (above, below), an <b>erase</b> makes the two segments around it meet. So each event tests at most 2 pairs: O(n) tests and O(n log n) for the set.", line: [LN.up, LN.down, LN.erChk],
+    els: [{ t: "para", id: "pa", x: 60, y: 120, w: 300, h: 190, html: "<b>insert s</b><br>s lands between a (below) and b (above).<br>New adjacent pairs: (a, s) and (s, b).<br>Test both.", s: "cur" },
+      { t: "para", id: "pb", x: 420, y: 120, w: 300, h: 190, html: "<b>erase s</b><br>s was between a and b.<br>New adjacent pair: (a, b).<br>Test it.", s: "active" }] });
+  s3.push({ say: `In the example the crossing is at x ≈ ${fmt(HIT[0])}, yet it is caught at x = ${R0.st.x}, when the segment between them ends. Detection happens <b>no later than</b> the sweep reaches the leftmost crossing.`, line: LN.erChk,
+    els: R0.frames[R0.frames.length - 1].els });
+}
+
+/* scene 4: run */
+const s4 = R0.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>The order is well defined.</b> Until the first intersection, active segments are pairwise disjoint, so their vertical order is the same at every common x. Comparing at the larger left end x is therefore consistent (a vertical segment counts as its lower end).",
+    "<b>The leftmost crossing pair is adjacent in time.</b> Let p be the leftmost intersection point, of s and t. Any segment strictly between s and t on the sweep line cannot cross s or t before p, so it ends before p.x (or it passes through p itself, which is also a leftmost crossing).",
+    "<b>The last event before p tests them.</b> After the last event with x ≤ p.x, s and t are adjacent. That event is the insert of s or t (tests both new neighbours) or the erase of the last segment between them (tests the meeting pair).",
+    "<b>Ties are safe.</b> Inserts come before erases at the same x, so segments touching at an endpoint are both active at that x and get compared.",
+    "<b>Never a false YES.</b> Every reported pair passed the exact orientation test. If the true answer is YES, claims 2–3 show some pair is reported no later than the leftmost crossing."
+  ];
+  const fr = R0.frames;
+  s5.push({ say: "Claim 1: before any crossing, the bottom-to-top order never changes, so a set ordered by it stays valid.", extra: H.claims(claims, 0), line: LN.cmpX, els: fr[Math.min(5, fr.length - 1)].els });
+  s5.push({ say: `Claim 2: the segment that was between S${ANS[0]} and S${ANS[1]} ends before their crossing point.`, extra: H.claims(claims, 1), els: s3[0].els });
+  s5.push({ say: "Claim 3: here the last relevant event is that erase, and it tests exactly the pair that crosses.", extra: H.claims(claims, 2), line: LN.erChk, els: fr[fr.length - 1].els });
+  const T = Recorder([[0, 0, 6, 6], [6, 6, 12, 1], [2, 8, 9, 9]]); T.run();
+  s5.push({ say: "Claim 4: S1 ends exactly where S2 starts. Because the insert of S2 runs before the erase of S1, both are in the set and the touch is found.", extra: H.claims(claims, 3), line: LN.sortEv, els: T.frames[T.frames.length - 1].els });
+  s5.push({ say: "Claim 5: YES answers are verified exactly, and a real crossing is always caught: the sweep is correct.", extra: H.claims(claims, 4), els: fr[fr.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  // n disjoint random segments in thin horizontal lanes: the sweep must process every event, answer NO
+  let s = 12345; const R = () => (s = (s * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const N = 3000, segs = []; for (let i = 0; i < N; i++) { const x = Math.floor(R() * 100000), y = 10 * i; segs.push([x, y, x + 1 + Math.floor(R() * 50000), y + Math.floor(R() * 8)]); }
+  const chk = countSweep(segs);
+  const fin = noInfoSW(R0.frames[R0.frames.length - 1].els);
+  s6.push({ say: "2n events, sorted once: O(n log n). Each event does one set operation (O(log n)) and at most 2 pair tests (O(1)).", line: LN.sortEv,
+    els: fin.concat([{ t: "badge", id: "b1", x: 672, y: 100, label: "sort events O(n log n)", s: "active" }, { t: "badge", id: "b2", x: 672, y: 140, label: "2n × O(log n) set ops", s: "active" }, { t: "badge", id: "b3", x: 672, y: 180, label: "≤ 3n pair tests", s: "active" }]) });
+  s6.push({ say: `Measured: ${N.toLocaleString("en-US")} disjoint segments (answer NO, the worst case for early exit): <b>${chk.toLocaleString("en-US")}</b> pair tests, against ${(N * (N - 1) / 2).toLocaleString("en-US")} pairs for brute force.`,
+    els: fin.concat([{ t: "counter", id: "c1", x: 672, y: 100, size: 20, prefix: "tests = ", from: 0, value: chk, s: "done" }, { t: "counter", id: "c2", x: 672, y: 150, size: 16, prefix: "all pairs = ", from: chk, value: N * (N - 1) / 2, dur: 1500, s: "bad" }]) });
+  s6.push({ say: "Total O(n log n) time, O(n) memory. This only <b>detects</b> one crossing; listing all k crossings needs Bentley–Ottmann, O((n + k) log n).",
+    els: fin.concat([{ t: "badge", id: "b1", x: 672, y: 100, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 672, y: 140, label: "memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 672, y: 180, label: "brute force O(n²)", s: "bad" }]) });
+}
+function countSweep(input) {   // the same sweep without drawing: number of pair tests
+  const S = input.map(q => { let p = [q[0], q[1]], r = [q[2], q[3]]; if (r[0] < p[0] || (r[0] === p[0] && r[1] < p[1])) [p, r] = [r, p]; return { p, q: r }; });
+  const ev = []; S.forEach((s, i) => { ev.push([s.p[0], 0, i]); ev.push([s.q[0], 1, i]); });
+  ev.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  const act = []; let c = 0;
+  for (const [x, type, i] of ev) {
+    const s = S[i];
+    if (type === 0) { let lo = 0, hi = act.length; while (lo < hi) { const m = (lo + hi) >> 1; if (below(act[m], s)) lo = m + 1; else hi = m; }
+      if (lo < act.length) { c++; if (intersect(act[lo], s)) return c; } if (lo > 0) { c++; if (intersect(act[lo - 1], s)) return c; } act.splice(lo, 0, s); }
+    else { const pos = act.indexOf(s); if (pos > 0 && pos + 1 < act.length) { c++; if (intersect(act[pos - 1], act[pos + 1])) return c; } act.splice(pos, 1); }
+  }
+  return c;
+}
+function noInfoSW(els) { return els.filter(e => !/^(st\d+|sth|i\d)$/.test(e.id)); }
+
+/* scene 7: code synced on an input with no intersection */
+const s7 = (() => { const R = Recorder([[0, 1, 12, 3], [1, 6, 6, 8], [3, 4, 9, 5], [5, 10, 14, 9], [8, 7, 15, 6]]); R.run(); return R.frames; })();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Inexact comparator.</b> Comparing y with doubles breaks the set when two segments are almost touching. Compare fractions exactly (cross-multiply in __int128), at the larger left end x, so a stored key never changes.",
+  "<b>Degenerate segments.</b> Vertical segments and single points need a rule (here: a vertical sorts by its lower end), and at equal x inserts must come before erases or touching endpoints are missed.",
+  "<b>Detection only.</b> After the first crossing the order is meaningless; do not keep sweeping and expect all pairs. Counting all crossings needs Bentley–Ottmann, or O(n²) for small n."
+];
+const trig = [
+  "\"Do any two of these segments / walls / roads intersect?\" with n up to 10<sup>5</sup>",
+  "Is a polygon simple (no two non-adjacent edges meet)? Same sweep, ignoring adjacent edge pairs",
+  "Binary search over a prefix (\"first time a crossing appears\") or \"remove one segment so none cross\": run this check inside"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 240, html: p, s: "bad" })) },
+  { say: "Reach for the sweep when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 240, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "One segment per line or comma: <code>x1 y1 x2 y2</code>, up to 10 segments, coordinates between -30 and 30. Vertical segments and points are allowed.",
+  value: "0 0 16 4, 2 4 8 5, 4 9 10 10, 6 8 18 1, 11 9 17 11, 1 10 3 11",
+  tests: ["0 0 5 5", "0 0 4 0, 4 0 8 3", "0 0 0 6, -2 3 2 3", "0 0 10 0, 2 2 8 2, 4 4 6 4, 1 -2 9 -1", "5 5 5 5, 0 0 10 10", "-30 -30 30 30, -30 30 30 -30, 0 20 0 29"],
+  run(text) {
+    const S = text.split(/[,\n]/).map(s => s.trim()).filter(Boolean).map(s => {
+      const v = s.split(/\s+/).map(Number);
+      if (v.length !== 4 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 30)) throw new Error(`"${s}" must be four integers between -30 and 30.`);
+      return v;
+    });
+    if (!S.length) throw new Error("Give at least one segment, like: 0 0 5 3");
+    if (S.length > 10) throw new Error("Use at most 10 segments so the status column fits.");
+    const R = Recorder(S); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Line Segment Intersection", url: "https://cses.fi/problemset/task/2190", judge: "CSES", level: "easy", note: "the exact two-segment test used here" },
+  { name: "Intersection Points", url: "https://cses.fi/problemset/task/1740", judge: "CSES", level: "medium", note: "sweep over horizontal and vertical segments, count with a BIT" },
+  { name: "Vika and Segments (610D)", url: "https://codeforces.com/problemset/problem/610/D", judge: "Codeforces", level: "medium", note: "events by x, union length with a segment tree" },
+  { name: "Cow Steeplechase II", url: "http://www.usaco.org/index.php?page=viewproblem2&cpid=943", judge: "USACO", level: "hard", note: "this exact sweep, then decide which segment to remove" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is this algorithm almost verbatim.", extra: H.practice(practice), els: R0.frames[R0.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Sweep line: any segment intersection (Shamos–Hoey)",
+  subtitle: "Sweep a vertical line left to right and keep the crossed segments in bottom-to-top order. The first crossing pair must become adjacent at some insert or erase, so each event tests at most two pairs. O(n log n).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "sweep line / event segment"], ["hi", "neighbours being tested"], ["active", "in the status"], ["bad", "intersecting pair"], ["done", "already ended"], ["idle", "not reached"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

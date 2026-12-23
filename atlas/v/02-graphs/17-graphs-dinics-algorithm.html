@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dinic's algorithm (level graph + blocking flow) · CP Atlas</title>
+<meta name="description" content="BFS keeps only arcs that go one level forward; saturating every such path at once makes dist(s,t) strictly grow, so there are at most V phases.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;max flow&quot;,&quot;dinic&quot;,&quot;level graph&quot;,&quot;blocking flow&quot;,&quot;current arc&quot;,&quot;min cut&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Dinic's algorithm (level graph + blocking flow)
+// @blurb BFS keeps only arcs that go one level forward; saturating every such path at once makes dist(s,t) strictly grow, so there are at most V phases.
+// @tags max flow, dinic, level graph, blocking flow, current arc, min cut
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Dinic {
+    struct E { int to; long long cap; };
+    vector<E> e;                                // edges 2k and 2k+1 are a pair
+    vector<vector<int>> g;                      // g[u] = ids of arcs leaving u
+    vector<int> level, it;
+    Dinic(int n) : g(n), level(n), it(n) {}
+    void addEdge(int u, int v, long long c) {
+        g[u].push_back(e.size()); e.push_back({v, c});
+        g[v].push_back(e.size()); e.push_back({u, 0});    // residual twin
+    }
+    bool bfs(int s, int t) {
+        fill(level.begin(), level.end(), -1);
+        queue<int> q; level[s] = 0; q.push(s);
+        while (!q.empty()) {
+            int u = q.front(); q.pop();
+            for (int id : g[u])
+                if (e[id].cap > 0 && level[e[id].to] < 0) {   // residual arc to a new vertex
+                    level[e[id].to] = level[u] + 1;
+                    q.push(e[id].to);
+                }
+        }
+        return level[t] >= 0;                   // is t still reachable?
+    }
+    long long dfs(int u, int t, long long f) {
+        if (u == t) return f;                   // reached the sink
+        for (int& i = it[u]; i < (int)g[u].size(); i++) {    // current-arc pointer
+            int id = g[u][i], v = e[id].to;
+            if (e[id].cap > 0 && level[v] == level[u] + 1) {  // level-graph arc only
+                long long got = dfs(v, t, min(f, e[id].cap));
+                if (got > 0) {
+                    e[id].cap -= got;           // push along the arc
+                    e[id ^ 1].cap += got;       // and open the reverse arc
+                    return got;
+                }
+            }
+        }
+        return 0;                               // dead end for this phase
+    }
+    long long maxflow(int s, int t) {
+        long long flow = 0;
+        while (bfs(s, t)) {                     // one phase per BFS
+            fill(it.begin(), it.end(), 0);      // reset pointers once per phase
+            while (long long f = dfs(s, t, LLONG_MAX)) flow += f;   // blocking flow
+        }
+        return flow;
+    }
+};
+
+int main() {
+    int n, m;
+    cin >> n >> m;
+    Dinic d(n);
+    for (int i = 0; i < m; i++) {
+        int a, b; long long c;
+        cin >> a >> b >> c;
+        d.addEdge(a - 1, b - 1, c);
+    }
+    cout << d.maxflow(0, n - 1) << "\\n";        // source 1, sink n
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  twin: L("// residual twin"), bfsHead: L("bool bfs(int s"), bfsArc: L("// residual arc to a new vertex"), bfsRet: L("// is t still reachable?"),
+  dfsHead: L("long long dfs(int u"), sink: L("// reached the sink"), arcLoop: L("// current-arc pointer"), arcCheck: L("// level-graph arc only"),
+  push: L("// push along the arc"), rev: L("// and open the reverse arc"), dead: L("// dead end for this phase"),
+  phase: L("// one phase per BFS"), reset: L("// reset pointers once per phase"), block: L("// blocking flow"), main: L("int main()")
+};
+
+/* ---------- graph + layout ---------- */
+function distSeg(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1;
+  let t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2; t = Math.max(0, Math.min(1, t));
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+function mkGraph(n, E, pos) {
+  const G = { n, E, base: pos, s: 0, t: n - 1 };
+  G.name = v => v === 0 ? "s" : v === n - 1 ? "t" : String(v + 1);
+  const grp = {};
+  E.forEach(([u, v], i) => { const k = Math.min(u, v) + "," + Math.max(u, v); (grp[k] = grp[k] || []).push(i); });
+  G.pairBend = E.map(() => 0);
+  for (const k in grp) { const A = grp[k]; A.forEach((i, j) => { let b = A.length === 1 ? 0 : (j - (A.length - 1) / 2) * 38; if (E[i][0] > E[i][1]) b = -b; G.pairBend[i] = b; }); }
+  return G;
+}
+/* bends for the current positions: antiparallel pairs, or a node sitting on the straight segment */
+function bendsFor(G, P) {
+  return G.E.map(([u, v], i) => {
+    if (G.pairBend[i]) return G.pairBend[i];
+    for (let w = 0; w < G.n; w++) if (w !== u && w !== v && distSeg(P[w], P[u], P[v]) < 26) return 44;
+    return 0;
+  });
+}
+function midOf(P, B, i, G) {
+  const [u, v] = G.E[i], a = P[u], b = P[v], L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L;
+  return [(a[0] + b[0]) / 2 - uy * B[i], (a[1] + b[1]) / 2 + ux * B[i]];
+}
+/* columns by level: level k at x = 70 + k * 660 / D; nodes outside 0..D are parked on a bottom row */
+function levelLayout(G, lv) {
+  const D = lv[G.t], P = [], cols = {}, parked = [];
+  for (let v = 0; v < G.n; v++) { if (lv[v] >= 0 && lv[v] <= D) (cols[lv[v]] = cols[lv[v]] || []).push(v); else parked.push(v); }
+  for (const k in cols) {
+    const A = cols[k].sort((a, b) => G.base[a][1] - G.base[b][1]), x = 70 + k * 660 / D;
+    if (A.length === 1) P[A[0]] = [x, G.base[A[0]][1]];
+    else { const gap = Math.min(220, 300 / (A.length - 1)); A.forEach((v, j) => P[v] = [x, 225 + (j - (A.length - 1) / 2) * gap]); }
+  }
+  parked.forEach((v, j) => P[v] = [140 + j * (520 / Math.max(1, parked.length - 1 || 1)), 418]);
+  return P;
+}
+
+/* ---------- recorder: runs the real Dinic and snapshots it ---------- */
+function Recorder(G, opt = {}) {
+  const n = G.n, s = G.s, t = G.t, e = [], g = Array.from({ length: n }, () => []);
+  G.E.forEach(([u, v, c]) => { g[u].push(e.length); e.push({ to: v, cap: c }); g[v].push(e.length); e.push({ to: u, cap: 0 }); });
+  const st = { lv: Array(n).fill(-1), it: Array(n).fill(0), seen: new Set(), deadE: new Set(), deadV: new Set(), stack: [], flash: new Set(),
+    fresh: new Set(), bfsArcs: new Set(), phase: 0, flow: 0, mode: "idle", dist: null, top: -1, P: G.base.map(p => p.slice()) };
+  const frames = [], marks = {}, max = opt.max || 420;
+  const nm = G.name;
+  const from = id => e[id ^ 1].to, arcName = id => `${nm(from(id))}→${nm(e[id].to)}` + (id & 1 ? " (reverse)" : "");
+  const onPath = v => v === s && st.stack.length || st.stack.some(id => e[id].to === v);
+  function arcPts(id) { const B = bendsFor(G, st.P), m = midOf(st.P, B, id >> 1, G); return [st.P[from(id)], m, st.P[e[id].to]]; }
+  function pathPts() { const pts = [st.P[s]]; st.stack.forEach(id => { const p = arcPts(id); pts.push(p[1], p[2]); }); return pts; }
+  function edgeState(i) {
+    const fw = 2 * i, bw = fw + 1, [u, v] = G.E[i];
+    if (st.mode === "cut") return st.lv[u] >= 0 && st.lv[v] < 0 ? "hi" : "idle";
+    if (st.stack.includes(fw) || st.stack.includes(bw)) return "cur";
+    if (st.flash.has(i)) return "done";
+    if (st.mode === "bfs") return st.bfsArcs.has(i) ? "cur" : "idle";
+    if (st.deadE.has(i)) return "bad";
+    if (st.mode === "dfs") {
+      if (e[fw].cap > 0 && st.lv[u] >= 0 && st.lv[v] === st.lv[u] + 1 && st.lv[v] <= st.dist) return "acc";
+      if (e[bw].cap > 0 && st.lv[v] >= 0 && st.lv[u] === st.lv[v] + 1 && st.lv[u] <= st.dist) return "acc";
+    }
+    return "idle";
+  }
+  function nodeState(v) {
+    if (st.mode === "cut") return st.lv[v] >= 0 ? "done" : "idle";
+    if (st.mode === "bfs") return st.fresh.has(v) ? "cur" : st.lv[v] >= 0 ? "done" : "idle";
+    if (st.mode === "dfs") {
+      if (v === st.top) return "cur";
+      if (st.deadV.has(v)) return "bad";
+      if (onPath(v)) return "active";
+      return st.lv[v] >= 0 && st.lv[v] <= st.dist ? "done" : "idle";
+    }
+    return "idle";
+  }
+  function draw(more) {
+    const P = st.P, B = bendsFor(G, P), els = [];
+    G.E.forEach(([u, v, c], i) => els.push({ t: "edge", id: "e" + i, x1: P[u][0], y1: P[u][1], x2: P[v][0], y2: P[v][1], r1: 21, r2: 21, dir: true, bend: B[i], s: edgeState(i), label: `${e[2 * i + 1].cap}/${c}` }));
+    for (let v = 0; v < n; v++) {
+      const top = G.base[v][1] < 225 || v === s || v === t;
+      els.push({ t: "node", id: "n" + v, x: P[v][0], y: P[v][1], r: 21, label: nm(v), s: nodeState(v), sub: st.mode !== "idle" && st.mode !== "cut" && st.lv[v] >= 0 ? "L" + st.lv[v] : "", subPos: top ? "top" : undefined });
+    }
+    if (st.mode === "dfs") for (const v of st.seen) {
+      if (v === t || st.it[v] >= g[v].length) continue;
+      const id = g[v][st.it[v]], m = arcPts(id)[1], dx = m[0] - P[v][0], dy = m[1] - P[v][1], L = Math.hypot(dx, dy) || 1;
+      els.push({ t: "node", id: "p" + v, x: P[v][0] + dx / L * 31, y: P[v][1] + dy / L * 31, r: 5, label: "", s: "hi" });
+    }
+    els.push({ t: "text", id: "hud", x: 16, y: 24, anchor: "start", size: 14, s: "plain", label: st.mode === "idle" ? "" : st.mode === "cut" ? "BFS cannot reach t: done" : `phase ${st.phase} · dist(s,t) = ${st.dist == null ? "?" : st.dist}` });
+    els.push({ t: "counter", id: "flow", x: 784, y: 24, anchor: "end", size: 16, prefix: "flow = ", value: st.flow, s: "cur" });
+    return els.concat(more || []);
+  }
+  function snap(say, line, more, mark) {
+    if (frames.length >= max) { R.truncated = true; return; }
+    frames.push({ say, line, els: draw(more) }); if (mark) marks[mark] = frames.length - 1;
+  }
+  const dotsFor = ids => ids.map((id, k) => ({ t: "dot", id: "dot" + k, path: arcPts(id) }));
+  const R = {
+    G, st, e, g, frames, marks, snap, draw, truncated: false,
+    bfs(verbose = true) {
+      st.mode = "bfs"; st.lv.fill(-1); st.seen.clear(); st.deadE.clear(); st.deadV.clear(); st.flash.clear(); st.stack = []; st.top = -1; st.dist = null;
+      st.P = G.base.map(p => p.slice());
+      st.lv[s] = 0; st.fresh = new Set([s]); st.bfsArcs = new Set(); st.phase++;
+      if (verbose) snap(`Phase ${st.phase}: BFS from <b>s</b>, walking only arcs with residual capacity &gt; 0. Each vertex gets its distance (level).`, LN.bfsHead, null, "bfs" + st.phase);
+      const q = [s];
+      while (q.length) {
+        const u = q.shift(), found = [];
+        st.fresh = new Set(); st.bfsArcs = new Set();
+        for (const id of g[u]) if (e[id].cap > 0 && st.lv[e[id].to] < 0) { st.lv[e[id].to] = st.lv[u] + 1; q.push(e[id].to); st.fresh.add(e[id].to); st.bfsArcs.add(id >> 1); found.push(id); }
+        if (verbose && found.length) snap(`Pop <b>${nm(u)}</b> (level ${st.lv[u]}): ${found.map(arcName).join(", ")} ${found.length > 1 ? "reach new vertices" : "reaches a new vertex"} at level ${st.lv[u] + 1}.` + (found.some(id => id & 1) ? " A <b>reverse</b> arc counts: walking it would cancel flow already sent." : ""), LN.bfsArc, dotsFor(found));
+      }
+      st.fresh = new Set(); st.bfsArcs = new Set();
+      if (st.lv[t] < 0) {
+        st.mode = "cut"; st.phase--; st.P = G.base.map(p => p.slice());
+        const S = []; for (let v = 0; v < n; v++) if (st.lv[v] >= 0) S.push(nm(v));
+        let cut = 0; G.E.forEach(([u, v, c]) => { if (st.lv[u] >= 0 && st.lv[v] < 0) cut += c; });
+        snap(`BFS cannot reach <b>t</b>, so the algorithm stops. The reached side S = {${S.join(", ")}}: every arc leaving S is full (pink), total ${cut} = flow ${st.flow}. That cut certifies the flow is maximum.`, LN.bfsRet, null, "cut");
+        return false;
+      }
+      st.mode = "dfs"; st.dist = st.lv[t]; st.it.fill(0);
+      st.P = levelLayout(G, st.lv);
+      snap(`<b>t</b> sits at level ${st.dist}. Vertices slide into their level columns. The <b>level graph</b> (purple) keeps only arcs that go exactly one level forward; every s→t path in it is a shortest path. Reset every pointer <code>it[u] = 0</code>.`, [LN.reset], null, "levels" + st.phase);
+      return true;
+    },
+    dfs(u, f) {
+      if (u === t) { snap(`Reached <b>t</b>. The bottleneck of this path is <b>${f}</b>.`, LN.sink, [{ t: "dot", id: "dotp", path: pathPts(), dur: 1500 }], "sink"); return f; }
+      st.seen.add(u); st.top = u;
+      while (st.it[u] < g[u].length) {
+        const id = g[u][st.it[u]], v = e[id].to;
+        if (e[id].cap > 0 && st.lv[v] === st.lv[u] + 1) {
+          st.stack.push(id); st.top = v;
+          snap(`<code>it[${nm(u)}]</code> (pink tick) points at <b>${arcName(id)}</b>: residual ${e[id].cap}, level ${st.lv[u]} → ${st.lv[v]}. Go down it.` + (id & 1 ? " This reverse arc would <b>reroute</b> flow that already goes " + nm(v) + "→" + nm(u) + "." : ""), LN.arcCheck, dotsFor([id]), id & 1 ? "revArc" : null);
+          const got = R.dfs(v, Math.min(f, e[id].cap));
+          if (got > 0) { e[id].cap -= got; e[id ^ 1].cap += got; st.stack.pop(); st.flash.add(id >> 1); st.top = u; return got; }
+          st.stack.pop(); st.top = u; st.deadE.add(id >> 1); st.it[u]++;
+          snap(`${nm(v)} returned 0, so <b>${arcName(id)}</b> can never help again in this phase (red). <code>it[${nm(u)}]++</code>: the pointer slides past it for good.`, LN.arcLoop, null, "deadArc");
+        } else st.it[u]++;
+      }
+      if (u !== s) { st.deadV.add(u); snap(`<b>${nm(u)}</b> has no usable arc left: it is a dead end for this phase, return 0.`, LN.dead, null, "deadV"); }
+      return 0;
+    },
+    blocking(verbose = true) {
+      const before = st.flow;
+      while (true) {
+        st.top = s; st.seen.add(s);
+        const f = R.dfs(s, Infinity);
+        if (!f) break;
+        st.flow += f;
+        snap(`Push <b>${f}</b> along the path (green): each forward residual drops by ${f}, each reverse arc gains ${f}. Flow = ${st.flow}.`, [LN.push, LN.rev], null, "push");
+        st.flash.clear();
+      }
+      st.top = -1;
+      snap(`<code>it[s]</code> ran off the end: no s→t path is left in the level graph. That is a <b>blocking flow</b>; phase ${st.phase} added ${st.flow - before}.`, LN.block, null, "blocked" + st.phase);
+    },
+    run(verbose = true) { while (R.bfs(verbose)) R.blocking(verbose); return st.flow; }
+  };
+  return R;
+}
+
+/* ---------- the example ---------- */
+const EX_N = 6;
+const EX_E = [[0, 1, 2], [0, 2, 2], [1, 3, 5], [3, 5, 3], [4, 5, 2], [1, 2, 4], [1, 4, 1], [2, 3, 2]];
+const EX_P = [[70, 225], [290, 115], [290, 335], [510, 335], [510, 115], [730, 225]];
+const GX = mkGraph(EX_N, EX_E, EX_P);
+const EX_TXT = "6 8\n1 2 2\n1 3 2\n2 4 5\n4 6 3\n5 6 2\n2 3 4\n2 5 1\n3 4 2";
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(GX);
+  s1.push({ say: "A directed graph with a capacity on every arc (label = flow / capacity). Send as much as possible from <b>s</b> to <b>t</b>: no arc over capacity, and what enters a middle vertex must leave it.", els: R.draw() });
+  const R2 = Recorder(GX); R2.run(false); R2.st.mode = "idle";
+  s1.push({ say: "One maximum flow: 4 units. Dinic finds it with a handful of BFS passes, each followed by a batch of DFS pushes.", els: R2.draw() });
+}
+
+/* scene 2: why naive is slow (Ford-Fulkerson zig-zag) */
+const s2 = [];
+{
+  const P = { s: [130, 225], a: [400, 105], b: [400, 345], t: [670, 225] };
+  const fl = { sa: 0, sb: 0, ab: 0, at: 0, bt: 0 };
+  const C = "10⁹";
+  const draw2 = (cur, more, cnt) => {
+    const E = [["sa", "s", "a"], ["sb", "s", "b"], ["ab", "a", "b"], ["at", "a", "t"], ["bt", "b", "t"]];
+    const els = E.map(([k, x, y]) => ({ t: "edge", id: "z" + k, x1: P[x][0], y1: P[x][1], x2: P[y][0], y2: P[y][1], r1: 21, r2: 21, dir: true, s: cur.includes(k) ? "cur" : "idle", label: `${fl[k]}/${k === "ab" ? 1 : C}` }));
+    for (const k in P) els.push({ t: "node", id: "z" + k, x: P[k][0], y: P[k][1], r: 21, label: k, s: k === "s" || k === "t" ? "done" : "idle" });
+    if (cnt != null) els.push({ t: "counter", id: "aug", x: 400, y: 420, size: 22, prefix: "augmenting paths: ", value: cnt, s: "active" });
+    return els.concat(more || []);
+  };
+  s2.push({ say: "Plain Ford–Fulkerson: find <i>any</i> s→t path with spare capacity, push its bottleneck, repeat. The middle arc a→b has capacity 1.", els: draw2([], [], 0) });
+  let cnt = 0;
+  for (let r = 0; r < 4; r++) {
+    cnt++;
+    if (r % 2 === 0) { fl.sa++; fl.ab = 1; fl.bt++; s2.push({ say: "An unlucky DFS picks s→a→b→t. Bottleneck 1.", hold: 1100, els: draw2(["sa", "ab", "bt"], [{ t: "dot", id: "zd", path: [P.s, P.a, P.b, P.t] }], cnt) }); }
+    else { fl.sb++; fl.ab = 0; fl.at++; s2.push({ say: "Then s→b→a→t, walking a→b <b>backwards</b> (cancelling it). Bottleneck 1 again.", hold: 1100, els: draw2(["sb", "ab", "at"], [{ t: "dot", id: "zd", path: [P.s, P.b, P.a, P.t] }], cnt) }); }
+  }
+  fl.sa = fl.sb = fl.at = fl.bt = "10⁹"; fl.ab = 0;
+  s2.push({ say: "It can zig-zag like this <b>2·10<sup>9</sup></b> times: the number of rounds depends on the capacities, not on the graph size.",
+    els: draw2([], [{ t: "counter", id: "aug", x: 400, y: 420, size: 22, prefix: "augmenting paths: ", from: 4, value: 2000000000, dur: 1500, s: "bad" }, { t: "badge", id: "zbad", x: 400, y: 30, label: "Ford–Fulkerson: O(E · F)", s: "bad" }], null) });
+  s2.push({ say: "Edmonds–Karp (always a shortest path, by BFS) is O(VE²): better, but it pays a whole BFS for every single path. Dinic pays one BFS for <b>all</b> shortest paths of a given length.",
+    els: draw2([], [{ t: "badge", id: "zbad", x: 400, y: 30, label: "Edmonds–Karp: one BFS per path, O(V E²)", s: "active" }, { t: "badge", id: "zbad2", x: 400, y: 420, label: "goal: one BFS per path length", s: "cur" }], null) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(GX); R.bfs(false);
+  const boxes = (D, P, lv) => { const out = []; for (let k = 0; k <= D; k++) { const x = 70 + k * 660 / D; out.push({ t: "box", id: "lvb" + k, x: x - 40, y: 60, w: 80, h: 335, s: "acc", dash: true, label: "level " + k }); } return out; };
+  s3.push({ say: "BFS from s gives every vertex its distance. Draw level k in column k. Keep only arcs that go <b>exactly one column right</b>: the level graph (purple).",
+    els: R.draw(boxes(3)) });
+  s3.push({ say: "Arc 2→3 stays inside level 1, so it is ignored this phase: it can never lie on a shortest path. Backward arcs are ignored for the same reason.",
+    els: R.draw(boxes(3).concat([{ t: "box", id: "hl", x: 268, y: 146, w: 44, h: 158, s: "bad" }, { t: "text", id: "hlt", x: 290, y: 410, size: 13, s: "bad", label: "2→3: same level, unused" }])) });
+  R.blocking(false);
+  s3.push({ say: "DFS pushes flow along level-graph paths until <b>every</b> s→t path in it has a full arc (red = proven useless). This is a blocking flow: here 3 units in one phase.",
+    els: R.draw(boxes(3)) });
+  const d1 = R.st.dist;
+  R.bfs(false);
+  s3.push({ say: `BFS again on the new residual graph. Now <b>t</b> is at level 5: the only remaining path s→3→4→2→5→t uses the reverse arc 4→2. <b>dist(s,t) strictly increased</b>, so at most V − 1 phases.`,
+    els: R.draw(boxes(R.st.dist).concat([{ t: "counter", id: "dd", x: 400, y: 440, size: 18, prefix: "dist(s,t): 3 → ", from: d1, value: R.st.dist, s: "cur" }])) });
+}
+
+/* scene 4: full run */
+const R4 = Recorder(GX);
+R4.snap("The same network, all flows 0. Dinic alternates: BFS builds levels, DFS saturates the level graph.", LN.phase);
+R4.run(true);
+const s4 = R4.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Stopping is optimal.</b> When BFS misses t, the reached set S has every S→T arc full and every T→S arc empty, so flow = cap(S, T) ≥ any flow. Max-flow = min-cut.",
+    "<b>Pointer skips are safe.</b> Within a phase levels are fixed and level-graph arcs only lose capacity (new reverse arcs point one level back, never forward). An arc whose DFS returned 0 stays useless.",
+    "<b>dist(s,t) strictly grows.</b> After a blocking flow every length-d path in the level graph has a full arc; new arcs go level i+1 → i. Any residual s→t path must use one arc that does not climb a level, so its length is > d.",
+    "<b>At most V − 1 phases.</b> dist(s,t) is between 1 and V − 1 and increases each phase, so the loop ends; by claim 1 the answer is the max flow."
+  ];
+  const F = R4.frames, M = R4.marks;
+  s5.push({ say: "Claim 1: the final BFS leaves S = {s}; both arcs out of s are full. Flow 4 = cut 4.", extra: H.claims(claims, 0), els: F[M.cut].els });
+  s5.push({ say: "Claim 2: the red arcs were skipped by the pointer. Nothing in the rest of the phase can make them useful again.", extra: H.claims(claims, 1), els: F[M.blocked1].els });
+  s5.push({ say: "Claim 3: after phase 1 the shortest path had to use the backward arc 4→2, so its length jumped from 3 to 5.", extra: H.claims(claims, 2), els: F[M.levels2].els });
+  s5.push({ say: "Claim 4: with dist growing by at least 1 per phase, at most V − 1 BFS rounds happen.", extra: H.claims(claims, 3), els: F[M.levels2].els.concat([{ t: "badge", id: "c4", x: 400, y: 440, label: "phases ≤ V − 1", s: "done" }]) });
+  s5.push({ say: "All four hold: Dinic terminates with a maximum flow.", extra: H.claims(claims, 4), els: F[M.cut].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = F => F.filter(x => x.t !== "dot");
+  const fin = base(R4.frames[R4.marks.blocked1].els);
+  s6.push({ say: "One phase. Each augment walks ≤ V − 1 arcs down and saturates at least one arc, so ≤ E augments: O(VE) for the walks.",
+    els: fin.concat([{ t: "counter", id: "w1", x: 400, y: 418, size: 18, prefix: "augment walks ≤ E·V = ", from: 0, value: 8 * 6, s: "active" }]) });
+  s6.push({ say: "Every failed arc is skipped forever by its pointer: ≤ E skips per phase in total. So a phase costs O(VE), not more.",
+    els: fin.concat([{ t: "counter", id: "w1", x: 400, y: 418, size: 18, prefix: "per phase ≤ E·V + E = ", from: 48, value: 56, s: "active" }]) });
+  s6.push({ say: "Phases ≤ V − 1, each O(VE): <b>O(V²E)</b> overall, and in practice far less.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 260, y: 418, label: "general: O(V² E)", s: "done" }, { t: "badge", id: "b2", x: 560, y: 418, label: "BFS per phase: O(E)", s: "done" }]) });
+  s6.push({ say: "Unit networks (every capacity 1, each middle vertex has in- or out-degree 1, e.g. bipartite matching): a phase is O(E) since every arc is used once, and after √V phases dist ≥ √V, so at most √V more paths remain. <b>O(E√V)</b>.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 260, y: 418, label: "general: O(V² E)", s: "done" }, { t: "badge", id: "b3", x: 560, y: 418, label: "unit network: O(E √V)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on the zig-zag graph */
+const s7 = [];
+{
+  const G7 = mkGraph(4, [[0, 1, 9], [0, 2, 9], [1, 2, 1], [1, 3, 9], [2, 3, 9]], [[130, 225], [400, 105], [400, 345], [670, 225]]);
+  const R = Recorder(G7);
+  R.snap("The zig-zag graph from scene 2 (with 9 instead of 10⁹). Follow the highlighted line.", LN.main);
+  R.run(true);
+  R.frames.forEach(f => s7.push(f));
+  s7.push({ say: "Arc 2→3 joins two level-1 vertices, so Dinic never touches it: 18 units in one phase, 2 paths. No zig-zag possible.", line: LN.arcCheck, els: R.frames[R.marks.cut].els });
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Reset <code>it</code> once per phase.</b> Never inside the DFS loop: re-scanning dead arcs destroys the O(VE) phase bound.",
+  "<b><code>int&amp; i = it[u]</code> must be a reference</b>, and do not advance after a successful push: the arc may still have capacity.",
+  "<b>Pair arcs as id and id^1.</b> Push forward and reverse together. For an undirected edge give both arcs capacity c. Use long long."
+];
+const trig = [
+  "Max flow / min cut with V up to a few thousand and E up to ~10<sup>5</sup>",
+  "Bipartite matching or disjoint paths: unit capacities give O(E√V)",
+  "Project selection, closure, \"choose a set, pay for conflicts\": a min cut in disguise"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Reach for Dinic when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function autoLayout(n, E) {
+  const lv = Array(n).fill(-1); lv[0] = 0; const q = [0];
+  while (q.length) { const u = q.shift(); E.forEach(([a, b, c]) => { if (a === u && c > 0 && lv[b] < 0) { lv[b] = lv[u] + 1; q.push(b); } }); }
+  let mx = 0; for (let v = 1; v < n - 1; v++) mx = Math.max(mx, lv[v]);
+  const col = lv.map((l, v) => v === 0 ? 0 : v === n - 1 ? -1 : l > 0 ? l : Math.max(1, mx));
+  const tc = Math.max(1, ...col.slice(1, n - 1).map(c => c), 0) + 1; col[n - 1] = n === 2 ? 1 : tc;
+  const ncol = col[n - 1], P = [], byCol = {};
+  for (let v = 0; v < n; v++) (byCol[col[v]] = byCol[col[v]] || []).push(v);
+  for (const k in byCol) { const A = byCol[k], x = 70 + k * 660 / ncol, gap = A.length > 1 ? Math.min(220, 300 / (A.length - 1)) : 0; A.forEach((v, j) => P[v] = [x, 225 + (j - (A.length - 1) / 2) * gap]); }
+  return P;
+}
+const tryIt = {
+  hint: "Same input as the C++: <code>n m</code>, then m lines <code>a b c</code> (arc a→b with capacity c). Source is 1, sink is n. Up to 8 vertices, 14 arcs, capacities 0..99.",
+  value: EX_TXT,
+  tests: ["2 1\n1 2 5", "4 5\n1 2 9\n1 3 9\n2 3 1\n2 4 9\n3 4 9", "5 6\n1 2 3\n2 3 3\n3 5 3\n1 4 2\n4 3 2\n2 4 1", "4 2\n1 2 3\n3 4 3", "3 3\n1 2 2\n2 1 2\n2 3 1"],
+  run(text) {
+    const a = text.trim().split(/\s+/).filter(Boolean).map(Number);
+    if (a.length < 2 || a.some(x => !Number.isInteger(x))) throw new Error("Start with two integers: n m.");
+    const [n, m] = a;
+    if (n < 2 || n > 8) throw new Error("Use 2 to 8 vertices so the drawing fits.");
+    if (m < 0 || m > 14) throw new Error("Use at most 14 arcs.");
+    if (a.length !== 2 + 3 * m) throw new Error(`Expected ${m} lines of "a b c" after "n m".`);
+    const E = [];
+    for (let i = 0; i < m; i++) {
+      const [u, v, c] = a.slice(2 + 3 * i, 5 + 3 * i);
+      if (u < 1 || u > n || v < 1 || v > n) throw new Error(`Arc ${i + 1}: vertices must be between 1 and ${n}.`);
+      if (u === v) throw new Error(`Arc ${i + 1} is a self-loop; it can never carry flow, leave it out.`);
+      if (c < 0 || c > 99) throw new Error(`Arc ${i + 1}: capacity must be 0..99.`);
+      E.push([u - 1, v - 1, c]);
+    }
+    const G = mkGraph(n, E, autoLayout(n, E));
+    const R = Recorder(G, { max: 300 });
+    R.snap("Your network. Source 1 is <b>s</b>, sink " + n + " is <b>t</b>.", LN.main);
+    const f = R.run(true);
+    if (R.truncated) R.frames.push({ say: `Long run: the animation stopped after 300 steps, but the algorithm finished. Max flow = <b>${f}</b>.`, line: LN.block, els: R.draw() });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Download Speed", url: "https://cses.fi/problemset/task/1694", judge: "CSES", level: "easy", note: "plain max flow" },
+  { name: "Police Chase", url: "https://cses.fi/problemset/task/1695", judge: "CSES", level: "easy", note: "print the min cut from the last BFS" },
+  { name: "Distinct Routes", url: "https://cses.fi/problemset/task/1711", judge: "CSES", level: "medium", note: "unit capacities, then walk the flow" },
+  { name: "Fast Maximum Flow (FASTFLOW)", url: "https://www.spoj.com/problems/FASTFLOW/", judge: "SPOJ", level: "medium", note: "undirected, needs a fast Dinic" },
+  { name: "Petya and Graph (1082G)", url: "https://codeforces.com/problemset/problem/1082/G", judge: "Codeforces", level: "hard", note: "max-weight closure as a min cut" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is a min cut you have to build yourself.", extra: H.practice(practice), els: R4.frames[R4.marks.cut].els }];
+
+const TOPIC = {
+  title: "Dinic's algorithm: level graph and blocking flow",
+  subtitle: "BFS layers the residual graph; DFS with current-arc pointers saturates every shortest path; each phase pushes dist(s,t) up, so there are at most V − 1 phases.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "level-graph arc"], ["cur", "current path / current vertex"], ["done", "just pushed / reached"], ["bad", "dead for this phase"], ["hi", "current-arc pointer / cut arc"], ["idle", "unused"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,369 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stoer–Wagner global min cut · CP Atlas</title>
+<meta name="description" content="Add vertices in maximum adjacency order: the last vertex alone is a minimum cut between the last two, so record it, merge them, and repeat n − 1 times.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;min cut&quot;,&quot;global min cut&quot;,&quot;stoer-wagner&quot;,&quot;edge connectivity&quot;,&quot;undirected&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Stoer–Wagner global min cut
+// @blurb Add vertices in maximum adjacency order: the last vertex alone is a minimum cut between the last two, so record it, merge them, and repeat n − 1 times.
+// @tags min cut, global min cut, stoer-wagner, edge connectivity, undirected
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Global minimum cut of an undirected weighted graph (Stoer-Wagner), O(n^3).
+// Returns the cut weight and the original vertices on one side.
+pair<long long, vector<int>> stoerWagner(vector<vector<long long>> w) {
+    int n = w.size();
+    long long best = LLONG_MAX;
+    vector<int> bestSide;
+    vector<vector<int>> group(n);              // original vertices merged into v
+    for (int v = 0; v < n; v++) group[v].push_back(v);
+    vector<bool> gone(n, false);               // v was merged into another vertex
+    for (int phase = 0; phase < n - 1; phase++) {
+        vector<long long> key(n, 0);           // key[v] = w(A, v)
+        vector<bool> inA(n, false);
+        int s = -1, t = -1;
+        for (int it = 0; it < n - phase; it++) {
+            int sel = -1;                      // most tightly connected to A
+            for (int v = 0; v < n; v++)
+                if (!gone[v] && !inA[v] && (sel == -1 || key[v] > key[sel])) sel = v;
+            inA[sel] = true;                   // add it to A
+            s = t; t = sel;                    // remember the last two added
+            for (int v = 0; v < n; v++)
+                if (!gone[v] && !inA[v]) key[v] += w[sel][v];
+        }
+        if (key[t] < best) {                   // cut of the phase: {t} vs the rest
+            best = key[t];
+            bestSide = group[t];
+        }
+        // merge t into s: s inherits every edge of t
+        group[s].insert(group[s].end(), group[t].begin(), group[t].end());
+        for (int v = 0; v < n; v++) { w[s][v] += w[t][v]; w[v][s] = w[s][v]; }
+        w[s][s] = 0;
+        gone[t] = true;
+    }
+    return {best, bestSide};
+}
+
+int main() {
+    int n, m;
+    cin >> n >> m;                             // n >= 2, vertices 1..n
+    vector<vector<long long>> w(n, vector<long long>(n, 0));
+    for (int i = 0; i < m; i++) {
+        int u, v; long long c;
+        cin >> u >> v >> c; u--; v--;
+        if (u != v) { w[u][v] += c; w[v][u] += c; }   // parallel edges add up
+    }
+    auto [cut, side] = stoerWagner(w);
+    sort(side.begin(), side.end());
+    cout << cut << "\\n" << side.size() << "\\n";
+    for (int v : side) cout << v + 1 << " ";
+    cout << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  phase: L("for (int phase"), key: L("vector<long long> key(n, 0)"), sel: L("most tightly connected to A"),
+  add: L("add it to A"), last2: L("remember the last two"), upd: L("key[v] += w[sel][v]"),
+  cut: L("cut of the phase"), best: L("best = key[t]"), merge: L("merge t into s"), mw: L("w[s][v] += w[t][v]"), gone: L("gone[t] = true"),
+  ret: L("return {best, bestSide}")
+};
+
+/* ---------- the real algorithm, recorded ---------- */
+function SW(n, E, pos, names) {
+  const w = [...Array(n)].map(() => Array(n).fill(0));
+  E.forEach(([u, v, c]) => { if (u !== v) { w[u][v] += c; w[v][u] += c; } });
+  const w0 = w.map(r => r.slice());
+  const group = [...Array(n)].map((_, i) => [i]);
+  const gone = Array(n).fill(false);
+  const frames = [];
+  let best = Infinity, bestSide = null, phaseNo = 0;
+  const glabel = v => group[v].slice().sort((a, b) => a - b).map(x => names[x]).join("");
+  const cen = v => { let x = 0, y = 0; group[v].forEach(g => { x += pos[g][0]; y += pos[g][1]; }); return [x / group[v].length, y / group[v].length]; };
+  const rad = v => Math.min(30, 19 + 2.5 * (group[v].length - 1));
+  const V = { key: null, inA: null, order: [], s: -1, t: -1, sel: -1, cutT: false, over: {}, extra: [] };
+  function els(more) {
+    const out = [];
+    const P = v => V.over[v] || cen(v);
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+      if (gone[a] || gone[b] || w[a][b] <= 0) continue;
+      let s = "idle";
+      if (V.inA) { const ia = V.inA[a], ib = V.inA[b]; s = ia && ib ? "done" : (ia !== ib ? "active" : "idle"); }
+      if (V.cutT && (a === V.t || b === V.t)) s = "bad";
+      const A = P(a), B = P(b);
+      out.push({ t: "edge", id: "e" + a + "-" + b, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: rad(a), r2: rad(b), label: String(w[a][b]), s });
+    }
+    const nodeOrder = [...Array(n).keys()];
+    if (V.mark) nodeOrder.sort((a, b) => (V.mark[a] === "acc") - (V.mark[b] === "acc"));   // s on top of t while t slides in
+    for (const v of nodeOrder) {
+      if (gone[v]) continue;
+      const p = P(v); let s = "idle", sub = "";
+      if (V.inA) {
+        if (V.inA[v]) s = "done"; else sub = "key " + V.key[v];
+        if (v === V.sel) s = "cur";
+        if (V.cutT && v === V.s) s = "acc";
+        if (V.cutT && v === V.t) s = "bad";
+      }
+      if (V.mark && V.mark[v]) s = V.mark[v];
+      out.push({ t: "node", id: "n" + v, x: p[0], y: p[1], r: rad(v), label: glabel(v), s, sub, subPos: p[1] < 200 ? "top" : undefined });
+    }
+    if (V.order.length) {
+      out.push({ t: "text", id: "olab", x: 24, y: 410, anchor: "start", size: 13, label: "order", s: "plain" });
+      V.order.forEach((o, k) => out.push({ t: "cell", id: "o" + k, x: 100 + k * 64, y: 410, w: 56, h: 34, label: o.lab, sub: k === 0 ? "start" : "key " + o.key,
+        s: V.cutT && k === V.order.length - 1 ? "bad" : V.cutT && k === V.order.length - 2 ? "acc" : (k === V.order.length - 1 && V.sel >= 0 ? "cur" : "done") }));
+    }
+    out.push({ t: "text", id: "ph", x: 20, y: 26, anchor: "start", size: 14, label: phaseNo ? `phase ${phaseNo} of ${n - 1}` : "", s: "plain" });
+    out.push({ t: "text", id: "best", x: 780, y: 26, anchor: "end", size: 14, label: best === Infinity ? "best cut so far = ∞" : `best cut so far = ${best}`, s: best === Infinity ? "plain" : "done" });
+    return out.concat(V.extra, more || []);
+  }
+  const snap = (say, line, more, hold) => frames.push({ say, line, els: els(more), hold });
+  function original(side, say, line) {
+    // draw the untouched input graph with one side of a cut highlighted
+    const out = [];
+    const inS = Array(n).fill(false); (side || []).forEach(v => inS[v] = true);
+    for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) if (w0[a][b] > 0)
+      out.push({ t: "edge", id: "e" + a + "-" + b, x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1], r1: 19, r2: 19, label: String(w0[a][b]), s: side ? (inS[a] !== inS[b] ? "bad" : "idle") : "idle" });
+    for (let v = 0; v < n; v++) out.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: 19, label: names[v], s: side ? (inS[v] ? "hi" : "acc") : "idle", subPos: pos[v][1] < 200 ? "top" : undefined });
+    return out;
+  }
+  function run(verbosePhases, start) {
+    if (start) { frames.push({ say: start, line: LN.phase, els: original(null) }); }
+    const alive = () => gone.filter(x => !x).length;
+    for (let phase = 0; phase < n - 1; phase++) {
+      phaseNo = phase + 1;
+      const verbose = phase < verbosePhases;
+      const key = Array(n).fill(0), inA = Array(n).fill(false);
+      V.key = key; V.inA = inA; V.order = []; V.sel = -1; V.cutT = false; V.s = V.t = -1; V.over = {};
+      let s = -1, t = -1;
+      if (verbose) snap(`Phase ${phaseNo}: A starts empty and every key is 0. <b>key[v]</b> will always be the total weight of edges from v into A.`, LN.key);
+      const cnt = n - phase;
+      for (let it = 0; it < cnt; it++) {
+        let sel = -1;
+        for (let v = 0; v < n; v++) if (!gone[v] && !inA[v] && (sel === -1 || key[v] > key[sel])) sel = v;
+        const kSel = key[sel];
+        inA[sel] = true; s = t; t = sel;
+        V.order.push({ lab: glabel(sel), key: kSel }); V.sel = sel;
+        const raised = [];
+        for (let v = 0; v < n; v++) if (!gone[v] && !inA[v] && w[sel][v] > 0) { key[v] += w[sel][v]; raised.push(v); }
+        for (let v = 0; v < n; v++) if (!gone[v] && !inA[v]) { /* keys of untouched vertices stay */ }
+        if (verbose) {
+          const why = it === 0 ? `All keys are 0, so the first vertex is arbitrary: take <b>${glabel(sel)}</b>.`
+            : `Add <b>${glabel(sel)}</b>: its key ${kSel} is the largest, it is the vertex most tightly connected to A.`;
+          const r = raised.length ? ` Its edges raise ${raised.map(v => `<code>key[${glabel(v)}] → ${key[v]}</code>`).join(", ")}.` : " It has no edges to the vertices left outside A.";
+          const p = cen(sel);
+          snap(why + r, [LN.sel, LN.add, LN.upd], [{ t: "dot", id: "dot", path: [p, [100 + (V.order.length - 1) * 64, 385]] }], 2100);
+        }
+      }
+      V.s = s; V.t = t; V.sel = -1; V.cutT = true;
+      const cutVal = key[t];
+      const improved = cutVal < best;
+      if (improved) { best = cutVal; bestSide = group[t].slice(); }
+      const ordTxt = verbose ? "" : `Phase ${phaseNo} order: ${V.order.map(o => o.lab).join(", ")}. `;
+      snap(ordTxt + `Last two added: s = <b>${glabel(s)}</b>, t = <b>${glabel(t)}</b>. The <b>cut of the phase</b> is {${glabel(t)}} against everything else, weight <code>key[t] = ${cutVal}</code> (red edges)${verbose ? ". It is a minimum s–t cut" : ""}. ${improved ? "New best." : `Not better than ${best}.`}`,
+        [LN.cut, LN.best], null, 2400);
+      // merge animation: t slides onto s
+      V.over = { [t]: cen(s) }; V.cutT = false; V.inA = null; V.mark = { [s]: "acc", [t]: "bad" };
+      snap(`Now <b>merge</b> t into s. Any cut that keeps ${glabel(s)} and ${glabel(t)} together survives in the merged graph, so nothing is lost.`, LN.merge);
+      for (let v = 0; v < n; v++) { w[s][v] += w[t][v]; w[v][s] = w[s][v]; }
+      w[s][s] = 0; gone[t] = true; group[s] = group[s].concat(group[t]); V.over = {}; V.mark = { [s]: "acc" };
+      snap(alive() > 1 ? `Parallel edges add up: ${glabel(s)} now owns every edge of both. ${alive()} vertices remain.` : `One vertex left: every phase is done.`, [LN.mw, LN.gone]);
+      V.mark = null; V.order = [];
+    }
+    phaseNo = 0;
+    return { best, bestSide };
+  }
+  return { run, frames, original, get best() { return best; }, get bestSide() { return bestSide; }, w0 };
+}
+
+/* ---------- the example (Stoer and Wagner's own 8-vertex graph) ---------- */
+const NAMES = ["1", "2", "3", "4", "5", "6", "7", "8"];
+const POS = [[120, 120], [300, 120], [500, 120], [680, 120], [120, 290], [300, 290], [500, 290], [680, 290]];
+const EX = [[0, 1, 2], [0, 4, 3], [1, 2, 3], [1, 4, 2], [1, 5, 2], [2, 3, 4], [2, 6, 2], [3, 6, 2], [3, 7, 2], [4, 5, 3], [5, 6, 1], [6, 7, 3]];
+const full = SW(8, EX, POS, NAMES); full.run(0);
+const MINSIDE = full.bestSide.slice().sort((a, b) => a - b);  // computed, not hand-written
+const cutW = (side) => { const S = new Set(side); let c = 0; EX.forEach(([a, b, x]) => { if (S.has(a) !== S.has(b)) c += x; }); return c; };
+const orig = side => SW(8, EX, POS, NAMES).original(side);
+
+/* scene 1 */
+const s1 = [
+  { say: "An undirected graph with non-negative edge weights. No source, no sink.", els: orig(null) },
+  { say: `Split the vertices into two non-empty sides so that the total weight of edges crossing is as small as possible. Here the answer is <b>${full.best}</b>: {${MINSIDE.map(v => NAMES[v]).join(",")}} against the rest.`,
+    els: orig(MINSIDE).concat([{ t: "badge", id: "ans", x: 400, y: 400, label: `global min cut = ${full.best}`, s: "done" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const tries = [[0, 1, 2, 3], [0, 4], [1, 2, 5, 6], [2]];
+  tries.forEach((side, i) => s2.push({ say: i === 0 ? "The brute force tries every split of the vertex set and sums the crossing edges." : `Another split, crossing weight ${cutW(side)}. Keep going…`, hold: 1100,
+    els: orig(side).concat([{ t: "counter", id: "cnt", x: 400, y: 395, size: 24, prefix: "splits tried: ", value: i + 1, s: "active" },
+      { t: "text", id: "cw", x: 400, y: 30, size: 15, label: `crossing weight = ${cutW(side)}`, s: "bad" }]) }));
+  s2.push({ say: "There are 2<sup>n−1</sup> − 1 splits. Hopeless beyond n ≈ 25.", els: orig(null).concat([
+    { t: "counter", id: "cnt", x: 400, y: 380, size: 24, prefix: "splits = ", from: 4, value: 127, s: "bad" },
+    { t: "badge", id: "b1", x: 400, y: 420, label: "brute force: O(2^n · m)", s: "bad" }]) });
+  s2.push({ say: "With max flow: fix vertex 1, run a max flow to every other t, take the smallest. That is n − 1 flow computations, each O(n²m) with Dinic. Can we avoid flow entirely?", els: orig(null).concat([
+    { t: "badge", id: "b1", x: 400, y: 380, label: "n − 1 max flows: O(n · n²m)", s: "active" },
+    { t: "badge", id: "b2", x: 400, y: 420, label: "goal: O(n³), no flow at all", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const sT = [1, 2];
+  const base = orig(null).map(e => e.t === "node" && (e.id === "n1" || e.id === "n2") ? { ...e, s: e.id === "n1" ? "acc" : "bad", sub: e.id === "n1" ? "s" : "t" } : e);
+  s3.push({ say: "Take <b>any</b> two vertices s and t. The global minimum cut either separates them, or it keeps them on the same side.", els: base });
+  s3.push({ say: "If it separates them, it is a minimum <b>s–t</b> cut. If it does not, merging s and t into one vertex keeps it intact. So <code>mincut(G) = min(min s–t cut, mincut(G with s, t merged))</code>.",
+    els: base.concat([
+      { t: "para", id: "c1", x: 40, y: 345, w: 340, h: 76, html: "<b>Case 1:</b> the best cut separates s and t. Then it equals the minimum s–t cut.", s: "bad" },
+      { t: "para", id: "c2", x: 420, y: 345, w: 340, h: 76, html: "<b>Case 2:</b> it keeps s and t together. Then it is still a cut after merging them, one vertex fewer.", s: "acc" }]) });
+  const ph = SW(8, EX, POS, NAMES); ph.run(1); const f1 = ph.frames;
+  const cutFrame = f1.find(f => /cut of the phase/.test(f.say));
+  s3.push({ say: "The trick: we do not choose s and t. We let a cheap greedy pass choose them, a pair whose minimum s–t cut we get <b>for free</b>. Grow a set A, always adding the vertex with the heaviest total edge weight into A.", els: f1[3].els });
+  s3.push({ say: `The last two vertices added are s and t. Claim: <b>t alone</b> is a minimum s–t cut, and its weight is just <code>key[t]</code>, already computed. Record it, merge s and t, repeat on n − 1 vertices.`, els: cutFrame.els });
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = SW(8, EX, POS, NAMES);
+  R.run(1, "Stoer and Wagner's own example: 8 vertices, 12 edges. Phase 1 is shown step by step, later phases in one picture each.");
+  R.frames.forEach(f => s4.push(f));
+  s4.push({ say: `The smallest cut of all 7 phases is <b>${R.best}</b>. Unfolding the merged vertex gives the side {${R.bestSide.slice().sort((a, b) => a - b).map(v => NAMES[v]).join(",")}}.`, line: LN.ret,
+    els: orig(R.bestSide).concat([{ t: "badge", id: "ans", x: 400, y: 400, label: `global min cut = ${R.best}`, s: "done" }]) });
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Merge is safe.</b> For any pair s, t: mincut(G) = min(min s–t cut, mincut(G/st)). A cut that keeps s, t together is a cut of the merged graph with the same weight.",
+    "<b>Active vertices.</b> Fix any s–t cut C. Call v active if v and the vertex added just before it lie on different sides of C. Let A<sub>v</sub> be the vertices added before v, and C<sub>v</sub> the edges of C inside A<sub>v</sub> ∪ {v}. Claim: key(v) = w(A<sub>v</sub>, v) ≤ w(C<sub>v</sub>) for every active v.",
+    "<b>Induction.</b> For the first active v, every edge from A<sub>v</sub> to v crosses C. For the next active v after u: w(A<sub>v</sub>,v) = w(A<sub>u</sub>,v) + w(A<sub>v</sub>−A<sub>u</sub>, v) ≤ w(A<sub>u</sub>,u) + w(A<sub>v</sub>−A<sub>u</sub>, v), because u beat v when u was picked. The first term is ≤ w(C<sub>u</sub>); the second consists of crossing edges not in C<sub>u</sub>.",
+    "<b>t is active</b> since s and t are separated by C, and A<sub>t</sub> ∪ {t} = V. So key(t) ≤ w(C) for every s–t cut C: the cut of the phase is a minimum s–t cut.",
+    "<b>Conclusion.</b> Each phase records a minimum cut for its pair and then merges them; by claim 1 the global minimum survives until some phase separates it. The minimum over the n − 1 phases is the answer."
+  ];
+  const ph = SW(8, EX, POS, NAMES); ph.run(1); const cf = ph.frames.find(f => /cut of the phase/.test(f.say));
+  // recompute phase 1 order to show active vertices for C = the true min cut
+  const w = full.w0, n = 8; const key = Array(n).fill(0), inA = Array(n).fill(false), order = [];
+  for (let it = 0; it < n; it++) { let sel = -1; for (let v = 0; v < n; v++) if (!inA[v] && (sel < 0 || key[v] > key[sel])) sel = v; order.push({ v: sel, key: key[sel] }); inA[sel] = true; for (let v = 0; v < n; v++) if (!inA[v]) key[v] += w[sel][v]; }
+  const sV = order[n - 2].v, tV = order[n - 1].v;
+  // an s-t cut with many side switches: put every second vertex of the order on t's side
+  const X = new Set(order.filter((o, k) => (n - 1 - k) % 2 === 0).map(o => o.v));
+  const side = v => X.has(v);
+  const CX = [...X];
+  const strip = (hiK) => order.map((o, k) => {
+    const act = k > 0 && side(o.v) !== side(order[k - 1].v);
+    let cv = 0; const pre = new Set(order.slice(0, k + 1).map(x => x.v));
+    EX.forEach(([a, b, x]) => { if (pre.has(a) && pre.has(b) && side(a) !== side(b)) cv += x; });
+    return { t: "cell", id: "o" + k, x: 100 + k * 84, y: 395, w: 70, h: 40, label: NAMES[o.v], sub: act ? `${o.key} ≤ ${cv}` : (k === 0 ? "start" : "key " + o.key), s: act ? (hiK ? "cur" : "active") : (side(o.v) ? "hi" : "acc") };
+  });
+  const top = orig(CX);
+  const note = { t: "text", id: "nt", x: 400, y: 440, size: 13, label: "coloured cells = active vertices (side switches); under them: key(v) ≤ w(C_v)", s: "plain" };
+  s5.push({ say: "Claim 1: we may always merge a pair, as long as we first record their minimum s–t cut.", extra: H.claims(claims, 0), els: s3[1].els });
+  s5.push({ say: `Claim 2: phase 1 ended with s = ${NAMES[sV]}, t = ${NAMES[tV]}. Take any s–t cut C, here pink {${CX.sort((a, b) => a - b).map(v => NAMES[v]).join(",")}} against purple. Active vertices are where the order switches sides.`, extra: H.claims(claims, 1), els: top.concat(strip(false), [note]) });
+  s5.push({ say: "Claim 3: for each active vertex the key never exceeds the part of C seen so far. The numbers under the strip are computed on this run; the last one compares key(t) with the whole cut C.", extra: H.claims(claims, 2), els: top.concat(strip(true), [note]) });
+  s5.push({ say: "Claim 4: the last vertex t is always active, and then C<sub>t</sub> = C. So key(t) is at most the weight of every s–t cut.", extra: H.claims(claims, 3), els: cf.els });
+  s5.push({ say: "Claim 5: n − 1 phases, each one exact for its pair, merges never destroy the optimum: the best phase cut is the global minimum cut.", extra: H.claims(claims, 4), els: orig(MINSIDE).concat([{ t: "badge", id: "ans", x: 400, y: 400, label: `global min cut = ${full.best}`, s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const g = orig(null);
+  s6.push({ say: "Phase k has n − k + 1 live vertices. Each pick scans all of them for the largest key, then updates their keys: O(n) per pick.", els: g.concat([{ t: "counter", id: "ops", x: 400, y: 400, size: 22, prefix: "picks in all phases = ", from: 0, value: 35, s: "cur" }]) });
+  s6.push({ say: "n − 1 phases × at most n picks × O(n) scan = O(n³). For n = 500 that is about 1.25·10⁸ simple steps: fine.", els: g.concat([{ t: "counter", id: "ops", x: 400, y: 380, size: 22, prefix: "n³ for n = 500: ", from: 35, value: 125000000, s: "done" }, { t: "badge", id: "b1", x: 400, y: 420, label: "adjacency matrix: O(n³) time, O(n²) memory", s: "done" }]) });
+  s6.push({ say: "For sparse graphs pick with a heap: a phase costs O(m log n), O(nm log n) in total (O(nm + n² log n) with a Fibonacci heap).", els: g.concat([{ t: "badge", id: "b1", x: 400, y: 380, label: "adjacency matrix: O(n³) time, O(n²) memory", s: "done" }, { t: "badge", id: "b2", x: 400, y: 420, label: "binary heap: O(nm log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a small graph */
+const s7 = [];
+{
+  const P4 = [[220, 120], [580, 120], [580, 300], [220, 300]];
+  const R = SW(4, [[0, 1, 3], [1, 2, 1], [2, 3, 4], [3, 0, 1], [0, 2, 2]], P4, ["a", "b", "c", "d"]);
+  R.run(3, "A 4-vertex graph, every phase step by step. Watch the code panel.");
+  R.frames.forEach(f => s7.push(f));
+  s7.push({ say: `Answer ${R.best}: side {${R.bestSide.map(v => "abcd"[v]).join(",")}}.`, line: LN.ret, els: R.original(R.bestSide) });
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Take the minimum over all phases.</b> The last phase is not special. Reset key and A every phase.",
+  "<b>Merging must add weights.</b> w[s][v] += w[t][v]; parallel edges in the input also add up. Use long long.",
+  "<b>Undirected, non-negative only.</b> Directed graphs or a fixed s and t need max flow instead."
+];
+const trig = [
+  "\"Remove the cheapest set of edges so the graph falls apart\": no s and t given",
+  "Edge connectivity of a dense graph, n up to a few hundred",
+  "All pairs of min cuts are needed? Use a Gomory–Hu tree. One fixed pair? Use max flow."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 140, html: p, s: "bad" })) },
+  { say: "Reach for Stoer–Wagner when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 140, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function circle(n) { return [...Array(n)].map((_, i) => [400 + 250 * Math.cos(-Math.PI / 2 + 2 * Math.PI * i / n), 195 + 150 * Math.sin(-Math.PI / 2 + 2 * Math.PI * i / n)]); }
+const tryIt = {
+  hint: "Format: <code>n | u v w, u v w, …</code> with vertices 1..n (2 ≤ n ≤ 8), weights 0..99. Undirected.",
+  value: "6 | 1 2 5, 2 3 1, 3 1 4, 4 5 6, 5 6 2, 6 4 3, 3 4 2, 1 6 1",
+  tests: ["2 | 1 2 7", "4 | 1 2 1", "5 | 1 2 3, 2 3 3, 3 4 3, 4 5 3, 5 1 3, 1 3 9"],
+  run(text) {
+    const parts = text.split("|");
+    const n = Number((parts[0] || "").trim());
+    if (!Number.isInteger(n) || n < 2 || n > 8) throw new Error("Start with n between 2 and 8, then a | .");
+    const E = [];
+    (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean).forEach(tok => {
+      const a = tok.split(/\s+/).map(Number);
+      if (a.length !== 3 || a.some(x => !Number.isInteger(x)) || a[0] < 1 || a[0] > n || a[1] < 1 || a[1] > n || a[2] < 0 || a[2] > 99) throw new Error(`Bad edge "${tok}": write u v w with 1 ≤ u, v ≤ ${n} and 0 ≤ w ≤ 99.`);
+      E.push([a[0] - 1, a[1] - 1, a[2]]);
+    });
+    if (E.length > 20) throw new Error("Use at most 20 edges so the picture stays readable.");
+    const R = SW(n, E, circle(n), [...Array(n)].map((_, i) => String(i + 1)));
+    R.run(1, "Your graph. Phase 1 step by step, then one picture per phase.");
+    R.frames.push({ say: `Global min cut = <b>${R.best}</b>, side {${R.bestSide.map(v => v + 1).sort((a, b) => a - b).join(",")}}.`, line: LN.ret, els: R.original(R.bestSide) });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Minimum Cut (POJ 2914)", url: "http://poj.org/problem?id=2914", judge: "POJ", level: "easy", note: "the bare algorithm" },
+  { name: "Stoer-Wagner template (P5632)", url: "https://www.luogu.com.cn/problem/P5632", judge: "Luogu", level: "easy" },
+  { name: "Bomb, Divide and Conquer (UVa 10989)", url: "https://onlinejudge.org/external/109/10989.pdf", judge: "UVa", level: "medium", note: "multiple test cases, reset everything" },
+  { name: "Nubulsa Expo (HDU 3691)", url: "https://acm.hdu.edu.cn/showproblem.php?pid=3691", judge: "HDU", level: "medium", note: "the source vertex is irrelevant: global cut" }
+];
+const s10 = [{ say: "Practice, easy to hard. All are the same O(n³) routine; the work is in recognising that no s and t are fixed.", extra: H.practice(practice), els: orig(MINSIDE) }];
+
+const TOPIC = {
+  title: "Stoer–Wagner global min cut",
+  subtitle: "Grow a set by always adding the most tightly connected vertex. The last vertex alone is a minimum cut between the last two: record it, merge them, repeat. No flow needed.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "in A / done"], ["cur", "just added"], ["active", "edge into A (counts in keys)"], ["acc", "s / one side"], ["bad", "t / cut edges"], ["hi", "other side / active"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

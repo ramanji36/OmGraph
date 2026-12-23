@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Area of union of rectangles · CP Atlas</title>
+<meta name="description" content="Sweep a vertical line: the area is the sum of covered length times gap, and a segment tree over compressed y keeps the covered length with a cover count that never needs pushing down.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;sweep line&quot;,&quot;segment tree&quot;,&quot;coordinate compression&quot;,&quot;union area&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Area of union of rectangles
+// @blurb Sweep a vertical line: the area is the sum of covered length times gap, and a segment tree over compressed y keeps the covered length with a cover count that never needs pushing down.
+// @tags geometry, sweep line, segment tree, coordinate compression, union area
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+vector<ll> ys;      // sorted distinct y; leaf i is the elementary interval [ys[i], ys[i+1]]
+vector<int> cnt;    // cnt[v] = rectangles whose decomposition stopped exactly at node v
+vector<ll> len;     // len[v] = covered length inside v's interval (ignoring ancestors)
+
+void pull(int v, int l, int r) {
+    if (cnt[v] > 0) len[v] = ys[r + 1] - ys[l];        // whole interval covered
+    else if (l == r) len[v] = 0;                        // uncovered leaf
+    else len[v] = len[2 * v] + len[2 * v + 1];          // union of the children
+}
+
+// add d (+1 or -1) to every elementary interval in leaves [ql, qr]
+void update(int v, int l, int r, int ql, int qr, int d) {
+    if (qr < l || r < ql) return;                       // disjoint
+    if (ql <= l && r <= qr) {                           // canonical node:
+        cnt[v] += d; pull(v, l, r); return;             // count here, never push down
+    }
+    int m = (l + r) / 2;                                // partial: split
+    update(2 * v, l, m, ql, qr, d);
+    update(2 * v + 1, m + 1, r, ql, qr, d);
+    pull(v, l, r);
+}
+
+int main() {
+    int n; cin >> n;
+    vector<array<ll, 4>> ev;                            // {x, +1 open / -1 close, y1, y2}
+    for (int i = 0; i < n; i++) {
+        ll x1, y1, x2, y2; cin >> x1 >> y1 >> x2 >> y2;
+        ev.push_back({x1, +1, y1, y2});
+        ev.push_back({x2, -1, y1, y2});
+        ys.push_back(y1); ys.push_back(y2);
+    }
+    sort(ys.begin(), ys.end());
+    ys.erase(unique(ys.begin(), ys.end()), ys.end());
+    int m = (int)ys.size() - 1;                         // number of elementary intervals
+    sort(ev.begin(), ev.end());
+    ll area = 0;
+    if (m >= 1) {
+        cnt.assign(4 * m, 0); len.assign(4 * m, 0);
+        for (size_t i = 0; i < ev.size(); i++) {
+            if (i > 0) area += len[1] * (ev[i][0] - ev[i - 1][0]);   // strip before this event
+            int lo = lower_bound(ys.begin(), ys.end(), ev[i][2]) - ys.begin();
+            int hi = lower_bound(ys.begin(), ys.end(), ev[i][3]) - ys.begin();
+            if (lo < hi) update(1, 0, m - 1, lo, hi - 1, (int)ev[i][1]);
+        }
+    }
+    cout << area << "\\n";
+}
+`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  pull: L("void pull("), pFull: L("// whole interval covered"), pLeaf: L("// uncovered leaf"), pKids: L("// union of the children"),
+  uHead: L("void update("), uDis: L("// disjoint"), uCan: L("cnt[v] += d; pull"), uSplit: L("// partial: split"), uPull: L("    pull(v, l, r);"),
+  ev: L("vector<array<ll, 4>> ev;"), comp: L("ys.erase(unique"), sortEv: L("sort(ev.begin()"), area: L("area += len[1]"), lo: L("int lo = lower_bound"), call: L("if (lo < hi) update"),
+  out: L("cout << area")
+};
+
+/* ---------- the real algorithm (same as the C++), with hooks for drawing ---------- */
+function Sweep(rects) {
+  const ys = [...new Set(rects.flatMap(r => [r[1], r[3]]))].sort((a, b) => a - b), m = ys.length - 1;
+  const ev = [];
+  rects.forEach((r, k) => { ev.push({ x: r[0], d: 1, y1: r[1], y2: r[3], k }); ev.push({ x: r[2], d: -1, y1: r[1], y2: r[3], k }); });
+  ev.sort((a, b) => a.x - b.x || a.d - b.d || a.y1 - b.y1 || a.y2 - b.y2);
+  const cnt = new Array(Math.max(4, 4 * m)).fill(0), len = new Array(Math.max(4, 4 * m)).fill(0);
+  const lb = y => { let i = 0; while (ys[i] < y) i++; return i; };
+  function pull(v, l, r) { if (cnt[v] > 0) len[v] = ys[r + 1] - ys[l]; else if (l === r) len[v] = 0; else len[v] = len[2 * v] + len[2 * v + 1]; }
+  // hook(kind, v, l, r) with kind in "dis", "can", "split", "pull"
+  function update(v, l, r, ql, qr, d, hook) {
+    if (qr < l || r < ql) { hook && hook("dis", v, l, r); return 1; }
+    if (ql <= l && r <= qr) { cnt[v] += d; pull(v, l, r); hook && hook("can", v, l, r); return 1; }
+    const mid = (l + r) >> 1; hook && hook("split", v, l, r);
+    let c = 1 + update(2 * v, l, mid, ql, qr, d, hook) + update(2 * v + 1, mid + 1, r, ql, qr, d, hook);
+    pull(v, l, r); hook && hook("pull", v, l, r); return c;
+  }
+  return { ys, m, ev, cnt, len, lb, update, pull };
+}
+
+/* ---------- layout ---------- */
+function layout(rects) {
+  const xs = rects.flatMap(r => [r[0], r[2]]), yv = rects.flatMap(r => [r[1], r[3]]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...yv), y1 = Math.max(...yv);
+  const S = Math.min(40, 340 / Math.max(1, x1 - x0), 262 / Math.max(1, y1 - y0));
+  const ox = 66 + (340 - S * (x1 - x0)) / 2 - S * x0, oy = 392 - (262 - S * (y1 - y0)) / 2 + S * y0;
+  return { S, x0, x1, y0, y1, X: x => ox + S * x, Y: y => oy - S * y };
+}
+function treeLayout(m) {
+  const N = {}; let maxd = 0;
+  (function rec(v, l, r, d) { N[v] = { v, l, r, d }; maxd = Math.max(maxd, d); if (l < r) { const mid = (l + r) >> 1; rec(2 * v, l, mid, d + 1); rec(2 * v + 1, mid + 1, r, d + 1); } })(1, 0, m - 1, 0);
+  const gap = m > 1 ? Math.min(46, 262 / (m - 1)) : 0, tot = (m - 1) * gap, ly = i => 262 + tot / 2 - i * gap;
+  const cg = maxd > 0 ? (755 - 480) / maxd : 0;
+  for (const k in N) { const nd = N[k]; nd.y = (ly(nd.l) + ly(nd.r)) / 2; nd.x = nd.l === nd.r ? 480 : 755 - nd.d * cg; }
+  return { N, h: m > 1 ? Math.min(30, gap - 6) : 30, w: 50, ly };
+}
+
+/* ---------- state -> elements ---------- */
+const NAMES = i => "R" + (i + 1);
+function draw(G, T, rects, SW, st) {
+  const els = [], { X, Y } = G, ys = SW.ys, m = SW.m, top = Y(G.y1), bot = Y(G.y0);
+  // compressed y grid lines
+  ys.forEach((y, j) => els.push({ t: "edge", id: "gy" + j, x1: X(G.x0) - 4, y1: Y(y), x2: X(G.x1) + 4, y2: Y(y), s: "idle", w: 1 }));
+  // swept strips (behind everything)
+  (st.strips || []).forEach((sp, i) => sp.runs.forEach((ru, k) => els.push({ t: "box", id: `s${i}_${k}`, x: X(sp.x0), y: Y(ru[1]), w: X(sp.x1) - X(sp.x0), h: Y(ru[0]) - Y(ru[1]), s: sp.s || "done" })));
+  (st.stripTxt || []).forEach((t, i) => els.push({ t: "text", id: "sl" + i, x: (X(t.x0) + X(t.x1)) / 2, y: top - 14, label: t.label, s: t.s || "done", size: 12 }));
+  // rectangles
+  rects.forEach((r, i) => {
+    const s = (st.rs && st.rs[i]) || (st.active && st.active[i] ? "acc" : "idle");
+    els.push({ t: "poly", id: "r" + i, pts: [[X(r[0]), Y(r[1])], [X(r[2]), Y(r[1])], [X(r[2]), Y(r[3])], [X(r[0]), Y(r[3])]], s });
+    els.push({ t: "text", id: "rl" + i, x: X(r[0]) + 5, y: Y(r[3]) + 10, label: NAMES(i), s: s === "idle" ? "idle" : s, size: 12, anchor: "start" });
+  });
+  // axis labels
+  ys.forEach((y, j) => els.push({ t: "text", id: "ty" + j, x: X(G.x0) - 10, y: Y(y), label: String(y), s: "idle", size: 12, anchor: "end" }));
+  [...new Set(SW.ev.map(e => e.x))].forEach(x => els.push({ t: "text", id: "tx" + x, x: X(x), y: bot + 15, label: String(x), s: "idle", size: 12 }));
+  // sweep line and its covered pieces
+  if (st.evSeg) els.push({ t: "edge", id: "evs", x1: X(st.evSeg.x), y1: Y(st.evSeg.y1), x2: X(st.evSeg.x), y2: Y(st.evSeg.y2), s: st.evSeg.s, w: 11 });
+  if (st.x != null) {
+    els.push({ t: "edge", id: "sw", x1: X(st.x), y1: top - 4, x2: X(st.x), y2: bot + 4, s: "cur", w: 2 });
+    for (let j = 0; j < m; j++) if (st.cov && st.cov[j]) els.push({ t: "edge", id: "cv" + j, x1: X(st.x), y1: Y(ys[j]), x2: X(st.x), y2: Y(ys[j + 1]), s: "done", w: 6 });
+  }
+  // guides from plane intervals to the tree leaves
+  if (T) {
+    for (let j = 0; j < m; j++) els.push({ t: "edge", id: "g" + j, x1: X(G.x1) + 6, y1: (Y(ys[j]) + Y(ys[j + 1])) / 2, x2: 480 - T.w / 2, y2: T.ly(j), s: st.cov && st.cov[j] ? "done" : "idle", w: 1 });
+    for (const k in T.N) { const nd = T.N[k]; if (nd.v > 1) { const p = T.N[nd.v >> 1]; els.push({ t: "edge", id: "te" + nd.v, x1: p.x - T.w / 2, y1: p.y, x2: nd.x + T.w / 2, y2: nd.y, s: (st.es && st.es[nd.v]) || "idle", w: 1.6 }); } }
+    for (const k in T.N) {
+      const nd = T.N[k], c = SW.cnt[nd.v], l = SW.len[nd.v];
+      const s = (st.ns && st.ns[nd.v]) || (c > 0 ? "done" : l > 0 ? "acc" : "idle");
+      els.push({ t: "cell", id: "n" + nd.v, x: nd.x, y: nd.y, w: T.w, h: T.h, label: c + "|" + l, s });
+    }
+    els.push({ t: "text", id: "cap1", x: 618, y: 30, label: "segment tree over compressed y", s: "plain", size: 13 });
+    els.push({ t: "text", id: "cap2", x: 618, y: 52, label: "node shows  cnt | len", s: "idle", size: 12, mono: true });
+  }
+  if (st.area != null) els.push({ t: "counter", id: "area", x: 60, y: 30, from: st.areaFrom, value: st.area, prefix: "area so far = ", s: "done", size: 17, anchor: "start" });
+  if (st.L != null) els.push({ t: "counter", id: "lenc", x: 60, y: 58, value: st.L, prefix: "covered length len[1] = ", s: "cur", size: 15, anchor: "start" });
+  return els.concat(st.more || []);
+}
+
+/* ---------- recorder: runs the sweep and snapshots each step ---------- */
+function coverOf(SW, rects, active) {
+  const c = []; for (let j = 0; j < SW.m; j++) c.push(rects.some((r, i) => active[i] && r[1] <= SW.ys[j] && SW.ys[j + 1] <= r[3])); return c;
+}
+function runsOf(SW, cov) { const out = []; for (let j = 0; j < SW.m; j++) if (cov[j]) { if (out.length && out[out.length - 1][1] === SW.ys[j]) out[out.length - 1][1] = SW.ys[j + 1]; else out.push([SW.ys[j], SW.ys[j + 1]]); } return out; }
+function Recorder(rects, opt = {}) {
+  const G = layout(rects), SW = Sweep(rects), T = SW.m >= 1 ? treeLayout(SW.m) : null, frames = [];
+  const st = { x: null, active: rects.map(() => false), strips: [], cov: [], area: 0, areaFrom: 0, L: 0 };
+  const snap = (say, line, o = {}) => frames.push({ say, line, els: draw(G, T, rects, SW, { ...st, cov: coverOf(SW, rects, st.active), ...o }) });
+  let visits = 0;
+  return {
+    G, T, SW, st, frames, snap, get visits() { return visits; },
+    run(verbose = true, stopAfter = Infinity) {
+      const ev = SW.ev;
+      st.x = ev[0].x;
+      if (verbose) snap(`Events sorted by x: ${ev.map(e => (e.d > 0 ? "+" : "−") + NAMES(e.k) + "@" + e.x).join(", ")}. The sweep line starts at x = ${ev[0].x}; the tree is empty.`, LN.sortEv);
+      for (let i = 0; i < ev.length && i < stopAfter; i++) {
+        const e = ev[i];
+        if (i > 0 && e.x > ev[i - 1].x) {
+          const dx = e.x - ev[i - 1].x, Lc = SW.len[1], cov = coverOf(SW, rects, st.active);
+          st.areaFrom = st.area; st.area += Lc * dx;
+          st.strips.push({ x0: ev[i - 1].x, x1: e.x, runs: runsOf(SW, cov) });
+          st.x = e.x;
+          if (verbose) snap(`Strip x ∈ [${ev[i - 1].x}, ${e.x}]: nothing changes inside it, so the covered length stays <b>len[1] = ${Lc}</b>. Area += ${Lc} × ${dx} = <b>${Lc * dx}</b>, total ${st.area}.`, LN.area,
+            { cov, more: [{ t: "dot", id: "dot", path: [[G.X(ev[i - 1].x), G.Y(G.y0) + 4], [G.X(e.x), G.Y(G.y0) + 4]], s: "done" }] });
+          st.areaFrom = st.area;
+        }
+        st.x = e.x;
+        const lo = SW.lb(e.y1), hi = SW.lb(e.y2), ns = {}, es = {};
+        if (lo < hi) visits += SW.update(1, 0, SW.m - 1, lo, hi - 1, e.d, (kind, v) => {
+          if (kind === "can") ns[v] = "cur"; else if (kind === "pull" && !ns[v]) ns[v] = "active";
+          if (kind !== "dis" && v > 1) es[v] = kind === "can" ? "cur" : "active";
+        });
+        st.active[e.k] = e.d > 0; st.L = SW.len[1];
+        const canon = Object.keys(ns).filter(v => ns[v] === "cur").map(v => T.N[v]).sort((a, b) => a.l - b.l).map(nd => nd.l === nd.r ? `leaf ${nd.l}` : `node ${nd.l}..${nd.r}`);
+        if (verbose) snap(`x = ${e.x}: <b>${NAMES(e.k)} ${e.d > 0 ? "opens" : "closes"}</b>. Its y-range [${e.y1}, ${e.y2}] is leaves ${lo}..${hi - 1}; cnt ${e.d > 0 ? "+1" : "−1"} lands on its canonical node${canon.length > 1 ? "s" : ""}: ${canon.join(", ")} (cyan) and pull fixes their ancestors (amber). len[1] = <b>${SW.len[1]}</b>.`,
+          LN.call, { ns, es, evSeg: { x: e.x, y1: e.y1, y2: e.y2, s: e.d > 0 ? "acc" : "bad" }, rs: { [e.k]: e.d > 0 ? "acc" : "bad" } });
+      }
+      return st.area;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const RECTS = [[1, 1, 5, 4], [3, 2, 8, 6], [6, 0, 9, 3]];
+function stateAfter(k) { const R = Recorder(RECTS); R.run(false, k); return R; }
+const fullR = (() => { const R = Recorder(RECTS); R.run(false); return R; })();
+const AREA = fullR.st.area;
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(RECTS);
+  s1.push({ say: "We get <b>n</b> axis-parallel rectangles (n up to 10<sup>5</sup>, coordinates up to 10<sup>9</sup>). Find the area of their <b>union</b>.", els: draw(R.G, null, RECTS, R.SW, { active: [] }) });
+  const sum = RECTS.reduce((a, r) => a + (r[2] - r[0]) * (r[3] - r[1]), 0);
+  s1.push({ say: `Adding areas gives ${RECTS.map(r => (r[2] - r[0]) * (r[3] - r[1])).join(" + ")} = ${sum}, but overlaps must count once. The true union area is <b>${AREA}</b>.`,
+    els: draw(R.G, null, RECTS, R.SW, { active: [], strips: fullR.st.strips }).concat([{ t: "badge", id: "b1", x: 620, y: 200, label: `sum of areas = ${sum}`, s: "bad" }, { t: "badge", id: "b2", x: 620, y: 240, label: `union area = ${AREA}`, s: "done" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(RECTS), G = R.G, xs = [...new Set(R.SW.ev.map(e => e.x))].sort((a, b) => a - b), ys = R.SW.ys;
+  const grid = xs.map((x, i) => ({ t: "edge", id: "gx" + i, x1: G.X(x), y1: G.Y(G.y1) - 4, x2: G.X(x), y2: G.Y(G.y0) + 4, s: "idle", w: 1 }));
+  let checks = 0; const cells = [];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    for (let j = 0; j + 1 < ys.length; j++) {
+      checks += RECTS.length;
+      const cov = RECTS.some(r => r[0] <= xs[i] && xs[i + 1] <= r[2] && r[1] <= ys[j] && ys[j + 1] <= r[3]);
+      cells.push({ t: "box", id: `c${i}_${j}`, x: G.X(xs[i]) + 1, y: G.Y(ys[j + 1]) + 1, w: G.X(xs[i + 1]) - G.X(xs[i]) - 2, h: G.Y(ys[j]) - G.Y(ys[j + 1]) - 2, s: cov ? "done" : "bad" });
+    }
+    s2.push({ say: i === 0 ? "Direct way: cut the plane along every rectangle edge into a compressed grid and test each grid cell against every rectangle." : `Column ${i + 1}: ${ys.length - 1} cells, each checked against all ${RECTS.length} rectangles.`, hold: 900,
+      els: cells.concat(draw(G, null, RECTS, R.SW, { active: [] })).concat(grid).concat([{ t: "counter", id: "ops", x: 620, y: 200, size: 24, prefix: "checks: ", value: checks, s: "active" }]) });
+  }
+  s2.push({ say: "That is (2n)² cells × n rectangles. For n = 10<sup>5</sup> about 4·10<sup>15</sup> checks.",
+    els: cells.concat(draw(G, null, RECTS, R.SW, { active: [] })).concat(grid).concat([{ t: "counter", id: "ops", x: 620, y: 200, size: 24, prefix: "≈ ", from: checks, value: 4e15, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 620, y: 250, label: "O(n³)", s: "bad" }]) });
+  s2.push({ say: "Better: per x-strip, sort the active y-intervals and merge them. Still O(n log n) per strip, O(n² log n) total. We want each strip's covered length in O(log n).",
+    els: draw(G, null, RECTS, R.SW, { active: [] }).concat(grid).concat([{ t: "badge", id: "bo", x: 620, y: 200, label: "merge per strip: O(n² log n)", s: "active" }, { t: "badge", id: "b2", x: 620, y: 245, label: "goal: O(n log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(RECTS), G = R.G, act = [true, true, false];
+  const cov = coverOf(R.SW, RECTS, act), Lx = runsOf(R.SW, cov).reduce((a, r) => a + r[1] - r[0], 0);
+  s3.push({ say: `Cut the union with a vertical line at x = 4. The cut is a union of y-intervals with total length <b>L(4) = ${Lx}</b>. The area is the integral of L(x).`,
+    els: draw(G, null, RECTS, R.SW, { active: act, x: 4, cov }).concat([{ t: "text", id: "lx", x: G.X(4) + 10, y: G.Y(G.y1) - 14, label: `L(4) = ${Lx}`, s: "done", size: 14, anchor: "start" }]) });
+  const xs = [...new Set(R.SW.ev.map(e => e.x))];
+  const txt = fullR.st.strips.map((sp, i) => ({ x0: sp.x0, x1: sp.x1, label: String(sp.runs.reduce((a, r) => a + r[1] - r[0], 0)) }));
+  s3.push({ say: `L(x) only changes at the ${xs.length} distinct edge x's, so the area is a finite sum <b>Σ L<sub>i</sub> · Δx<sub>i</sub></b> over the strips: ${txt.map((t, i) => t.label + "·" + (t.x1 - t.x0)).join(" + ")} = ${AREA}.`,
+    els: draw(G, null, RECTS, R.SW, { active: [], strips: fullR.st.strips, stripTxt: txt }) });
+  const R2 = stateAfter(2);
+  const canon = {}; const S2 = Sweep(RECTS); const ns = {};
+  // the canonical nodes of R2 = nodes with cnt > 0 that R2 created (R1 is also active; recompute R2 alone)
+  S2.update(1, 0, S2.m - 1, S2.lb(2), S2.lb(6) - 1, 1, (k, v) => { if (k === "can") ns[v] = "cur"; });
+  s3.push({ say: "Now L(x) is a 1-D problem: the union length of a <b>multiset of y-intervals</b> under insert and delete. Build a segment tree on the elementary intervals between consecutive y's (the guides show which leaf is which interval).",
+    els: draw(G, R2.T, RECTS, R2.SW, { ...R2.st, cov: coverOf(R2.SW, RECTS, R2.st.active), x: 3, area: null, L: null }) });
+  s3.push({ say: "Inserting R2 = y [2, 6] adds +1 to <code>cnt</code> on its canonical nodes only (cyan). Each node keeps <b>len = full length if cnt &gt; 0, else len(left) + len(right)</b>. The root's len is L(x).",
+    els: draw(G, R2.T, RECTS, R2.SW, { ...R2.st, cov: coverOf(R2.SW, RECTS, R2.st.active), x: 3, ns, area: null, L: R2.SW.len[1] }) });
+  s3.push({ say: "The trick: <b>no lazy push-down</b>. A delete is always the exact undo of an earlier insert, so it hits the same canonical nodes and cnt never goes negative. Each event costs O(log n).",
+    els: draw(G, R2.T, RECTS, R2.SW, { ...R2.st, cov: coverOf(R2.SW, RECTS, R2.st.active), x: 3, ns, area: null, L: R2.SW.len[1] }).concat([{ t: "badge", id: "bk", x: 230, y: 425, label: "insert and delete hit the same nodes", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(RECTS);
+  R.snap("Collect 2n events (x, +1 open or −1 close, y1, y2) and compress the y's: leaf i is the interval [ys[i], ys[i+1]].", LN.comp, { x: null });
+  R.run(true);
+  R.snap(`All events done: the union area is <b>${R.st.area}</b>. Every rectangle was opened once and closed once, and the tree is empty again.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Strips are exact.</b> Inside an open strip between consecutive event x's no rectangle opens or closes, so the cut of the union is the same set of y for every x there: its area is L · Δx (Cavalieri).",
+    "<b>Deletes undo inserts exactly.</b> The decomposition of a leaf range into canonical nodes is deterministic. Closing a rectangle subtracts 1 from exactly the nodes its opening added 1 to, so cnt[v] = number of active rectangles that have v as a canonical node, always ≥ 0.",
+    "<b>Node invariant.</b> len[v] = length of the part of v's interval covered by active rectangles with a canonical node in v's subtree. If cnt[v] &gt; 0 that is the whole interval; otherwise it is the union of the two children's parts. pull recomputes exactly this, bottom-up, on every touched node.",
+    "<b>The root answers.</b> Every active rectangle has all its canonical nodes in the root's subtree, so len[1] is the covered length of the whole sweep line: L(x). Ancestors' counts are ignored inside len[v], which is fine since only len[1] is read."
+  ];
+  const R = Recorder(RECTS); const G = R.G;
+  const sp = fullR.st.strips[1];
+  s5.push({ say: "Claim 1: inside the strip [3, 5] the active set is {R1, R2}, so every vertical cut has the same covered length.", extra: H.claims(claims, 0),
+    els: draw(G, null, RECTS, R.SW, { active: [true, true, false], strips: [{ ...sp, s: "cur" }], x: 4, cov: coverOf(R.SW, RECTS, [true, true, false]) }).concat([
+      { t: "edge", id: "e1", x1: G.X(3), y1: G.Y(G.y1) - 4, x2: G.X(3), y2: G.Y(G.y0) + 4, s: "active", w: 1.5 }, { t: "edge", id: "e2", x1: G.X(5), y1: G.Y(G.y1) - 4, x2: G.X(5), y2: G.Y(G.y0) + 4, s: "active", w: 1.5 },
+      { t: "dot", id: "dot", path: [[G.X(3) + 4, G.Y(G.y1)], [G.X(5) - 4, G.Y(G.y1)]], s: "cur", loop: true }]) });
+  const A = stateAfter(2), nsA = {}, SA = Sweep(RECTS); SA.update(1, 0, SA.m - 1, SA.lb(2), SA.lb(6) - 1, 1, (k, v) => { if (k === "can") nsA[v] = "cur"; });
+  s5.push({ say: "Claim 2: R2's insert put +1 on these cyan nodes; R2's delete at x = 8 will subtract 1 from exactly the same ones.", extra: H.claims(claims, 1),
+    els: draw(G, A.T, RECTS, A.SW, { ...A.st, cov: coverOf(A.SW, RECTS, A.st.active), x: 3, ns: nsA, area: null, L: null }) });
+  const B = stateAfter(4), nsB = {};
+  for (const k in B.T.N) { const v = +k; if (B.SW.cnt[v] > 0) nsB[v] = "done"; else if (B.SW.len[v] > 0) nsB[v] = "active"; }
+  s5.push({ say: "Claim 3: green nodes have cnt &gt; 0, so len is their full length; amber ones have cnt = 0 and add their children's len. Node [0..1] reads 0 although R3 covers it: R3's count sits on its ancestor [0..2], and len only looks down.", extra: H.claims(claims, 2),
+    els: draw(G, B.T, RECTS, B.SW, { ...B.st, cov: coverOf(B.SW, RECTS, B.st.active), x: B.st.x, ns: nsB, area: null, L: null }) });
+  s5.push({ say: `Claim 4: the root reads len[1] = ${B.SW.len[1]}, exactly the green pieces of the sweep line.`, extra: H.claims(claims, 3),
+    els: draw(G, B.T, RECTS, B.SW, { ...B.st, cov: coverOf(B.SW, RECTS, B.st.active), x: B.st.x, ns: { 1: "cur" }, area: null, L: B.SW.len[1] }) });
+  s5.push({ say: "So each strip adds exactly its area, and the sum over strips is the union area.", extra: H.claims(claims, 4),
+    els: draw(G, null, RECTS, R.SW, { active: [], strips: fullR.st.strips, area: AREA, areaFrom: AREA }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(RECTS); R.run(false); const v = R.visits, n = RECTS.length;
+  const fin = draw(R.G, R.T, RECTS, R.SW, { ...R.st, cov: [], x: null, L: null, area: null });
+  s6.push({ say: `Count the node visits over all ${2 * n} updates of the example: ${v} in total, about ${(v / (2 * n)).toFixed(1)} per update.`,
+    els: fin.concat([{ t: "counter", id: "c1", x: 230, y: 40, size: 18, prefix: "node visits = ", from: 0, value: v, s: "cur", dur: 1400 }]) });
+  s6.push({ say: "One update touches at most 4 nodes per level (the segment tree query argument), and the tree has 2n − 1 leaves at most, so O(log n) per event.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 230, y: 40, size: 18, prefix: "per update ≤ 4·log₂(2n) ≈ ", from: 0, value: 4 * Math.ceil(Math.log2(2e5)), s: "done", suffix: " for n = 10^5" }]) });
+  s6.push({ say: "Sorting the events and compressing y is O(n log n); 2n updates are O(n log n); memory is O(n). No per-strip work beyond reading len[1].",
+    els: fin.concat([{ t: "badge", id: "b1", x: 230, y: 30, label: "sort + compress O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 230, y: 62, label: "2n updates O(n log n)", s: "done" }, { t: "badge", id: "b3", x: 230, y: 94, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced: one insert traced call by call */
+const s7 = [];
+{
+  const R = Recorder(RECTS); R.run(false, 1);
+  const SW = R.SW, T = R.T, e = SW.ev[1], lo = SW.lb(e.y1), hi = SW.lb(e.y2);
+  const base = { ...R.st, x: e.x, area: null, L: null };
+  const ns = {}, es = {};
+  const sn = (say, line) => s7.push({ say, line, els: draw(R.G, T, RECTS, SW, { ...base, cov: coverOf(SW, RECTS, R.st.active), ns: { ...ns }, es: { ...es } }) });
+  sn(`Main loop, event ${NAMES(e.k)} opens at x = ${e.x}: <code>lower_bound</code> maps y = ${e.y1} and ${e.y2} to indices lo = ${lo}, hi = ${hi}.`, LN.lo);
+  sn(`Call <code>update(1, 0, ${SW.m - 1}, ${lo}, ${hi - 1}, +1)</code>: leaves ${lo}..${hi - 1} are the intervals from y = ${e.y1} to y = ${e.y2}.`, LN.call);
+  SW.update(1, 0, SW.m - 1, lo, hi - 1, 1, (kind, v, l, r) => {
+    const nm = l === r ? `leaf ${l}` : `node [${l}..${r}]`;
+    if (kind === "dis") { ns[v] = "bad"; sn(`${nm} misses leaves ${lo}..${hi - 1}: return.`, LN.uDis); delete ns[v]; }
+    else if (kind === "can") { ns[v] = "cur"; if (v > 1) es[v] = "cur"; sn(`${nm} lies inside the range: <code>cnt += 1</code> → ${SW.cnt[v]}, so len = full length ${SW.ys[r + 1]} − ${SW.ys[l]} = ${SW.len[v]}. Stop here, nothing is pushed to the children.`, LN.uCan); }
+    else if (kind === "split") { ns[v] = "active"; if (v > 1) es[v] = "active"; sn(`${nm} overlaps the range only partly: recurse into both children.`, LN.uSplit); }
+    else { ns[v] = SW.cnt[v] > 0 ? "done" : "acc"; if (SW.cnt[v] > 0) sn(`Back at ${nm}: its own cnt = ${SW.cnt[v]} (from another rectangle), so len stays the full length ${SW.len[v]} whatever the children say.`, LN.pFull);
+      else sn(`Back at ${nm}: cnt = 0, so <code>len = len(left) + len(right)</code> = ${SW.len[2 * v]} + ${SW.len[2 * v + 1]} = ${SW.len[v]}.`, LN.pKids); }
+  });
+  sn(`Done: len[1] = ${SW.len[1]} is the covered length until the next event, and the next strip adds len[1] × Δx.`, LN.area);
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Leaves are intervals, not points.</b> Leaf i is [ys[i], ys[i+1]], so a rectangle [y1, y2] updates leaves lo..hi−1 and len uses ys[r+1] − ys[l]. Updating lo..hi double counts.",
+  "<b>No push-down, and only len[1] is valid.</b> len[v] ignores counts on v's ancestors. Fine for the root, wrong if you query a sub-range or delete something never inserted.",
+  "<b>Overflow and grid vs area.</b> len · Δx reaches 4·10<sup>18</sup>: use long long. \"Count unit cells\" is the same sweep with half-open cells [x, x+1)."
+];
+const trig = [
+  "Union area of rectangles, or squares around points (CSES Area of Rectangles)",
+  "Union perimeter: also keep the number of disjoint covered runs per node; or area covered at least k times: keep len per count level",
+  "Small coordinates (≤ 2000): a 2-D difference array is simpler. Huge n with queries: this sweep plus a persistent tree"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Use this sweep when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Rectangles as <code>x1 y1 x2 y2</code>, separated by commas (1 to 6 of them, integers 0..20, x1 &lt; x2 and y1 &lt; y2).",
+  value: "0 0 4 3, 2 1 7 5, 5 4 9 8, 1 6 3 9",
+  tests: ["0 0 1 1", "0 0 10 10, 2 2 5 5, 3 3 4 4", "0 0 5 2, 5 0 8 2, 0 2 8 3, 10 0 20 20, 12 5 15 25"],
+  run(text) {
+    const parts = text.split(",").map(s => s.trim()).filter(Boolean);
+    if (!parts.length || parts.length > 6) throw new Error("Give 1 to 6 rectangles separated by commas.");
+    const rects = parts.map(p => {
+      const v = p.split(/\s+/).map(Number);
+      if (v.length !== 4 || v.some(x => !Number.isInteger(x) || x < 0 || x > 25)) throw new Error(`"${p}" must be four integers between 0 and 25.`);
+      if (v[0] >= v[2] || v[1] >= v[3]) throw new Error(`"${p}": need x1 < x2 and y1 < y2.`);
+      return v;
+    });
+    const R = Recorder(rects);
+    R.snap(`Your ${rects.length} rectangle${rects.length > 1 ? "s" : ""}: ${R.SW.m} elementary y-intervals after compression.`, LN.comp, { x: null });
+    R.run(true);
+    R.snap(`Union area = <b>${R.st.area}</b>.`, LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Area of Rectangles", url: "https://cses.fi/problemset/task/1741", judge: "CSES", level: "easy", note: "exactly this sweep, integer coordinates" },
+  { name: "Rectangle Area II", url: "https://leetcode.com/problems/rectangle-area-ii/", judge: "LeetCode", level: "easy", note: "same, answer modulo 10^9+7" },
+  { name: "Atlantis", url: "http://poj.org/problem?id=1151", judge: "POJ", level: "medium", note: "real coordinates: compress doubles" },
+  { name: "Vika and Segments (610D)", url: "https://codeforces.com/problemset/problem/610/D", judge: "Codeforces", level: "medium", note: "unit-thick segments: union of thin rectangles" },
+  { name: "Picture", url: "http://poj.org/problem?id=1177", judge: "POJ", level: "hard", note: "union perimeter: count covered runs per node" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one needs one extra field per node.", extra: H.practice(practice),
+  els: draw(fullR.G, null, RECTS, fullR.SW, { active: [], strips: fullR.st.strips, area: AREA, areaFrom: AREA }) }];
+
+const TOPIC = {
+  title: "Area of union of rectangles",
+  subtitle: "Sweep a vertical line across the rectangle edges. Between events the covered length is constant, and a segment tree over compressed y with a cover count per node keeps it in O(log n) per event.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "covered / swept area"], ["acc", "active rectangle / partly covered node"], ["cur", "sweep line / canonical node"], ["active", "pulled on the way up"], ["bad", "rectangle closing"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

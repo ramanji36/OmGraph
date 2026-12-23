@@ -1,0 +1,312 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sliding window minimum with a monotonic deque · CP Atlas</title>
+<meta name="description" content="An element that is older and not smaller than a newcomer can never be a window minimum again, so drop it; the survivors form an increasing staircase whose front is the answer, and each index enters and leaves once.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;monotonic deque&quot;,&quot;sliding window&quot;,&quot;window minimum&quot;,&quot;two pointers&quot;,&quot;monotone queue&quot;,&quot;dp optimisation&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Sliding window minimum with a monotonic deque
+// @blurb An element that is older and not smaller than a newcomer can never be a window minimum again, so drop it; the survivors form an increasing staircase whose front is the answer, and each index enters and leaves once.
+// @tags monotonic deque, sliding window, window minimum, two pointers, monotone queue, dp optimisation
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int n, k; cin >> n >> k;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    deque<int> dq;                              // indices; values strictly increase front to back
+    for (int i = 0; i < n; i++) {
+        while (!dq.empty() && a[dq.back()] >= a[i])
+            dq.pop_back();                      // a[i] is newer and no larger: they can never win
+        dq.push_back(i);
+        if (dq.front() <= i - k) dq.pop_front();   // the front slid out of the window
+        if (i >= k - 1)                             // window [i-k+1, i] is complete
+            cout << a[dq.front()] << (i == n - 1 ? "\\n" : " ");  // front = window minimum
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  decl: L("deque<int> dq;"), loop: L("for (int i = 0; i < n; i++) {"), whileBack: L("while (!dq.empty() && a[dq.back()] >= a[i])"), popBack: L("dq.pop_back();"),
+  push: L("dq.push_back(i);"), front: L("if (dq.front() <= i - k) dq.pop_front();"), full: L("if (i >= k - 1)"), out: L("cout << a[dq.front()]")
+};
+
+/* ---------- geometry ---------- */
+const BASE = 255, DQY = 336, OUTY = 410;
+function geo(a) {
+  const n = a.length, slot = Math.min(56, 700 / n), X0 = 400 - n * slot / 2;
+  const lo = Math.min(...a), hi = Math.max(...a);
+  return { n, slot, X0, cx: i => X0 + i * slot + slot / 2, bw: slot - 12, bh: v => 24 + (hi === lo ? 70 : (v - lo) / (hi - lo) * 140) };
+}
+
+/* state -> elements.  st: a, k, i (current index or -1), dq (indices), ns (bar states), out {i: value}, os (out states) */
+function draw(G, st, more) {
+  const els = [], a = st.a;
+  if (st.win) {
+    const [l, r] = st.win;
+    els.push({ t: "box", id: "win", x: G.X0 + l * G.slot + 2, y: 62, w: (r - l + 1) * G.slot - 4, h: 216, s: st.winS || "active", dash: true, label: st.winLabel || `window [${l}, ${r}]` });
+  }
+  (st.pre || []).forEach(e => els.push(e));
+  a.forEach((v, i) => {
+    const h = G.bh(v);
+    els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: BASE - h / 2, w: G.bw, h, label: String(v), s: st.ns[i] || (st.i != null && i > st.i ? "ghost" : "idle"), sub: String(i) });
+  });
+  if (!st.noDq) {
+    els.push({ t: "text", id: "dql", x: 18, y: DQY + 5, anchor: "start", size: 13, label: "deque", s: "plain", bold: true });
+    els.push({ t: "text", id: "dqf", x: 104, y: DQY - 26, anchor: "start", size: 11, label: "front", s: "acc" });
+    st.dq.forEach((j, p) => els.push({ t: "cell", id: "d" + j, x: 124 + p * 46, y: DQY, w: 40, h: 34, label: String(a[j]), s: st.ds[j] || (p === 0 ? "cur" : "acc"), sub: "i=" + j }));
+  }
+  if (!st.noOut) {
+    els.push({ t: "text", id: "outl", x: 18, y: OUTY + 5, anchor: "start", size: 13, label: "min", s: "plain", bold: true });
+    for (const r in st.out) els.push({ t: "cell", id: "o" + r, x: G.cx(+r), y: OUTY, w: G.bw, h: 30, label: String(st.out[r]), s: st.os[r] || "done" });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm and records frames. detail 0: silent, 1: each step */
+function Recorder(a, k, opt = {}) {
+  const G = geo(a);
+  const st = { a, k, i: -1, dq: [], ns: {}, ds: {}, out: {}, os: {}, win: null, noDq: !!opt.noDq, noOut: !!opt.noOut };
+  const frames = [];
+  let pushes = 0, pops = 0;
+  const copy = () => ({ ...st, dq: st.dq.slice(), ns: { ...st.ns }, ds: { ...st.ds }, out: { ...st.out }, os: { ...st.os } });
+  const snap = (say, line, more, hold) => frames.push({ say, line, els: draw(G, copy(), more), hold });
+  const paint = () => {   // default colours: deque members purple, front cyan, left the window dim
+    st.ns = {}; st.ds = {};
+    for (let j = 0; j <= st.i; j++) st.ns[j] = "idle";
+    st.dq.forEach((j, p) => st.ns[j] = p === 0 ? "cur" : "acc");
+    st.win = st.i >= 0 ? [Math.max(0, st.i - k + 1), st.i] : null;
+  };
+  const extra = () => opt.counters ? [{ t: "counter", id: "cp", x: 690, y: 30, size: 15, prefix: "pushes: ", value: pushes, s: "acc" }, { t: "counter", id: "cq", x: 690, y: 50, size: 15, prefix: "pops: ", value: pops, s: "bad" }] : [];
+  function step(detail) {
+    const i = ++st.i; paint(); st.os = {};
+    st.ns[i] = "active";
+    const willPop = st.dq.length && a[st.dq[st.dq.length - 1]] >= a[i];
+    if (detail >= 1 && willPop) snap(`Read <code>a[${i}] = ${a[i]}</code>. Before it joins, throw out every deque element it makes useless.`, LN.loop, extra(), 1300);
+    while (st.dq.length && a[st.dq[st.dq.length - 1]] >= a[i]) {
+      const j = st.dq[st.dq.length - 1];
+      st.ns[j] = "bad"; st.ds[j] = "bad";
+      if (detail >= 1) snap(`<code>a[${j}] = ${a[j]} ≥ ${a[i]}</code>: index ${j} is older and not smaller, so every future window that holds ${j} also holds ${i}. It can never be the answer: pop it from the back.`,
+        [LN.whileBack, LN.popBack], extra(), 1900);
+      st.dq.pop(); pops++; st.ns[j] = "idle"; delete st.ds[j];
+    }
+    st.dq.push(i); pushes++; paint();
+    const head = willPop ? `Push ${i}` : `Read <code>a[${i}] = ${a[i]}</code>: ${st.dq.length === 1 ? "the deque is empty" : "the back is smaller, nothing to drop"}. Push ${i}`;
+    if (detail >= 1) snap(st.dq.length === 1 ? `${head}. It is alone, so it is the window's min so far.` : `${head} at the back. The deque values ${st.dq.map(j => a[j]).join(" < ")} still increase from front to back.`, willPop ? LN.push : [LN.whileBack, LN.push], extra());
+    if (st.dq[0] <= i - k) {
+      const j = st.dq[0]; st.ns[j] = "bad"; st.ds[j] = "bad";
+      if (detail >= 1) snap(`Front index ${j} ≤ ${i} − ${k}: it slid out of the window. Pop it from the front.`, LN.front, extra(), 1800);
+      st.dq.shift(); pops++; paint();
+    }
+    if (i >= k - 1) {
+      st.out[i] = a[st.dq[0]]; st.os[i] = "cur";
+      if (detail >= 1) snap(`Window [${i - k + 1}, ${i}] is complete: its minimum is the front, <b>${a[st.dq[0]]}</b> (index ${st.dq[0]}).`, [LN.full, LN.out], extra());
+    }
+  }
+  return { G, st, frames, snap, copy, paint, step, counts: () => ({ pushes, pops }) };
+}
+
+/* ---------- example ---------- */
+const A = [4, 2, 12, 3, 8, 5, 7, 1, 9, 6], K = 3;
+const G0 = geo(A);
+
+/* scene 1: problem */
+const s1 = [];
+{
+  const st = (win, out, ns) => ({ a: A, k: K, i: null, dq: [], ns: ns || {}, ds: {}, out: out || {}, os: {}, win, noDq: true });
+  s1.push({ say: "An array of n numbers and a window width <b>k</b> (here k = 3).", els: draw(G0, st(null)) });
+  s1.push({ say: "For every window of k consecutive elements, output its minimum: n − k + 1 answers.", els: draw(G0, st([0, 2], { 2: 2 }, { 1: "cur" })) });
+  s1.push({ say: "Slide one step: the oldest element leaves, a new one enters. n and k can both be 2·10<sup>5</sup>, so we need O(1) per step.", els: draw(G0, st([1, 3], { 2: 2, 3: 2 }, { 1: "cur", 0: "bad", 3: "active" })) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let reads = 0;
+  for (let r = 2; r <= 4; r++) {
+    for (let j = r - 2; j <= r; j++) {
+      reads++;
+      const ns = {}; for (let t = r - 2; t < j; t++) ns[t] = "done"; ns[j] = "cur";
+      const out = {}; for (let t = 2; t < r; t++) out[t] = Math.min(...A.slice(t - 2, t + 1));
+      s2.push({ say: j === r - 2 ? `Window [${r - 2}, ${r}]: rescan all k elements from scratch.` : `Reading a[${j}]... k reads per window.`, hold: 550,
+        els: draw(G0, { a: A, k: K, i: null, dq: [], ns, ds: {}, out, os: {}, win: [r - 2, r], noDq: true }, [{ t: "counter", id: "rd", x: 690, y: 36, size: 18, prefix: "reads: ", value: reads, s: "active" }]) });
+    }
+  }
+  s2.push({ say: "Consecutive windows share k − 1 elements, yet the scan forgets them. Total (n − k + 1)·k reads: with n = 2·10<sup>5</sup>, k = 10<sup>5</sup> that is 10<sup>10</sup>.",
+    els: draw(G0, { a: A, k: K, i: null, dq: [], ns: {}, ds: {}, out: {}, os: {}, win: [3, 5], noDq: true },
+      [{ t: "counter", id: "rd", x: 690, y: 36, size: 18, prefix: "reads ≈ ", from: 9, value: 10000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 340, label: "O(n·k)", s: "bad" }]) });
+  s2.push({ say: "A multiset gives O(n log n); a sparse table O(n log n) memory. The window only ever moves right, and that is the structure to exploit.",
+    els: draw(G0, { a: A, k: K, i: null, dq: [], ns: {}, ds: {}, out: {}, os: {}, win: [3, 5], noDq: true },
+      [{ t: "badge", id: "bo", x: 400, y: 340, label: "multiset: O(n log n)", s: "active" }, { t: "badge", id: "b2", x: 400, y: 380, label: "goal: O(n) total", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(A, K, { noOut: true });
+  for (let t = 0; t < 7; t++) R.step(0);   // processed 0..6: deque holds 5, 6 (values 5, 7)
+  R.paint();
+  R.snap("Bars are values. Purple bars are the deque: in window [4, 6] only 5 and 7 survive, as a rising staircase. 8 was thrown out when the smaller 5 arrived after it.", LN.push);
+  const i = 7, hy = BASE - G0.bh(A[i]);
+  R.st.i = 7; R.paint(); R.st.ns[7] = "active";
+  const shadow = { t: "edge", id: "sh", x1: G0.cx(7), y1: hy, x2: G0.X0 + 2, y2: hy, s: "hi", label: "a[7] = 1" };
+  R.snap("Now a[7] = 1 arrives. Draw a line at its height looking left: every older bar above the line is <b>dominated</b>.", LN.whileBack, [shadow], 2200);
+  R.st.dq.forEach(j => { R.st.ns[j] = "bad"; R.st.ds[j] = "bad"; });
+  R.snap("Any later window that holds 5 or 6 also holds 7, and a[7] is smaller. So 5 and 6 can never be the minimum again: pop them from the <b>back</b>.", [LN.whileBack, LN.popBack], [shadow], 2200);
+  R.st.dq = []; R.st.dq.push(7); R.paint();
+  R.snap("What survives is always strictly increasing front to back, so the <b>front is the window minimum</b>.", LN.out, [shadow]);
+  R.frames.forEach(f => s3.push(f));
+  const R2 = Recorder(A, K, { noOut: true });
+  for (let t = 0; t < 4; t++) R2.step(0);
+  R2.step(1);
+  const fe = R2.frames.find(f => f.line === LN.front);
+  s3.push({ ...fe, say: "The other exit: at i = 4 the front, index 1 (value 2), is still the smallest but has slid out (1 ≤ 4 − 3). Pop it from the <b>front</b>. Each index is pushed once and popped at most once: O(n) total.",
+    els: fe.els.concat([{ t: "badge", id: "k1", x: 680, y: 24, label: "pop back: dominated", s: "bad" }, { t: "badge", id: "k2", x: 680, y: 50, label: "pop front: expired", s: "active" }]), hold: 2400 });
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = Recorder(A, K);
+  R.snap("Empty deque; ghost bars are not read yet. The deque stores <b>indices</b>; the row shows their values.", LN.decl);
+  for (let t = 0; t < A.length; t++) R.step(1);
+  R.st.i = A.length - 1; R.paint(); R.st.win = null; R.st.os = {};
+  R.snap(`All windows answered: ${Object.values(R.st.out).join(" ")}.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Indices increase and lie in the window.</b> Indices are pushed in order i = 0, 1, …, and after the front check the front is ≥ i − k + 1, so the whole deque sits inside [i − k + 1, i].",
+    "<b>Values strictly increase front to back.</b> Before pushing i we pop every back with a[back] ≥ a[i], so a[i] is larger than what stays in front of it.",
+    "<b>Popped from the back = never needed.</b> If j < i and a[j] ≥ a[i], every window processed from now on that contains j has right end ≥ i, so it also contains i, whose value is no larger.",
+    "<b>Front = window minimum.</b> Every window element missing from the deque was popped by a newer, no larger element that is still in the window (or its own popper, by induction). So the window min is in the deque, and by claim 2 it is the front."
+  ];
+  const R = Recorder(A, K); for (let t = 0; t < 7; t++) R.step(0); R.paint(); R.st.os = {};
+  const win = R.copy();
+  win.ns = { ...win.ns }; win.dq.forEach(j => win.ns[j] = "cur");
+  s5.push({ say: "Claim 1: after step 6 the deque holds indices 5, 6, both inside window [4, 6].", extra: H.claims(claims, 0), els: draw(G0, win) });
+  const inc = R.copy();
+  s5.push({ say: "Claim 2: front to back the values are 5 < 7, a rising staircase.", extra: H.claims(claims, 1), els: draw(G0, inc, [{ t: "poly", id: "stair", pts: inc.dq.map(j => [G0.cx(j), BASE - G0.bh(A[j]) - 6]), closed: false, s: "acc" }]) });
+  const dom = R.copy(); dom.ns = { ...dom.ns, 4: "bad", 5: "done" };
+  s5.push({ say: "Claim 3: 8 (index 4) was popped when 5 (index 5) arrived. Windows [4, 6] and later that still contain index 4 contain index 5 too.", extra: H.claims(claims, 2),
+    els: draw(G0, dom, [{ t: "edge", id: "dm", x1: G0.cx(5), y1: BASE - G0.bh(5) - 14, x2: G0.cx(4), y2: BASE - G0.bh(8) - 14, dir: true, bend: -24, s: "bad", label: "dominates" }]) });
+  const fr = R.copy(); fr.ns = { ...fr.ns, 4: "bad" }; fr.os = { 6: "cur" };
+  s5.push({ say: "Claim 4: window [4, 6] = {8, 5, 7}. 8 is gone because 5 dominates it, so the min 5 is in the deque and, being smallest there, at the front.", extra: H.claims(claims, 3), els: draw(G0, fr) });
+  s5.push({ say: "All four hold at every step, so each printed front is exactly that window's minimum.", extra: H.claims(claims, 4), els: draw(G0, fr) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A, K, { counters: true });
+  R.snap("Count deque operations over the whole run, not per step.", LN.decl, [{ t: "counter", id: "cp", x: 690, y: 30, size: 15, prefix: "pushes: ", value: 0, s: "acc" }, { t: "counter", id: "cq", x: 690, y: 50, size: 15, prefix: "pops: ", value: 0, s: "bad" }]);
+  let prev = { pushes: 0, pops: 0 };
+  for (let t = 0; t < A.length; t++) {
+    R.step(0); R.paint(); const c = R.counts(), dp = c.pops - prev.pops;
+    R.snap(dp >= 2 ? `Step ${t}: ${dp} pops at once. One step can cost up to k, but those elements were each pushed once earlier.` : `Step ${t}: 1 push, ${dp} pop${dp === 1 ? "" : "s"}.`, dp ? LN.popBack : LN.push,
+      [{ t: "counter", id: "cp", x: 690, y: 30, size: 15, prefix: "pushes: ", from: prev.pushes, value: c.pushes, s: "acc" }, { t: "counter", id: "cq", x: 690, y: 50, size: 15, prefix: "pops: ", from: prev.pops, value: c.pops, s: "bad" }], dp >= 2 ? 1900 : 800);
+    prev = c;
+  }
+  R.snap(`Total: ${prev.pushes} pushes and ${prev.pops} pops. Pops can never outnumber pushes, so the loop does at most 2n deque operations.`, LN.loop,
+    [{ t: "counter", id: "cp", x: 690, y: 30, size: 15, prefix: "pushes: ", value: prev.pushes, s: "acc" }, { t: "counter", id: "cq", x: 690, y: 50, size: 15, prefix: "pops: ", value: prev.pops, s: "bad" },
+      { t: "badge", id: "b1", x: 620, y: 306, label: "O(n) total", s: "done" }, { t: "badge", id: "b2", x: 620, y: 334, label: "O(1) amortised per step", s: "done" }, { t: "badge", id: "b3", x: 620, y: 362, label: "memory O(k)", s: "cur" }]);
+  R.frames.forEach(f => s6.push(f));
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const A7 = [6, 3, 5, 7, 2, 4], K7 = 2;
+  const R = Recorder(A7, K7);
+  R.snap("A second run, k = 2. Watch which line fires at each step.", LN.decl);
+  for (let t = 0; t < A7.length; t++) R.step(1);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Store indices, not values.</b> You must know when the front leaves the window (<code>dq.front() ≤ i − k</code>); a value alone cannot tell you its age.",
+  "<b>Off by one.</b> Expire with <code>≤ i − k</code>, and print only once <code>i ≥ k − 1</code>. For window max flip the comparison to <code>≤</code>; mixing them up gives the wrong side.",
+  "<b>≥ or &gt; when popping.</b> With ≥ ties leave and the front is the newest minimum; with &gt; duplicates stay. Values are the same, but if you need the leftmost index or a count, choose deliberately."
+];
+const trig = [
+  "Fixed window min / max; variable window two pointers like \"longest subarray with max − min ≤ K\" (one deque for max, one for min).",
+  "DP with <code>dp[i] = min(dp[j]) + c</code> over j in a sliding range [i − k, i − 1]: the monotone queue optimisation. Also deque over prefix sums for shortest subarray with sum ≥ K.",
+  "Siblings: an operation that is not a comparison (gcd, composition) needs the two-stack queue; arbitrary offline ranges suit a sparse table."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "pf" + i, x: 30 + i * 250, y: 100, w: 240, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for a monotonic deque when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "pf" + i, x: 30 + i * 250, y: 100, w: 240, h: 230, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | k</code>, up to 14 integers between -999 and 999, and 1 ≤ k ≤ n.",
+  value: "5 1 4 6 2 8 7 3 9 2 | 4",
+  tests: ["7 | 1", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 | 3", "14 13 12 11 10 9 8 7 6 5 4 3 2 1 | 5", "3 3 3 3 | 2", "-5 0 -7 2 | 4"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write it as: numbers | k, for example 5 1 4 6 2 | 3");
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 14) throw new Error("Use at most 14 numbers so the bars fit.");
+    const k = Number(parts[1]);
+    if (!Number.isInteger(k) || k < 1 || k > a.length) throw new Error(`k must be an integer from 1 to ${a.length}.`);
+    const R = Recorder(a, k);
+    R.snap(`n = ${a.length}, k = ${k}. Empty deque.`, LN.decl);
+    for (let t = 0; t < a.length; t++) R.step(1);
+    R.st.os = {}; R.snap(`Window minima: ${Object.values(R.st.out).join(" ")}. Pushes ${R.counts().pushes}, pops ${R.counts().pops}.`, LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Sliding Window Maximum", url: "https://leetcode.com/problems/sliding-window-maximum/", judge: "LeetCode 239", level: "easy", note: "the template, flipped to max" },
+  { name: "Sliding Window", url: "http://poj.org/problem?id=2823", judge: "POJ 2823", level: "easy", note: "min and max of every window" },
+  { name: "Longest Continuous Subarray With Absolute Diff ≤ Limit", url: "https://leetcode.com/problems/longest-continuous-subarray-with-absolute-diff-less-than-or-equal-to-limit/", judge: "LeetCode 1438", level: "medium", note: "two deques, variable window" },
+  { name: "Watching Fireworks is Fun (372C)", url: "https://codeforces.com/problemset/problem/372/C", judge: "Codeforces", level: "hard", note: "DP: max over a sliding range of the previous row" },
+  { name: "Strip (487B)", url: "https://codeforces.com/problemset/problem/487/B", judge: "Codeforces", level: "hard", note: "two pointers with max − min, then a monotone-queue DP" }
+];
+const FIN = (() => { const R = Recorder(A, K); for (let t = 0; t < A.length; t++) R.step(0); R.paint(); R.st.os = {}; return R; })();
+const s10 = [{ say: "Practice, easy to hard. The last two use the deque inside a DP transition.", extra: H.practice(practice), els: draw(G0, FIN.copy()) }];
+
+const TOPIC = {
+  title: "Sliding window minimum with a monotonic deque",
+  subtitle: "Drop every element that a newer, no larger one makes useless. The survivors form an increasing staircase: the front is the window minimum, and each index is pushed and popped once.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

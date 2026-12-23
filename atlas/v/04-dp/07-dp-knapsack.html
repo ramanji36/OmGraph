@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>0/1 knapsack (why the 1D loop runs backwards) · CP Atlas</title>
+<meta name="description" content="In one array, sweeping capacity from W down means dp[c − w] is still the old row (item unused), so each item is taken at most once; sweeping up would reuse it.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;knapsack&quot;,&quot;0/1 knapsack&quot;,&quot;dp&quot;,&quot;space optimisation&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title 0/1 knapsack (why the 1D loop runs backwards)
+// @blurb In one array, sweeping capacity from W down means dp[c − w] is still the old row (item unused), so each item is taken at most once; sweeping up would reuse it.
+// @tags knapsack, 0/1 knapsack, dp, space optimisation
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// 0/1 knapsack: n items (weight, value), capacity W, each item used at most once.
+int main() {
+    int n, W; cin >> n >> W;
+    vector<int> wt(n); vector<long long> val(n);
+    for (int i = 0; i < n; i++) cin >> wt[i] >> val[i];
+    vector<long long> dp(W + 1, 0);   // dp[c] = best value with total weight <= c
+    for (int i = 0; i < n; i++) {
+        // backwards: dp[c - wt[i]] (to the left) still holds the value WITHOUT item i
+        for (int c = W; c >= wt[i]; c--)
+            dp[c] = max(dp[c], dp[c - wt[i]] + val[i]);
+    }
+    cout << dp[W] << "\\n";
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  init: L_("vector<long long> dp(W + 1, 0);"), loopI: L_("for (int i = 0; i < n; i++)"), loopC: L_("for (int c = W; c >= wt[i]; c--)"),
+  upd: L_("dp[c] = max(dp[c], dp[c - wt[i]] + val[i]);"), ans: L_("cout << dp[W]")
+};
+
+/* ---------- geometry ---------- */
+function layout(W, nItems) {
+  const n = W + 1, cw = Math.min(44, 720 / n - 4), gap = 4, step = cw + gap, x0 = 400 - (n * step - gap) / 2;
+  const iw = Math.min(110, 720 / Math.max(1, nItems) - 10);
+  return { W, n, cw, step, x0, cx: c => x0 + c * step + cw / 2, Y: 270, h: 40, itY: 60, iw, ix: i => 400 + (i - (nItems - 1) / 2) * (iw + 10) };
+}
+function arc(G, a, b) { /* quadratic arc above the cells from a to b, plus sampled points for the dot */
+  const ax = G.cx(a), bx = G.cx(b), y = G.Y - G.h / 2 - 2, bend = -Math.min(95, 28 + 9 * (b - a));
+  const qx = (ax + bx) / 2, qy = y + 2 * bend; const pts = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push([(1 - t) * (1 - t) * ax + 2 * (1 - t) * t * qx + t * t * bx, (1 - t) * (1 - t) * y + 2 * (1 - t) * t * qy + t * t * y]); }
+  return { edge: { x1: ax, y1: y, x2: bx, y2: y, r1: 0, r2: 0, bend }, pts };
+}
+function draw(G, st) {
+  const els = [];
+  st.items.forEach((it, i) => els.push({ t: "cell", id: "it" + i, x: G.ix(i), y: G.itY, w: G.iw, h: 40, label: `w=${it[0]}, v=${it[1]}`, size: 13, s: (st.is && st.is[i]) || "idle", sub: "item " + (i + 1) }));
+  if (st.regions) {
+    const [p] = st.regions; /* cells < p are old, cells >= p are new */
+    if (p > 0) { els.push({ t: "box", id: "rOld", x: G.x0 - 4, y: G.Y - G.h / 2 - 4, w: p * G.step, h: G.h + 8, s: "idle", dash: true, label: "" });
+      const bx = G.x0 + p * G.step - 4;
+      els.push({ t: "text", id: "tOld", x: bx - 10, y: G.Y + 76, label: bx - 10 > 175 ? "old row (item unused)" : "old", size: 13, anchor: "end", s: "plain" }); }
+    if (p <= G.W) { els.push({ t: "box", id: "rNew", x: G.x0 + p * G.step - 4, y: G.Y - G.h / 2 - 4, w: (G.W + 1 - p) * G.step + 4, h: G.h + 8, s: "done", dash: true, label: "" });
+      const bx = G.x0 + p * G.step - 4;
+      els.push({ t: "text", id: "tNew", x: bx + 10, y: G.Y + 76, label: 790 - bx - 10 > 200 ? "new row (item considered)" : "new", size: 13, anchor: "start", s: "done" }); }
+  }
+  st.dp.forEach((v, c) => els.push({ t: "cell", id: "d" + c, x: G.cx(c), y: G.Y, w: G.cw, h: G.h, label: String(v), s: (st.cs && st.cs[c]) || "idle", sub: String(c) }));
+  els.push({ t: "text", id: "dpl", x: G.x0 - 8, y: G.Y + 5, label: "dp", size: 14, anchor: "end", bold: true });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* Runs the real 0/1 sweep (or the wrong forward sweep, for the demo) and records frames */
+function Recorder(items, W, opt) {
+  opt = opt || {};
+  const fwd = !!opt.forward, G = layout(W, items.length);
+  const st = { items, dp: Array(W + 1).fill(0), is: {}, cs: {}, extra: [], regions: null };
+  const frames = [];
+  const snap = (say, line, more, hold) => { const f = { say, line, els: draw(G, { ...st, dp: st.dp.slice(), is: { ...st.is }, cs: { ...st.cs }, extra: (st.extra || []).concat(more || []) }) }; if (hold) f.hold = hold; frames.push(f); };
+  const used = Array(W + 1).fill(0); /* how many copies of the current item dp[c] already contains (for the forward demo) */
+  if (opt.intro) snap(opt.intro, LN.init);
+  items.forEach(([w, v], i) => {
+    st.is = {}; for (let k = 0; k < i; k++) st.is[k] = "done"; st.is[i] = "cur";
+    used.fill(0);
+    st.cs = {}; for (let c = 0; c <= W; c++) st.cs[c] = "idle";
+    st.regions = fwd ? null : [W + 1];
+    if (!opt.quiet) snap(`Item ${i + 1}: weight <b>${w}</b>, value <b>${v}</b>. Right now <code>dp</code> is the answer using items 1..${i} only. Sweep c from ${fwd ? w + " up to " + W : W + " down to " + w}.`, LN.loopI);
+    const cs = fwd ? [...Array(Math.max(0, W - w + 1))].map((_, k) => w + k) : [...Array(Math.max(0, W - w + 1))].map((_, k) => W - k);
+    cs.forEach(c => {
+      const cand = st.dp[c - w] + v, old = st.dp[c], take = cand > old;
+      st.cs = {}; for (let k = 0; k <= W; k++) st.cs[k] = fwd ? (k < c && k >= w ? "done" : "idle") : (k > c ? "done" : "idle");
+      st.cs[c - w] = fwd && used[c - w] ? "bad" : "acc"; st.cs[c] = "active";
+      if (!fwd) st.regions = [c];
+      const A = arc(G, c - w, c);
+      const ptr = { t: "text", id: "ptr", x: G.cx(c), y: G.Y + 54, label: "c", size: 15, bold: true, s: "cur" };
+      if (take) { st.dp[c] = cand; used[c] = used[c - w] + 1; } else used[c] = 0;
+      const reuse = fwd && used[c - w] > 0;
+      let say;
+      if (fwd) say = reuse ? `c = ${c}: dp[${c - w}] was <b>already updated</b> with this item, so dp[${c}] = ${cand - v} + ${v} = <b>${cand}</b> holds it <b>${used[c]} times</b>.`
+                           : `c = ${c}: dp[${c - w}] + ${v} = ${cand} ${take ? "&gt;" : "≤"} ${old}${take ? `: write ${cand}` : ": keep"}.`;
+      else say = `c = ${c}: read dp[${c - w}] = ${cand - v} (still the old row, item ${i + 1} unused) + ${v} = ${cand} ${take ? "&gt; " + old + ": write <b>" + cand + "</b>" : "≤ " + old + ": keep"}.`;
+      st.cs[c] = take ? (reuse ? "bad" : "active") : "cur";
+      snap(say, LN.upd, [ptr, { t: "edge", id: "arc", ...A.edge, dir: true, s: reuse ? "bad" : "acc" }, { t: "dot", id: "dot", path: A.pts }], opt.hold);
+    });
+    st.cs = {}; for (let c = 0; c <= W; c++) st.cs[c] = "done"; st.regions = null;
+    if (!opt.quiet) snap(w > W ? `Item ${i + 1} is heavier than W: nothing changes.` : `Item ${i + 1} done. Cells below ${w} never change: the item does not fit there. <code>dp</code> is now the answer for items 1..${i + 1}.`, LN.loopC);
+  });
+  st.is = {}; items.forEach((_, i) => st.is[i] = "done"); st.cs = {}; st.cs[W] = "cur";
+  if (!opt.noEnd) snap(`Answer: <code>dp[${W}] = ${st.dp[W]}</code>, the best value with total weight ≤ ${W}.`, LN.ans, [{ t: "text", id: "ans", x: 790, y: 440, anchor: "end", size: 15, label: "answer = " + st.dp[W], s: "done" }]);
+  return { G, st, frames, ans: st.dp[W] };
+}
+function brute(items, W) { let best = 0; const n = items.length; for (let m = 0; m < (1 << n); m++) { let sw = 0, sv = 0; for (let i = 0; i < n; i++) if (m >> i & 1) { sw += items[i][0]; sv += items[i][1]; } if (sw <= W) best = Math.max(best, sv); } return best; }
+
+/* ---------- example ---------- */
+const IX = [[3, 4], [4, 5], [2, 3]], WX = 8;
+const RX = Recorder(IX, WX, { noEnd: true }); const GX = RX.G;
+const plain = (dp, cs, extra, is) => draw(GX, { items: IX, dp, cs: cs || {}, is: is || {}, extra: extra || [] });
+
+/* scene 1 */
+const s1 = [
+  { say: "Items with a <b>weight</b> and a <b>value</b>, a bag of capacity <b>W = 8</b>. Choose a subset, each item <b>at most once</b>, with total weight ≤ W and maximum value.",
+    els: plain(Array(9).fill(0)).filter(e => e.id.startsWith("it")).concat([{ t: "text", id: "q", x: 400, y: 200, size: 22, label: "max Σ v   subject to   Σ w ≤ 8", s: "cur", mono: true }]) },
+  { say: "The standard DP keeps <code>dp[c]</code> = best value with weight ≤ c, for every c from 0 to W, and adds the items one by one.",
+    els: plain(Array(9).fill(0)) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const masks = [1, 3, 5, 6, 7];
+  masks.forEach((m, k) => {
+    const is = {}; let sw = 0; IX.forEach((it, i) => { if (m >> i & 1) { is[i] = "active"; sw += it[0]; } });
+    s2.push({ say: k === 0 ? "Brute force tries every subset of items." : `Subset of weight ${sw}${sw > WX ? ": too heavy" : ""}.`, hold: 900,
+      els: plain(Array(9).fill(0), {}, [{ t: "counter", id: "cnt", x: 400, y: 180, size: 22, prefix: "subsets tried: ", value: k + 2, s: "active" }], is).filter(e => !e.id.startsWith("d")) });
+  });
+  s2.push({ say: "2<sup>n</sup> subsets: n = 100 is out of reach. The 2D table <code>dp[i][c]</code> takes O(nW) time, but also O(nW) memory (10<sup>2</sup> × 10<sup>5</sup> long longs = 80 MB).",
+    els: [{ t: "counter", id: "cnt", x: 400, y: 180, size: 22, prefix: "2^100 ≈ ", from: 32, value: 1.2676506e30, s: "bad" },
+          { t: "badge", id: "bo", x: 400, y: 240, label: "brute force O(2^n)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 280, label: "2D table: memory O(n·W)", s: "active" }, { t: "badge", id: "b3", x: 400, y: 320, label: "goal: one array of W + 1 cells", s: "cur" }] });
+}
+
+/* scene 3: key idea (forward bug vs backward) */
+const s3 = [];
+{
+  const one = [[2, 3]];
+  const F = Recorder(one, 6, { forward: true, quiet: true, noEnd: true, hold: 1300 });
+  s3.push({ say: "One item: weight 2, value 3, W = 6. Row i depends on row i − 1: <code>new[c] = max(old[c], old[c − 2] + 3)</code>. What if we overwrite one array going <b>left to right</b>?", els: F.frames[0].els.filter(e => e.id !== "arc" && e.id !== "dot" && e.id !== "ptr").map(e => e.id.startsWith("d") && e.t === "cell" ? { ...e, label: "0", s: "idle" } : e) });
+  F.frames.forEach(f => s3.push(f));
+  s3[s3.length - 1].say += " Left to right, <code>dp[c − w]</code> is already the <b>new</b> row: the item stacks up again and again. That is <b>unbounded</b> knapsack.";
+  const B = Recorder(one, 6, { quiet: true, noEnd: true, hold: 1300 });
+  B.frames[0].say = "Reset to zeros and sweep <b>right to left</b> instead. " + B.frames[0].say;
+  B.frames.forEach(f => s3.push(f));
+  s3[s3.length - 1].say += " Right to left, everything left of c is still the <b>old</b> row, so <code>dp[c − w]</code> never contains this item. Every cell ≥ 2 ends at 3: the item is used once.";
+}
+
+/* scene 4: run */
+const s4 = Recorder(IX, WX, { intro: "Start with <code>dp</code> all zero: no items, value 0 for every capacity. The pointer <b>c</b> sweeps from right to left for each item." }).frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Row invariant.</b> Before item i's sweep, dp[c] = best value using items 1..i−1 with weight ≤ c (row i−1).",
+    "<b>Left is old.</b> At step c of the backward sweep, only indices &gt; c have been written for item i. Since w ≥ 1, c − w &lt; c still holds row i−1.",
+    "<b>Exact recurrence.</b> So dp[c] becomes max(row<sub>i−1</sub>[c], row<sub>i−1</sub>[c − w] + v) = row<sub>i</sub>[c]: skip the item, or take it once on top of a solution without it. Indices c &lt; w are untouched, and row<sub>i</sub>[c] = row<sub>i−1</sub>[c] there.",
+    "<b>Direction = semantics.</b> A forward sweep reads row<sub>i</sub>[c − w], which may already contain item i: that is the unbounded recurrence. Backwards gives 0/1."
+  ];
+  const mid = Recorder(IX, WX, { noEnd: true });
+  const midF = mid.frames.find(f => /item 2 unused/.test(f.say) && /c = 6/.test(f.say)) || mid.frames[10];
+  const endItem1 = mid.frames.find(f => /Item 1 done/.test(f.say));
+  s5.push({ say: "Claim 1: after item 1, dp is row 1: 4 for every capacity ≥ 3.", extra: H.claims(claims, 0), els: endItem1.els });
+  s5.push({ say: "Claim 2: the pointer is at c; the arc always lands from the dashed old region.", extra: H.claims(claims, 1), els: midF.els });
+  s5.push({ say: "Claim 3: the one-line update is exactly the 2D recurrence, computed in place.", extra: H.claims(claims, 2), els: midF.els.map(e => e.id === "arc" ? { ...e, s: "cur" } : e) });
+  const F = Recorder([[2, 3]], 6, { forward: true, quiet: true, noEnd: true });
+  s5.push({ say: "Claim 4: forward, the read cell is red: it already holds the item.", extra: H.claims(claims, 3), els: F.frames[F.frames.length - 1].els });
+  s5.push({ say: "By induction over items, dp[W] after the last item is the 0/1 optimum.", extra: H.claims(claims, 4), els: mid.frames[mid.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const fin = RX.frames[RX.frames.length - 1].els;
+const s6 = [
+  { say: "Each item sweeps at most W + 1 cells, one max per cell.", els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 400, size: 20, prefix: "updates here = ", from: 0, value: 6 + 5 + 7, s: "cur" }]) },
+  { say: "n = 100, W = 10<sup>5</sup>: 10<sup>7</sup> updates, and only W + 1 numbers in memory. It is pseudo-polynomial: fast because W is small, not because the input is.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 400, size: 20, prefix: "n·W = ", from: 18, value: 10000000, s: "done" }]) },
+  { say: "Final bounds.", els: fin.concat([{ t: "badge", id: "b1", x: 300, y: 400, label: "time O(n · W)", s: "done" }, { t: "badge", id: "b2", x: 500, y: 400, label: "memory O(W)", s: "cur" }]) }
+];
+
+/* scene 7: code synced */
+const s7 = Recorder([[2, 3], [3, 4]], 5, { intro: "Two items, W = 5. Watch the inner loop: it starts at <code>c = W</code> and stops at <code>c = wt[i]</code>." }).frames;
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Loop direction.</b> c from W down to w is 0/1. c from w up to W is unbounded (each item any number of times). Mixing them up passes samples and fails tests.",
+  "<b>\"≤ c\" or \"exactly c\".</b> All zeros means weight ≤ c. For exactly c, start with dp[0] = 0 and −∞ elsewhere.",
+  "<b>W too big.</b> If W is 10<sup>9</sup> but values are small, swap roles: dp[value] = minimum weight (DP contest E). For yes/no subset sums use a bitset: <code>b |= b &lt;&lt; w</code>."
+];
+const trig = [
+  "Pick a subset under a capacity or budget, each item at most once",
+  "Subset sum, \"can we split into two equal halves\", count of reachable sums",
+  "n · W around 10<sup>7</sup>–10<sup>8</sup>, and W (or the total value) is small enough to index an array"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 220, html: p, s: "bad" })) },
+  { say: "Reach for 0/1 knapsack when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>W | w:v w:v ...</code>, e.g. <code>7 | 3:4 2:3</code>. W ≤ 15, up to 5 items, weights 1..15, values 0..99.",
+  value: "10 | 5:10 4:40 6:30 3:50",
+  tests: ["0 | 1:5", "15 | 15:99", "6 | 2:3 2:3 2:3", "12 | 1:1 2:6 5:18 6:22 7:28"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const W = Number(parts[0]);
+    if (!Number.isInteger(W) || W < 0 || W > 15) throw new Error("W must be an integer from 0 to 15.");
+    const toks = (parts[1] || "").split(/[\s,]+/).filter(Boolean);
+    if (!toks.length || toks.length > 5) throw new Error("Give 1 to 5 items like 3:4.");
+    const items = toks.map(t => { const m = t.match(/^(\d+):(\d+)$/); if (!m) throw new Error("Write each item as weight:value, e.g. 3:4."); const w = +m[1], v = +m[2]; if (w < 1 || w > 15 || v > 99) throw new Error("Weights 1..15, values 0..99."); return [w, v]; });
+    return Recorder(items, W, { intro: `Your bag: W = ${W}, ${items.length} item${items.length > 1 ? "s" : ""}. dp starts at all zeros.` }).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Knapsack 1 (DP contest D)", url: "https://atcoder.jp/contests/dp/tasks/dp_d", judge: "AtCoder", level: "easy", note: "exactly this" },
+  { name: "Book Shop", url: "https://cses.fi/problemset/task/1158", judge: "CSES", level: "easy", note: "n·W = 10^8, the 1D array matters" },
+  { name: "Money Sums", url: "https://cses.fi/problemset/task/1745", judge: "CSES", level: "medium", note: "boolean version: reachable sums" },
+  { name: "Knapsack 2 (DP contest E)", url: "https://atcoder.jp/contests/dp/tasks/dp_e", judge: "AtCoder", level: "medium", note: "W = 10^9: index by value instead" },
+  { name: "Dima and Salad (366C)", url: "https://codeforces.com/problemset/problem/366/C", judge: "Codeforces", level: "hard", note: "knapsack over a signed balance with an offset" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: fin }];
+
+const TOPIC = {
+  title: "0/1 knapsack: why the 1D loop runs backwards",
+  subtitle: "One array holds row i − 1 and row i at the same time: everything left of the pointer is still old. Sweeping down means dp[c − w] never already contains the current item.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

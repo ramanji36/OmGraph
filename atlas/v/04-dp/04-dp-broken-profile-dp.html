@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Broken-profile DP (domino tilings) · CP Atlas</title>
+<meta name="description" content="Fill the grid one cell at a time; the only thing the future needs is which n cells on the jagged frontier are already covered, so the state is an n-bit mask that slides cell by cell.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;broken profile&quot;,&quot;profile dp&quot;,&quot;bitmask dp&quot;,&quot;domino tiling&quot;,&quot;grid dp&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Broken-profile DP (domino tilings)
+// @blurb Fill the grid one cell at a time; the only thing the future needs is which n cells on the jagged frontier are already covered, so the state is an n-bit mask that slides cell by cell.
+// @tags broken profile, profile dp, bitmask dp, domino tiling, grid dp
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long MOD = 1'000'000'007;
+
+int main() {
+    int n, m; cin >> n >> m;               // n rows (small), m columns
+    // Cells are visited column by column, top to bottom. Profile bit i = is the frontier cell
+    // in row i already covered? (rows above the current cell: next column; rows from it on: this column)
+    vector<long long> dp(1 << n, 0), nd(1 << n);
+    dp[0] = 1;
+    for (int j = 0; j < m; j++) {
+        for (int i = 0; i < n; i++) {
+            fill(nd.begin(), nd.end(), 0);
+            for (int mask = 0; mask < (1 << n); mask++) {
+                long long w = dp[mask];
+                if (!w) continue;
+                if (mask >> i & 1) {                               // (i,j) already covered
+                    nd[mask & ~(1 << i)] = (nd[mask & ~(1 << i)] + w) % MOD;   // bit i now means (i,j+1): free
+                } else {
+                    if (j + 1 < m)                                 // horizontal: covers (i,j),(i,j+1)
+                        nd[mask | 1 << i] = (nd[mask | 1 << i] + w) % MOD;
+                    if (i + 1 < n && !(mask >> (i + 1) & 1))       // vertical: covers (i,j),(i+1,j)
+                        nd[mask | 1 << (i + 1)] = (nd[mask | 1 << (i + 1)] + w) % MOD;
+                }
+            }
+            swap(dp, nd);                                          // the profile slides one cell
+        }
+    }
+    cout << dp[0] << "\\n";                                         // nothing sticks out past the end
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  base: L("dp[0] = 1;"), cell: L("for (int i = 0; i < n; i++) {"), skip: L("already covered"), h: L("horizontal: covers"), v: L("vertical: covers"),
+  swap: L("the profile slides"), out: L("nothing sticks out"), clr: L("bit i now means")
+};
+const bitStr = (mask, n) => [...Array(n).keys()].map(r => mask >> r & 1).join("");
+
+/* geometry: grid on the left (with one spare column for the frontier), mask columns on the right */
+function layout(n, m, opt) {
+  const o = opt || {};
+  const S = o.S || Math.min(56, 300 / (m + 1), 250 / n);
+  const GX0 = o.gx0 != null ? o.gx0 : 34, GY0 = o.gy0 != null ? o.gy0 : 110;
+  const M = 1 << n, rowH = Math.min(40, 330 / M), my = k => 92 + k * rowH;
+  return { n, m, S, GX0, GY0, gx: j => GX0 + j * S + S / 2, gy: i => GY0 + i * S + S / 2, M, rowH, my, OX: 528, NX: 704 };
+}
+
+/* grid elements. g = { done:Set "i_j" | null (=by order), cur:[i,j], front:[[r,col,bit|null]], doms:[{a,b,s}], ghosts:[...] } */
+function gridEls(G, g, pre) {
+  pre = pre || "";
+  const els = [], S = G.S, t = g.cur ? g.cur[1] * G.n + g.cur[0] : G.n * G.m;
+  for (let j = 0; j < G.m; j++) for (let i = 0; i < G.n; i++) {
+    const idx = j * G.n + i;
+    els.push({ t: "cell", id: pre + "g" + i + "_" + j, x: G.gx(j), y: G.gy(i), w: S - 2, h: S - 2, label: "", s: g.cur && g.cur[0] === i && g.cur[1] === j ? "cur" : idx < t && !g.doms ? "done" : "idle" });
+  }
+  (g.doms || []).forEach((d, k) => {
+    const [a, b] = d.c, hz = a[0] === b[0];
+    els.push({ t: "cell", id: pre + "dm" + a[0] + "_" + a[1], x: (G.gx(a[1]) + G.gx(b[1])) / 2, y: (G.gy(a[0]) + G.gy(b[0])) / 2, w: hz ? 2 * S - 12 : S - 12, h: hz ? S - 12 : 2 * S - 12, label: "", s: d.s || "done" });
+  });
+  (g.ghosts || []).forEach(gh => {
+    const [a, b] = gh.c, x0 = Math.min(G.gx(a[1]), G.gx(b[1])) - S / 2 + 4, y0 = Math.min(G.gy(a[0]), G.gy(b[0])) - S / 2 + 4;
+    els.push({ t: "box", id: pre + gh.id, x: x0, y: y0, w: Math.abs(G.gx(a[1]) - G.gx(b[1])) + S - 8, h: Math.abs(G.gy(a[0]) - G.gy(b[0])) + S - 8, s: gh.s, dash: true });
+  });
+  (g.front || []).forEach(([r, col, bit]) => {
+    els.push({ t: "box", id: pre + "fr" + r, x: G.gx(col) - S / 2 + 2, y: G.gy(r) - S / 2 + 2, w: S - 4, h: S - 4, s: "acc", dash: col >= G.m });
+    els.push({ t: "text", id: pre + "fb" + r, x: G.gx(col), y: G.gy(r) + (bit == null ? 0 : 1), size: bit == null ? 12 : 16, bold: bit != null, label: bit == null ? "b" + r : String(bit), s: bit == null ? "acc" : bit ? "active" : "idle" });
+  });
+  return els;
+}
+/* frontier positions before processing cell (i, j): rows above i are in column j+1, rows from i on in column j */
+const frontier = (n, i, j) => [...Array(n).keys()].map(r => [r, r < i ? j + 1 : j]);
+
+/* mask columns: before (prefix p) and after (prefix q), with transition edges */
+function maskEls(G, before, after, P, Q, edges, opt) {
+  const els = [], o = opt || {};
+  els.push({ t: "text", id: "hb", x: G.OX, y: 62, size: 13, label: o.hb || "dp (before)", s: "idle" });
+  if (Q) els.push({ t: "text", id: "ha", x: G.NX, y: 62, size: 13, label: o.ha || "nd (after)", s: "idle" });
+  els.push({ t: "text", id: "mlh", x: G.OX - 40, y: 40, anchor: "end", size: 12, label: "mask, row 0 first", s: "idle" });
+  const fs = G.rowH < 26 ? 12 : 14;
+  for (let k = 0; k < G.M; k++) {
+    els.push({ t: "text", id: "ml" + k, x: G.OX - 40, y: G.my(k), anchor: "end", size: fs, mono: true, label: bitStr(k, G.n), s: o.mlS && o.mlS[k] || "idle" });
+    if (Q) els.push({ t: "text", id: "mr" + k, x: G.NX + 40, y: G.my(k), anchor: "start", size: fs, mono: true, label: bitStr(k, G.n), s: "idle" });
+    const bv = before ? before[k] : 0, av = after ? after[k] : 0;
+    els.push({ t: "cell", id: P + k, x: G.OX, y: G.my(k), w: 62, h: G.rowH - 5, size: fs, label: bv ? String(bv) : "", s: (o.bS && o.bS[k]) || (bv ? "done" : "idle") });
+    if (Q) els.push({ t: "cell", id: Q + k, x: G.NX, y: G.my(k), w: 62, h: G.rowH - 5, size: fs, label: av ? String(av) : "", s: (o.aS && o.aS[k]) || (av ? "done" : "idle") });
+  }
+  (edges || []).forEach(e => els.push({ t: "edge", id: "t" + e.from + "_" + e.kind, x1: G.OX + 31, y1: G.my(e.from), x2: G.NX - 31, y2: G.my(e.to), dir: true, w: 2, s: e.kind === "skip" ? "acc" : e.kind === "h" ? "active" : "hi" }));
+  return els;
+}
+
+function Recorder(n, m) {
+  const G = layout(n, m), M = 1 << n;
+  let dp = Array(M).fill(0); dp[0] = 1; let t = 0;
+  const frames = [];
+  const pre = ["A", "B"];
+  const api = {
+    G, frames, get dp() { return dp; },
+    intro(say) {
+      frames.push({ say, line: LN.base, els: gridEls(G, { cur: [0, 0], front: frontier(n, 0, 0) }).concat(maskEls(G, dp, null, pre[0], null, [], { hb: "dp", bS: { 0: "cur" } })) });
+    },
+    step(mode, sayFn) {
+      const i = t % n, j = Math.floor(t / n), nd = Array(M).fill(0), edges = [];
+      const P = pre[t % 2], Q = pre[(t + 1) % 2];
+      const fineFrames = [];
+      for (let mask = 0; mask < M; mask++) {
+        const w = dp[mask]; if (!w) continue;
+        const mine = [];
+        if (mask >> i & 1) mine.push({ from: mask, to: mask & ~(1 << i), kind: "skip" });
+        else {
+          if (j + 1 < m) mine.push({ from: mask, to: mask | 1 << i, kind: "h" });
+          if (i + 1 < n && !(mask >> (i + 1) & 1)) mine.push({ from: mask, to: mask | 1 << (i + 1), kind: "v" });
+        }
+        mine.forEach(e => { nd[e.to] += w; edges.push(e); });
+        if (mode === "fine") {
+          const ghosts = mine.filter(e => e.kind !== "skip").map(e => e.kind === "h" ? { id: "gh", c: [[i, j], [i, j + 1]], s: "active" } : { id: "gv", c: [[i, j], [i + 1, j]], s: "hi" });
+          const bS = { [mask]: "cur" }, aS = {}; mine.forEach(e => aS[e.to] = "active");
+          const dead = []; if (j + 1 >= m) dead.push("last column"); if (i + 1 >= n) dead.push("bottom row"); else if (mask >> (i + 1) & 1) dead.push("cell below taken");
+          const why = mine.length === 0 ? `Profile <code>${bitStr(mask, n)}</code>: cell free but no domino fits (${dead.join(", ")}). These ${w} partial tilings die.`
+            : mine[0].kind === "skip" ? `Profile <code>${bitStr(mask, n)}</code>: bit ${i} is 1, cell (${i},${j}) is already covered. Clear the bit: it now stands for (${i},${j + 1}), still free. ${w} way(s) carried.`
+            : `Profile <code>${bitStr(mask, n)}</code>: cell (${i},${j}) is free. ` + mine.map((e, q) => (e.kind === "h" ? `horizontal sets bit ${i} (cell (${i},${j + 1}) now covered)` : `vertical sets bit ${i + 1} (cell (${i + 1},${j}) covered)`).replace(/^./, c => q ? c : c.toUpperCase())).join("; ") + `.`;
+          fineFrames.push({ say: why, line: mine.length === 0 ? [LN.h, LN.v] : mine[0].kind === "skip" ? LN.skip : mine.map(e => e.kind === "h" ? LN.h : LN.v),
+            els: gridEls(G, { cur: [i, j], front: frontier(n, i, j), ghosts }).concat(maskEls(G, dp, nd.slice(), P, Q, edges.slice(), { bS, aS })) });
+        }
+      }
+      if (mode === "fine") fineFrames.forEach(f => frames.push(f));
+      if (mode === "step" || mode === "fine") {
+        const ghosts = [];
+        if (j + 1 < m) ghosts.push({ id: "gh", c: [[i, j], [i, j + 1]], s: "active" });
+        if (i + 1 < n) ghosts.push({ id: "gv", c: [[i, j], [i + 1, j]], s: "hi" });
+        const live = dp.filter(x => x).length, kinds = new Set(edges.map(e => e.kind));
+        const say = sayFn ? sayFn(i, j, dp, nd, edges) : mode === "fine" ? `Cell (${i},${j}) done: <code>swap(dp, nd)</code>, the profile moves one cell down.` :
+          `Cell (${i},${j}), ${live} live profile${live > 1 ? "s" : ""}. ` + (kinds.has("skip") ? "Purple: already covered, just clear the bit. " : "") + (kinds.has("h") ? "Amber: horizontal domino. " : j + 1 >= m ? "Last column: no horizontal. " : "") + (kinds.has("v") ? "Pink: vertical domino." : i + 1 >= n ? "Bottom row: no vertical." : "");
+        frames.push({ say, line: mode === "fine" ? LN.swap : [LN.skip, LN.h, LN.v], hold: 2300,
+          els: gridEls(G, { cur: [i, j], front: frontier(n, i, j), ghosts }).concat(maskEls(G, dp, nd, P, Q, edges)) });
+      }
+      dp = nd; t++;
+    },
+    all(mode) { while (t < n * m) this.step(mode); },
+    finish(say) {
+      const P = pre[t % 2], aS = { 0: "cur" };
+      frames.push({ say: say || `All ${n * m} cells processed. Only profile <code>${bitStr(0, n)}</code> is a finished tiling (nothing sticks out past the right edge): <b>${dp[0]}</b> tiling${dp[0] === 1 ? "" : "s"}.`, line: LN.out,
+        els: gridEls(G, { cur: null, front: frontier(n, 0, m) }).concat(maskEls(G, dp, null, P, null, [], { hb: "dp (final)", bS: aS }))
+          .concat([{ t: "text", id: "ans", x: G.GX0, y: 420, anchor: "start", size: 18, label: `${n} × ${m}: ${dp[0]} tilings`, s: "done" }]) });
+    }
+  };
+  return api;
+}
+
+/* ---------- a concrete tiling, for scenes 1, 3 and 5 ---------- */
+const N = 3, Mc = 4;
+const TIL = [[[0, 0], [0, 1]], [[1, 0], [2, 0]], [[1, 1], [1, 2]], [[2, 1], [2, 2]], [[0, 2], [0, 3]], [[1, 3], [2, 3]]];
+const G0 = layout(N, Mc);
+/* state of the concrete tiling just before cell number t (column-major) */
+function concrete(G, til, t, opt) {
+  const n = G.n, i = t % n, j = Math.floor(t / n), idx = c => c[1] * n + c[0];
+  const doms = til.filter(d => idx(d[0]) < t).map(d => ({ c: d, s: opt && opt.newAt === idx(d[0]) ? "cur" : "done" }));
+  const covered = new Set(); doms.forEach(d => d.c.forEach(c => covered.add(c[0] + "_" + c[1])));
+  const front = t < n * G.m ? frontier(n, i, j).map(([r, col]) => [r, col, covered.has(r + "_" + col) ? 1 : 0]) : [];
+  const mask = front.reduce((s, [r, , b]) => s | b << r, 0);
+  return { g: { cur: t < n * G.m ? [i, j] : null, front, doms }, mask };
+}
+
+/* scene 1 */
+const s1 = [
+  { say: "Count the ways to tile an n &times; m board with 1 &times; 2 dominoes (answer mod 10<sup>9</sup>+7). n is small (up to 10), m can be 1000.",
+    els: gridEls(G0, { cur: null }).map(e => e.t === "cell" ? { ...e, s: "idle" } : e).concat([{ t: "text", id: "q", x: 560, y: 200, size: 18, label: "3 × 4 board: how many tilings?", s: "cur" }]) },
+  { say: "Here is one of them. The 3 &times; 4 board has <b>11</b> tilings; 10 &times; 1000 has a number with 1206 digits.",
+    els: gridEls(G0, { cur: null, doms: TIL.map(c => ({ c })) }).concat([{ t: "text", id: "q", x: 560, y: 200, size: 18, label: "3 × 4: 11 tilings", s: "done" }]) }
+];
+
+/* scene 2: why naive is slow */
+const s2 = [
+  { say: "Backtracking: find the first empty cell, try a domino right or down, recurse. It visits every tiling one by one.", hold: 1800,
+    els: [{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "3 × 4: ", from: 0, value: 11, suffix: " tilings", s: "active" }] },
+  { say: "The count explodes: 8 &times; 8 already has 12,988,816 tilings. Enumerating them is too slow even before 10 &times; 1000.", hold: 2000,
+    els: [{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "8 × 8: ", from: 11, value: 12988816, suffix: " tilings", s: "bad" }] },
+  { say: "Column-at-a-time DP stores which cells of the next column are poked into, but pairing every mask with every mask costs 2<sup>n</sup>&middot;2<sup>n</sup> per column.",
+    els: [{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "10 × 1000: 1000 · 4^10 ≈ ", from: 0, value: 1048576000, s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 230, label: "enumeration: exponential in n·m", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 265, label: "column pairs: O(m · 4^n)", s: "active" }] }
+];
+
+/* scene 3: key idea, the frontier on a concrete partial tiling */
+const s3 = [];
+{
+  const showAt = (t, say, newAt) => {
+    const c = concrete(G0, TIL, t, { newAt });
+    s3.push({ say, hold: 2600, els: gridEls(G0, c.g).concat([
+      { t: "text", id: "pm", x: 560, y: 150, size: 20, mono: true, label: "profile = " + bitStr(c.mask, N), s: "cur" },
+      { t: "text", id: "pm2", x: 560, y: 180, size: 13, label: "(bit r = frontier cell in row r covered?)", s: "idle" }]) });
+  };
+  showAt(4, "Fill cells in <b>column-major order</b>. Every cell before the cyan one is covered. The purple boxes are the <b>frontier</b>: one cell per row, the next one that row will reach.");
+  showAt(5, "Cell (1,1) was free, so a domino had to start there; it went right and now pokes into column 2. The frontier box of row 1 slid one column right: its bit is 1.", 4);
+  showAt(6, "Cell (2,1) also starts a horizontal. The frontier is a staircase that slides one cell at a time: that is the <b>broken profile</b>.", 5);
+  showAt(7, "Cell (0,2) starts a horizontal. Cells left of the staircase are all full; nothing right of it is touched except the frontier cells. <b>Only these n bits matter for the future.</b>", 6);
+  /* three different pasts, one state */
+  const SG = layout(N, Mc, { S: 30, gy0: 120 });
+  const pasts = [
+    [[[0, 0], [0, 1]], [[1, 0], [2, 0]], [[1, 1], [2, 1]]],
+    [[[0, 0], [1, 0]], [[2, 0], [2, 1]], [[0, 1], [1, 1]]],
+    [[[0, 0], [0, 1]], [[1, 0], [1, 1]], [[2, 0], [2, 1]]]
+  ];
+  let els = [];
+  pasts.forEach((p, k) => {
+    const g = layout(N, Mc, { S: 30, gx0: 24 + k * 158, gy0: 130 });
+    const c = concrete(g, p, 6);
+    els = els.concat(gridEls(g, c.g, "p" + k));
+  });
+  els.push({ t: "text", id: "pm", x: 250, y: 290, size: 17, mono: true, label: "all three: profile = 000 at cell (0,2)", s: "cur" });
+  els.push({ t: "cell", id: "st", x: 640, y: 175, w: 150, h: 50, size: 18, label: "dp[000] = 3", s: "done" });
+  els.push({ t: "para", id: "pp", x: 520, y: 230, w: 250, h: 110, html: "Different pasts, same frontier: identical futures. Store <b>dp[mask]</b> = number of partial tilings with that profile.", s: "cur" });
+  s3.push({ say: "After two columns of a 3 &times; 4 board, these three partial tilings leave the same profile 000. Count them together: <b>dp[000] = 3</b>. The cell order plus an n-bit mask is the whole state.", hold: 3000, els });
+}
+
+/* scene 4: the aggregated run on 3 x 4 */
+const s4 = [];
+{
+  const R = Recorder(N, Mc);
+  R.intro("Start: nothing placed, profile 000 has 1 way. For each cell, every live profile pushes to at most two new profiles.");
+  R.all("step"); R.finish();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Each tiling once.</b> Give every domino to its first cell in column-major order. When a cell is reached uncovered, its left and upper neighbours are already full, so a domino must start here, going right or down. Choices are forced or binary: one choice sequence per tiling.",
+    "<b>The profile is enough.</b> A domino reaches at most one cell right or down of its first cell, and that cell is always a frontier cell. So past the frontier only the n frontier cells can be covered, and the bits record exactly which.",
+    "<b>Transitions keep the meaning.</b> Covered: clear bit i, since (i, j+1) can only be reached later. Horizontal: bit i = 1 for (i, j+1). Vertical: needs bit i+1 = 0, then sets it. Bounds stop dominoes leaving the board.",
+    "<b>Answer.</b> After the last cell, the frontier is the column past the edge. A complete tiling pokes nothing there, so the answer is dp[0]."
+  ];
+  const c5 = concrete(G0, TIL, 5, { newAt: 4 });
+  s5.push({ say: "Claim 1: the cyan cell is the first uncovered cell, its left and upper neighbours are full, so its domino starts here (bottom row: it must go right).", extra: H.claims(claims, 0), els: gridEls(G0, { ...c5.g, ghosts: [{ id: "gh", c: [[2, 1], [2, 2]], s: "active" }] }) });
+  const c6 = concrete(G0, TIL, 7);
+  s5.push({ say: "Claim 2: everything right of the staircase is empty except the purple frontier cells.", extra: H.claims(claims, 1), els: gridEls(G0, c6.g) });
+  const R = Recorder(N, Mc); for (let k = 0; k < 4; k++) R.step("silent"); R.step("step");
+  const f = R.frames[R.frames.length - 1];
+  s5.push({ say: "Claim 3: at cell (1,1) each live profile moves along purple (skip), amber (horizontal) or pink (vertical) edges.", extra: H.claims(claims, 2), els: f.els, line: f.line });
+  const R2 = Recorder(N, Mc); R2.all("silent"); R2.finish();
+  const fin = R2.frames[R2.frames.length - 1];
+  s5.push({ say: "Claim 4: the final frontier sits past the right edge; only profile 000 is a real tiling.", extra: H.claims(claims, 3), els: fin.els, line: LN.out });
+  s5.push({ say: "All four hold: dp counts each tiling exactly once.", extra: H.claims(claims, 4), els: gridEls(G0, { cur: null, doms: TIL.map(c => ({ c })) }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(N, Mc); R.all("silent"); R.finish();
+  const base = R.frames[0].els.filter(e => e.id !== "ans");
+  s6.push({ say: `n&middot;m cells, 2<sup>n</sup> masks per cell, at most 2 pushes each. Here 12 &middot; 8 = ${12 * 8} mask visits.`, line: LN.cell,
+    els: base.concat([{ t: "counter", id: "cc", x: 160, y: 400, size: 20, prefix: "visits = ", from: 0, value: 96, s: "cur" }]) });
+  s6.push({ say: "10 &times; 1000: 10<sup>4</sup> cells &times; 1024 masks &asymp; 10<sup>7</sup> steps, versus 10<sup>9</sup> for pairing masks column by column.", line: LN.cell,
+    els: base.concat([{ t: "counter", id: "cc", x: 160, y: 400, size: 20, prefix: "10 × 1000: ", from: 96, value: 10240000, s: "done" }]) });
+  s6.push({ say: "Two arrays of 2<sup>n</sup> counts are the whole memory; swap them after every cell.", line: LN.swap,
+    els: base.concat([{ t: "counter", id: "cc", x: 160, y: 400, size: 20, prefix: "10 × 1000: ", from: 10240000, value: 10240000, s: "done" },
+      { t: "badge", id: "b1", x: 110, y: 350, label: "time O(n·m·2^n)", s: "done" }, { t: "badge", id: "b2", x: 280, y: 350, label: "memory O(2^n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced, 2 x 3, every live mask */
+const s7 = [];
+{
+  const R = Recorder(2, 3);
+  R.intro("A 2 &times; 3 board, every live profile on its line. Start: <code>dp[00] = 1</code>.");
+  R.all("fine"); R.finish();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Mask the short side.</b> Bits = rows, so put min(n, m) there: 2<sup>10</sup> is fine, 2<sup>1000</sup> is not. Transpose if needed.",
+  "<b>Bounds.</b> Horizontal only if j+1 &lt; m; vertical only if i+1 &lt; n and bit i+1 is 0. Forget one and you count dominoes hanging off the board.",
+  "<b>Fresh nd per cell.</b> Zero it before every cell, add mod p, and read dp[0] at the end, not the sum of all masks."
+];
+const trig = [
+  "A grid with one side &le; 10&ndash;12: tile, cover or place pieces, count or optimise",
+  "Blocked cells: treat them as already covered (bit forced to 1, skip)",
+  "Paths or cycles through a grid (plug DP): the same sliding frontier, but each bit also carries connectivity"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for broken profile when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Board size <code>n m</code>: n rows from 1 to 4 (the mask side), m columns from 1 to 6. The run steps through every cell.",
+  value: "2 4",
+  tests: ["1 1", "1 6", "4 4", "3 3", "4 6", "3 6"],
+  run(text) {
+    const v = text.split(/[\s,x×]+/).filter(Boolean).map(Number);
+    if (v.length !== 2 || v.some(x => !Number.isInteger(x))) throw new Error("Give two integers: n m.");
+    const [n, m] = v;
+    if (n < 1 || n > 4) throw new Error("n (rows, the mask side) must be from 1 to 4.");
+    if (m < 1 || m > 6) throw new Error("m (columns) must be from 1 to 6.");
+    const R = Recorder(n, m);
+    R.intro(`Your ${n} &times; ${m} board. Start with profile ${bitStr(0, n)} = 1 way.`);
+    R.all("step"); R.finish();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Mondriaan's Dream (POJ 2411)", url: "http://poj.org/problem?id=2411", judge: "POJ", level: "easy", note: "this exact count, n, m ≤ 11" },
+  { name: "Counting Tilings", url: "https://cses.fi/problemset/task/2181", judge: "CSES", level: "medium", note: "n ≤ 10, m ≤ 1000, mod 1e9+7" },
+  { name: "Formula 1 (Timus 1519)", url: "https://acm.timus.ru/problem.aspx?space=1&num=1519", judge: "Timus", level: "hard", note: "plug DP: Hamiltonian cycles, bits carry connectivity" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is the same sliding frontier with richer bits.", extra: H.practice(practice),
+  els: gridEls(G0, { cur: null, doms: TIL.map(c => ({ c })) }) }];
+
+const TOPIC = {
+  title: "Broken-profile DP: domino tilings cell by cell",
+  subtitle: "Process cells column by column. Everything behind the jagged frontier is full and nothing beyond it is touched except n frontier cells, so an n-bit mask is the whole state and it slides one cell per step.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current cell"], ["done", "filled / placed"], ["acc", "frontier cell / skip"], ["active", "horizontal domino"], ["hi", "vertical domino"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

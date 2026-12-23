@@ -1,0 +1,291 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Game DP (win / lose / draw, retrograde analysis) · CP Atlas</title>
+<meta name="description" content="A position is losing iff every move reaches a winning one; run that rule backwards from the dead ends with a counter per position, and whatever never gets a label is a draw.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;game theory&quot;,&quot;game dp&quot;,&quot;retrograde analysis&quot;,&quot;win lose draw&quot;,&quot;bfs&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Game DP (win / lose / draw, retrograde analysis)
+// @blurb A position is losing iff every move reaches a winning one; run that rule backwards from the dead ends with a counter per position, and whatever never gets a label is a draw.
+// @tags game theory, game dp, retrograde analysis, win lose draw, bfs
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+
+// A token sits on a vertex; players alternate moving it along a directed edge;
+// whoever cannot move loses. Label each vertex for the player to move:
+// W = wins, L = loses, D = draw (the game can be kept going forever).
+int main() {
+    int n, m; cin >> n >> m;
+    vector<vector<int>> radj(n);                // reversed moves
+    vector<int> deg(n, 0);                      // moves not yet known to reach W
+    for (int i = 0; i < m; i++) {
+        int u, v; cin >> u >> v;                // a move u -> v
+        radj[v].push_back(u);
+        deg[u]++;
+    }
+    vector<char> res(n, 'D');                   // undecided (draw unless proven)
+    queue<int> q;
+    for (int v = 0; v < n; v++)
+        if (deg[v] == 0) { res[v] = 'L'; q.push(v); }   // no move: you lose
+    while (!q.empty()) {
+        int v = q.front(); q.pop();
+        for (int u : radj[v]) {                 // u can move to v
+            if (res[u] != 'D') continue;        // u is already decided
+            if (res[v] == 'L') {                // move into a losing spot
+                res[u] = 'W'; q.push(u);
+            } else if (--deg[u] == 0) {         // every move of u reaches W
+                res[u] = 'L'; q.push(u);
+            }
+        }
+    }
+    for (int v = 0; v < n; v++) cout << res[v];
+    cout << "\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("radj[v].push_back(u);"), deg: L("deg[u]++;"), init: L("if (deg[v] == 0) { res[v] = 'L'"), pop: L("int v = q.front(); q.pop();"),
+  scan: L("for (int u : radj[v])"), skip: L("if (res[u] != 'D') continue;"), win: L("res[u] = 'W'; q.push(u);"), isL: L("if (res[v] == 'L')"),
+  dec: L("} else if (--deg[u] == 0)"), lose: L("res[u] = 'L'; q.push(u);"), out: L("for (int v = 0; v < n; v++) cout << res[v];")
+};
+const QY = 420;
+const RS = { W: "done", L: "bad", D: "acc" };
+
+/* ---------- graphs ---------- */
+const EX = { n: 9, edges: [[0, 1], [0, 2], [1, 3], [1, 4], [2, 4], [2, 5], [3, 7], [4, 7], [4, 8], [5, 6], [6, 5], [6, 4]],
+  pos: [[90, 205], [215, 110], [215, 305], [365, 60], [385, 205], [365, 355], [520, 330], [560, 75], [580, 205]] };
+const SMALL = { n: 5, edges: [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [0, 4]],
+  pos: [[140, 120], [300, 70], [300, 240], [470, 240], [470, 100]], subTop: [1, 4] };
+function circle(n) { const p = []; for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + 2 * Math.PI * i / n; p.push([320 + 150 * Math.cos(a), 205 + 140 * Math.sin(a)]); } return p; }
+const topHalf = pos => pos.map((q, i) => q[1] < 200 ? i : -1).filter(i => i >= 0);
+
+/* state -> elements */
+function draw(Gr, st) {
+  const has = {}; Gr.edges.forEach(([a, b]) => has[a + "-" + b] = 1);
+  const els = [];
+  Gr.edges.forEach(([a, b]) => {
+    const [x1, y1] = Gr.pos[a], [x2, y2] = Gr.pos[b];
+    els.push({ t: "edge", id: "e" + a + "-" + b, x1, y1, x2, y2, r1: 21, r2: 21, dir: true, bend: has[b + "-" + a] ? 16 : 0, s: (st.es && st.es[a + "-" + b]) || "idle" });
+  });
+  for (let v = 0; v < Gr.n; v++) {
+    const r = st.res[v], dec = r !== "D" || st.final;
+    els.push({ t: "node", id: "n" + v, x: Gr.pos[v][0], y: Gr.pos[v][1], r: 20, label: String(v), subPos: Gr.subTop && Gr.subTop.includes(v) ? "top" : undefined,
+      s: (st.ns && st.ns[v]) || (dec ? RS[r] : "idle"),
+      sub: dec ? (r === "W" ? "W" : r === "L" ? "L" : "D draw") : (st.showDeg ? st.deg[v] + " open" : "?") });
+  }
+  if (st.queue) {
+    els.push({ t: "text", id: "ql", x: 20, y: QY, anchor: "start", label: "queue", s: "plain", size: 13 });
+    st.queue.forEach((v, i) => els.push({ t: "cell", id: "q" + st.qid[i], x: 100 + i * 44, y: QY, w: 38, h: 30, label: String(v), s: RS[st.res[v]] }));
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real retrograde BFS and records frames */
+function Recorder(Gr) {
+  const n = Gr.n, radj = [...Array(n)].map(() => []), deg = new Array(n).fill(0);
+  Gr.edges.forEach(([u, v]) => { radj[v].push(u); deg[u]++; });
+  const st = { res: new Array(n).fill("D"), deg, showDeg: true, ns: {}, es: {}, queue: [], qid: [], extra: [] };
+  const frames = []; let qc = 0, scanned = 0;
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(Gr, { ...st, res: st.res.slice(), deg: st.deg.slice(), ns: { ...st.ns }, es: { ...st.es }, queue: st.queue.slice(), qid: st.qid.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const push = v => { st.queue.push(v); st.qid.push(qc++); };
+  return {
+    st, frames, snap, radj,
+    run(verbose = true) {
+      if (verbose) snap(`Each position starts with a counter = its number of moves (shown as "open"). Nothing is decided yet.`, LN.deg);
+      const term = [];
+      for (let v = 0; v < n; v++) if (deg[v] === 0) { st.res[v] = "L"; push(v); term.push(v); st.ns[v] = "cur"; }
+      if (verbose) snap(term.length ? `Positions with no move are lost for the player to move: <b>${term.join(", ")}</b>. They seed the queue.` : `No position is a dead end, so nothing can ever be decided: everything is a draw.`, LN.init);
+      st.ns = {};
+      while (st.queue.length) {
+        const v = st.queue.shift(); st.qid.shift();
+        st.ns = { [v]: "cur" };
+        if (verbose) snap(`Pop <b>${v}</b> (${st.res[v] === "L" ? "losing" : "winning"} for the player to move). Look at every position that can move <i>into</i> ${v}.`, LN.pop);
+        for (const u of radj[v]) {
+          scanned++;
+          const dot = [{ t: "dot", id: "dot", path: [Gr.pos[v], Gr.pos[u]], s: st.res[v] === "L" ? "done" : "bad" }];
+          if (st.res[u] !== "D") { st.ns = { [v]: "cur", [u]: "active" }; if (verbose) snap(`${u} → ${v}: but ${u} is already decided (${st.res[u]}). Skip.`, LN.skip, dot); continue; }
+          if (st.res[v] === "L") {
+            st.res[u] = "W"; push(u); st.es[u + "-" + v] = "done"; st.ns = { [v]: "cur", [u]: "active" };
+            if (verbose) snap(`${u} → ${v} reaches a losing position, so <b>${u} wins</b>: just play that move.`, LN.win, dot);
+          } else {
+            st.deg[u]--; st.es[u + "-" + v] = "bad"; st.ns = { [v]: "cur", [u]: "active" };
+            if (st.deg[u] === 0) { st.res[u] = "L"; push(u); if (verbose) snap(`${u} → ${v} hands the opponent a win, and that was ${u}'s last open move: every move of ${u} reaches W, so <b>${u} loses</b>.`, LN.lose, dot); }
+            else if (verbose) snap(`${u} → ${v} hands the opponent a win. Cross it off: ${u} still has <b>${st.deg[u]}</b> open move${st.deg[u] > 1 ? "s" : ""}.`, LN.dec, dot);
+          }
+        }
+        st.ns = {};
+      }
+      st.final = true;
+      const dr = []; for (let v = 0; v < n; v++) if (st.res[v] === "D") dr.push(v);
+      if (verbose) snap(dr.length ? `Queue empty. <b>${dr.join(", ")}</b> never got a label: from each of them the mover can always step to another unlabeled position, so the game can run forever: draw.` : `Queue empty and every position is labeled: <code>${st.res.join("")}</code>. A cycle does not by itself mean a draw.`, LN.out);
+      return { res: st.res.join(""), scanned };
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const blank = (Gr, more) => draw(Gr, { res: new Array(Gr.n).fill("D"), deg: [], showDeg: false, extra: more || [] });
+const finalRec = Gr => { const R = Recorder(Gr); R.run(false); return R; };
+const FIN = finalRec(EX);
+const finEls = (more, es, ns) => draw(EX, { ...FIN.st, queue: null, es: es || FIN.st.es, ns: ns || {}, extra: more || [] });
+
+/* scene 1 */
+const s1 = [
+  { say: "A token sits on a position; two players alternately move it along an arrow. <b>Whoever cannot move loses.</b>", els: blank(EX) },
+  { say: "For every position decide, under perfect play, whether the player to move <b>wins</b>, <b>loses</b>, or can force the game to go on <b>forever</b> (a draw).", els: finEls([], {}) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const path = [EX.pos[2], EX.pos[5], EX.pos[6], EX.pos[5], EX.pos[6], EX.pos[5]];
+  const mk = (say, v, extra) => ({ say, hold: 1100, els: blank(EX, extra), extra: undefined });
+  s2.push({ say: "The obvious recursion: <code>win(v) = some move u with !win(u)</code>. Without memo, <code>win(1)</code> already makes 6 calls and visits 7 twice; every extra layer of choices doubles the game tree.", hold: 1500,
+    els: blank(EX, [{ t: "counter", id: "c", x: 780, y: 420, size: 18, prefix: "calls for win(1): ", from: 1, value: 6, s: "active", anchor: "end" }, { t: "dot", id: "dot", path: [EX.pos[1], EX.pos[3], EX.pos[7], EX.pos[3], EX.pos[1], EX.pos[4], EX.pos[7], EX.pos[4], EX.pos[8]], s: "active", dur: 2600 }]).map(e => ["n1", "n3", "n4", "n7", "n8"].includes(e.id) ? { ...e, s: "active" } : e) });
+  s2.push({ say: "Worse, positions 5 and 6 point at each other. <code>win(5)</code> calls <code>win(6)</code> which calls <code>win(5)</code>… the recursion never ends.",
+    els: blank(EX, [{ t: "counter", id: "c", x: 700, y: 420, size: 18, prefix: "depth: ", from: 3, value: 100000, dur: 2500, s: "bad", anchor: "end" }, { t: "dot", id: "dot", path, s: "bad", loop: true, dur: 2200 }]).map(e => (e.id === "n5" || e.id === "n6") ? { ...e, s: "bad" } : e) });
+  s2.push({ say: "Memo with an \"in progress\" flag does not save you: whatever you return for a node on the stack is a guess, and the guess leaks into other answers.",
+    els: blank(EX, [{ t: "badge", id: "b", x: 650, y: 400, label: "exponential, or wrong on cycles", s: "bad" }]).map(e => (e.id === "n5" || e.id === "n6") ? { ...e, s: "bad", sub: "on stack?" } : e) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const N = 11, mv = [1, 3, 4], res = [];
+  for (let i = 0; i < N; i++) res.push(mv.some(d => i - d >= 0 && res[i - d] === "L") ? "W" : "L");
+  const cells = (hl) => H.arr("st", res.map(r => r), { x: 78, y: 120, w: 52, gap: 8, states: res.map((r, i) => hl && hl[i] || (r === "W" ? "done" : "bad")), subs: res.map((_, i) => String(i)) });
+  const t1 = { t: "text", id: "rule", x: 400, y: 40, label: "take 1, 3 or 4 stones; no stones = you cannot move = you lose; index = stones left", s: "plain", size: 14 };
+  const cx = i => 78 + i * 60 + 26;
+  s3.push({ say: "Two rules decide everything. <b>W</b>: some move reaches an <b>L</b> position. <b>L</b>: every move reaches a <b>W</b> position (vacuously true with no moves). On a DAG, fill positions in order.",
+    els: [t1, ...cells()] });
+  s3.push({ say: "7 stones: the moves go to 6, 4 and 3, all <b>W</b>. Whatever you take, the opponent wins, so 7 is <b>L</b>. Then 8 is W: take 1 and leave 7.",
+    els: [t1, ...cells({ 7: "cur", 6: "active", 4: "active", 3: "active" }),
+      ...[6, 4, 3].map(j => ({ t: "edge", id: "m" + j, x1: cx(7), y1: 100, x2: cx(j), y2: 100, bend: 18 + (7 - j) * 6, dir: true, s: "bad" })),
+      { t: "edge", id: "m8", x1: cx(8), y1: 140, x2: cx(7), y2: 140, bend: -20, dir: true, s: "done" },
+      { t: "para", id: "pr", x: 150, y: 230, w: 500, h: 70, html: "Pattern: L at 0, 2, 7, 9, … but with cycles there is <b>no order</b> to fill in.", s: "acc" }] });
+  const R = Recorder(EX); R.run(false);
+  s3.push({ say: "So flip the direction. Start from what is <b>certain</b> (dead ends are L) and push information backwards along the arrows, like a BFS on the reversed graph.",
+    els: draw(EX, { res: ["D", "D", "D", "D", "D", "D", "D", "L", "L"], deg: [2, 2, 2, 1, 2, 1, 2, 0, 0], showDeg: true, ns: { 7: "cur", 8: "cur" }, es: { "3-7": "active", "4-7": "active", "4-8": "active" } }) });
+  s3.push({ say: "Each position keeps a counter of moves not yet known to reach W. An L neighbour makes it <b>W at once</b>; it becomes <b>L only when the counter hits 0</b>. Never labeled means <b>draw</b>.",
+    els: finEls([{ t: "para", id: "kx", x: 610, y: 280, w: 180, h: 110, html: "<b>W</b>: one arrow into L.<br><b>L</b>: counter reached 0.<br><b>D</b>: still open at the end.", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(EX); R.run(true); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Every W is right.</b> u got W from a move into a v already proven L: play it and the opponent is in a lost position.",
+    "<b>Every L is right.</b> u's counter hit 0: each of its moves was crossed off because it reaches a proven W. Dead ends are L by the rules.",
+    "<b>The winner actually finishes.</b> Always move to a position labeled earlier (W → its L witness; from L every move hits an earlier W). Label times strictly drop, so the game ends.",
+    "<b>Unlabeled = draw.</b> Unlabeled u has no move into L (else W) and some move not into W (else counter 0, so L): that move stays unlabeled. Both sides can stay unlabeled forever."
+  ];
+  s5.push({ say: "Claim 1: 0 wins by moving to 1, which is losing.", extra: H.claims(claims, 0), els: finEls([], { "0-1": "done" }, { 0: "cur", 1: "active" }) });
+  s5.push({ say: "Claim 2: from 1 both moves (to 3 and 4) give the opponent a win.", extra: H.claims(claims, 1), els: finEls([], { "1-3": "bad", "1-4": "bad" }, { 1: "cur", 3: "active", 4: "active" }) });
+  s5.push({ say: "Claim 3: a winning line 0 → 1 → 3 → 7 always steps to an earlier label, so it is finite.", extra: H.claims(claims, 2),
+    els: finEls([{ t: "dot", id: "dot", path: [EX.pos[0], EX.pos[1], EX.pos[3], EX.pos[7]], s: "cur" }], { "0-1": "done", "1-3": "active", "3-7": "done" }) });
+  s5.push({ say: "Claim 4: from 2 the mover avoids 4 (W for the opponent) and goes to 5; 5 and 6 bounce forever.", extra: H.claims(claims, 3),
+    els: finEls([{ t: "dot", id: "dot", path: [EX.pos[2], EX.pos[5], EX.pos[6], EX.pos[5], EX.pos[6]], s: "acc", loop: true, dur: 2400 }], { "2-5": "acc", "5-6": "acc", "6-5": "acc", "2-4": "bad", "6-4": "bad" }) });
+  s5.push({ say: "All four together: the labels are exactly the outcomes under perfect play.", extra: H.claims(claims, 4), els: finEls() });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(EX); const r = R.run(false);
+  s6.push({ say: "Each position enters the queue at most once (only when it gets its label). So each reversed arrow is scanned at most once, when its head is popped.",
+    els: finEls([{ t: "counter", id: "c1", x: 790, y: 300, size: 20, prefix: "arrows scanned: ", from: 0, value: r.scanned, s: "cur", anchor: "end" }]) });
+  s6.push({ say: `Here ${r.scanned} of ${EX.edges.length} arrows were scanned (arrows out of draws are never touched). Work is O(n + m), memory O(n + m).`,
+    els: finEls([{ t: "counter", id: "c1", x: 790, y: 300, size: 20, prefix: "arrows scanned: ", from: r.scanned, value: r.scanned, s: "done", anchor: "end" },
+      { t: "badge", id: "b1", x: 705, y: 345, label: "O(n + m) time", s: "done" }, { t: "badge", id: "b2", x: 705, y: 380, label: "O(n + m) memory", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{ const R = Recorder(SMALL); R.snap("A smaller game with a 3-cycle 0 → 1 → 2 → 0. Read the moves, store them reversed, count out-degrees.", LN.read); R.run(true); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>DFS + memo on cycles.</b> A node still on the stack has no answer yet; any value you return for it is a guess. Use the backward BFS.",
+  "<b>The state must be complete.</b> If players differ, or more than a token matters, the vertex is (position, whose turn, …). Build that product graph.",
+  "<b>Never re-decide.</b> Skip u once labeled (the <code>continue</code>), or a W could later be counted down to L. Multi-edges are fine if counted both ways."
+];
+const trig = [
+  "Two players, perfect play, \"who wins?\" on a small state space (up to ~10<sup>7</sup> states)",
+  "The statement allows the game to last forever: \"print Loop / Draw\"",
+  "Impartial game on a DAG: the same rule forward in topological order (or switch to Grundy numbers for sums of games)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Use game DP / retrograde analysis when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v, u v, …</code> with positions 0..n−1 (n ≤ 10), each pair a move u → v. No self-loops or repeated arrows (the C++ accepts them, the drawing does not).",
+  value: "6 | 0 1, 1 2, 2 0, 2 3, 3 4, 4 5, 1 5",
+  tests: ["1 |", "2 | 0 1, 1 0", "4 | 0 1, 1 2, 2 3", "10 | 0 1, 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 9, 9 0, 0 5"],
+  run(text) {
+    const parts = text.split("|");
+    const n = Number((parts[0] || "").trim());
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new Error("Start with n between 1 and 10, then a bar.");
+    const edges = [], seen = {};
+    (parts[1] || "").split(/[,;\n]/).map(s => s.trim()).filter(Boolean).forEach(p => {
+      const xy = p.split(/\s+/).map(Number);
+      if (xy.length !== 2 || xy.some(x => !Number.isInteger(x) || x < 0 || x >= n)) throw new Error(`Each move must be two positions between 0 and ${n - 1}, like "0 1".`);
+      if (xy[0] === xy[1]) throw new Error("Self-loops cannot be drawn here (the C++ handles them).");
+      if (seen[xy[0] + "-" + xy[1]]) throw new Error("Repeated arrow " + xy[0] + " → " + xy[1] + ".");
+      seen[xy[0] + "-" + xy[1]] = 1; edges.push(xy);
+    });
+    if (edges.length > 24) throw new Error("Use at most 24 moves so the picture stays readable.");
+    const pos = circle(n); const R = Recorder({ n, edges, pos, subTop: topHalf(pos) }); R.run(true); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Stick Game", url: "https://cses.fi/problemset/task/1729", judge: "CSES", level: "easy", note: "the stones game, forward on a DAG" },
+  { name: "MADMAX (917B)", url: "https://codeforces.com/problemset/problem/917/B", judge: "Codeforces", level: "medium", note: "state = (pos1, pos2, last letter, turn)" },
+  { name: "Shiritori (ABC209 E)", url: "https://atcoder.jp/contests/abc209/tasks/abc209_e", judge: "AtCoder", level: "medium", note: "cycles, print Draw" },
+  { name: "Berzerk (786A)", url: "https://codeforces.com/problemset/problem/786/A", judge: "Codeforces", level: "hard", note: "two players, retrograde with Loop" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two are exactly the backward BFS with counters.", extra: H.practice(practice), els: finEls() }];
+
+const TOPIC = {
+  title: "Game DP: win, lose, draw",
+  subtitle: "A position is losing iff every move reaches a winning one. Run that rule backwards from the dead ends, with a counter of open moves per position; whatever never gets a label is a draw.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "W: mover wins"], ["bad", "L: mover loses"], ["acc", "D: draw"], ["cur", "popped now"], ["active", "being updated"], ["idle", "undecided"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

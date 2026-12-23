@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bitset speedups (subset sum in n·S/64) · CP Atlas</title>
+<meta name="description" content="A boolean DP row is one long binary number, so &quot;every cell pulls from w to its left&quot; is a single shift-and-OR that does 64 cells per instruction.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;bitset&quot;,&quot;subset sum&quot;,&quot;knapsack&quot;,&quot;word parallelism&quot;,&quot;constant factor&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Bitset speedups (subset sum in n·S/64)
+// @blurb A boolean DP row is one long binary number, so "every cell pulls from w to its left" is a single shift-and-OR that does 64 cells per instruction.
+// @tags bitset, subset sum, knapsack, word parallelism, constant factor
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// CSES 1745 Money Sums: n <= 100 coins, each <= 1000, so every sum is <= 100000.
+const int MAXS = 100000;
+
+int main() {
+    int n;
+    cin >> n;
+    bitset<MAXS + 1> b;                 // b[s] = 1 iff some subset of the coins read so far sums to s
+    b[0] = 1;                           // the empty subset
+    for (int i = 0; i < n; i++) {
+        int w;
+        cin >> w;
+        b |= b << w;                    // skip coin (b) or take it (b << w): 64 sums per word op
+    }
+    b[0] = 0;                           // the empty sum is not reported
+    cout << b.count() << "\\n";
+    for (int s = b._Find_first(); s <= MAXS; s = b._Find_next(s))
+        cout << s << " ";               // jump straight to the next set bit
+    cout << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  decl: L("bitset<MAXS + 1> b;"), init: L("b[0] = 1;"), read: L("cin >> w;"), shift: L("b |= b << w;"),
+  clr: L("b[0] = 0;"), cnt: L("b.count()"), find: L("_Find_first"), out: L("cout << s << \" \";")
+};
+
+/* ---------- geometry ---------- */
+const WS = 4;                                   // drawn word size (a real word holds 64 bits)
+function geom(NB) {
+  const P = Math.min(44, 720 / NB), X0 = 400 - NB * P / 2;
+  return { NB, P, X0, cx: i => X0 + i * P + P / 2, cw: P - 4, yB: 122, yS: 232, yC: 312, yK: 372, yO: 428 };
+}
+
+/* the whole picture from one state object */
+function draw(G, st) {
+  const els = [];
+  const nW = Math.ceil(G.NB / WS);
+  if (st.words) for (let k = 0; k < nW; k++)
+    els.push({ t: "box", id: "wd" + k, x: G.X0 + k * WS * G.P + 1, y: 94, w: WS * G.P - 2, h: st.shift ? 172 : 58, s: (st.wordS && st.wordS[k]) || "idle", dash: true, label: "word " + k });
+  els.push({ t: "text", id: "lblB", x: G.X0, y: 62, anchor: "start", size: 13, label: st.lblB || "bitset b: bit s = 1 iff sum s is reachable", s: "plain" });
+  st.bits.forEach((v, i) => els.push({ t: "cell", id: "b" + i, x: G.cx(i), y: G.yB, w: G.cw, h: 38, label: String(v), s: (st.bs && st.bs[i]) || (v ? "done" : "idle"), sub: String(i) }));
+  if (st.shift) {
+    const { src, w, slid } = st.shift;
+    els.push({ t: "text", id: "lblS", x: 400, y: 190, size: 13, label: slid ? `b << ${w}: bit s moved to s + ${w}, zeros shifted in` : `copy of b, about to shift by ${w}`, s: "acc" });
+    if (slid) for (let k = 0; k < Math.min(w, G.NB); k++) els.push({ t: "cell", id: "z" + k, x: G.cx(k), y: G.yS, w: G.cw, h: 38, label: "0", s: "ghost" });
+    src.forEach((v, j) => {
+      const to = slid ? j + w : j;
+      if (to >= G.NB) return;                    // shifted past the end: gone
+      els.push({ t: "cell", id: "s" + j, x: G.cx(to), y: G.yS, w: G.cw, h: 38, label: String(v), s: v ? "acc" : "idle" });
+    });
+  }
+  if (st.coins) {
+    els.push({ t: "text", id: "lblC", x: G.X0, y: G.yC + 5, anchor: "start", size: 14, label: "coins", s: "plain" });
+    st.coins.forEach((c, i) => els.push({ t: "cell", id: "c" + i, x: G.X0 + 78 + i * 44, y: G.yC, w: 38, h: 34, label: String(c), s: i < st.ci ? "done" : i === st.ci ? "cur" : "idle" }));
+  }
+  if (st.ops) {
+    els.push({ t: "counter", id: "wops", x: G.X0, y: G.yK, anchor: "start", size: 16, prefix: "word ops: ", value: st.ops.word, s: "done" });
+    els.push({ t: "counter", id: "cops", x: G.X0 + G.NB * G.P, y: G.yK, anchor: "end", size: 16, prefix: "a cell-by-cell loop: ", value: st.ops.cell, s: "bad" });
+  }
+  if (st.out) els.push({ t: "text", id: "out", x: G.X0, y: G.yO, anchor: "start", size: 14, mono: true, label: st.out, s: "cur" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm: b = {0}; for each coin b |= b << w; then clear bit 0, count, list */
+function Recorder(coins, NB, opt) {
+  opt = opt || {};
+  const G = geom(NB);
+  const st = { bits: Array(NB).fill(0), coins, ci: -1, words: true, ops: { word: 0, cell: 0 } };
+  const frames = [];
+  const nW = Math.ceil(NB / WS);
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...H.clone({ ...st, extra: [] }), extra: more || [] }) });
+  return {
+    G, st, frames, snap,
+    run() {
+      st.bits[0] = 1; st.bs = { 0: "cur" };
+      snap("Start with <code>b = {0}</code>: the empty subset reaches sum 0. Every other bit is 0.", LN.init);
+      st.bs = {};
+      coins.forEach((w, i) => {
+        st.ci = i;
+        snap(`Read coin <b>${w}</b>. Every reachable sum <code>s</code> either skips it (stays <code>s</code>) or takes it (becomes <code>s + ${w}</code>).`, LN.read);
+        const src = st.bits.slice();
+        st.shift = { src, w, slid: false };
+        snap(`Take a copy of the whole row. This is the "take the coin" branch before it moves.`, LN.shift);
+        st.shift.slid = true;
+        const lost = src.map((v, j) => v && j + w >= NB ? j + w : -1).filter(x => x >= 0);
+        snap(`<code>b &lt;&lt; ${w}</code> slides the copy ${w} places toward bigger sums in one go${lost.length ? `; sums ${lost.join(", ")} fall off the end because b only has ${NB} bits` : ""}.`, LN.shift);
+        const nb = st.bits.map((v, s) => v | (s - w >= 0 ? src[s - w] : 0));
+        const fresh = []; nb.forEach((v, s) => { if (v && !st.bits[s]) fresh.push(s); });
+        if (opt.perWord && i === 0) {
+          for (let k = 0; k < nW; k++) {
+            const ws = {}; for (let q = 0; q < nW; q++) ws[q] = q < k ? "done" : q === k ? "cur" : "idle";
+            st.wordS = ws; st.ops.word++; st.ops.cell += Math.min(WS, NB - k * WS);
+            const bs = {};
+            for (let s = k * WS; s < Math.min(NB, (k + 1) * WS); s++) { st.bits[s] = nb[s]; if (fresh.includes(s)) bs[s] = "cur"; }
+            st.bs = bs;
+            const nf = fresh.filter(s => s >= k * WS && s < (k + 1) * WS);
+            snap(`Word ${k}: one OR instruction updates bits ${k * WS}-${Math.min(NB, (k + 1) * WS) - 1} together${nf.length ? `, switching on ${nf.join(", ")}` : ", nothing new here"}. A real word does 64 bits at once.`, LN.shift,
+              nf.map((s, q) => ({ t: "dot", id: "dt" + q, path: [[G.cx(s), G.yS - 20], [G.cx(s), G.yB + 20]], s: "cur" })));
+          }
+        } else {
+          st.ops.word += nW; st.ops.cell += NB;
+          st.bits = nb; const bs = {}; fresh.forEach(s => bs[s] = "cur"); st.bs = bs;
+          st.wordS = {}; for (let q = 0; q < nW; q++) st.wordS[q] = "done";
+          snap(`<code>b |= ...</code>: ${nW} word ORs merge both branches. New sums: <b>${fresh.length ? fresh.join(", ") : "none"}</b>.`, LN.shift,
+            fresh.map((s, q) => ({ t: "dot", id: "dt" + q, path: [[G.cx(s), G.yS - 20], [G.cx(s), G.yB + 20]], s: "cur" })));
+        }
+        st.shift = null; st.wordS = {}; st.bs = {};
+      });
+      st.ci = coins.length;
+      st.bits[0] = 0; st.bs = { 0: "bad" };
+      snap("All coins done. Clear bit 0: the empty subset is not a real sum.", LN.clr);
+      st.bs = {};
+      const set = []; st.bits.forEach((v, s) => { if (v) set.push(s); });
+      st.wordS = {}; for (let q = 0; q < nW; q++) st.wordS[q] = "active";
+      st.out = `${set.length}`;
+      snap(`<code>count()</code> is a popcount per word, ${nW} instructions here: <b>${set.length}</b> distinct sums.`, LN.cnt);
+      st.wordS = {};
+      if (set.length) {
+        const path = [[G.cx(set[0]), G.yB - 30]].concat(set.map(s => [G.cx(s), G.yB - 30]));
+        if (path.length === 1) path.push([G.cx(set[0]), G.yB - 22]);
+        const bs = {}; set.forEach(s => bs[s] = "cur"); st.bs = bs;
+        st.out = `${set.length}\n${set.join(" ")}`.replace("\n", "   |   ");
+        snap(`<code>_Find_first</code> / <code>_Find_next</code> skip whole zero words, so listing costs O(S/64 + answers). Output: <code>${set.join(" ")}</code>.`, LN.find,
+          [{ t: "dot", id: "fd", path, s: "cur", dur: 400 + 220 * set.length }]);
+      }
+      st.bs = {};
+      return set;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const COINS = [2, 3, 7];
+const NB0 = 16;
+const G0 = geom(NB0);
+const finalRun = (() => { const R = Recorder(COINS, NB0); R.run(); return R; })();
+const finalBits = finalRun.st.bits.slice(); finalBits[0] = 1;   // reachable set including 0, for pictures
+
+/* scene 1 */
+const s1 = [
+  { say: "Given <b>n</b> coins, find every sum that some subset of them can pay. Here the coins are 2, 3 and 7.",
+    els: draw(G0, { bits: Array(NB0).fill(0), coins: COINS, ci: -1, lblB: "sums 0..15: which are reachable?" }) },
+  { say: "The answer is a <b>boolean row</b>: <code>b[s] = 1</code> iff sum s is reachable. For 2, 3, 7 it is 0, 2, 3, 5, 7, 9, 10, 12. With n = 100 coins and sums up to 10<sup>5</sup> we need this row fast.",
+    els: draw(G0, { bits: finalBits, coins: COINS, ci: 3 }) }
+];
+
+/* scene 2: the textbook 0/1 knapsack loop, one cell at a time */
+const s2 = [];
+{
+  const b = [1, 0, 1].concat(Array(NB0 - 3).fill(0)), w = 3; let ops = 0;
+  const steps = [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3];
+  const show = [15, 14, 13, 5, 3];
+  for (const s of steps) {
+    ops++;
+    const was = b[s]; b[s] |= b[s - w];
+    if (!show.includes(s)) continue;
+    const bs = {}; bs[s] = "cur"; bs[s - w] = "active";
+    s2.push({ hold: 900,
+      say: s === 15 ? "The textbook loop: for coin 3, for <code>s</code> from S down to 3, <code>b[s] |= b[s-3]</code>. One cell per step." :
+        s === 5 ? "Cell 5 reads cell 2 (a 1), so 5 becomes reachable. Still one cell per step." :
+        s === 3 ? "Last cell. One coin cost S steps, and we have n coins." : `Cell ${s} reads cell ${s - w}...`,
+      els: draw(G0, { bits: b.slice(), bs, coins: [2, 3, 7], ci: 1, lblB: "dp row after coin 2, now applying coin 3" }).concat([
+        { t: "edge", id: "pull", x1: G0.cx(s - w), y1: G0.yB - 20, x2: G0.cx(s), y2: G0.yB - 20, bend: -26, dir: true, s: was !== b[s] ? "cur" : "active" },
+        { t: "dot", id: "dd", path: [[G0.cx(s - w), G0.yB - 22], [(G0.cx(s - w) + G0.cx(s)) / 2, G0.yB - 48], [G0.cx(s), G0.yB - 22]], s: "cur" },
+        { t: "counter", id: "ops", x: 400, y: 380, size: 24, prefix: "cell steps: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "Total work is n·S cell steps. With n and S both 10<sup>5</sup> that is 10<sup>10</sup>: far too slow, even though each step is a single OR.",
+    els: draw(G0, { bits: b.slice(), coins: [2, 3, 7], ci: 1 }).concat([
+      { t: "counter", id: "ops", x: 400, y: 380, size: 24, prefix: "cell steps: ", from: 13, value: 1e10, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 425, label: "O(n·S) one-bit operations", s: "bad" }]) });
+  s2.push({ say: "But look at what each step is: a 1-bit OR. The CPU ORs <b>64 bits</b> in one instruction. We are wasting 63/64 of every operation.",
+    els: draw(G0, { bits: b.slice(), coins: [2, 3, 7], ci: 1, words: true }).concat([
+      { t: "badge", id: "bo", x: 400, y: 425, label: "1 bit used per 64-bit instruction", s: "active" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const b = [1, 0, 1].concat(Array(NB0 - 3).fill(0)), w = 3;
+  const arrows = [];
+  for (let s = w; s < NB0; s++) arrows.push({ t: "edge", id: "ar" + s, x1: G0.cx(s - w), y1: G0.yB - 20, x2: G0.cx(s), y2: G0.yB - 20, bend: -14 - (s % 3) * 6, dir: true, s: b[s - w] ? "cur" : "idle" });
+  const base = { bits: b, coins: [2, 3, 7], ci: 1 };
+  s3.push({ say: "Draw every pull of the loop at once: <b>all arrows have the same length 3</b>. Every cell does the identical thing with the same offset.",
+    els: draw(G0, { ...base, lblB: "" }).concat(arrows) });
+  s3.push({ say: "\"Every bit s gets bit s − 3\" is exactly what a <b>shift</b> does to the whole row viewed as one binary number. So copy the row...",
+    els: draw(G0, { ...base, shift: { src: b, w, slid: false } }) });
+  s3.push({ say: "...and shift it by 3. <code>(b &lt;&lt; 3)[s] = b[s − 3]</code>, zeros enter at the bottom. (We draw bit 0 on the left, so &lt;&lt; moves right.)",
+    els: draw(G0, { ...base, shift: { src: b, w, slid: true } }) });
+  const nb = b.map((v, s) => v | (s >= w ? b[s - w] : 0));
+  s3.push({ say: "OR the two rows: <code>b |= b &lt;&lt; 3</code> is the whole DP transition for this coin. No loop over s at all in our code.",
+    els: draw(G0, { bits: nb, bs: { 3: "cur", 5: "cur" }, coins: [2, 3, 7], ci: 1, shift: { src: b, w, slid: true } }).concat(
+      [3, 5].map((s, q) => ({ t: "dot", id: "dt" + q, path: [[G0.cx(s), G0.yS - 20], [G0.cx(s), G0.yB + 20]], s: "cur" }))) });
+  s3.push({ say: "<code>std::bitset</code> stores the row as 64-bit words, and shift and OR run word by word. Here 4 boxes stand for words: <b>16 cells in 4 operations</b>; real words make it <b>S/64</b> per coin.",
+    els: draw(G0, { bits: nb, coins: [2, 3, 7], ci: 1, words: true, wordS: { 0: "cur", 1: "cur", 2: "cur", 3: "cur" } }).concat([
+      { t: "badge", id: "k1", x: 250, y: 400, label: "loop: 16 steps", s: "bad" },
+      { t: "badge", id: "k2", x: 550, y: 400, label: "bitset: 4 word ops", s: "done" }]) });
+}
+
+/* scene 4: run on coins 2, 3, 7 */
+const s4 = [];
+{
+  const R = Recorder(COINS, NB0, { perWord: true });
+  R.snap("Declare a bitset with one bit per possible sum (16 here, 100001 in the real problem). All zero.", LN.decl);
+  R.run();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> After coins c<sub>1..i</sub>, <code>b[s] = 1</code> iff some subset of c<sub>1..i</sub> sums to s. True at i = 0: only the empty subset, s = 0.",
+    "<b>Step.</b> A subset of c<sub>1..i+1</sub> either avoids c<sub>i+1</sub> (sum s, read from b[s]) or uses it once (sum s, read from b[s − w], which is <code>(b &lt;&lt; w)[s]</code>). OR covers both.",
+    "<b>Each coin used at most once.</b> <code>b &lt;&lt; w</code> is computed from the old b into a temporary before the OR. An in-place ascending loop would reuse the coin (that is unbounded knapsack).",
+    "<b>Lost bits are harmless.</b> Bits shifted past the end would be sums above the bitset size. Size it to max total sum + 1 and nothing reachable is ever dropped."
+  ];
+  // claim 1: state after coins 2, 3
+  const b23 = Array(NB0).fill(0); [0, 2, 3, 5].forEach(s => b23[s] = 1);
+  const subs = [{ s: 0, t: "{ }" }, { s: 2, t: "{2}" }, { s: 3, t: "{3}" }, { s: 5, t: "{2,3}" }];
+  s5.push({ say: "Claim 1: after coins 2 and 3, the ones are exactly the subset sums. Each 1 has a witness subset.", extra: H.claims(claims, 0),
+    els: draw(G0, { bits: b23, coins: COINS, ci: 2 }).concat(subs.map((o, q) => ({ t: "text", id: "w" + q, x: G0.cx(o.s), y: 180, size: 13, label: o.t, s: "done" }))) });
+  // claim 2: transition with coin 7
+  const nb = b23.map((v, s) => v | (s >= 7 ? b23[s - 7] : 0));
+  const bs = {}; [7, 9, 10, 12].forEach(s => bs[s] = "cur");
+  s5.push({ say: "Claim 2: the new ones 7, 9, 10, 12 are exactly old sums 0, 2, 3, 5 plus 7, read through the shift.", extra: H.claims(claims, 1),
+    els: draw(G0, { bits: nb, bs, coins: COINS, ci: 2, shift: { src: b23, w: 7, slid: true } }) });
+  // claim 3: in-place ascending loop for coin 2 from {0}
+  const good = Array(NB0).fill(0); good[0] = 1; good[2] = 1;
+  const bad = Array(NB0).fill(0); bad[0] = 1; for (let s = 2; s < NB0; s++) bad[s] |= bad[s - 2];
+  const badCells = bad.map((v, s) => ({ t: "cell", id: "x" + s, x: G0.cx(s), y: G0.yS, w: G0.cw, h: 38, label: String(v), s: v && !good[s] ? "bad" : v ? "done" : "idle" }));
+  s5.push({ say: "Claim 3: top row is <code>b |= b &lt;&lt; 2</code> from {0}: only sum 2. Bottom row is an in-place loop with s going up: 2 feeds 4 feeds 6..., the single coin 2 used many times.", extra: H.claims(claims, 2),
+    els: draw(G0, { bits: good, bs: { 2: "cur" }, coins: [2], ci: 0, lblB: "b |= b << 2 (reads the old row)" }).concat(
+      [{ t: "text", id: "lblX", x: 400, y: 190, size: 13, label: "for s = 2 .. S: b[s] |= b[s-2]   (in place, ascending): wrong", s: "bad" }], badCells) });
+  // claim 4: overflow
+  const fb = finalBits.slice();
+  s5.push({ say: "Claim 4: with a 16-bit row, one more coin 7 would push sums 16, 17, 19 off the end. Those are real sums, lost only because the row was too short: size b to Σw + 1.", extra: H.claims(claims, 3),
+    els: draw(G0, { bits: fb, coins: [2, 3, 7, 7], ci: 3, shift: { src: fb, w: 7, slid: true } }).concat([
+      { t: "text", id: "lost", x: 400, y: 285, size: 14, label: "fell off: 9+7 = 16, 10+7 = 17, 12+7 = 19", s: "bad" }]) });
+  s5.push({ say: "All four hold, so after the last coin <code>b</code> is exactly the set of subset sums.", extra: H.claims(claims, 4),
+    els: draw(G0, { bits: finalBits, coins: COINS, ci: 3 }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = draw(G0, { bits: finalBits, words: true, wordS: { 0: "done", 1: "done", 2: "done", 3: "done" } });
+  s6.push({ say: "Per coin, shift and OR touch every word once: S/64 word operations instead of S cell steps.",
+    els: base.concat([{ t: "counter", id: "c1", x: 400, y: 300, size: 22, prefix: "n·S = 10^5 · 10^5 = ", from: 0, value: 1e10, s: "bad" }]) });
+  s6.push({ say: "Divide by the word size: 10<sup>10</sup> / 64 ≈ 1.56·10<sup>8</sup> simple word ops, which runs in well under a second.",
+    els: base.concat([{ t: "counter", id: "c1", x: 400, y: 300, size: 22, prefix: "n·S / 64 ≈ ", from: 1e10, value: 156250000, s: "done" }]) });
+  s6.push({ say: "When the <b>total</b> of all weights is N, there are at most √(2N) distinct weights. Merge equal ones by binary splitting (1, 2, 4, ... copies) and the work drops to O(N√N / 64).",
+    els: base.concat([{ t: "para", id: "pq", x: 140, y: 270, w: 520, h: 96, html: "k copies of weight w → items w, 2w, 4w, ..., rest. Any count 0..k is a sum of these, so reachability is unchanged, with O(log k) items instead of k.", s: "active" }]) });
+  s6.push({ say: "Final bounds. Memory is S bits = S/8 bytes, so even 10<sup>7</sup> sums fit in about 1.25 MB.",
+    els: base.concat([
+      { t: "badge", id: "bd1", x: 400, y: 260, label: "time O(n·S / 64)", s: "done" },
+      { t: "badge", id: "bd2", x: 400, y: 300, label: "with Σw = N: O(N·√N / 64)", s: "done" },
+      { t: "badge", id: "bd3", x: 400, y: 340, label: "memory S/8 bytes", s: "done" },
+      { t: "badge", id: "bd4", x: 400, y: 380, label: "list answers: O(S/64 + k)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on the CSES sample 4 2 5 2 */
+const s7 = [];
+{
+  const R = Recorder([4, 2, 5, 2], 16);
+  R.snap("CSES sample: coins 4 2 5 2. One bit per sum; 16 bits cover the total 13.", LN.decl);
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+  const last = R.frames[R.frames.length - 1];
+  s7.push({ say: "That is the expected output: <code>9</code> then <code>2 4 5 6 7 8 9 11 13</code>.", line: LN.out, els: last.els.filter(e => e.t !== "dot") });
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Size is a compile-time constant.</b> <code>bitset&lt;N&gt;</code> needs N = max total sum + 1. Bits shifted past N vanish silently, which looks like a wrong answer, not a crash.",
+  "<b>Never loop <code>b[s]</code> one by one.</b> That is back to O(S) per step with a slower constant. Use whole-row ops: shifts, &amp;, |, ^, <code>count()</code>, <code>_Find_next</code>.",
+  "<b>1/64 is only a constant.</b> Check n·S/64 ≤ about 10<sup>9</sup>. With many items of total N, merge equal weights first (binary splitting) to get O(N√N/64)."
+];
+const trig = [
+  "A boolean DP whose row update uses <b>the same offset for every cell</b>: subset sum, knapsack feasibility, split into two equal halves.",
+  "Pairwise set work on n up to about 10<sup>4</sup>: common neighbours, counting triangles, transitive closure. Rows as bitsets, then AND + <code>count()</code>.",
+  "String matching or DP over 0/1 rows with a per-letter mask (shift-and, bitset LCS). If the update is not a shift/AND/OR, a bitset will not help."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 240, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a bitset when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 240, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Coin values separated by spaces: 1 to 6 coins, each 1..20. The row shows sums 0..23 at most; anything bigger falls off the end, just like a too-small bitset.",
+  value: "3 5 6",
+  tests: ["1", "4 2 5 2", "20 20 20 1 2 3", "7 7"],
+  run(text) {
+    const a = text.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 1 || x > 20)) throw new Error("Use whole numbers between 1 and 20.");
+    if (a.length > 6) throw new Error("Use at most 6 coins so every step fits.");
+    const total = a.reduce((x, y) => x + y, 0);
+    const NB = Math.max(8, Math.min(24, Math.ceil((total + 1) / WS) * WS));
+    const R = Recorder(a, NB, { perWord: a.length <= 3 });
+    R.snap(`Your coins. The bitset has ${NB} bits (sums 0..${NB - 1})${total + 1 > NB ? `; the true total ${total} does not fit, so watch bits fall off` : ""}.`, LN.decl);
+    R.run();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Money Sums", url: "https://cses.fi/problemset/task/1745", judge: "CSES", level: "easy", note: "exactly the code above" },
+  { name: "Beautiful Subgrids", url: "https://cses.fi/problemset/task/2137", judge: "CSES", level: "medium", note: "pairs of rows: popcount of the AND" },
+  { name: "Reachable Nodes", url: "https://cses.fi/problemset/task/2138", judge: "CSES", level: "medium", note: "DAG: reach[v] = {v} OR the children's rows" },
+  { name: "PolandBall and Gifts (755F)", url: "https://codeforces.com/problemset/problem/755/F", judge: "Codeforces", level: "hard", note: "cycle lengths, binary splitting + bitset subset sum" },
+  { name: "PermuTree, hard version (1856E2)", url: "https://codeforces.com/problemset/problem/1856/E2", judge: "Codeforces", level: "hard", note: "subset sum per node, Σ sizes bounded" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two combine the bitset with the √N distinct-weights trick.", extra: H.practice(practice),
+  els: draw(G0, { bits: finalBits, coins: COINS, ci: 3, words: true, wordS: { 0: "done", 1: "done", 2: "done", 3: "done" } }) }];
+
+const TOPIC = {
+  title: "Bitset speedups: subset sum in n·S/64",
+  subtitle: "When every cell of a boolean DP row does the same thing with the same offset, the whole transition is one shift and one OR, and std::bitset runs it 64 cells per instruction.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "bit = 1 (reachable)"], ["cur", "just switched on"], ["acc", "shifted copy"], ["idle", "bit = 0"], ["bad", "lost / wrong"], ["ghost", "zero shifted in"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

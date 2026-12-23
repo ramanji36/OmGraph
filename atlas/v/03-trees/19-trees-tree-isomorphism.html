@@ -1,0 +1,404 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tree isomorphism (AHU canonical ids) · CP Atlas</title>
+<meta name="description" content="Give every rooted subtree the id of its sorted list of child ids from one shared dictionary; equal ids mean equal shapes, and rooting at the centre makes it work for unrooted trees.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;tree isomorphism&quot;,&quot;ahu&quot;,&quot;canonical form&quot;,&quot;tree hashing&quot;,&quot;centre&quot;,&quot;centroid&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Tree isomorphism (AHU canonical ids)
+// @blurb Give every rooted subtree the id of its sorted list of child ids from one shared dictionary; equal ids mean equal shapes, and rooting at the centre makes it work for unrooted trees.
+// @tags tree isomorphism, ahu, canonical form, tree hashing, centre, centroid
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+map<vector<int>, int> ids;                         // sorted child ids -> id, shared by all trees
+
+vector<int> centres(const vector<vector<int>>& g) {
+    int n = g.size(), left = n;
+    vector<int> deg(n), layer;
+    for (int v = 0; v < n; v++) {
+        deg[v] = g[v].size();
+        if (deg[v] <= 1) layer.push_back(v);       // the first ring of leaves
+    }
+    while (left > 2) {                             // peel every leaf at once
+        left -= layer.size();
+        vector<int> nxt;
+        for (int v : layer)
+            for (int u : g[v])
+                if (--deg[u] == 1) nxt.push_back(u);   // u just became a leaf
+        layer = nxt;
+    }
+    return layer;                                  // 1 or 2 centres
+}
+
+int rootedId(const vector<vector<int>>& g, int root) {
+    int n = g.size();
+    vector<int> par(n, -1), order = {root}, id(n);
+    for (size_t i = 0; i < order.size(); i++) {    // BFS: parents before children
+        int v = order[i];
+        for (int u : g[v])
+            if (u != par[v]) { par[u] = v; order.push_back(u); }
+    }
+    vector<vector<int>> kids(n);
+    for (int i = n - 1; i >= 0; i--) {             // reverse BFS: children first
+        int v = order[i];
+        sort(kids[v].begin(), kids[v].end());      // the multiset of child shapes
+        auto it = ids.find(kids[v]);
+        if (it == ids.end())                       // a shape never seen before
+            it = ids.emplace(kids[v], (int)ids.size()).first;
+        id[v] = it->second;
+        if (par[v] != -1) kids[par[v]].push_back(id[v]);
+    }
+    return id[root];
+}
+
+int canon(const vector<vector<int>>& g) {
+    int best = INT_MAX;
+    for (int c : centres(g))                       // try each centre as the root
+        best = min(best, rootedId(g, c));
+    return best;
+}
+
+int main() {
+    int t; cin >> t;
+    while (t--) {
+        int n; cin >> n;
+        vector<vector<int>> a(n), b(n);
+        for (int i = 0; i < n - 1; i++) {
+            int u, v; cin >> u >> v; u--; v--;
+            a[u].push_back(v); a[v].push_back(u);
+        }
+        for (int i = 0; i < n - 1; i++) {
+            int u, v; cin >> u >> v; u--; v--;
+            b[u].push_back(v); b[v].push_back(u);
+        }
+        cout << (canon(a) == canon(b) ? "YES" : "NO") << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  dict: L("map<vector<int>, int> ids;"), ring: L("// the first ring of leaves"), peel: L("// peel every leaf at once"), newLeaf: L("// u just became a leaf"), cret: L("// 1 or 2 centres"),
+  bfs: L("// BFS: parents before children"), rev: L("// reverse BFS: children first"), sort: L("// the multiset of child shapes"), find: L("auto it = ids.find(kids[v]);"),
+  fresh: L("// a shape never seen before"), push: L("if (par[v] != -1) kids[par[v]].push_back(id[v]);"), tryC: L("// try each centre as the root"), cmp: L("canon(a) == canon(b)")
+};
+
+/* ---------- small helpers that mirror the C++ ---------- */
+function adjOf(n, edges) { const g = [...Array(n)].map(() => []); edges.forEach(([u, v]) => { g[u].push(v); g[v].push(u); }); return g; }
+function bfsFrom(g, root) {
+  const n = g.length, par = Array(n).fill(-1), order = [root], dep = Array(n).fill(0);
+  for (let i = 0; i < order.length; i++) { const v = order[i]; for (const u of g[v]) if (u !== par[v]) { par[u] = v; dep[u] = dep[v] + 1; order.push(u); } }
+  return { par, order, maxd: Math.max(...dep) };
+}
+function subSide(x, y, nbrs) {
+  /* how vertical is the steepest edge leaving downward / upward (smaller = worse for a label there) */
+  let dn = Infinity, upv = Infinity;
+  nbrs.forEach(([a, b]) => { const dx = Math.abs(a - x), dy = b - y; if (dy > 0) dn = Math.min(dn, dx / dy); else if (dy < 0) upv = Math.min(upv, dx / -dy); });
+  return dn < 0.6 && upv > dn ? "top" : undefined;
+}
+
+function Recorder(trees) {
+  /* trees: [{name, n, edges: [[u, v], ...] 0-indexed}] drawn in panels 0 and 1 */
+  const R = { frames: [], dict: new Map(), dorder: [] };
+  const T = trees.map((t, k) => {
+    const g = adjOf(t.n, t.edges);
+    return { ...t, k, g, pos: layout(g, 0, k), ns: {}, lab: {}, es: {}, best: null, ids: Array(t.n).fill(null) };
+  });
+  function layout(g, root, k) {
+    const { par, maxd } = bfsFrom(g, root);
+    const dy = Math.min(62, 200 / Math.max(1, maxd));
+    return H.tree(par, { x: 45 + 400 * k, x1: 355 + 400 * k, y: 66, dy }).pos;
+  }
+  const st = { text: "", dcur: null, badges: [] };
+  function view() {
+    const els = [];
+    T.forEach(t => {
+      els.push({ t: "text", id: "h" + t.k, x: 200 + 400 * t.k, y: 24, label: `tree ${t.name}` + (t.best != null ? `   canon = ${t.best}` : ""), size: 15, bold: true, s: t.best != null ? "done" : "plain" });
+      t.edges.forEach(([u, v], i) => {
+        const a = t.pos[u], b = t.pos[v];
+        const s = t.es[i] || ((t.ns[u] === "ghost" || t.ns[v] === "ghost") ? "ghost" : "idle");
+        els.push({ t: "edge", id: `t${t.k}e${i}`, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 16, r2: 16, s });
+      });
+      for (let v = 0; v < t.n; v++) {
+        const has = t.ids[v] != null, [x, y] = t.pos[v];
+        els.push({ t: "node", id: `t${t.k}n${v}`, x, y, r: 16, label: has ? String(t.ids[v]) : String(v + 1), s: t.ns[v] || (has ? "done" : "idle") });
+        if (has) { /* the vertex number moves to a small tag on the side away from the parent edge */
+          const up = t.g[v].map(u => t.pos[u]).filter(p => p[1] < y - 1), right = up.some(p => p[0] > x + 1);
+          els.push({ t: "text", id: `t${t.k}l${v}`, x: right ? x - 17 : x + 17, y: y - 17, label: "#" + (v + 1), size: 11, anchor: right ? "end" : "start", s: "plain" });
+        }
+      }
+    });
+    els.push({ t: "text", id: "dtitle", x: 20, y: 326, label: "shared dictionary  (sorted child ids) → id", size: 13, anchor: "start", s: "plain" });
+    let x = 20, row = 0;
+    R.dorder.forEach(([key, id]) => {
+      const lab = `(${key})→${id}`, w = Math.max(50, lab.length * 7.4 + 14);
+      if (x + w > 780) { x = 20; row++; }
+      els.push({ t: "cell", id: "d" + id, x: x + w / 2, y: 352 + row * 34, w, h: 26, label: lab, s: st.dcur === id ? "cur" : "idle" });
+      x += w + 6;
+    });
+    if (st.text) els.push({ t: "text", id: "kl", x: 400, y: 302, label: st.text, size: 14, s: "cur" });
+    st.badges.forEach(b => els.push(b));
+    return els;
+  }
+  const snap = (say, line, more, hold) => R.frames.push({ say, line, hold, els: view().concat(more || []) });
+  Object.assign(R, { T, st, snap, view, layout });
+  R.centres = (k, verbose = true) => {
+    const t = T[k], n = t.n, g = t.g, deg = g.map(a => a.length);
+    let layer = []; for (let v = 0; v < n; v++) if (deg[v] <= 1) layer.push(v);
+    let left = n;
+    t.ns = {}; layer.forEach(v => t.ns[v] = "active");
+    st.text = `tree ${t.name}: leaves {${layer.map(v => v + 1).join(", ")}}`;
+    if (verbose) snap(`Find the centre of tree ${t.name} by peeling. First ring: every leaf, <b>{${layer.map(v => v + 1).join(", ")}}</b>.`, LN.ring);
+    let ring = 1;
+    while (left > 2) {
+      left -= layer.length;
+      const nxt = [];
+      for (const v of layer) for (const u of g[v]) if (--deg[u] === 1) nxt.push(u);
+      layer.forEach(v => t.ns[v] = "ghost");
+      nxt.forEach(v => t.ns[v] = "active");
+      ring++;
+      st.text = `tree ${t.name}: ${left} left, next ring {${nxt.map(v => v + 1).join(", ")}}`;
+      if (verbose) snap(`Remove the whole ring at once (${left} ${left === 1 ? "vertex" : "vertices"} left). Vertices whose degree just dropped to 1 form ring ${ring}: <b>{${nxt.map(v => v + 1).join(", ")}}</b>.`, LN.newLeaf);
+      layer = nxt;
+    }
+    layer.forEach(v => t.ns[v] = "cur");
+    st.text = `tree ${t.name}: centre ${layer.map(v => v + 1).join(" and ")}`;
+    if (verbose) snap(layer.length === 1 ? `Only ${left} vertex left: the <b>centre is ${layer[0] + 1}</b>, the middle of every longest path.` : `Two vertices left, joined by an edge: <b>two centres, ${layer[0] + 1} and ${layer[1] + 1}</b> (the longest paths have an even number of vertices).`, LN.cret);
+    return layer;
+  };
+  R.rooted = (k, root, verbose = true, ci = 0) => {
+    const t = T[k], n = t.n;
+    t.ids = Array(n).fill(null); t.ns = { [root]: "cur" }; t.es = {};
+    t.pos = R.layout(t.g, root, k); st.dcur = null;
+    st.text = `tree ${t.name} rooted at ${root + 1}`;
+    if (verbose) snap(ci === 0 ? `Hang tree ${t.name} from centre ${root + 1}. Any isomorphism maps centre to centre, so this root is not an arbitrary choice.` : `Now hang tree ${t.name} from its other centre, ${root + 1}, and redo the labelling.`, LN.bfs, [], 1500);
+    const { par, order } = bfsFrom(t.g, root);
+    const kids = [...Array(n)].map(() => []);
+    for (let i = n - 1; i >= 0; i--) {
+      const v = order[i], raw = kids[v].slice(), srt = kids[v].slice().sort((a, b) => a - b), key = srt.join(",");
+      let id = R.dict.get(key), fresh = false;
+      if (id === undefined) { id = R.dict.size; R.dict.set(key, id); R.dorder.push([key, id]); fresh = true; }
+      t.ids[v] = id;
+      if (verbose) {
+        t.ns = {}; t.g[v].forEach(u => { if (par[u] === v) t.ns[u] = "active"; }); t.ns[v] = "cur"; st.dcur = id;
+        st.text = raw.length ? `#${v + 1}: child ids [${raw.join(", ")}] → sorted (${key}) → id ${id}` : `#${v + 1}: a leaf, empty list () → id ${id}`;
+        const say = (raw.length ? `Vertex ${v + 1}: its children already carry ids [${raw.join(", ")}]; sorted that is <code>(${key})</code>. ` : `Vertex ${v + 1} is a leaf: the empty list <code>()</code>. `)
+          + (fresh ? `New shape: it gets the next id, <b>${id}</b>.` : `Already in the dictionary: id <b>${id}</b>, the same shape we met before.`);
+        snap(say, fresh ? LN.fresh : LN.find, par[v] >= 0 ? [{ t: "dot", id: "dot", path: [t.pos[v], t.pos[par[v]]], dur: 800 }] : [], 1300);
+      }
+      if (par[v] !== -1) kids[par[v]].push(id);
+    }
+    t.ns = { [root]: "cur" }; st.dcur = t.ids[root];
+    return t.ids[root];
+  };
+  R.canon = (k, verbose = true) => {
+    const t = T[k]; let best = Infinity;
+    const cs = R.centres(k, verbose);
+    cs.forEach((c, ci) => {
+      const id = R.rooted(k, c, verbose, ci);
+      const was = best; best = Math.min(best, id);
+      st.text = `tree ${t.name}: id at root ${c + 1} = ${id}` + (cs.length > 1 ? `, best so far ${best}` : "");
+      if (verbose) snap(cs.length > 1 ? `Rooted at ${c + 1} the whole tree gets id <b>${id}</b>. ` + (ci === 0 ? "Keep it and try the other centre." : `Keep the smaller one: canon(${t.name}) = <b>min(${was}, ${id}) = ${best}</b>.`) : `The root's id <b>${id}</b> names the shape of the whole tree: canon(${t.name}) = ${id}.`, LN.tryC);
+    });
+    t.best = best; st.text = ""; st.dcur = null; t.ns = {};
+    return best;
+  };
+  R.compare = () => {
+    const [a, b] = T, same = a.best === b.best;
+    st.text = ""; st.dcur = null;
+    st.badges = [{ t: "badge", id: "verdict", x: 400, y: 302, label: same ? `canon(${a.name}) = canon(${b.name}) = ${a.best}:  YES, isomorphic` : `canon(${a.name}) = ${a.best} ≠ canon(${b.name}) = ${b.best}:  NO`, s: same ? "done" : "bad" }];
+    T.forEach(t => { t.ns = {}; for (let v = 0; v < t.n; v++) t.ns[v] = same ? "done" : "bad"; });
+    snap(same ? `Both canonical ids are <b>${a.best}</b>, taken from the same dictionary: the trees are isomorphic. Print <b>YES</b>.` : `Different canonical ids from one shared dictionary: no relabelling can match them. Print <b>NO</b>.`, LN.cmp);
+    st.badges = [];
+    return same;
+  };
+  return R;
+}
+
+/* ---------- examples (stored 0-indexed, shown 1-indexed like the input) ---------- */
+const e1 = a => a.map(([u, v]) => [u - 1, v - 1]);
+const TA = { name: "A", n: 8, edges: e1([[1, 2], [1, 3], [1, 4], [2, 5], [2, 6], [3, 7], [4, 8]]) };
+const TB = { name: "B", n: 8, edges: e1([[5, 3], [3, 8], [5, 6], [6, 1], [6, 2], [5, 7], [7, 4]]) };
+const TC = { name: "C", n: 8, edges: e1([[1, 2], [1, 3], [1, 5], [2, 4], [2, 6], [3, 7], [4, 8]]) };
+function solved(a, b) { const R = Recorder([a, b]); R.canon(0, false); R.canon(1, false); return R; }
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder([TA, TB]);
+  s1.push({ say: "Two unrooted trees with n vertices each, labelled and drawn however the input likes.", els: R.view().filter(e => !/^(d|dtitle)/.test(e.id)) });
+  s1.push({ say: "Question: is there a relabelling of B's vertices that turns B's edge set into A's? (CSES Tree Isomorphism II.) Same shape, different names.",
+    els: R.view().filter(e => !/^(d|dtitle)/.test(e.id)).concat([{ t: "text", id: "q", x: 400, y: 330, label: "A ≅ B ?", size: 26, bold: true, s: "cur" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder([TA, TB]); const base = R.view().filter(e => !/^(d|dtitle)/.test(e.id));
+  s2.push({ say: "Brute force: try every bijection from A's vertices to B's and compare edge sets.", hold: 1200, els: base.concat([{ t: "counter", id: "c", x: 400, y: 340, size: 24, prefix: "bijections: ", from: 0, value: 40320, dur: 1600, s: "active" }]) });
+  s2.push({ say: "That is n! · n work: 40 320 maps already for n = 8, and n is up to 10<sup>5</sup>. Hopeless.", els: base.concat([{ t: "counter", id: "c", x: 400, y: 340, size: 24, prefix: "bijections: ", value: 40320, s: "bad" }, { t: "badge", id: "b", x: 400, y: 390, label: "O(n! · n)", s: "bad" }]) });
+  const D = Recorder([TA, TC]);
+  D.T.forEach(t => { for (let v = 0; v < t.n; v++) t.ns[v] = t.g[v].length === 3 ? "active" : t.g[v].length === 2 ? "acc" : "idle"; });
+  s2.push({ say: "Cheap invariants are not enough. A and C both have degrees 3, 3, 2, 2, 1, 1, 1, 1 and 8 vertices, yet C is not A: in A both degree-2 vertices hang off one degree-3 vertex.",
+    els: D.view().filter(e => !/^(d|dtitle)/.test(e.id)).concat([{ t: "badge", id: "b", x: 400, y: 340, label: "same degree sequence, different trees", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder([TA, TB]); R.canon(0, false);
+  R.T[0].ns = {}; R.st.dcur = null;
+  s3.push({ say: "Root A at its centre and name every subtree by a number: a vertex's id is the id of the <b>sorted list of its children's ids</b>, looked up in one dictionary. Leaves are <code>()</code> → 0.", els: R.view(), line: LN.sort });
+  R.T[0].ns = { 2: "hi", 3: "hi", 6: "hi", 7: "hi" }; R.st.dcur = 1;
+  s3.push({ say: "Vertices 3 and 4 both read <code>(0)</code>, so both get id 1: their subtrees have the same shape. <b>Same id ⇔ isomorphic subtrees</b>, by induction from the leaves.", els: R.view(), line: LN.find });
+  R.T[0].ns = {}; R.st.dcur = 3;
+  s3.push({ say: "The root's list <code>(1,1,2)</code> describes the whole tree, so the root id 3 is a <b>name for A's shape</b>. Child order never matters because the list is sorted.", els: R.view(), line: LN.sort });
+  R.canon(1, false); R.T.forEach(t => t.ns = {}); R.st.dcur = 3;
+  s3.push({ say: "Do the same for B, rooted at <b>its</b> centre, with the <b>same</b> dictionary: B also ends at id 3. Unrooted trees need a canonical root, and the centre is one, because every isomorphism maps centre to centre.", els: R.view(), line: LN.tryC });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder([TA, TB]);
+  R.canon(0, true);
+  R.canon(1, true);
+  R.compare();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Same id ⇔ same rooted shape.</b> Induction on height. If two rooted subtrees are isomorphic, the map pairs their children shape for shape, so the sorted id lists match. If the lists match, pair children with equal ids, glue their isomorphisms under the roots.",
+    "<b>One dictionary.</b> Ids are only comparable because both trees use the same map; two separate maps could both call different shapes \"3\".",
+    "<b>Centres are canonical.</b> An isomorphism maps leaves to leaves, so it maps each peeled ring to the matching ring, and the last 1 or 2 vertices (the centres) to the centres.",
+    "<b>min over centres.</b> If A ≅ B their sets of rooted ids at the centres are equal, so the minimums are equal. If the minimums are equal, A rooted at some centre ≅ B rooted at some centre, so A ≅ B."
+  ];
+  const R = solved(TA, TB); R.T.forEach(t => t.ns = {});
+  R.T[0].ns = { 1: "hi", 4: "hi", 5: "hi" }; R.T[1].ns = { 5: "hi", 0: "hi", 1: "hi" }; R.st.dcur = 2;
+  s5.push({ say: "Claim 1: A's vertex 2 and B's vertex 6 both read <code>(0,0)</code> → id 2, and indeed both are a vertex with two leaf children.", extra: H.claims(claims, 0), els: R.view() });
+  R.T.forEach(t => t.ns = {}); R.st.dcur = null;
+  s5.push({ say: "Claim 2: every id on both sides comes from the single dictionary below, so equal numbers really mean equal shapes.", extra: H.claims(claims, 1), els: R.view().map(e => /^d\d/.test(e.id) ? { ...e, s: "acc" } : e) });
+  const P = Recorder([TA, TB]); P.centres(0, false); P.centres(1, false);
+  s5.push({ say: "Claim 3: peeling A and B ring by ring removes matching rings; the dashed vertices are peeled, the cyan ones are the centres 1 and 5.", extra: H.claims(claims, 2), els: P.view() });
+  const C = Recorder([TA, TC]); C.canon(0, false); C.canon(1, false); C.T.forEach(t => t.ns = {});
+  s5.push({ say: "Claim 4: C has two centres (1 and 2) and both roots give id 5; A gives 3. Taking the minimum makes the answer independent of which centre we started from.", extra: H.claims(claims, 3), els: C.view() });
+  s5.push({ say: "All four hold, so <code>canon(A) == canon(B)</code> exactly when A and B are isomorphic.", extra: H.claims(claims, 4), els: R.view() });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = solved(TA, TB); R.T.forEach(t => t.ns = {});
+  const base = R.view();
+  s6.push({ say: "Each vertex appears once in its parent's child list, so all lists together hold n − 1 numbers per tree.", els: base.concat([{ t: "counter", id: "c1", x: 400, y: 302, size: 16, prefix: "total child-list length per tree = n − 1 = ", from: 0, value: 7, s: "cur" }]) });
+  s6.push({ say: "Sorting the lists costs O(n log n) in total, and each map lookup compares at most O(len) numbers per step, O(log n) steps: O(n log n) overall. Peeling and BFS are O(n).",
+    els: base.concat([{ t: "badge", id: "b1", x: 250, y: 302, label: "peel + BFS: O(n)", s: "done" }, { t: "badge", id: "b2", x: 550, y: 302, label: "ids: O(n log n)", s: "done" }]) });
+  s6.push({ say: "Faster variants exist: bucket the lists level by level with radix sort for O(n), or hash the lists for expected O(n). The map version is the safe default.",
+    els: base.concat([{ t: "badge", id: "b1", x: 250, y: 302, label: "peel + BFS: O(n)", s: "done" }, { t: "badge", id: "b2", x: 550, y: 302, label: "ids: O(n log n)", s: "done" }]) });
+}
+
+/* scene 7: code synced on A vs C (C has two centres) */
+const s7 = [];
+{
+  const R = Recorder([TA, TC]);
+  R.snap("<code>ids</code> is global: one dictionary for every tree in the input. Now A against C, the tree with the same degree sequence.", LN.dict);
+  R.canon(0, false);
+  R.snap("canon(A) = 3 (computed exactly as before). Now tree C.", LN.tryC);
+  R.canon(1, true);
+  R.compare();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Rooted vs unrooted.</b> Rooting at vertex 1 is wrong for unrooted trees. Root at the centre; with two centres try both and keep the min (or put a virtual vertex on the middle edge).",
+  "<b>Weak hashes collide.</b> Sum or xor of child hashes is easy to break (xor of two equal children is 0). If you hash, mix each child with a random 64-bit function, or just use the map.",
+  "<b>Strings like \"(()())\"</b> concatenated per vertex cost O(n · depth), O(n²) on a path. Replace each subtree by its integer id as soon as it is known."
+];
+const trig = [
+  "\"Are these two trees the same up to relabelling?\" (rooted or unrooted).",
+  "\"How many different subtree shapes are there?\": count distinct ids. \"Group equal subtrees\": bucket by id.",
+  "\"Is the tree symmetric?\" or \"count automorphisms\": compare children ids; automorphisms = product of (multiplicity)! over equal child ids."
+];
+const sib = [
+  "<b>Need the shape for every root?</b> Rerooting with hashes (each vertex as root) is O(n); the map version would be O(n²).",
+  "<b>Labelled trees</b> (colours on vertices): put the colour at the front of the child list before the lookup.",
+  "<b>General graphs</b> have no such trick; isomorphism is hard there. Trees are special because subtrees nest."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use AHU ids when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) },
+  { say: "…and the neighbouring tools.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+function parseTree(s, n, name) {
+  const es = s.split(",").map(x => x.trim()).filter(Boolean).map(x => x.split(/\s+/).map(Number));
+  if (es.length !== n - 1) throw new Error(`Tree ${name} needs exactly n − 1 = ${n - 1} edges.`);
+  es.forEach(e => { if (e.length !== 2 || e.some(x => !Number.isInteger(x) || x < 1 || x > n)) throw new Error(`Tree ${name}: each edge is "u v" with 1 ≤ u, v ≤ ${n}.`); });
+  const p = [...Array(n + 1).keys()], f = x => p[x] === x ? x : (p[x] = f(p[x]));
+  es.forEach(([u, v]) => { if (f(u) === f(v)) throw new Error(`Tree ${name} has a cycle or a repeated edge: that is not a tree.`); p[f(u)] = f(v); });
+  return es.map(([u, v]) => [u - 1, v - 1]);
+}
+const tryIt = {
+  hint: "Format: <code>n | edges of A | edges of B</code>, vertices 1..n (n ≤ 9), edges as <code>u v</code> separated by commas.",
+  value: "6 | 1 2, 2 3, 3 4, 4 5, 2 6 | 1 2, 1 3, 3 4, 4 5, 5 6",
+  tests: ["1 | | ", "2 | 1 2 | 2 1", "7 | 1 2, 1 3, 1 4, 2 5, 3 6, 4 7 | 4 1, 4 2, 4 3, 1 5, 2 6, 3 7", "9 | 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 9 | 1 2, 1 3, 1 4, 1 5, 1 6, 1 7, 1 8, 1 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 3) throw new Error("Give three parts separated by |: n, the edges of A, the edges of B.");
+    const n = Number(parts[0]);
+    if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error("n must be an integer from 1 to 9.");
+    const a = parseTree(parts[1], n, "A"), b = parseTree(parts[2], n, "B");
+    const R = Recorder([{ name: "A", n, edges: a }, { name: "B", n, edges: b }]);
+    R.snap("Your two trees (drawn from vertex 1, which means nothing yet).", LN.cmp);
+    R.canon(0, true); R.canon(1, true); R.compare();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Tree Isomorphism I", url: "https://cses.fi/problemset/task/1700", judge: "CSES", level: "easy", note: "rooted at 1: just compare root ids" },
+  { name: "Tree Isomorphism II", url: "https://cses.fi/problemset/task/1701", judge: "CSES", level: "medium", note: "exactly this program" },
+  { name: "TREEISO", url: "https://www.spoj.com/problems/TREEISO/", judge: "SPOJ", level: "medium", note: "unrooted, centres" },
+  { name: "Symmetree (1800G)", url: "https://codeforces.com/problemset/problem/1800/G", judge: "Codeforces", level: "medium", note: "pair up equal child ids, at most one odd one out" },
+  { name: "Timofey and a flat tree (763D)", url: "https://codeforces.com/problemset/problem/763/D", judge: "Codeforces", level: "hard", note: "hashes for every root via rerooting" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: solved(TA, TB).view() }];
+
+const TOPIC = {
+  title: "Tree isomorphism (AHU)",
+  subtitle: "Name every rooted subtree by the sorted list of its children's names, using one shared dictionary. Equal names mean equal shapes. For unrooted trees, root at the centre (try both centres and keep the smaller name).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "id known"], ["cur", "current vertex / centre"], ["active", "children being read / next ring"], ["ghost", "peeled away"], ["hi", "equal shapes"], ["idle", "not labelled yet"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

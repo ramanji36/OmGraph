@@ -14,6 +14,10 @@ Every device keeps the whole graph. Each field carries a timestamp and the newes
 
 The server can lose its disk safely: the next device to connect restores it.
 
+## Your own private server
+
+The server only opens for one person. Set `OMGRAPH_CODE` to the code shown in your desktop app; until then it stays closed. To run your own copy, put its address in `desktop/cloud.txt` and rebuild.
+
 ## Signing key
 
 `android/omgraph.jks` is not in this repository. Android only installs an update over the app if it is signed with the same key.

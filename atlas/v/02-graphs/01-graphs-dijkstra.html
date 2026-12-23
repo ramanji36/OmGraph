@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dijkstra (why the greedy is safe) · CP Atlas</title>
+<meta name="description" content="With non-negative weights, the unsettled vertex with the smallest tentative distance can never be beaten, so you finalise it and never look back.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dijkstra&quot;,&quot;shortest paths&quot;,&quot;priority queue&quot;,&quot;greedy&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Dijkstra (why the greedy is safe)
+// @blurb With non-negative weights, the unsettled vertex with the smallest tentative distance can never be beaten, so you finalise it and never look back.
+// @tags dijkstra, shortest paths, priority queue, greedy
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long INF = LLONG_MAX;
+
+int main() {
+    int n, m; cin >> n >> m;                     // vertices 1..n, source 1
+    vector<vector<pair<int, long long>>> adj(n + 1);
+    for (int i = 0; i < m; i++) {
+        int a, b; long long w; cin >> a >> b >> w;  // directed a -> b, w >= 0
+        adj[a].push_back({b, w});
+    }
+    vector<long long> dist(n + 1, INF);
+    priority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;
+    dist[1] = 0;
+    pq.push({0, 1});
+    while (!pq.empty()) {
+        auto [d, u] = pq.top(); pq.pop();          // smallest tentative distance
+        if (d != dist[u]) continue;                // stale entry: u already final
+        for (auto [v, w] : adj[u]) {               // u is final: relax its edges
+            if (dist[u] + w < dist[v]) {
+                dist[v] = dist[u] + w;             // better path through u
+                pq.push({dist[v], v});
+            }
+        }
+    }
+    for (int v = 1; v <= n; v++)
+        cout << (dist[v] == INF ? -1 : dist[v]) << " \\n"[v == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("dist[1] = 0;"), push0: L("pq.push({0, 1});"), loop: L("while (!pq.empty())"),
+  pop: L("auto [d, u] = pq.top()"), stale: L("// stale entry"), forE: L("for (auto [v, w] : adj[u])"),
+  cond: L("if (dist[u] + w < dist[v])"), upd: L("dist[v] = dist[u] + w;"), push: L("pq.push({dist[v], v});"),
+  out: L("cout << (dist[v] == INF")
+};
+const INF = Infinity;
+const fmt = d => d === INF ? "∞" : String(d);
+
+/* ---------- shared graph geometry ---------- */
+// give parallel / antiparallel edges distinct bends so they never overlap
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (e.bend != null) return { ...e };
+    if (g.length === 1) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 30;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+// points along an edge (same curve the engine draws), for the travelling dot
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let k = 0; k <= 12; k++) { const t = k / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+// padded convex region around points, always K vertices so it morphs smoothly as it grows
+function region(pts, pad) {
+  const K = 28, h = [], U = [];
+  for (let k = 0; k < K; k++) { const a = 2 * Math.PI * k / K, u = [Math.cos(a), Math.sin(a)]; U.push(u); h.push(Math.max(...pts.map(p => p[0] * u[0] + p[1] * u[1])) + pad); }
+  const out = [];
+  for (let k = 0; k < K; k++) {
+    const u1 = U[k], u2 = U[(k + 1) % K], h1 = h[k], h2 = h[(k + 1) % K], det = u1[0] * u2[1] - u1[1] * u2[0];
+    out.push([(h1 * u2[1] - h2 * u1[1]) / det, (u1[0] * h2 - u2[0] * h1) / det]);
+  }
+  return out;
+}
+
+/* ---------- the example graph ---------- */
+const EX = {
+  n: 6,
+  pos: { 1: [70, 195], 2: [215, 85], 3: [215, 305], 4: [385, 85], 5: [385, 305], 6: [520, 195] },
+  edges: withBends([
+    { a: 1, b: 2, w: 7 }, { a: 1, b: 3, w: 2 }, { a: 3, b: 2, w: 3 }, { a: 2, b: 4, w: 4 },
+    { a: 3, b: 5, w: 11 }, { a: 4, b: 5, w: 1 }, { a: 4, b: 6, w: 6 }, { a: 5, b: 6, w: 2 }
+  ])
+};
+const SMALL = {
+  n: 5,
+  pos: { 1: [80, 190], 2: [250, 75], 3: [250, 295], 4: [440, 185], 5: [540, 295] },
+  edges: withBends([
+    { a: 1, b: 2, w: 4 }, { a: 1, b: 3, w: 1 }, { a: 3, b: 2, w: 2 }, { a: 2, b: 4, w: 1 },
+    { a: 3, b: 4, w: 5 }, { a: 4, b: 5, w: 3 }, { a: 3, b: 5, w: 9 }
+  ])
+};
+
+/* state -> element list */
+function draw(P, st, more) {
+  const els = [];
+  const settledPts = [];
+  for (let v = 1; v <= P.n; v++) if (st.settled[v]) settledPts.push(P.pos[v]);
+  if (settledPts.length && !st.noRegion) els.push({ t: "poly", id: "S", pts: region(settledPts, 47), s: "done", filled: true });
+  P.edges.forEach((e, i) => {
+    let s = "idle";
+    if (st.par[e.b] === i) s = st.settled[e.b] ? "done" : "acc";
+    if (st.es && st.es[i]) s = st.es[i];
+    const A = P.pos[e.a], B = P.pos[e.b];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, dir: true, bend: e.bend, label: String(e.w), s });
+  });
+  let cx = 0, cy = 0; for (let v = 1; v <= P.n; v++) { cx += P.pos[v][0] / P.n; cy += P.pos[v][1] / P.n; }
+  for (let v = 1; v <= P.n; v++) {
+    const [x, y] = P.pos[v], d = st.dist[v];
+    let ox = x - cx, oy = y - cy, ol = Math.hypot(ox, oy); if (ol < 1) { ox = 0; oy = -1; ol = 1; }
+    const lx = x + 35 * ox / ol, ly = y + 35 * oy / ol;
+    const s = st.cur === v ? "cur" : st.settled[v] ? "done" : d < INF ? "active" : "idle";
+    els.push({ t: "node", id: "n" + v, x, y, r: 20, label: String(v), s });
+    if (!st.noDist) els.push({ t: "text", id: "dl" + v, x: lx, y: ly, size: 14, bold: true, label: fmt(d), s: s === "cur" ? "cur" : s });
+  }
+  if (!st.noPanel) {
+    for (let v = 1; v <= P.n; v++) {
+      const d = st.dist[v], s = st.settled[v] ? "done" : d < INF ? "active" : "idle";
+      els.push({ t: "cell", id: "d" + v, x: 40 + (v - 1) * 52 + 23, y: 400, w: 46, h: 36, label: fmt(d), s: (st.cs && st.cs[v]) || s, sub: "dist[" + v + "]" });
+    }
+    els.push({ t: "text", id: "pqt", x: 690, y: 40, size: 14, label: "min-heap of (d, v)", s: "idle" });
+    const q = st.pq.slice().sort((x, y) => x.d - y.d || x.v - y.v);
+    q.slice(0, 9).forEach((en, i) => {
+      const stale = en.d !== st.dist[en.v];
+      els.push({ t: "cell", id: "q" + en.id, x: 690, y: 75 + i * 34, w: 130, h: 28, label: `(${en.d}, ${en.v})`, s: st.popId === en.id ? (stale ? "bad" : "cur") : stale ? "bad" : "active", sub: "" });
+    });
+    if (q.length > 9) els.push({ t: "text", id: "pqmore", x: 690, y: 75 + 9 * 34, size: 13, label: `+${q.length - 9} more`, s: "idle" });
+    if (!q.length) els.push({ t: "text", id: "pqempty", x: 690, y: 75, size: 13, label: "(empty)", s: "idle" });
+    els.push({ t: "text", id: "pqc", x: 690, y: 425, size: 13, label: `pushes ${st.pushes} · pops ${st.pops} · stale ${st.stale}`, s: "idle" });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (same order as the C++) and records a frame at every step */
+function Recorder(P, opts = {}) {
+  const adj = {}; for (let v = 1; v <= P.n; v++) adj[v] = [];
+  P.edges.forEach((e, i) => adj[e.a].push(i));
+  const st = { dist: {}, settled: {}, par: {}, pq: [], es: {}, cs: {}, cur: null, popId: null, pushes: 0, pops: 0, stale: 0, scans: 0 };
+  for (let v = 1; v <= P.n; v++) st.dist[v] = INF;
+  const frames = [], quiet = !!opts.quiet;
+  let nid = 0;
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(P, cloneState(), more) }); };
+  function cloneState() { return { ...st, dist: { ...st.dist }, settled: { ...st.settled }, par: { ...st.par }, pq: st.pq.map(x => ({ ...x })), es: { ...st.es }, cs: { ...st.cs } }; }
+  const dotAlong = i => { const e = P.edges[i]; return [{ t: "dot", id: "dot", path: edgePath(P.pos[e.a], P.pos[e.b], e.bend) }]; };
+  const push = (d, v) => { st.pq.push({ d, v, id: nid++ }); st.pushes++; };
+  const popMin = () => { let bi = 0; st.pq.forEach((x, i) => { const b = st.pq[bi]; if (x.d < b.d || (x.d === b.d && x.v < b.v)) bi = i; }); return st.pq.splice(bi, 1)[0]; };
+  const peekMin = () => st.pq.slice().sort((x, y) => x.d - y.d || x.v - y.v)[0];
+  return {
+    st, frames, snap, cloneState,
+    run(limitSettled) {
+      st.dist[1] = 0; push(0, 1); st.cs[1] = "cur";
+      snap("Start: <code>dist[1] = 0</code>, every other vertex is ∞. The heap holds <code>(0, 1)</code>.", [LN.init, LN.push0]);
+      st.cs = {};
+      let settledCount = 0;
+      while (st.pq.length) {
+        if (limitSettled != null && settledCount >= limitSettled) return;
+        const top = peekMin(); st.popId = top.id; st.es = {};
+        if (top.d !== st.dist[top.v]) {
+          snap(`Pop <code>(${top.d}, ${top.v})</code>, but <code>dist[${top.v}]</code> is already ${st.dist[top.v]}: a stale copy left behind when ${top.v} improved. Skip it.`, LN.stale);
+          popMin(); st.pops++; st.stale++; st.popId = null; continue;
+        }
+        popMin(); st.pops++; st.popId = null;
+        const u = top.v, d = top.d; st.settled[u] = true; st.cur = u; settledCount++;
+        snap(settledCount === 1 ? `Pop <code>(0, 1)</code>: the source is final.` :
+          `Pop <code>(${d}, ${u})</code>: the smallest tentative distance left. Nothing unsettled can beat it, so <b>dist[${u}] = ${d} is final</b>.`, LN.pop);
+        for (const i of adj[u]) {
+          const e = P.edges[i], v = e.b, nd = d + e.w, old = st.dist[v]; st.scans++;
+          st.es = { [i]: "cur" };
+          if (nd < old) {
+            const hadEntry = old < INF;
+            st.dist[v] = nd; st.par[v] = i; push(nd, v); st.cs = { [v]: "cur" };
+            snap(`Relax <code>${u}→${v}</code>: ${d} + ${e.w} = ${nd} < ${fmt(old)}. Improve <code>dist[${v}]</code> and push <code>(${nd}, ${v})</code>.` + (hadEntry ? ` The old <code>(${old}, ${v})</code> is now stale.` : ""), [LN.cond, LN.upd, LN.push], dotAlong(i));
+          } else {
+            st.es = { [i]: "bad" };
+            snap(`<code>${u}→${v}</code>: ${d} + ${e.w} = ${nd} is not better than <code>dist[${v}] = ${old}</code>.` + (st.settled[v] ? ` (${v} is settled: by the argument it can never improve.)` : " Keep it."), LN.cond, dotAlong(i));
+          }
+          st.cs = {};
+        }
+        st.es = {}; st.cur = null;
+      }
+      snap("Heap empty: every <code>dist</code> is final. The green edges form the shortest-path tree.", LN.out);
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const blank = () => { const st = { dist: {}, settled: {}, par: {}, pq: [], cur: null, pushes: 0, pops: 0, stale: 0, noPanel: true, noRegion: true }; for (let v = 1; v <= EX.n; v++) st.dist[v] = INF; return st; };
+const finalR = Recorder(EX, { quiet: true }); finalR.run();
+const s1 = [];
+{
+  const st = blank(); st.cur = 1; st.dist[1] = 0;
+  const lab = draw(EX, st).map(e => e.id && e.id.startsWith("dl") && e.id !== "dl1" ? { ...e, label: "?" } : e);
+  s1.push({ say: "A directed graph with <b>non-negative</b> edge weights and a source (vertex 1).", els: lab });
+  const f = finalR.cloneState(); f.noPanel = true; f.noRegion = true;
+  s1.push({ say: "Find <code>dist(1, v)</code> for every vertex v, for n, m up to 2·10<sup>5</sup>.", els: draw(EX, f, [{ t: "badge", id: "b", x: 670, y: 195, label: "n, m ≤ 2·10^5", s: "cur" }]) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const s = { ...blank(), dist: { 1: 0, 2: 7, 3: 2, 4: INF, 5: INF, 6: INF }, es: { 0: "bad" } };
+  s2.push({ say: "BFS-style \"first time we reach it\" fails: vertex 2 is reached first by the edge of weight 7…", els: draw(EX, s, [{ t: "text", id: "w", x: 620, y: 140, size: 16, label: "first reach: 7", s: "bad" }]) });
+  const s_ = { ...blank(), dist: { 1: 0, 2: 5, 3: 2, 4: INF, 5: INF, 6: INF }, es: { 1: "done", 2: "done" } };
+  s2.push({ say: "…but <code>1→3→2</code> costs 2 + 3 = 5. More edges can be cheaper, so order of discovery means nothing.", els: draw(EX, s_, [{ t: "text", id: "w", x: 620, y: 140, size: 16, label: "1→3→2 = 5", s: "done" }, { t: "dot", id: "dot", path: edgePath(EX.pos[1], EX.pos[3], 0).concat(edgePath(EX.pos[3], EX.pos[2], 0)) }]) });
+  // the safe brute force: relax every edge until nothing changes, and count
+  const dist = { 1: 0 }; for (let v = 2; v <= EX.n; v++) dist[v] = INF;
+  let relax = 0, round = 0, changed = true;
+  while (changed) {
+    changed = false; round++;
+    for (const e of EX.edges.slice().reverse()) { relax++; if (dist[e.a] + e.w < dist[e.b]) { dist[e.b] = dist[e.a] + e.w; changed = true; } }
+    const es = {}; EX.edges.forEach((e, i) => es[i] = "active");
+    s2.push({ say: round === 1 ? "Safe but slow: relax <b>every</b> edge (here in an unlucky order), and repeat until nothing changes (Bellman–Ford)." : `Round ${round}: all ${EX.edges.length} edges again${changed ? "" : ", nothing changed, stop"}.`, hold: 1000,
+      els: draw(EX, { ...blank(), dist: { ...dist }, es }, [{ t: "counter", id: "c", x: 670, y: 170, size: 24, prefix: "relaxations: ", value: relax, s: "active" }, { t: "text", id: "r", x: 670, y: 215, size: 15, label: "round " + round, s: "idle" }]) });
+  }
+  s2.push({ say: "Worst case it needs n − 1 rounds of m edges: <b>4·10<sup>10</sup></b> for n = m = 2·10<sup>5</sup>. We want each edge touched <b>once</b>.",
+    els: draw(EX, { ...blank(), dist: { ...dist } }, [{ t: "counter", id: "c", x: 670, y: 170, size: 22, prefix: "≈ ", from: relax, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 670, y: 225, label: "O(n·m)", s: "bad" }, { t: "badge", id: "b2", x: 670, y: 265, label: "goal: O((n + m) log n)", s: "cur" }]) });
+}
+
+/* ---------- scene 3: the frontier argument ---------- */
+const s3 = [];
+{
+  const R = Recorder(EX, { quiet: true }); R.run(2);          // S = {1, 3}, edges of 3 relaxed
+  const st = R.cloneState(); st.noPanel = true; st.cur = null;
+  const lab = { t: "text", id: "Slab", x: 140, y: 372, size: 14, label: "S: settled, distance exact", s: "done" };
+  s3.push({ say: "Mid-run. Inside <b>S</b> every distance is exact. Outside, <code>dist[v]</code> is the best path that stays in S until its very last edge.", els: draw(EX, st, [lab, { t: "text", id: "fr", x: 640, y: 120, size: 14, label: `frontier: 2 (${st.dist[2]}), 5 (${st.dist[5]})`, s: "active" }]) });
+  const st2 = { ...st, cur: 2 };
+  s3.push({ say: "Take the unsettled vertex with the <b>smallest</b> tentative distance: u = 2 with 5.", els: draw(EX, st2, [lab, { t: "badge", id: "bm", x: 640, y: 120, label: "min tentative = 5", s: "cur" }]) });
+  const P5 = EX.pos[5], P2 = EX.pos[2];
+  const ghost = { t: "edge", id: "gh", x1: P5[0], y1: P5[1], x2: P2[0], y2: P2[1], r1: 20, r2: 20, dir: true, bend: -50, label: "rest ≥ 0", s: "hi" };
+  const route = edgePath(EX.pos[1], EX.pos[3], 0).concat(edgePath(EX.pos[3], P5, 0)).concat(edgePath(P5, P2, -50));
+  s3.push({ say: `Any <b>other</b> route to 2 must leave S at some first outside vertex y (here y = 5). Reaching y already costs ≥ <code>dist[y]</code> = ${st.dist[5]} ≥ 5.`,
+    els: draw(EX, { ...st2, es: { 1: "hi", 4: "hi" } }, [lab, ghost, { t: "dot", id: "dot", path: route, dur: 1800 }, { t: "para", id: "pa", x: 560, y: 70, w: 230, h: 150, s: "hi", html: "length(route) ≥ dist[y] + (rest)<br>≥ dist[y] + 0<br>≥ dist[u] = 5" }]), hold: 2600 });
+  s3.push({ say: "The rest of the route is ≥ 0 <b>because weights are non-negative</b>. So nothing beats 5: settle u and relax its edges. Repeat.",
+    els: draw(EX, { ...st, settled: { ...st.settled, 2: true }, cur: 2 }, [lab, { t: "para", id: "pa", x: 560, y: 70, w: 230, h: 150, s: "done", html: "<b>Greedy is safe:</b> the minimum of the frontier is final. A heap gives that minimum in O(log n)." }]) });
+  // counterexample with a negative edge
+  const NEG = { n: 3, pos: { 1: [250, 225], 2: [450, 110], 3: [450, 340] }, edges: [{ a: 1, b: 2, w: 2, bend: 0 }, { a: 1, b: 3, w: 5, bend: 0 }, { a: 3, b: 2, w: -4, bend: 0 }] };
+  const nst = { dist: { 1: 0, 2: 2, 3: 5 }, settled: { 1: true, 2: true }, par: { 2: 0, 3: 1 }, pq: [], cur: null, noPanel: true, es: { 2: "bad" } };
+  s3.push({ say: "Break the assumption and the proof breaks: with edge 3→2 = −4, vertex 2 is settled at 2, but 1→3→2 = 1. The \"rest ≥ 0\" step is the only place we used non-negativity.",
+    els: draw(NEG, nst, [{ t: "text", id: "nt", x: 640, y: 225, size: 16, label: "true dist(2) = 1", s: "bad" }, { t: "dot", id: "dot", path: [NEG.pos[1], NEG.pos[3], NEG.pos[2]], s: "bad" }]) });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> For settled v, dist[v] = δ(v). For unsettled v, dist[v] = shortest path whose vertices are all settled except v itself (∞ if none).",
+    "<b>The popped vertex is exact.</b> Let u have the minimum dist among unsettled vertices and P any path s ⇝ u. Its first unsettled vertex y gives len(P) ≥ dist[y] + len(y ⇝ u) ≥ dist[u] + 0.",
+    "<b>Relaxing restores the invariant.</b> A new settled-only path to v either ends with u→v (the relaxation checks it) or runs through u to an older settled x and on; but δ(x) ≤ δ(u), so the best route to x already avoids u. Nothing else is new.",
+    "<b>Lazy deletion is exact.</b> Pushes for v happen only on strict improvement, so exactly one entry for v carries the final value; every other entry fails d == dist[v] and is skipped."
+  ];
+  const R2 = Recorder(EX, { quiet: true }); R2.run(2); const a = R2.cloneState(); a.noPanel = false;
+  s5.push({ say: "Claim 1: what the numbers mean at any moment.", extra: H.claims(claims, 0), els: draw(EX, a) });
+  const P5 = EX.pos[5], P2 = EX.pos[2];
+  s5.push({ say: "Claim 2: the frontier argument, with the first unsettled vertex y on any competing path.", extra: H.claims(claims, 1),
+    els: draw(EX, { ...a, cur: 2, es: { 1: "hi", 4: "hi" } }, [{ t: "edge", id: "gh", x1: P5[0], y1: P5[1], x2: P2[0], y2: P2[1], r1: 20, r2: 20, dir: true, bend: -50, label: "≥ 0", s: "hi" }, { t: "dot", id: "dot", path: edgePath(EX.pos[1], EX.pos[3], 0).concat(edgePath(EX.pos[3], P5, 0)).concat(edgePath(P5, P2, -50)), dur: 1800 }]) });
+  const R3 = Recorder(EX, { quiet: true }); R3.run(3); const b = R3.cloneState();
+  s5.push({ say: "Claim 3: after settling 2, only edges out of 2 can create new \"settled-only\" paths, and they were just relaxed.", extra: H.claims(claims, 2), els: draw(EX, { ...b, es: { 3: "cur" } }) });
+  const R4 = Recorder(EX, { quiet: true }); R4.run(3); const c = R4.cloneState();
+  s5.push({ say: "Claim 4: the red heap entries are the superseded copies; each will be popped once and skipped.", extra: H.claims(claims, 3), els: draw(EX, c) });
+  s5.push({ say: "By induction on |S|, every vertex is settled with its exact distance.", extra: H.claims(claims, 4), els: draw(EX, finalR.cloneState()) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const f = { ...finalR.cloneState(), noPanel: true }, st = finalR.st, m = EX.edges.length;
+  const all = {}; EX.edges.forEach((e, i) => all[i] = "active");
+  s6.push({ say: "Each vertex is settled once, and its edges are scanned right then: every edge is scanned <b>exactly once</b>.", els: draw(EX, { ...f, es: all }, [{ t: "counter", id: "k1", x: 140, y: 410, size: 17, prefix: "edge scans: ", from: 0, value: st.scans, suffix: " = m", s: "active" }]) });
+  s6.push({ say: "A push needs a successful relaxation, so at most m + 1 entries ever enter the heap, and pops (stale ones included) are bounded the same way.", els: draw(EX, f, [
+    { t: "counter", id: "k1", x: 140, y: 410, size: 17, prefix: "edge scans: ", value: st.scans, suffix: " = m", s: "done" },
+    { t: "counter", id: "k2", x: 410, y: 410, size: 17, prefix: "pushes: ", from: 0, value: st.pushes, suffix: " ≤ m + 1 = " + (m + 1), s: "active" },
+    { t: "counter", id: "k3", x: 670, y: 410, size: 17, prefix: "stale pops: ", from: 0, value: st.stale, s: "bad" }]) });
+  s6.push({ say: "Each heap operation costs O(log m) = O(log n). Total O((n + m) log n), memory O(n + m). For dense graphs (m ≈ n²) scanning an array for the minimum, O(n²), is faster.",
+    els: draw(EX, f, [{ t: "badge", id: "b1", x: 670, y: 150, label: "time O((n + m) log n)", s: "done" }, { t: "badge", id: "b2", x: 670, y: 190, label: "memory O(n + m)", s: "done" }, { t: "badge", id: "b3", x: 670, y: 230, label: "dense: O(n²) without heap", s: "cur" }]) });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{ const R = Recorder(SMALL); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Negative edges.</b> A settled vertex is never revisited, so the answer is silently wrong. Use Bellman–Ford, Johnson, or 0-1 BFS for 0/1 weights.",
+  "<b>Skip stale entries.</b> Without <code>if (d != dist[u]) continue</code> you rescan u's edges for every stale copy: TLE on graphs with many improvements.",
+  "<b>Max-heap and overflow.</b> <code>priority_queue</code> pops the largest: use <code>greater&lt;&gt;</code>. Store <code>long long</code>; 2·10<sup>5</sup> edges × 10<sup>9</sup> overflows int."
+];
+const trig = [
+  "Minimum total cost / time from one source (or many: push every source with 0), all weights ≥ 0",
+  "State graphs: (city, coupon used), (cell, direction), (vertex, time mod k). Run Dijkstra on pairs",
+  "Path counting / min edges among shortest paths: settle order is a topological order of the shortest-path DAG"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Use Dijkstra when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseGraph(text, maxN, maxM, nonNeg) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!parts.length) throw new Error("Give edges as \"a b w\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the picture stays readable.`);
+  const edges = parts.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > maxN || t[1] > maxN) throw new Error(`Vertices must be 1..${maxN}.`);
+    if (nonNeg && t[2] < 0) throw new Error("Dijkstra needs non-negative weights (that is the whole point).");
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / n; pos[v] = [290 + 230 * Math.cos(ang), 190 + 118 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Edges <code>a b w</code> separated by commas (vertices 1..8, weights 0..99, at most 14 edges). The source is vertex 1.",
+  value: "1 2 9, 1 3 2, 3 4 3, 4 2 1, 2 5 2, 4 5 7, 5 6 1, 3 6 12",
+  tests: ["1 1 0", "1 2 5, 2 1 1, 2 3 0, 3 1 4", "2 3 4, 3 4 1", "1 2 0, 1 2 3, 2 3 1, 1 3 1, 3 4 2, 4 5 2, 5 6 2, 6 7 2, 7 8 2"],
+  run(text) {
+    const P = parseGraph(text, 8, 14, true);
+    const R = Recorder(P); R.run(); return R.frames;
+  }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Shortest Routes I", url: "https://cses.fi/problemset/task/1671", judge: "CSES", level: "easy", note: "plain Dijkstra" },
+  { name: "Dijkstra? (20C)", url: "https://codeforces.com/problemset/problem/20/C", judge: "Codeforces", level: "easy", note: "print the path via parents" },
+  { name: "Flight Discount", url: "https://cses.fi/problemset/task/1195", judge: "CSES", level: "medium", note: "state = (city, coupon used)" },
+  { name: "Investigation", url: "https://cses.fi/problemset/task/1202", judge: "CSES", level: "medium", note: "count / min / max over shortest paths" },
+  { name: "Flight Routes", url: "https://cses.fi/problemset/task/1196", judge: "CSES", level: "hard", note: "k shortest: settle each vertex k times" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last three are Dijkstra on a richer state or with a richer settle rule.", extra: H.practice(practice), els: draw(EX, { ...finalR.cloneState(), noPanel: true }) }];
+
+const TOPIC = {
+  title: "Dijkstra: why the greedy is safe",
+  subtitle: "Settle vertices in order of distance. With non-negative weights, the closest unsettled vertex cannot be reached more cheaply by any detour, so it is final the moment it leaves the heap.",
+  code: CODE,
+  legend: [["done", "settled (final)"], ["active", "tentative"], ["cur", "current / just changed"], ["acc", "tentative parent edge"], ["bad", "stale entry / no improvement"], ["idle", "not reached"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

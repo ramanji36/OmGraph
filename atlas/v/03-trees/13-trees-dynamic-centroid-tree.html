@@ -1,0 +1,465 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dynamic centroid tree (updates walk up the centroid tree) · CP Atlas</title>
+<meta name="description" content="Any two vertices meet at their lowest common centroid-tree ancestor, which lies on the real path between them, so keeping one best value per centroid and walking the log n ancestors answers nearest-marked-vertex queries online.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;centroid decomposition&quot;,&quot;centroid tree&quot;,&quot;nearest marked vertex&quot;,&quot;online updates&quot;,&quot;lca&quot;,&quot;trees&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Dynamic centroid tree (updates walk up the centroid tree)
+// @blurb Any two vertices meet at their lowest common centroid-tree ancestor, which lies on the real path between them, so keeping one best value per centroid and walking the log n ancestors answers nearest-marked-vertex queries online.
+// @tags centroid decomposition, centroid tree, nearest marked vertex, online updates, lca, trees
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+// Xenia and Tree: "1 v" paints v red, "2 v" asks the distance to the nearest red vertex.
+const int INF = 1e9;
+int n, LOG = 1;
+vector<vector<int>> g, up;
+vector<int> dep, sz, cpar, best;
+vector<bool> removed_;
+
+int lca(int a, int b) {
+    if (dep[a] < dep[b]) swap(a, b);
+    for (int j = LOG - 1; j >= 0; j--) if (dep[a] - (1 << j) >= dep[b]) a = up[j][a];
+    if (a == b) return a;
+    for (int j = LOG - 1; j >= 0; j--) if (up[j][a] != up[j][b]) a = up[j][a], b = up[j][b];
+    return up[0][a];
+}
+int dist(int a, int b) { return dep[a] + dep[b] - 2 * dep[lca(a, b)]; }  // distance in the ORIGINAL tree
+
+int calcSize(int v, int p) {
+    sz[v] = 1;
+    for (int c : g[v]) if (c != p && !removed_[c]) sz[v] += calcSize(c, v);
+    return sz[v];
+}
+int findCentroid(int v, int p, int tot) {
+    for (int c : g[v]) if (c != p && !removed_[c] && 2 * sz[c] > tot)
+        return findCentroid(c, v, tot);
+    return v;
+}
+void build(int v, int parent) {              // static part: done once
+    int c = findCentroid(v, 0, calcSize(v, 0));
+    cpar[c] = parent;                        // parent in the centroid tree
+    removed_[c] = true;
+    for (int nb : g[c]) if (!removed_[nb]) build(nb, c);
+}
+void paint(int v) {                          // v becomes red
+    for (int a = v; a != 0; a = cpar[a])     // every centroid ancestor of v
+        best[a] = min(best[a], dist(a, v));  // best[a] = nearest red in a's piece
+}
+int query(int v) {
+    int res = INF;
+    for (int a = v; a != 0; a = cpar[a])     // the meeting centroid is one of these
+        res = min(res, best[a] + dist(a, v));
+    return res;
+}
+
+int main() {
+    int m; cin >> n >> m;
+    g.assign(n + 1, {});
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    while ((1 << LOG) < n) LOG++;
+    up.assign(LOG, vector<int>(n + 1, 1)); dep.assign(n + 1, 0);
+    vector<int> order = {1}; vector<bool> seen(n + 1, false); seen[1] = true;
+    for (int i = 0; i < (int)order.size(); i++)          // BFS: depth and parent
+        for (int c : g[order[i]]) if (!seen[c]) {
+            seen[c] = true; dep[c] = dep[order[i]] + 1; up[0][c] = order[i]; order.push_back(c);
+        }
+    for (int j = 1; j < LOG; j++)
+        for (int v = 1; v <= n; v++) up[j][v] = up[j - 1][up[j - 1][v]];
+    sz.assign(n + 1, 0); cpar.assign(n + 1, 0); removed_.assign(n + 1, false);
+    build(1, 0);
+    best.assign(n + 1, INF);
+    paint(1);                                // vertex 1 starts red
+    while (m--) {
+        int t, v; cin >> t >> v;
+        if (t == 1) paint(v);
+        else cout << query(v) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  lca: L("int lca(int a, int b)"), dist: L("// distance in the ORIGINAL tree"), build: L("void build(int v, int parent)"),
+  cpar: L("cpar[c] = parent;"), rec: L("for (int nb : g[c]) if (!removed_[nb]) build(nb, c);"),
+  paint: L("void paint(int v)"), pLoop: L("// every centroid ancestor of v"), pSet: L("// best[a] = nearest red in a's piece"),
+  query: L("int query(int v)"), qLoop: L("// the meeting centroid is one of these"), qMin: L("res = min(res, best[a] + dist(a, v));"),
+  init: L("paint(1);"), main: L("build(1, 0);")
+};
+
+/* ---------- geometry ---------- */
+function decompose(n, adj) {   // same walk as the C++ (sorted adjacency): centroid parent, level, pieces
+  const removed = new Array(n).fill(false), sz = new Array(n).fill(0), cpar = new Array(n).fill(-1), lvl = new Array(n).fill(0), order = [], piece = {};
+  const calc = (v, p) => { sz[v] = 1; for (const c of adj[v]) if (c !== p && !removed[c]) sz[v] += calc(c, v); return sz[v]; };
+  const find = (v, p, tot) => { for (const c of adj[v]) if (c !== p && !removed[c] && 2 * sz[c] > tot) return find(c, v, tot); return v; };
+  const comp = v => { const out = [v], seen = { [v]: 1 }; for (let i = 0; i < out.length; i++) for (const y of adj[out[i]]) if (!removed[y] && !seen[y]) { seen[y] = 1; out.push(y); } return out; };
+  (function build(v, par, d) {
+    const c = find(v, -1, calc(v, -1)); piece[c] = comp(c); removed[c] = true; cpar[c] = par; lvl[c] = d; order.push(c);
+    for (const nb of adj[c]) if (!removed[nb]) build(nb, c, d + 1);
+  })(0, -1, 0);
+  return { cpar, lvl, order, piece };
+}
+function layoutC(par) {
+  const n = par.length, adj = [...Array(n)].map(() => []);
+  for (let v = 1; v < n; v++) { adj[v].push(par[v]); adj[par[v]].push(v); }
+  adj.forEach(a => a.sort((x, y) => x - y));
+  const bfs = s => { const d = new Array(n).fill(-1), p = new Array(n).fill(-1), q = [s]; d[s] = 0; for (let i = 0; i < q.length; i++) for (const y of adj[q[i]]) if (d[y] < 0) { d[y] = d[q[i]] + 1; p[y] = q[i]; q.push(y); } return { d, p }; };
+  const root = 0;                              // rooted at vertex 1, exactly like the C++ LCA
+  const { d: dep, p: lpar } = bfs(root);
+  const T = H.tree(lpar, { x: 30, x1: 450, y: 50 });
+  const maxd = Math.max(...dep), dy = Math.min(60, 210 / Math.max(1, maxd)), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [T.pos[v][0], 50 + dep[v] * dy];
+  const D = decompose(n, adj);
+  const CT = H.tree(D.cpar, { x: 522, x1: 762, y: 62 });
+  const cmax = Math.max(...D.lvl), cdy = Math.min(62, 190 / Math.max(1, cmax)), cpos = {};
+  for (let v = 0; v < n; v++) cpos[v] = [CT.pos[v][0], 62 + D.lvl[v] * cdy];
+  const top = []; for (let v = 0; v < n; v++) { const below = T.ch[v].some(c => Math.abs(pos[c][0] - pos[v][0]) < 2); top[v] = below; }
+  return { n, adj, par: lpar, dep, root, pos, top, cpar: D.cpar, lvl: D.lvl, order: D.order, piece: D.piece, cpos, cmax, r: n > 12 ? 14 : 16, cr: n > 12 ? 12 : 14 };
+}
+function pathOf(G, a, b) {   // real tree path a..b and its lca (by depth in the drawn rooting)
+  const A = [], B = []; let x = a, y = b;
+  while (G.dep[x] > G.dep[y]) { A.push(x); x = G.par[x]; }
+  while (G.dep[y] > G.dep[x]) { B.push(y); y = G.par[y]; }
+  while (x !== y) { A.push(x); B.push(y); x = G.par[x]; y = G.par[y]; }
+  return { verts: A.concat([x], B.reverse()), lca: x };
+}
+const distOf = (G, a, b) => pathOf(G, a, b).verts.length - 1;
+const edgeId = (G, a, b) => "e" + (G.par[a] === b ? a : b);
+const INF = Infinity, showB = b => b === INF ? "∞" : String(b);
+
+function draw(G, st, more) {
+  const els = [];
+  for (let v = 0; v < G.n; v++) if (v !== G.root) {
+    const p = G.par[v];
+    els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: (st.es && st.es["e" + v]) || "idle" });
+  }
+  for (let v = 0; v < G.n; v++) {
+    const s = (st.ns && st.ns[v]) || (st.red && st.red[v] ? "hi" : "idle");
+    els.push({ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label: String(v + 1), s, sub: (st.subs && st.subs[v]) || "", subPos: G.top[v] ? "top" : undefined });
+  }
+  const shown = st.shownLvl == null ? G.cmax : st.shownLvl;
+  els.push({ t: "text", id: "cth", x: 650, y: 22, label: st.best ? "centroid tree  (small number = best)" : "centroid tree", size: 13, s: "acc" });
+  for (let v = 0; v < G.n; v++) {
+    if (G.lvl[v] > shown) continue;
+    const p = G.cpar[v];
+    if (p >= 0) els.push({ t: "edge", id: "ce" + v, x1: G.cpos[p][0], y1: G.cpos[p][1], x2: G.cpos[v][0], y2: G.cpos[v][1], r1: G.cr, r2: G.cr, s: (st.ces && st.ces[v]) || "acc" });
+  }
+  for (let v = 0; v < G.n; v++) {
+    if (G.lvl[v] > shown) continue;
+    els.push({ t: "node", id: "c" + v, x: G.cpos[v][0], y: G.cpos[v][1], r: G.cr, label: String(v + 1), s: (st.cs && st.cs[v]) || "idle" });
+    if (st.best) els.push({ t: "text", id: "cb" + v, x: G.cpos[v][0] + G.cr + 2, y: G.cpos[v][1] - G.cr + 1, anchor: "start", size: 12, bold: true, label: showB(st.best[v]), s: st.best[v] === INF ? "plain" : "done" });
+  }
+  if (st.op) els.push({ t: "text", id: "op", x: 20, y: 318, anchor: "start", size: 16, label: st.op, s: "cur", mono: true });
+  (st.cands || []).forEach((c, i) => els.push({ t: "cell", id: "k" + i, x: 60 + i * 92, y: 372, w: 84, h: 38, label: c.label, sub: c.sub, s: c.s, size: 14 }));
+  if (st.res != null) els.push({ t: "text", id: "res", x: 780, y: 432, anchor: "end", size: 16, label: st.res, s: "done" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real dynamic centroid tree and records frames */
+function Recorder(par, opt = {}) {
+  const G = layoutC(par), n = G.n, verbose = opt.verbose !== false;
+  const st = { red: new Array(n).fill(false), best: new Array(n).fill(INF), shownLvl: G.cmax, op: "", cands: [], res: null };
+  const frames = [];
+  const snap = (say, line, o = {}, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, red: st.red.slice(), best: o.noBest ? null : st.best.slice(), cands: (o.cands || st.cands).map(c => ({ ...c })), ns: o.ns, es: o.es, cs: o.cs, ces: o.ces, subs: o.subs, shownLvl: o.shownLvl == null ? st.shownLvl : o.shownLvl }, more) });
+  const anc = v => { const a = []; for (let x = v; x >= 0; x = G.cpar[x]) a.push(x); return a; };
+  // highlight the real path v..a, its lca, and the centroid-tree hop prev -> a
+  function look(v, a, prev, baseNs) {
+    const P = pathOf(G, v, a), ns = { ...(baseNs || {}) }, es = {}, subs = {};
+    P.verts.forEach(u => { if (!ns[u]) ns[u] = "active"; });
+    for (let i = 1; i < P.verts.length; i++) es[edgeId(G, P.verts[i - 1], P.verts[i])] = "cur";
+    ns[v] = "cur"; ns[a] = a === v ? "cur" : "acc";
+    if (P.lca !== a && P.lca !== v) subs[P.lca] = "lca";
+    const more = [];
+    if (P.verts.length > 1) more.push({ t: "dot", id: "dot", path: P.verts.map(u => G.pos[u]) });
+    if (prev != null && prev !== a) more.push({ t: "dot", id: "dot2", path: [G.cpos[prev], G.cpos[a]] });
+    const d = P.verts.length - 1, f = `${G.dep[a]} + ${G.dep[v]} − 2·${G.dep[P.lca]}`;
+    return { P, ns, es, subs, more, d, f };
+  }
+  return {
+    G, st, frames, snap, anc,
+    buildFrames() {
+      for (let d = 0; d <= G.cmax; d++) {
+        const cs = {}, ns = {}; G.order.forEach(c => { if (G.lvl[c] === d) { cs[c] = "cur"; ns[c] = "cur"; G.piece[c].forEach(u => { if (!ns[u]) ns[u] = "active"; }); } else if (G.lvl[c] < d) cs[c] = "done"; });
+        G.order.forEach(c => { if (G.lvl[c] < d) ns[c] = "done"; });
+        const list = G.order.filter(c => G.lvl[c] === d).map(c => c + 1).join(", ");
+        snap(d === 0 ? `Static part, done once: centroid decomposition. The whole tree's centroid <b>${list}</b> is the root of the centroid tree.`
+          : `Level ${d}: the centroid${list.includes(",") ? "s" : ""} of the remaining pieces (amber) ${list.includes(",") ? "are" : "is"} <b>${list}</b>, hung under the centroid that cut them off.`,
+          d === 0 ? LN.build : LN.cpar, { ns, cs, shownLvl: d, noBest: true }, [], 1500);
+      }
+    },
+    paint(v, label) {
+      st.op = label || `mark ${v + 1}`; st.cands = []; st.res = null;
+      const A = anc(v);
+      if (verbose) snap(`<b>Mark ${v + 1}.</b> Its centroid ancestors are ${A.map(x => x + 1).join(" → ")}: only these pieces contain ${v + 1}, so only their best values can change.`, LN.paint, { ns: { [v]: "cur" }, cs: Object.fromEntries(A.map(x => [x, "active"])) });
+      st.red[v] = true;
+      let prev = null;
+      for (const a of A) {
+        const lk = look(v, a, prev), old = st.best[a];
+        st.best[a] = Math.min(st.best[a], lk.d);
+        const cs = {}; A.forEach(x => cs[x] = "active"); A.slice(0, A.indexOf(a)).forEach(x => cs[x] = "done"); cs[a] = "cur";
+        const ces = {}; A.slice(0, A.indexOf(a)).forEach(x => ces[x] = "done");
+        if (verbose) snap(`Ancestor <b>${a + 1}</b>: dist(${a + 1}, ${v + 1}) = ${a === v ? "0" : `dep[${a + 1}] + dep[${v + 1}] − 2·dep[lca ${lk.P.lca + 1}] = ${lk.f} = ${lk.d}`}. best[${a + 1}] = min(${showB(old)}, ${lk.d}) = <b>${showB(st.best[a])}</b>.`,
+          LN.pSet, { ns: lk.ns, es: lk.es, subs: lk.subs, cs, ces }, lk.more, 1900);
+        prev = a;
+      }
+      const cs = {}; A.forEach(x => cs[x] = "done");
+      snap(`${v + 1} is marked. ${A.length} ancestor${A.length > 1 ? "s" : ""} updated, nothing else touched.`, LN.pLoop, { cs, ns: { [v]: "hi" } }, [], 1300);
+    },
+    query(v) {
+      st.op = `nearest marked to ${v + 1} ?`; st.cands = []; st.res = null;
+      const A = anc(v); let res = INF, bestI = -1;
+      if (verbose) snap(`<b>Query ${v + 1}.</b> The nearest marked vertex u meets ${v + 1} at some centroid ancestor of ${v + 1}. Try each of ${A.map(x => x + 1).join(" → ")}.`, LN.query, { ns: { [v]: "cur" }, cs: Object.fromEntries(A.map(x => [x, "active"])) });
+      let prev = null;
+      A.forEach((a, i) => {
+        const lk = look(v, a, prev), val = st.best[a] + lk.d;
+        if (val < res) { res = val; bestI = i; }
+        st.cands = st.cands.map(c => ({ ...c, s: c.s === "cur" ? "idle" : c.s }));
+        st.cands.push({ label: st.best[a] === INF ? "∞" : `${st.best[a]} + ${lk.d}`, sub: `via ${a + 1}`, s: "cur" });
+        const cs = {}; A.forEach(x => cs[x] = "active"); A.slice(0, i).forEach(x => cs[x] = "done"); cs[a] = "cur";
+        const ces = {}; A.slice(0, i).forEach(x => ces[x] = "done");
+        st.res = `answer so far = ${showB(res)}`;
+        if (verbose) snap(`Via <b>${a + 1}</b>: best[${a + 1}] + dist(${a + 1}, ${v + 1}) = ${showB(st.best[a])} + ${lk.d} = <b>${showB(val)}</b>${a !== v && lk.P.lca !== a && lk.P.lca !== v ? ` (the path bends at lca ${lk.P.lca + 1})` : ""}.${val === res && st.best[a] !== INF ? " New minimum." : ""}`,
+          LN.qMin, { ns: lk.ns, es: lk.es, subs: lk.subs, cs, ces }, lk.more, 1900);
+        prev = a;
+      });
+      st.cands = st.cands.map((c, i) => ({ ...c, s: i === bestI ? "done" : "idle" }));
+      st.res = `distance from ${v + 1} to nearest marked = ${showB(res)}`;
+      const cs = {}; A.forEach(x => cs[x] = "done");
+      snap(`Answer <b>${showB(res)}</b>, the minimum of ${A.length} candidates. No BFS was run.`, LN.qLoop, { cs, ns: { [v]: "cur" } }, [], 1500);
+      return res;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+// 12 vertices; drawn from its center
+const EXP = [-1, 0, 1, 2, 3, 2, 5, 1, 7, 0, 9, 9];
+const G0 = layoutC(EXP);
+const blank = (o, more) => draw(G0, Object.assign({ red: [], best: null }, o), more);
+function bfsDist(G, s) { const d = new Array(G.n).fill(-1); d[s] = 0; const q = [s]; for (let i = 0; i < q.length; i++) for (const y of G.adj[q[i]]) if (d[y] < 0) { d[y] = d[q[i]] + 1; q.push(y); } return d; }
+function pathEls(G, P, s) { const es = {}; for (let i = 1; i < P.length; i++) es[edgeId(G, P[i - 1], P[i])] = s; return es; }
+
+/* scene 1 */
+const s1 = [];
+{
+  const red = new Array(G0.n).fill(false); red[0] = true; red[4] = true;
+  s1.push({ say: "A tree. Vertex 1 starts <b>marked</b> (pink; red in the original statement).", els: blank({ red: [true], shownLvl: -1 }).filter(e => e.id !== "cth") });
+  const P = pathOf(G0, 11, 0).verts;
+  s1.push({ say: "Two kinds of online operations: <b>mark v</b>, and <b>distance from v to the nearest marked vertex</b>. Here the nearest marked to 12 is 1, at distance 2.",
+    els: blank({ red: [true], shownLvl: -1, ns: { 11: "cur" }, es: pathEls(G0, P, "cur"), op: "mark v    |    nearest marked to v ?" }, [{ t: "dot", id: "dot", path: P.map(u => G0.pos[u]) }]).filter(e => e.id !== "cth") });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const red = [true]; let work = 0;
+  const d = bfsDist(G0, 6); const layers = Math.max(...d);
+  for (let r = 0; r <= Math.min(4, layers); r++) {
+    const ns = {}; d.forEach((x, i) => { if (x <= r) ns[i] = x === r ? "cur" : "active"; }); work += d.filter(x => x === r).length;
+    s2.push({ say: r === 0 ? "Naive query: BFS outward from v = 7 until a marked vertex shows up." : `Radius ${r}: ${d.filter(x => x === r).length} more vert${d.filter(x => x === r).length === 1 ? "ex" : "ices"}${d.findIndex((x, i) => x === r && red[i]) >= 0 ? " — found one" : ""}.`, hold: 900,
+      els: blank({ red, shownLvl: -1, ns }, [{ t: "counter", id: "w", x: 400, y: 330, size: 22, prefix: "vertices visited: ", value: work, s: "active" }]).filter(e => e.id !== "cth") });
+  }
+  s2.push({ say: "If the marked vertices are far away, every query is a full BFS: <b>O(n)</b> per query, about 10<sup>10</sup> steps for n = q = 10<sup>5</sup>. Recomputing all distances after each mark is just as slow.",
+    els: blank({ red, shownLvl: -1 }, [{ t: "counter", id: "w", x: 400, y: 330, size: 22, prefix: "total ≈ ", from: work, value: 10000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b", x: 400, y: 380, label: "O(n) per operation  →  O(n·q)", s: "bad" }]).filter(e => e.id !== "cth") });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const all = new Array(G0.n).fill(true);
+  const c0 = G0.order[0];
+  s3.push({ say: `Build the centroid tree once (right). It has depth ≤ log₂ n, so every vertex has at most <b>log₂ n + 1 centroid ancestors</b>.`, els: blank({ shownLvl: G0.cmax }) });
+  // pick u, v whose centroid lca is not the root, and not one of them
+  let U = 4, V = 6;
+  const ancA = v => { const a = []; for (let x = v; x >= 0; x = G0.cpar[x]) a.push(x); return a; };
+  const meet = (u, v) => { const au = ancA(u); return ancA(v).find(x => au.includes(x)); };
+  const c = meet(U, V);
+  const P = pathOf(G0, U, V).verts;
+  const nsP = {}; P.forEach(u => nsP[u] = "active"); nsP[U] = nsP[V] = "cur"; nsP[c] = "hi";
+  const csU = {}; ancA(U).forEach(x => csU[x] = "active"); ancA(V).forEach(x => csU[x] = csU[x] ? "cur" : "active"); csU[c] = "hi";
+  const cesU = {}; ancA(U).concat(ancA(V)).forEach(x => { if (G0.lvl[x] > G0.lvl[c]) cesU[x] = "cur"; });
+  s3.push({ say: `Take any two vertices, ${U + 1} and ${V + 1}. Walk up the centroid tree from both: they first meet at <b>${c + 1}</b>. ${c + 1} was cut while ${U + 1} and ${V + 1} were still in one piece, and cutting it separated them, so the real path ${U + 1} … ${V + 1} <b>passes through ${c + 1}</b>.`,
+    els: blank({ ns: nsP, es: pathEls(G0, P, "cur"), cs: csU, ces: cesU }, [{ t: "dot", id: "dot", path: P.map(u => G0.pos[u]) }]), hold: 2600 });
+  s3.push({ say: `So dist(${U + 1}, ${V + 1}) = dist(${U + 1}, ${c + 1}) + dist(${c + 1}, ${V + 1}) = ${distOf(G0, U, c)} + ${distOf(G0, c, V)}. Distances are read in the <b>real</b> tree (via LCA); the centroid tree only says where to split.`,
+    els: blank({ ns: nsP, es: pathEls(G0, P, "cur"), cs: csU, ces: cesU }, [{ t: "badge", id: "bd", x: 240, y: 330, label: `dist = ${distOf(G0, U, c)} + ${distOf(G0, c, V)} = ${distOf(G0, U, V)}`, s: "done" }]), hold: 2400 });
+  s3.push({ say: "Keep one number per centroid: <b>best[c] = distance from c to the nearest marked vertex in c's piece</b>. Mark v: lower best on v's ancestors. Query v: min over v's ancestors a of <b>best[a] + dist(a, v)</b>. Both walk only log n ancestors.",
+    els: blank({ shownLvl: G0.cmax }, [{ t: "badge", id: "bd", x: 240, y: 330, label: "mark: best[a] = min(best[a], dist(a, v))", s: "active" }, { t: "badge", id: "bq", x: 240, y: 370, label: "query: min over a of best[a] + dist(a, v)", s: "cur" }]), hold: 2600 });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EXP);
+  R.buildFrames();
+  R.st.best = new Array(G0.n).fill(INF);
+  R.snap("Every best starts at ∞ (no marked vertex yet). Then the statement marks vertex 1.", LN.main);
+  R.paint(0, "mark 1 (initial)");
+  R.query(6);
+  R.paint(5);
+  R.query(6);
+  R.query(10);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Few ancestors.</b> Every piece is at most half of its parent piece, so the centroid tree has depth ≤ log₂ n and each vertex has ≤ log₂ n + 1 ancestors.",
+    "<b>Meeting point is on the path.</b> Let c be the lowest common centroid-tree ancestor of u and v. Both lie in c's piece, a connected subtree that contains the whole path u…v; cutting c puts them in different pieces (or one is c), so the path goes through c.",
+    "<b>No candidate is too small.</b> best[a] = dist(a, u') for some marked u', so best[a] + dist(a, v) ≥ dist(u', v) by the triangle inequality.",
+    "<b>The true answer is a candidate.</b> For the nearest marked u*, c = meet(u*, v) is an ancestor of u*, so mark(u*) made best[c] ≤ dist(c, u*), and c is an ancestor of v, so query sees best[c] + dist(c, v) ≤ dist(u*, c) + dist(c, v) = dist(u*, v)."
+  ];
+  const R = Recorder(EXP, { verbose: false }); R.paint(0); R.paint(5);
+  const base = R.frames[R.frames.length - 1].els;
+  const ancA = v => { const a = []; for (let x = v; x >= 0; x = G0.cpar[x]) a.push(x); return a; };
+  const deep = G0.order.reduce((b, x) => G0.lvl[x] > G0.lvl[b] ? x : b, 0);
+  const csD = {}; ancA(deep).forEach(x => csD[x] = "cur");
+  s5.push({ say: `Claim 1: vertex ${deep + 1}, one of the deepest in the centroid tree, has only ${ancA(deep).length} ancestors.`, extra: H.claims(claims, 0), els: draw(G0, { ...R.st, cands: [], res: null, op: "", cs: csD, ns: { [deep]: "cur" } }) });
+  const U = 4, V = 6, au = ancA(U), c = ancA(V).find(x => au.includes(x)), P = pathOf(G0, U, V).verts;
+  const pc = {}; G0.piece[c].forEach(u => pc[u] = "active"); pc[U] = pc[V] = "cur"; pc[c] = "hi";
+  s5.push({ say: `Claim 2: ${U + 1} and ${V + 1} meet at ${c + 1}; amber is ${c + 1}'s piece, which contains the whole path.`, extra: H.claims(claims, 1), els: draw(G0, { red: [], best: null, ns: pc, es: pathEls(G0, P, "cur"), cs: { [c]: "hi" } }, [{ t: "dot", id: "dot", path: P.map(u => G0.pos[u]) }]) });
+  const Q = Recorder(EXP, { verbose: true }); Q.paint(0, null); Q.paint(5); Q.frames.length = 0; Q.query(6);
+  const qf = Q.frames.filter(f => f.line === LN.qMin);
+  s5.push({ say: "Claim 3: via 3 gives 1 + 2 = 3 — a real walk 7 → 3 → 6 to a marked vertex, just not the shortest. Candidates can only overestimate.", extra: H.claims(claims, 2), els: qf[2].els });
+  s5.push({ say: "Claim 4: the candidate through the meeting centroid is exact, so the minimum is the answer.", extra: H.claims(claims, 3), els: Q.frames[Q.frames.length - 1].els });
+  s5.push({ say: "Upper bound and lower bound agree: the query returns exactly the distance to the nearest marked vertex.", extra: H.claims(claims, 4), els: Q.frames[Q.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  function depthOf(par) {   // iterative centroid decomposition depth
+    const n = par.length, adj = [...Array(n)].map(() => []);
+    for (let v = 1; v < n; v++) { adj[v].push(par[v]); adj[par[v]].push(v); }
+    const removed = new Uint8Array(n), sz = new Int32Array(n), pr = new Int32Array(n); let depth = 0; const stack = [[0, 0]];
+    while (stack.length) {
+      const [s, lv] = stack.pop(); depth = Math.max(depth, lv); const order = [s]; pr[s] = -1;
+      for (let i = 0; i < order.length; i++) for (const y of adj[order[i]]) if (y !== pr[order[i]] && !removed[y]) { pr[y] = order[i]; order.push(y); }
+      for (let i = order.length - 1; i >= 0; i--) { const x = order[i]; sz[x] = 1; for (const y of adj[x]) if (y !== pr[x] && !removed[y]) sz[x] += sz[y]; }
+      const tot = order.length; let c = s;
+      for (;;) { let nx = -1; for (const y of adj[c]) if (y !== pr[c] && !removed[y] && 2 * sz[y] > tot) { nx = y; break; } if (nx < 0) break; c = nx; }
+      removed[c] = 1; for (const y of adj[c]) if (!removed[y]) stack.push([y, lv + 1]);
+    }
+    return depth;
+  }
+  const N = 1 << 15;
+  const rnd = (() => { let x = 777; return () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648; })();
+  const dPath = depthOf(Array.from({ length: N }, (_, i) => i - 1)), dRand = depthOf(Array.from({ length: N }, (_, i) => i ? Math.floor(rnd() * i) : -1));
+  const base = blank({ shownLvl: G0.cmax });
+  s6.push({ say: `Each operation walks ≤ depth + 1 centroid ancestors. Here depth is ${G0.cmax}, so at most ${G0.cmax + 1} steps per operation.`, els: base.concat([{ t: "counter", id: "m0", x: 240, y: 330, size: 20, prefix: "ancestors per op ≤ ", from: 0, value: G0.cmax + 1, s: "cur" }]) });
+  s6.push({ say: `Measured on n = ${N}: a path gives depth ${dPath}, a random tree ${dRand}, never above log₂ n = 15.`,
+    els: base.concat([{ t: "counter", id: "m0", x: 240, y: 330, size: 18, prefix: "path: depth ", from: 0, value: dPath, s: "active" }, { t: "counter", id: "m1", x: 240, y: 362, size: 18, prefix: "random: depth ", from: 0, value: dRand, s: "active" }]) });
+  s6.push({ say: "Every step computes one dist with an O(log n) binary-lifting LCA. Store each vertex's distances to its centroid ancestors during the build (n log n ints) or use an O(1) LCA to drop a log.",
+    els: base.concat([{ t: "badge", id: "b1", x: 200, y: 330, label: "build O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 200, y: 366, label: "per op O(log² n) with lifting", s: "done" }, { t: "badge", id: "b3", x: 200, y: 402, label: "O(log n) with stored distances", s: "cur" }, { t: "badge", id: "b4", x: 600, y: 402, label: "memory O(n log n)", s: "done" }]) });
+}
+
+/* scene 7: code synced on a small tree */
+const s7 = [];
+{
+  const SM = [-1, 0, 1, 2, 3, 2, 5];
+  const R = Recorder(SM);
+  R.snap("A 7-vertex tree, every step with its line of code. First <code>build(1, 0)</code>.", LN.main, { shownLvl: -1, noBest: true });
+  R.buildFrames();
+  R.st.best = new Array(R.G.n).fill(INF);
+  R.paint(0, "mark 1 (initial)");
+  R.query(4);
+  R.paint(6);
+  R.query(4);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Distances are real-tree distances.</b> A centroid-tree edge is not a tree edge; dist(a, v) must come from an LCA in the original tree (or a table filled during build).",
+  "<b>Unmarking needs a multiset.</b> best[a] only goes down. If marks can be removed (SPOJ QTREE5), keep a multiset or lazy-deletion heap of dist(a, u) per centroid.",
+  "<b>Log² can be too slow.</b> At n, q = 2·10<sup>5</sup>, store dist to every ancestor per level during build, and keep ∞ as 1e9 so best + dist cannot overflow."
+];
+const trig = [
+  "Online \"nearest marked vertex\", \"count marked within distance d\" or \"sum of distances to marked vertices\" with updates",
+  "Per-centroid aggregates you can combine along the ancestor chain (for counts or sums subtract the child-side part to avoid double counting)",
+  "Better sibling: offline queries in √q batches with a multi-source BFS (342E editorial), or HLD when the query is a path aggregate, not a distance"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "bad" })) },
+  { say: "Use a dynamic centroid tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>parents of 2..n | operations</code>. Up to 14 vertices, parent of vertex i smaller than i, depth at most 6. Operations: <code>+v</code> marks v, <code>?v</code> asks the nearest marked distance (vertex 1 starts marked), at most 6 of them.",
+  value: "1 2 3 4 3 6 2 8 1 10 10 | ?7 +6 ?7 ?11",
+  tests: ["| ?1", "1 | ?2 +2 ?2", "1 1 1 1 1 1 | ?7 +7 ?6", "1 2 3 4 5 6 1 8 9 10 11 12 2 | ?13 +7 ?13 ?14"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const ps = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ps.length > 13) throw new Error("Use at most 14 vertices (13 parents).");
+    const par = [-1], dep = [0];
+    for (let i = 0; i < ps.length; i++) {
+      if (!Number.isInteger(ps[i]) || ps[i] < 1 || ps[i] > i + 1) throw new Error(`Parent of vertex ${i + 2} must be between 1 and ${i + 1}.`);
+      par.push(ps[i] - 1); dep.push(dep[ps[i] - 1] + 1);
+    }
+    if (Math.max(...dep) > 6) throw new Error("Keep the depth at most 6 so the tree fits.");
+    const ops = (parts[1] || "").split(/[\s,]+/).filter(Boolean);
+    if (!ops.length) throw new Error("After the bar give operations like +5 or ?3.");
+    if (ops.length > 6) throw new Error("Use at most 6 operations.");
+    const parsed = ops.map(o => {
+      const m = /^([+?])(\d+)$/.exec(o);
+      if (!m || +m[2] < 1 || +m[2] > par.length) throw new Error(`"${o}" is not +v or ?v with 1 ≤ v ≤ ${par.length}.`);
+      return [m[1], +m[2] - 1];
+    });
+    const R = Recorder(par);
+    R.buildFrames();
+    R.st.best = new Array(par.length).fill(INF);
+    R.paint(0, "mark 1 (initial)");
+    parsed.forEach(([t, v]) => t === "+" ? R.paint(v) : R.query(v));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Ciel the Commander (321C)", url: "https://codeforces.com/problemset/problem/321/C", judge: "Codeforces", level: "easy", note: "the centroid tree itself: rank = level" },
+  { name: "Xenia and Tree (342E)", url: "https://codeforces.com/problemset/problem/342/E", judge: "Codeforces", level: "medium", note: "exactly this code" },
+  { name: "Query on a tree V (QTREE5)", url: "https://www.spoj.com/problems/QTREE5/", judge: "SPOJ", level: "medium", note: "colours toggle: multiset per centroid" },
+  { name: "Query on a tree IV (QTREE4)", url: "https://www.spoj.com/problems/QTREE4/", judge: "SPOJ", level: "hard", note: "farthest pair of white vertices: two heaps per centroid" }
+];
+const s10 = [{ say: "Practice, easy to hard. QTREE4 and QTREE5 are the classic dynamic versions with deletions.", extra: H.practice(practice), els: blank({ shownLvl: G0.cmax }) }];
+
+const TOPIC = {
+  title: "Dynamic centroid tree",
+  subtitle: "Build the centroid tree once. Any two vertices meet at a centroid ancestor that lies on their real path, so one best value per centroid, updated and read along log n ancestors, answers nearest-marked-vertex queries online.",
+  code: CODE,
+  tryIt,
+  legend: [["hi", "marked vertex / meeting centroid"], ["cur", "current vertex or ancestor"], ["active", "real path / pending ancestor"], ["acc", "centroid tree"], ["done", "updated / visited"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lazy segment tree: range assign + range add · CP Atlas</title>
+<meta name="description" content="Every pending update is one map &quot;set to a, then add d&quot;; an assign wipes whatever is older, an add stacks on top, and push hands children the parent's newer map in that order.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;segment tree&quot;,&quot;lazy propagation&quot;,&quot;range assign&quot;,&quot;tag composition&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Lazy segment tree: range assign + range add
+// @blurb Every pending update is one map "set to a, then add d"; an assign wipes whatever is older, an add stacks on top, and push hands children the parent's newer map in that order.
+// @tags segment tree, lazy propagation, range assign, tag composition
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// A tag is the map "set every cell to as (only if hasAs), then add ad".
+struct Tag { bool hasAs = false; long long as = 0, ad = 0; };
+
+struct Seg {
+    int n;
+    vector<long long> t;   // t[v] = sum of v's segment
+    vector<Tag> tg;        // tg[v] = what v still owes its children
+    Seg(const vector<long long>& a) : n(a.size()), t(4 * a.size()), tg(4 * a.size()) {
+        build(a, 1, 0, n - 1);
+    }
+    void build(const vector<long long>& a, int v, int l, int r) {
+        if (l == r) { t[v] = a[l]; return; }
+        int m = (l + r) / 2;
+        build(a, 2 * v, l, m);
+        build(a, 2 * v + 1, m + 1, r);
+        t[v] = t[2 * v] + t[2 * v + 1];
+    }
+    void applyAssign(int v, int l, int r, long long x) {  // assign wipes everything older
+        t[v] = x * (r - l + 1);
+        tg[v].hasAs = true; tg[v].as = x;
+        tg[v].ad = 0;                                     // the older add dies too
+    }
+    void applyAdd(int v, int l, int r, long long x) {     // add stacks on top
+        t[v] += x * (r - l + 1);
+        tg[v].ad += x;
+    }
+    void push(int v, int l, int r) {
+        int m = (l + r) / 2;
+        if (tg[v].hasAs) {                                // older half of the tag first
+            applyAssign(2 * v, l, m, tg[v].as);
+            applyAssign(2 * v + 1, m + 1, r, tg[v].as);
+        }
+        if (tg[v].ad != 0) {                              // then the newer add
+            applyAdd(2 * v, l, m, tg[v].ad);
+            applyAdd(2 * v + 1, m + 1, r, tg[v].ad);
+        }
+        tg[v] = Tag();
+    }
+    // type 1: add x, type 2: assign x
+    void update(int v, int l, int r, int ql, int qr, int type, long long x) {
+        if (qr < l || r < ql) return;                     // disjoint
+        if (ql <= l && r <= qr) {                         // covered: compose, stop
+            if (type == 1) applyAdd(v, l, r, x);
+            else applyAssign(v, l, r, x);
+            return;
+        }
+        push(v, l, r);                                    // partial: push first
+        int m = (l + r) / 2;
+        update(2 * v, l, m, ql, qr, type, x);
+        update(2 * v + 1, m + 1, r, ql, qr, type, x);
+        t[v] = t[2 * v] + t[2 * v + 1];                   // pull
+    }
+    long long query(int v, int l, int r, int ql, int qr) {
+        if (qr < l || r < ql) return 0;
+        if (ql <= l && r <= qr) return t[v];              // covered: exact
+        push(v, l, r);                                    // partial: push, then split
+        int m = (l + r) / 2;
+        return query(2 * v, l, m, ql, qr)
+             + query(2 * v + 1, m + 1, r, ql, qr);
+    }
+};
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    Seg st(a);
+    while (q--) {
+        int type, l, r; cin >> type >> l >> r;     // 1 l r x: add, 2 l r x: assign, 3 l r: sum
+        if (type == 3) cout << st.query(1, 0, n - 1, l, r) << "\\n";
+        else { long long x; cin >> x; st.update(1, 0, n - 1, l, r, type, x); }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  asHead: L("void applyAssign("), asT: L("t[v] = x * (r - l + 1);"), asTag: L("tg[v].hasAs = true;"), asKill: L("// the older add dies too"),
+  adHead: L("void applyAdd("), adT: L("t[v] += x * (r - l + 1);"), adTag: L("tg[v].ad += x;"),
+  pHead: L("void push("), pAs: L("// older half of the tag first"), pAsL: L("applyAssign(2 * v, l, m, tg[v].as);"), pAsR: L("applyAssign(2 * v + 1"),
+  pAd: L("// then the newer add"), pAdL: L("applyAdd(2 * v, l, m, tg[v].ad);"), pAdR: L("applyAdd(2 * v + 1"), pClr: L("tg[v] = Tag();"),
+  uHead: L("void update(int v"), uDis: L("ql) return;"), uCov: L("// covered: compose, stop"), uAdd: L("if (type == 1) applyAdd"), uAs: L("else applyAssign(v, l, r, x);"),
+  uPush: L("// partial: push first"), uPull: L("// pull"),
+  qHead: L("long long query(int v"), qDis: L("ql) return 0;"), qCov: L("// covered: exact"), qPush: L("// partial: push, then split"), qRec: L("return query(2 * v")
+};
+
+/* ---------- tags ---------- */
+const NOTAG = () => ({ h: false, a: 0, d: 0 });
+const fmtAdd = x => (x >= 0 ? "+" : "") + x;
+const tagStr = g => !g || (!g.h && !g.d) ? "" : (g.h ? "=" + g.a : "") + (g.d ? fmtAdd(g.d) : "");
+const tagName = g => tagStr(g) || "nothing";
+
+/* ---------- geometry ---------- */
+function layout(n) {
+  const W = Math.min(64, 720 / n), X0 = 400 - W * n / 2, cx = i => X0 + i * W + W / 2;
+  const N = {}; let maxd = 0;
+  (function rec(v, l, r, d, side) {
+    maxd = Math.max(maxd, d); N[v] = { v, l, r, d, side, x: (cx(l) + cx(r)) / 2 };
+    if (l < r) { const m = (l + r) >> 1; rec(2 * v, l, m, d + 1, -1); rec(2 * v + 1, m + 1, r, d + 1, 1); }
+  })(1, 0, n - 1, 0, 1);
+  const dy = Math.min(72, 270 / Math.max(1, maxd));
+  for (const k in N) N[k].y = 40 + N[k].d * dy;
+  return { N, W, X0, cx, maxd, arrY: 400, r: Math.min(19, W * 0.38) };
+}
+
+function draw(G, st) {
+  const els = [], stale = {};
+  for (const k in G.N) { const nd = G.N[k]; let u = nd.v >> 1; while (u >= 1) { if (tagStr(st.tg[u])) { stale[nd.v] = true; break; } u >>= 1; } }
+  for (const k in G.N) {
+    const nd = G.N[k];
+    if (nd.v > 1) { const p = G.N[nd.v >> 1]; els.push({ t: "edge", id: "e" + nd.v, x1: p.x, y1: p.y, x2: nd.x, y2: nd.y, r1: G.r, r2: G.r, s: st.es[nd.v] || "idle" }); }
+  }
+  if (st.range) {
+    const [a, b] = st.range;
+    els.push({ t: "box", id: "rng", x: G.X0 + a * G.W + 1, y: G.arrY - 26, w: (b - a + 1) * G.W - 2, h: 52, s: "cur" });
+    els.push({ t: "text", id: "op", x: 14, y: 20, anchor: "start", size: 16, mono: true, s: "cur", label: st.rl });
+  }
+  for (const k in G.N) {
+    const nd = G.N[k];
+    els.push({ t: "node", id: "n" + nd.v, x: nd.x, y: nd.y, r: G.r, label: String(st.t[nd.v]), s: st.ns[nd.v] || (stale[nd.v] ? "hi" : "idle"), sub: G.W >= 40 || nd.l === nd.r ? (nd.l === nd.r ? String(nd.l) : nd.l + "-" + nd.r) : "" });
+    const ts = nd.l < nd.r ? tagStr(st.tg[nd.v]) : "";
+    if (ts) { const left = nd.side < 0; els.push({ t: "text", id: "z" + nd.v, x: nd.x + (left ? -1 : 1) * (G.r + 3), y: nd.y - G.r + 3, anchor: left ? "end" : "start", size: ts.length > 5 ? 12 : 14, bold: true, s: "acc", label: ts }); }
+  }
+  st.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.W - 6, h: 40, label: String(v), s: st.cs[i] || "idle", sub: "a[" + i + "]" }));
+  els.push({ t: "text", id: "truth", x: G.X0, y: G.arrY - 34, anchor: "start", size: 12, s: "idle", label: "true array (what a brute force would hold)" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* Runs the real tree (same code as the C++) and records a frame at every step. */
+function Recorder(a0) {
+  const n = a0.length, G = layout(n);
+  const st = { t: {}, tg: {}, a: a0.slice(), ns: {}, es: {}, cs: {}, range: null, rl: "", extra: [] };
+  const frames = [];
+  let quiet = false;
+  const cloneTg = () => { const o = {}; for (const k in st.tg) o[k] = { ...st.tg[k] }; return o; };
+  const snap = (say, line, more, key, kv) => { if (quiet) return; frames.push({ say, line, key, kv, els: draw(G, { ...st, t: { ...st.t }, tg: cloneTg(), ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, extra: (st.extra || []).concat(more || []) }) }); };
+  const P = v => G.N[v];
+  const dotTo = v => v > 1 ? [{ t: "dot", id: "dot", path: [[P(v >> 1).x, P(v >> 1).y], [P(v).x, P(v).y]] }] : [];
+  const pushDots = v => [{ t: "dot", id: "pl", s: "acc", path: [[P(v).x, P(v).y], [P(2 * v).x, P(2 * v).y]] }, { t: "dot", id: "pr", s: "acc", path: [[P(v).x, P(v).y], [P(2 * v + 1).x, P(2 * v + 1).y]] }];
+  (function build(v, l, r) { st.tg[v] = NOTAG(); if (l === r) { st.t[v] = st.a[l]; return; } const m = (l + r) >> 1; build(2 * v, l, m); build(2 * v + 1, m + 1, r); st.t[v] = st.t[2 * v] + st.t[2 * v + 1]; })(1, 0, n - 1);
+  const applyAssign = (v, l, r, x) => { st.t[v] = x * (r - l + 1); st.tg[v].h = true; st.tg[v].a = x; st.tg[v].d = 0; };
+  const applyAdd = (v, l, r, x) => { st.t[v] += x * (r - l + 1); st.tg[v].d += x; };
+  /* push, returning a description of what each child's tag became */
+  const push = (v, l, r) => {
+    const g = { ...st.tg[v] }; if (!tagStr(g)) return null;
+    const m = (l + r) >> 1, before = [tagName(st.tg[2 * v]), tagName(st.tg[2 * v + 1])];
+    if (g.h) { applyAssign(2 * v, l, m, g.a); applyAssign(2 * v + 1, m + 1, r, g.a); }
+    if (g.d) { applyAdd(2 * v, l, m, g.d); applyAdd(2 * v + 1, m + 1, r, g.d); }
+    st.tg[v] = NOTAG();
+    return { g, before, after: [tagName(st.tg[2 * v]), tagName(st.tg[2 * v + 1])], vals: [st.t[2 * v], st.t[2 * v + 1]] };
+  };
+  const pushLines = (call, g) => [call].concat(g.h ? [LN.pAs, LN.pAsL, LN.pAsR] : []).concat(g.d ? [LN.pAd, LN.pAdL, LN.pAdR] : []).concat([LN.pClr]);
+  const kid = (a, b, k, p) => a === b ? `leaf ${a} becomes <b>${p.vals[k]}</b>` : `<code>[${a},${b}]</code> ${p.before[k]} → <b>${p.after[k]}</b>`;
+  const pushSay = (l, r, m, p) => `<code>[${l},${r}]</code> is partial and owes <b>${tagStr(p.g)}</b>. Push it, ${p.g.h && p.g.d ? "<b>assign first, then add</b>" : p.g.h ? "an assign" : "an add"}: ${kid(l, m, 0, p)}, ${kid(m + 1, r, 1, p)}.`;
+  const begin = (ql, qr, label) => { st.ns = {}; st.es = {}; st.cs = {}; st.range = [ql, qr]; st.rl = label; st.extra = []; };
+  const R = {
+    G, st, frames, snap, P, push,
+    set quiet(q) { quiet = q; },
+    update(type, ql, qr, x) {
+      const opn = type === 1 ? `add ${fmtAdd(x)}` : `assign =${x}`;
+      begin(ql, qr, `${opn} on [${ql},${qr}]`);
+      for (let i = ql; i <= qr; i++) st.a[i] = type === 1 ? st.a[i] + x : x;
+      let visits = 0;
+      snap(`<b>${type === 1 ? "Add " + fmtAdd(x) : "Assign " + x}</b> on <code>[${ql},${qr}]</code>. Bottom row: the truth the tree must reflect.`, LN.uHead);
+      const rec = (v, l, r) => {
+        visits++;
+        if (qr < l || r < ql) { st.ns[v] = "bad"; snap(`<code>[${l},${r}]</code> misses the range: return.`, LN.uDis, dotTo(v)); return; }
+        if (ql <= l && r <= qr) {
+          const old = tagName(st.tg[v]);
+          if (type === 1) applyAdd(v, l, r, x); else applyAssign(v, l, r, x);
+          st.ns[v] = "done"; if (v > 1) st.es[v] = "done";
+          const lines = type === 1 ? [LN.uCov, LN.uAdd, LN.adT, LN.adTag] : [LN.uCov, LN.uAs, LN.asT, LN.asTag, LN.asKill];
+          if (l === r) snap(`Leaf <code>[${l}]</code> is covered: its value becomes <b>${st.t[v]}</b>.`, lines, dotTo(v), "cov", v);
+          else if (type === 1) snap(`<code>[${l},${r}]</code> is covered: <code>t += ${x < 0 ? "(" + x + ")" : x}·${r - l + 1}</code> = <b>${st.t[v]}</b>. ${old === "nothing" ? `It parks tag <b>${tagStr(st.tg[v])}</b>.` : `Tag ${old} then ${fmtAdd(x)} composes to <b>${tagStr(st.tg[v])}</b>: an add stacks on top.`}`, lines, dotTo(v), "cov", v);
+          else snap(`<code>[${l},${r}]</code> is covered: <code>t = ${x < 0 ? "(" + x + ")" : x}·${r - l + 1}</code> = <b>${st.t[v]}</b>. ${old === "nothing" ? `It parks tag <b>${tagStr(st.tg[v])}</b>.` : `Tag ${old} is thrown away and becomes <b>${tagStr(st.tg[v])}</b>: these cells are overwritten, so nothing older matters.`}`, lines, dotTo(v), "cov", v);
+          return;
+        }
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        const m = (l + r) >> 1, p = push(v, l, r);
+        if (p) { st.ns[2 * v] = st.ns[2 * v + 1] = "acc"; snap(pushSay(l, r, m, p), pushLines(LN.uPush, p.g), pushDots(v), "push", v); }
+        else snap(`<code>[${l},${r}]</code> is partial; it owes nothing, so just split.`, LN.uPush, dotTo(v));
+        rec(2 * v, l, m); rec(2 * v + 1, m + 1, r);
+        st.t[v] = st.t[2 * v] + st.t[2 * v + 1]; st.ns[v] = "done"; if (v > 1) st.es[v] = "done";
+        snap(`Back at <code>[${l},${r}]</code>: pull <code>${st.t[2 * v]} + ${st.t[2 * v + 1]} = ${st.t[v]}</code>.`, LN.uPull, [], "pull", v);
+      };
+      rec(1, 0, n - 1);
+      return visits;
+    },
+    query(ql, qr) {
+      begin(ql, qr, `sum [${ql},${qr}]`);
+      let ans = 0, visits = 0;
+      const acc = () => [{ t: "text", id: "ans", x: 790, y: 20, anchor: "end", size: 15, label: `answer so far = ${ans}`, s: "cur" }];
+      snap(`Query <code>sum[${ql},${qr}]</code>: push at every partial node on the way down.`, LN.qHead, acc());
+      const rec = (v, l, r) => {
+        visits++;
+        if (qr < l || r < ql) { st.ns[v] = "bad"; snap(`<code>[${l},${r}]</code> misses the range: return 0.`, LN.qDis, dotTo(v).concat(acc())); return 0; }
+        if (ql <= l && r <= qr) {
+          ans += st.t[v]; st.ns[v] = "done"; if (v > 1) st.es[v] = "done"; for (let i = l; i <= r; i++) st.cs[i] = "done";
+          snap(`<code>[${l},${r}]</code> is covered and nothing above it owes anything: <b>${st.t[v]}</b> is exact. Take it.`, LN.qCov, dotTo(v).concat(acc()), "take", v);
+          return st.t[v];
+        }
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        const m = (l + r) >> 1, p = push(v, l, r);
+        if (p) { st.ns[2 * v] = st.ns[2 * v + 1] = "acc"; snap(pushSay(l, r, m, p), pushLines(LN.qPush, p.g), pushDots(v).concat(acc()), "push", v); }
+        else snap(`<code>[${l},${r}]</code> is partial; no debt here, split.`, LN.qPush, dotTo(v).concat(acc()));
+        return rec(2 * v, l, m) + rec(2 * v + 1, m + 1, r);
+      };
+      const res = rec(1, 0, n - 1);
+      snap(`Done: <code>sum[${ql},${qr}] = ${res}</code>, matching the true array.`, LN.qRec, acc(), "end");
+      return { res, visits };
+    }
+  };
+  return R;
+}
+
+/* ---------- scenes ---------- */
+const A = [5, 8, 6, 3, 2, 7, 2, 6];
+const G0 = layout(A.length);
+const LEG = [["done", "exact / taken"], ["active", "partial: push, then split"], ["cur", "current"], ["acc", "tag: set to a, then add d"], ["hi", "stale: an ancestor owes it"], ["bad", "disjoint"], ["idle", "untouched"]];
+const fresh = () => Recorder(A);
+const strip = fr => fr.map(({ key, kv, ...f }) => f);
+const last = R => R.frames[R.frames.length - 1];
+const clean = R => { R.st.ns = {}; R.st.es = {}; R.st.cs = {}; R.st.range = null; return R; };
+const still = (R, more) => { R.snap("", null, more); return R.frames.pop().els; };
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = fresh(); const els = still(R).filter(e => e.t === "cell");
+  s1.push({ say: "An array of <b>n</b> numbers.", els });
+  s1.push({ say: "Three online operations: <b>add x</b> to a[l..r], <b>assign x</b> to a[l..r], and <b>sum</b> of a[l..r]. All in O(log n).",
+    els: els.concat([{ t: "text", id: "q1", x: 400, y: 170, size: 19, mono: true, s: "cur", label: "add(0, 5, +3)     assign(2, 6, 1)" }, { t: "text", id: "q2", x: 400, y: 215, size: 19, mono: true, s: "cur", label: "add(3, 7, +2)     sum(1, 4) = ?" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = fresh(); R.quiet = true; R.update(1, 4, 5, 1); R.update(1, 4, 7, 3); R.quiet = false; clean(R);
+  const tagsNow = still(R);
+  s2.push({ say: "Plain lazy propagation keeps <b>one tag per node</b>. Here <code>[4,7]</code> owes +3 and its child <code>[4,5]</code> owes an older +1.", els: tagsNow });
+  s2.push({ say: "Keep two independent tags (one add, one assign)? Then <b>which came first</b> is lost, and “=5 then +2” (gives 7) looks the same as “+2 then =5” (gives 5).",
+    els: tagsNow.concat([{ t: "badge", id: "w1", x: 220, y: 320, label: "=5 then +2  →  7", s: "done" }, { t: "badge", id: "w2", x: 560, y: 320, label: "+2 then =5  →  5", s: "bad" }]) });
+  s2.push({ say: "Or push every assign all the way to the leaves: back to O(len) per update. With n = q = 2·10<sup>5</sup> that is 4·10<sup>10</sup> leaf writes.",
+    els: tagsNow.map(e => e.t === "node" && e.id.startsWith("n") ? { ...e, s: "bad" } : e).concat([{ t: "counter", id: "c", x: 400, y: 342, size: 22, prefix: "leaf writes ≈ ", from: 8, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 310, label: "O(n) per assign", s: "bad" }]) });
+  s2.push({ say: "We need a single tag per node that remembers order, composes in O(1) and acts on a node's sum in O(1).",
+    els: tagsNow.concat([{ t: "badge", id: "bo", x: 400, y: 310, label: "goal: one composable tag per node", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = fresh(); R.quiet = true; R.update(1, 4, 5, 1); R.quiet = false;
+  const rule = (k) => [
+    { t: "badge", id: "r0", x: 400, y: 312, label: "tag = “set every cell to a (maybe), then add d”", s: k === 0 ? "cur" : "acc" },
+    { t: "badge", id: "r1", x: 230, y: 342, label: "new =y  ∘  (=a, +d)  =  (=y, +0)", s: k === 1 ? "cur" : "idle" },
+    { t: "badge", id: "r2", x: 570, y: 342, label: "new +x  ∘  (=a, +d)  =  (=a, +d+x)", s: k === 2 ? "cur" : "idle" }
+  ];
+  clean(R);
+  s3.push({ say: "Read a tag as a <b>map on cell values</b>: “set to a (optional), then add d”. Here <code>[4,5]</code> already owes <b>+1</b>.", els: still(R, rule(0)) });
+  let k0 = R.frames.length; R.update(1, 4, 7, 3);
+  let cv = R.frames.slice(k0).find(f => f.key === "cov" && f.kv === 3);
+  s3.push({ say: "Add +3 on <code>[4,7]</code>: covered, so it parks <b>+3</b> there. The child's older +1 is left alone.", line: cv.line, els: cv.els.concat(rule(2)) });
+  k0 = R.frames.length; R.update(2, 4, 7, 5);
+  cv = R.frames.slice(k0).find(f => f.key === "cov" && f.kv === 3);
+  s3.push({ say: "Assign 5 on <code>[4,7]</code>: <b>the +3 is erased</b>. Whatever happened before, every cell is about to be 5.", line: cv.line, els: cv.els.concat(rule(1)) });
+  k0 = R.frames.length; R.update(1, 4, 7, 2);
+  cv = R.frames.slice(k0).find(f => f.key === "cov" && f.kv === 3);
+  s3.push({ say: "Add +2: it happens <b>after</b> the assign, so it stacks: <b>=5+2</b>. Any sequence of updates collapses into this one shape.", line: cv.line, els: cv.els.concat(rule(2)) });
+  k0 = R.frames.length; R.query(5, 5);
+  const q = R.frames.slice(k0);
+  const pf = q.find(f => f.key === "push" && f.kv === 3);
+  s3.push({ say: "A query enters <code>[4,7]</code> and pushes. The child's +1 is <b>older</b> than the parent's tag, so: assign wipes it, then +2 lands. Child tag: <b>=5+2</b>.", line: pf.line, els: pf.els });
+  const qe = q[q.length - 1];
+  s3.push({ say: "Leaf 5 ends as 5 + 2 = <b>7</b>, exactly the true value. The rule: <b>parent tag is newer, apply it after the child's</b>, assign part before add part.", line: qe.line, els: qe.els });
+}
+
+/* scene 4: run */
+const s4 = [];
+let pushFrame = null;
+{
+  const R = fresh();
+  R.snap("Built tree, no tags. Purple text is a node's tag; pink nodes sit below a tag and are stale.", LN.uHead);
+  R.update(1, 0, 5, 3);
+  R.update(2, 2, 6, 1);
+  R.update(1, 3, 7, 2);
+  const k0 = R.frames.length;
+  R.query(1, 4);
+  pushFrame = R.frames.slice(k0).find(f => f.key === "push" && f.kv === 3);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>A tag acts in O(1).</b> Every pending tag is a map f(x) = a + d or f(x) = x + d on each cell. On a sum of len cells: <code>len·a + len·d</code> or <code>t + len·d</code>.",
+    "<b>Closed under composition.</b> New assign y after (=a, +d) gives (=y, +0); new add x gives (=a, +d+x). So one tag per node always suffices.",
+    "<b>The child's tag is always older.</b> Anything that reached a child came through the parent after the parent's last push. So push must give the child <code>parent ∘ child</code>: assign half first, then add half.",
+    "<b>Reads are exact, cost is unchanged.</b> We push before descending, so every visited node has no pending tag above it; same ≤ 4 visits per level as any segment tree."
+  ];
+  // claim 1: the leaf-level picture of [4,5]'s composed tag acting on its sum
+  const Q = fresh(); Q.quiet = true; Q.update(1, 0, 5, 3); Q.update(2, 2, 6, 1); Q.update(1, 3, 7, 2); Q.quiet = false;
+  Q.st.range = null; Q.st.ns = { 3: "cur", 6: "hi", 7: "hi" }; Q.st.cs = { 4: "cur", 5: "cur", 6: "cur", 7: "cur" };
+  const d3 = Q.st.tg[3].d, t3 = Q.st.t[3];
+  s5.push({ say: `Claim 1: <code>[4,7]</code> owes <b>+${d3}</b>, and its sum took it in O(1), <code>t += 4·${d3}</code>, without reading a single cell.`, extra: H.claims(claims, 0),
+    els: still(Q, [{ t: "badge", id: "eq", x: 400, y: 320, label: `t[4,7] = ${t3 - 4 * d3} + 4·${d3} = ${t3} = a[4] + … + a[7]`, s: "cur" }]) });
+  s5.push({ say: "Claim 2: any history at a node collapses to one (=a?, +d). Assign resets, add accumulates.", extra: H.claims(claims, 1),
+    els: still(Q, [{ t: "badge", id: "r1", x: 230, y: 320, label: "=y ∘ (=a, +d) = (=y, +0)", s: "cur" }, { t: "badge", id: "r2", x: 570, y: 320, label: "+x ∘ (=a, +d) = (=a, +d+x)", s: "cur" }]) });
+  s5.push({ say: "Claim 3: here <code>[4,5]</code> held the older <b>=1</b>; the parent's newer <b>+2</b> goes on top: <b>=1+2</b>. Doing it in the other order would be wrong.", extra: H.claims(claims, 2), line: pushFrame.line, els: pushFrame.els.filter(e => e.id !== "ans") });
+  const T = fresh(); T.quiet = true; T.update(1, 0, 5, 3); T.update(2, 2, 6, 1); T.update(1, 3, 7, 2); T.quiet = false; T.query(1, 4);
+  s5.push({ say: "Claim 4: the query took only exact nodes, 11 + 4 + 3 = 18, in O(log n).", extra: H.claims(claims, 3), els: last(T).els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = fresh(); R.quiet = true;
+  const ops = [[1, 0, 5, 3], [2, 2, 6, 1], [1, 3, 7, 2]];
+  const vs = ops.map(o => R.update(...o));
+  const qv = R.query(1, 4).visits; R.quiet = false; clean(R);
+  const base = still(R);
+  let tot = 0; const all = vs.concat([qv]);
+  const names = ["add +3 [0,5]", "assign 1 [2,6]", "add +2 [3,7]", "sum [1,4]"];
+  all.forEach((v, i) => {
+    tot += v;
+    s6.push({ say: i === 0 ? "Count node visits per operation on the example." : `${names[i]}: ${v} visits. Push and both apply functions are O(1), so the count is the cost.`,
+      els: base.concat(all.slice(0, i + 1).map((w, j) => ({ t: "text", id: "v" + j, x: 160 + j * 165, y: 318, size: 14, s: j === i ? "cur" : "done", label: `${names[j]}: ${w}` }))) });
+  });
+  s6.push({ say: "Never more than 4 visits per level: about 72 for n = 2·10<sup>5</sup>. Composing a tag costs O(1) too, so nothing grows over time.",
+    els: base.concat([{ t: "badge", id: "b1", x: 190, y: 322, label: "update O(log n)", s: "done" }, { t: "badge", id: "b2", x: 355, y: 322, label: "sum O(log n)", s: "done" }, { t: "badge", id: "b3", x: 510, y: 322, label: "compose O(1)", s: "done" }, { t: "badge", id: "b4", x: 665, y: 322, label: "memory 4n tags", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = fresh();
+  R.snap("Two apply functions. <code>applyAssign</code> overwrites the sum <b>and</b> the whole tag; <code>applyAdd</code> only adds.", [LN.asHead, LN.asT, LN.asTag, LN.asKill, LN.adHead, LN.adT, LN.adTag]);
+  R.update(2, 0, 3, 6);
+  R.update(1, 2, 5, -1);
+  R.query(1, 2);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Wrong push order.</b> Apply the parent's assign before its add. Add-then-assign silently loses the add.",
+  "<b>Sentinel for “no assign”.</b> Assigning 0 (or −1) is legal; keep a separate <code>hasAs</code> flag.",
+  "<b>Clear the add on assign.</b> <code>applyAssign</code> must reset <code>ad = 0</code>, or the old add comes back after the overwrite."
+];
+const trig = [
+  "Two or more kinds of range update on one array (set, add, multiply, chmax) plus range queries",
+  "Write the tag as a map, prove the maps compose into the same shape, push parent ∘ child",
+  "Affine maps x ↦ b·x + c cover add (b = 1) and assign (b = 0) at once"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "bad" })) },
+  { say: "Reach for composable tags when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Only one kind of update?</b> Plain lazy propagation, or two Fenwick trees for add + sum, is less code.","<b>Assigns dominate and the data is random?</b> A std::map of equal-value intervals (ODT) is shorter; it has no worst-case bound.","<b>chmin / chmax mixed in?</b> The tag no longer acts on a sum in O(1): use segment tree beats."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | op ; op ; …</code> (0-indexed, up to 12 numbers, 6 ops, values within ±99). <code>+ l r x</code> adds, <code>= l r x</code> assigns, <code>? l r</code> sums.",
+  value: "4 1 7 3 9 2 6 5 | + 0 7 2 ; = 2 5 0 ; + 4 6 3 ; ? 3 6",
+  tests: ["1 | = 0 0 5 ; ? 0 0", "3 1 4 1 5 9 2 6 5 3 5 8 | = 0 11 1 ; + 6 11 2 ; ? 5 7", "10 20 30 | + 0 2 1 ; = 1 2 -4 ; ? 0 2"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 99)) throw new Error("Numbers must be integers between -99 and 99.");
+    if (a.length > 12) throw new Error("Use at most 12 numbers so the tags fit on screen.");
+    const ops = (parts[1] || "").split(";").map(s => s.trim()).filter(Boolean);
+    if (!ops.length) throw new Error("Add at least one operation after |, for example: = 0 3 5 ; ? 1 2");
+    if (ops.length > 6) throw new Error("Use at most 6 operations.");
+    const R = Recorder(a);
+    R.snap("Your array, built into a tree with no tags.", LN.uHead);
+    for (const op of ops) {
+      const tk = op.split(/\s+/), nums = tk.slice(1).map(Number);
+      const okLR = nums.length >= 2 && nums.slice(0, 2).every(Number.isInteger) && nums[0] >= 0 && nums[1] < a.length && nums[0] <= nums[1];
+      if (tk[0] === "+" || tk[0] === "=") {
+        if (nums.length !== 3 || !okLR || !Number.isInteger(nums[2]) || Math.abs(nums[2]) > 99) throw new Error(`"${op}": write ${tk[0]} l r x with 0 <= l <= r <= ${a.length - 1} and |x| <= 99.`);
+        R.update(tk[0] === "+" ? 1 : 2, nums[0], nums[1], nums[2]);
+      } else if (tk[0] === "?") {
+        if (nums.length !== 2 || !okLR) throw new Error(`"${op}": write ? l r with 0 <= l <= r <= ${a.length - 1}.`);
+        R.query(nums[0], nums[1]);
+      } else throw new Error(`"${op}": an operation starts with +, = or ?.`);
+    }
+    return strip(R.frames);
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Physical Education Lessons (915E)", url: "https://codeforces.com/problemset/problem/915/E", judge: "Codeforces", level: "easy", note: "assign only; compress or build dynamically" },
+  { name: "Range Updates and Sums", url: "https://cses.fi/problemset/task/1735", judge: "CSES", level: "medium", note: "exactly this tree, 1-indexed" },
+  { name: "A Simple Task (558E)", url: "https://codeforces.com/problemset/problem/558/E", judge: "Codeforces", level: "medium", note: "26 trees with range assign + count" },
+  { name: "Range Affine Range Sum", url: "https://judge.yosupo.jp/problem/range_affine_range_sum", judge: "Library Checker", level: "hard", note: "the general tag x ↦ b·x + c, mod 998244353" }
+];
+const fin = fresh(); fin.quiet = true; fin.update(1, 0, 5, 3); fin.update(2, 2, 6, 1); fin.update(1, 3, 7, 2); fin.quiet = false; clean(fin);
+const s10 = [{ say: "Practice, easy to hard. The last one is the same skeleton with the most general tag.", extra: H.practice(practice), els: still(fin) }];
+
+const TOPIC = {
+  title: "Lazy segment tree: range assign + range add",
+  subtitle: "Each node keeps one tag, the map “set to a (maybe), then add d”. A new assign wipes the tag, a new add stacks on it, and push gives children parent ∘ child: assign part first, then add part.",
+  code: CODE,
+  legend: LEG,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: strip(s3) },
+    { title: SCENE_NAMES[3], frames: strip(s4) },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: strip(s7) },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

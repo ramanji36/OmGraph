@@ -1,0 +1,590 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Link-cut trees (splay + access) · CP Atlas</title>
+<meta name="description" content="Cut the tree into preferred paths, keep each path in a splay tree keyed by depth, and access(v) splices root..v into one splay, so link, cut and path queries all cost O(log n) amortised.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;link-cut tree&quot;,&quot;lct&quot;,&quot;splay tree&quot;,&quot;dynamic trees&quot;,&quot;access&quot;,&quot;make root&quot;,&quot;path queries&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Link-cut trees (splay + access)
+// @blurb Cut the tree into preferred paths, keep each path in a splay tree keyed by depth, and access(v) splices root..v into one splay, so link, cut and path queries all cost O(log n) amortised.
+// @tags link-cut tree, lct, splay tree, dynamic trees, access, make root, path queries
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Link-cut tree over vertices 1..n; node 0 is the null node (sum[0] = 0).
+struct LCT {
+    vector<array<int, 2>> ch;                 // children in the splay tree
+    vector<int> p;                            // splay parent OR path-parent pointer
+    vector<long long> val, sum;               // sum = total of val over the splay subtree
+    vector<char> rev;                         // lazy "reverse this subtree" flag
+    vector<int> stk;
+    LCT(int n) : ch(n + 1, {0, 0}), p(n + 1, 0), val(n + 1, 0), sum(n + 1, 0), rev(n + 1, 0) {}
+
+    bool isRoot(int x) { int f = p[x]; return ch[f][0] != x && ch[f][1] != x; }  // root of its splay
+    void pull(int x) { sum[x] = sum[ch[x][0]] + val[x] + sum[ch[x][1]]; }
+    void flip(int x) { swap(ch[x][0], ch[x][1]); rev[x] ^= 1; }
+    void push(int x) {
+        if (rev[x]) {                               // hand the reversal down one level
+            if (ch[x][0]) flip(ch[x][0]);
+            if (ch[x][1]) flip(ch[x][1]);
+            rev[x] = 0;
+        }
+    }
+    void rotate(int x) {
+        int y = p[x], z = p[y], d = (ch[y][1] == x);
+        if (!isRoot(y)) ch[z][ch[z][1] == y] = x;   // only a real splay parent learns its new child
+        p[x] = z;                                   // x inherits y's pointer (maybe a path-parent)
+        ch[y][d] = ch[x][d ^ 1];
+        if (ch[x][d ^ 1]) p[ch[x][d ^ 1]] = y;
+        ch[x][d ^ 1] = y; p[y] = x;
+        pull(y); pull(x);
+    }
+    void splay(int x) {
+        stk.assign(1, x);                           // push lazy flags top-down first
+        for (int y = x; !isRoot(y); y = p[y]) stk.push_back(p[y]);
+        while (!stk.empty()) { push(stk.back()); stk.pop_back(); }
+        while (!isRoot(x)) {
+            int y = p[x], z = p[y];
+            if (!isRoot(y)) rotate((ch[y][1] == x) == (ch[z][1] == y) ? y : x);  // zig-zig : zig-zag
+            rotate(x);
+        }
+    }
+    void access(int x) {                            // make root..x one preferred path
+        for (int last = 0, y = x; y; last = y, y = p[y]) {
+            splay(y);
+            ch[y][1] = last;                        // deeper part of y's path is replaced by last
+            pull(y);
+        }
+        splay(x);                                   // x is now the splay root of root..x
+    }
+    void makeRoot(int x) { access(x); flip(x); }   // reverse root..x: x becomes the root
+    int findRoot(int x) {
+        access(x);
+        while (true) { push(x); if (!ch[x][0]) break; x = ch[x][0]; }   // leftmost = shallowest
+        splay(x);                                   // splay the found root: keeps it amortised
+        return x;
+    }
+    bool connected(int u, int v) { return findRoot(u) == findRoot(v); }
+    void link(int u, int v) {                       // add edge u-v if they are in different trees
+        makeRoot(u);
+        if (findRoot(v) != u) p[u] = v;             // u's whole tree hangs below v (path-parent)
+    }
+    void cut(int u, int v) {                        // remove edge u-v if it exists
+        makeRoot(u);
+        if (findRoot(v) == u && p[v] == u && !ch[v][0]) { ch[u][1] = 0; p[v] = 0; pull(u); }
+    }
+    long long pathSum(int u, int v) { makeRoot(u); access(v); return sum[v]; }
+    void setVal(int x, long long w) { splay(x); val[x] = w; pull(x); }
+};
+
+int main() {
+    int n, q;
+    scanf("%d %d", &n, &q);
+    LCT t(n);
+    for (int i = 1; i <= n; i++) { scanf("%lld", &t.val[i]); t.sum[i] = t.val[i]; }
+    while (q--) {
+        int type, u; long long v;
+        scanf("%d %d %lld", &type, &u, &v);
+        if (type == 0) printf("%lld\\n", t.connected(u, (int)v) ? t.pathSum(u, (int)v) : -1LL);
+        else if (type == 1) t.link(u, (int)v);
+        else if (type == 2) t.cut(u, (int)v);
+        else t.setVal(u, v);
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  isRoot: L("bool isRoot"), pull: L("void pull"), flip: L("void flip"), push: L("hand the reversal down"),
+  rot: L("void rotate(int x)"), rotZ: L("only a real splay parent learns"), rotP: L("x inherits y's pointer"), rotPull: L("pull(y); pull(x);"),
+  splay: L("void splay(int x)"), sPush: L("push lazy flags top-down"), sZig: L("zig-zig : zig-zag"), sRot: L("            rotate(x);"),
+  acc: L("void access(int x)"), accLoop: L("for (int last = 0"), accSplay: L("            splay(y);"), accSw: L("deeper part of y's path"), accEnd: L("x is now the splay root"),
+  mk: L("void makeRoot"), fr: L("int findRoot"), frWalk: L("leftmost = shallowest"), frSplay: L("splay the found root"),
+  conn: L("bool connected"), link: L("void link("), linkP: L("hangs below v"), cut: L("void cut("), cutIf: L("if (findRoot(v) == u && p[v] == u"),
+  path: L("long long pathSum"), set: L("void setVal"), m0: L("if (type == 0)"), m1: L("else if (type == 1)"), m2: L("else if (type == 2)"), m3: L("else t.setVal")
+};
+
+/* ---------- geometry: everything is derived from the raw LCT arrays ---------- */
+const PL = { x0: 34, x1: 334, y0: 82, yMax: 380 };   // real tree panel
+const PR = { x0: 432, x1: 768, y0: 82, yMax: 380 };  // splay tree panel
+
+function derive(S) {
+  const n = S.n, isRoot = x => { const f = S.p[x]; return S.ch[f][0] !== x && S.ch[f][1] !== x; };
+  const vpar = Array(n + 1).fill(0), vdep = Array(n + 1).fill(0), splayOf = Array(n + 1).fill(0);
+  const rpar = Array(n + 1).fill(0), pref = Array(n + 1).fill(false), roots = [], ord = {};
+  for (let x = 1; x <= n; x++) if (isRoot(x)) {
+    roots.push(x); const seq = [];
+    // in-order walk that applies pending reversal flags virtually (par = children must be swapped)
+    const io = (v, par, d) => {
+      if (!v) return;
+      const a = par ? S.ch[v][1] : S.ch[v][0], b = par ? S.ch[v][0] : S.ch[v][1], cp = par ^ S.rev[v];
+      vdep[v] = d; splayOf[v] = x; if (a) vpar[a] = v; if (b) vpar[b] = v;
+      io(a, cp, d + 1); seq.push(v); io(b, cp, d + 1);
+    };
+    io(x, 0, 0); ord[x] = seq;
+    rpar[seq[0]] = S.p[x];                                   // top of the path hangs off the path-parent
+    for (let i = 1; i < seq.length; i++) { rpar[seq[i]] = seq[i - 1]; pref[seq[i]] = true; }
+  }
+  return { isRoot, vpar, vdep, splayOf, rpar, pref, roots, ord };
+}
+
+function forestLayout(n, rpar) {
+  const kids = [...Array(n + 1)].map(() => []), roots = [];
+  for (let v = 1; v <= n; v++) { if (rpar[v]) kids[rpar[v]].push(v); else roots.push(v); }
+  kids.forEach(k => k.sort((a, b) => a - b));
+  let leaf = 0, maxd = 0; const X = {}, D = {}, pre = [];
+  roots.forEach((r, ri) => {
+    if (ri) leaf += 0.35;
+    const dfs = (v, d) => {
+      pre.push(v); D[v] = d; maxd = Math.max(maxd, d);
+      if (!kids[v].length) { X[v] = leaf; leaf += 1; return; }
+      kids[v].forEach(c => dfs(c, d + 1));
+      X[v] = (X[kids[v][0]] + X[kids[v][kids[v].length - 1]]) / 2;
+    };
+    dfs(r, 0);
+  });
+  const span = Math.max(1, leaf - 1), dy = Math.min(72, (PL.yMax - PL.y0) / Math.max(1, maxd));
+  const pos = {};
+  for (let v = 1; v <= n; v++) pos[v] = [leaf - 1 < 0.5 ? (PL.x0 + PL.x1) / 2 : PL.x0 + (PL.x1 - PL.x0) * X[v] / span, PL.y0 + D[v] * dy];
+  const r = Math.max(11, Math.min(17, (PL.x1 - PL.x0) / span * 0.42));
+  return { pos, pre, r, D, unit: (PL.x1 - PL.x0) / span };
+}
+
+function splayLayout(n, G, pre, depth) {
+  const rank = {}; pre.forEach((v, i) => rank[v] = i);
+  const roots = G.roots.slice().sort((a, b) => rank[G.ord[a][0]] - rank[G.ord[b][0]]);
+  let slot = 0, maxd = 0, maxOff = 0; const X = {};
+  roots.forEach((r, ri) => { if (ri) slot += 0.35; maxOff = Math.max(maxOff, depth[G.ord[r][0]]); G.ord[r].forEach(v => { X[v] = slot; slot += 1; maxd = Math.max(maxd, G.vdep[v]); }); });
+  // each splay tree sits a little lower when its path hangs deeper in the real tree
+  const off = Math.min(30, maxOff ? 110 / maxOff : 0);
+  const dy = Math.min(58, (PR.yMax - PR.y0 - off * maxOff) / Math.max(1, maxd));
+  const pos = {};
+  for (let v = 1; v <= n; v++) pos[v] = [slot - 1 < 0.5 ? (PR.x0 + PR.x1) / 2 : PR.x0 + (PR.x1 - PR.x0) * X[v] / Math.max(1, slot - 1), PR.y0 + off * depth[G.ord[G.splayOf[v]][0]] + G.vdep[v] * dy];
+  const r = Math.max(11, Math.min(17, (PR.x1 - PR.x0) / Math.max(1, slot - 1) * 0.42));
+  return { pos, r };
+}
+
+/* state + highlight spec -> complete element list */
+function draw(S, hl, foot) {
+  hl = hl || {};
+  const n = S.n, G = derive(S), F = forestLayout(n, G.rpar), P = splayLayout(n, G, F.pre, F.D);
+  const fs = new Set();
+  if (hl.focus) G.ord[G.splayOf[hl.focus]].forEach(v => fs.add(v));
+  const fstate = hl.focusS || "active";
+  const els = [
+    { t: "box", id: "pl", x: 12, y: 32, w: 380, h: 382, s: "idle", dash: true, label: "real tree (what the queries see)" },
+    { t: "box", id: "pr", x: 408, y: 32, w: 380, h: 382, s: "idle", dash: true, label: "splay trees (what memory holds)" }
+  ];
+  if (hl.panelL) els.push({ t: "box", id: "hlL", x: 16, y: 36, w: 372, h: 374, s: hl.panelL });
+  if (hl.panelR) els.push({ t: "box", id: "hlR", x: 412, y: 36, w: 372, h: 374, s: hl.panelR });
+  for (let v = 1; v <= n; v++) if (G.rpar[v]) {
+    const a = F.pos[G.rpar[v]], b = F.pos[v];
+    const s = (hl.re && hl.re[v]) || (G.pref[v] ? (fs.has(v) && fs.has(G.rpar[v]) ? fstate : "acc") : "ghost");
+    els.push({ t: "edge", id: "re" + v, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: F.r, r2: F.r, s, w: G.pref[v] ? 4.5 : 2 });
+  }
+  for (let v = 1; v <= n; v++) {
+    const b = P.pos[v];
+    if (G.vpar[v]) {
+      const a = P.pos[G.vpar[v]];
+      els.push({ t: "edge", id: "sp" + v, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: P.r, r2: P.r, s: (hl.sp && hl.sp[v]) || (fs.has(v) ? fstate : "acc"), w: 2.6 });
+    } else if (S.p[v]) {
+      const a = P.pos[S.p[v]];
+      els.push({ t: "edge", id: "sp" + v, x1: b[0], y1: b[1], x2: a[0], y2: a[1], r1: P.r, r2: P.r, s: (hl.sp && hl.sp[v]) || "ghost", dir: true, w: 2 });
+    }
+  }
+  for (let v = 1; v <= n; v++) {
+    const a = F.pos[v];
+    const roomy = F.unit >= 60;   // value beside the node when there is room, else under it
+    els.push({ t: "node", id: "rn" + v, x: a[0], y: a[1], r: F.r, label: String(v), s: (hl.rn && hl.rn[v]) || (fs.has(v) ? fstate : "idle"), sub: roomy ? "" : "val " + S.val[v] });
+    if (roomy) els.push({ t: "text", id: "rw" + v, x: a[0] + F.r + 4, y: a[1], label: "val " + S.val[v], size: 12, s: "idle", anchor: "start" });
+  }
+  for (let v = 1; v <= n; v++) {
+    const a = P.pos[v];
+    els.push({ t: "node", id: "sn" + v, x: a[0], y: a[1], r: P.r, label: String(v), s: (hl.sn && hl.sn[v]) || (fs.has(v) ? fstate : "idle"), sub: "Σ " + S.sum[v] });
+    if (S.rev[v]) { const lft = a[0] > 740; els.push({ t: "text", id: "rv" + v, x: lft ? a[0] - P.r + 2 : a[0] + P.r - 2, y: a[1] - P.r - 7, label: "rev", size: 12, s: "hi", anchor: lft ? "end" : "start", bold: true }); }
+  }
+  if (hl.dot) {
+    const pt = ([pn, v]) => (pn === "r" ? F.pos[v] : P.pos[v]);
+    els.push({ t: "dot", id: "dot", path: hl.dot.map(pt) });
+  }
+  if (foot) els.push({ t: "text", id: "foot", x: 20, y: 436, anchor: "start", size: 14, label: foot, s: "cur", mono: true });
+  if (hl.right) els.push({ t: "text", id: "rfoot", x: 780, y: 436, anchor: "end", size: 13, label: hl.right, s: "idle" });
+  (hl.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- the recorder: a line-by-line port of the C++ that snapshots its own state ---------- */
+function LCTRec(n, vals) {
+  const S = { n, ch: [...Array(n + 1)].map(() => [0, 0]), p: Array(n + 1).fill(0), val: [0].concat(vals), sum: [0].concat(vals), rev: Array(n + 1).fill(0) };
+  const frames = [], cnt = { rot: 0, pref: 0 };
+  const R = { S, frames, cnt, mute: 0, foot: "", showCnt: true };
+  const snap = (say, line, hl) => {
+    if (R.mute) return;
+    const h = Object.assign({}, hl || {});
+    if (R.showCnt && !h.right) h.right = `rotations ${cnt.rot} · preferred-child changes ${cnt.pref}`;
+    frames.push({ say, line, els: draw(S, h, R.foot) });
+  };
+  R.snap = snap;
+  const isRoot = x => { const f = S.p[x]; return S.ch[f][0] !== x && S.ch[f][1] !== x; };
+  const pull = x => { S.sum[x] = S.sum[S.ch[x][0]] + S.val[x] + S.sum[S.ch[x][1]]; };
+  const flip = x => { const t = S.ch[x][0]; S.ch[x][0] = S.ch[x][1]; S.ch[x][1] = t; S.rev[x] ^= 1; };
+  const push = x => { if (S.rev[x]) { if (S.ch[x][0]) flip(S.ch[x][0]); if (S.ch[x][1]) flip(S.ch[x][1]); S.rev[x] = 0; } };
+  const pathList = v => { const G = derive(S); return G.ord[G.splayOf[v]]; };
+  const subtreeTop = v => { const G = derive(S); return G.ord[G.splayOf[v]][0]; };
+  function rotate(x) {
+    cnt.rot++;
+    const y = S.p[x], z = S.p[y], d = S.ch[y][1] === x ? 1 : 0;
+    if (!isRoot(y)) S.ch[z][S.ch[z][1] === y ? 1 : 0] = x;
+    S.p[x] = z;
+    S.ch[y][d] = S.ch[x][d ^ 1];
+    if (S.ch[x][d ^ 1]) S.p[S.ch[x][d ^ 1]] = y;
+    S.ch[x][d ^ 1] = y; S.p[y] = x;
+    pull(y); pull(x);
+  }
+  function splay(x, lv) {
+    const stk = [x];
+    for (let y = x; !isRoot(y); y = S.p[y]) stk.push(S.p[y]);
+    let pushed = 0;
+    while (stk.length) { const v = stk.pop(); if (S.rev[v]) pushed++; push(v); }
+    if (pushed && lv >= 2) snap(`Before any rotation, splay pushes the pending <b>rev</b> flags from its root down to <code>${x}</code>. The picture does not change (it already shows the logical order), but now memory matches it.`, LN.sPush, { focus: x, sn: { [x]: "cur" }, rn: { [x]: "cur" } });
+    let moved = 0;
+    while (!isRoot(x)) {
+      const y = S.p[x], z = S.p[y];
+      if (!isRoot(y)) {
+        const zz = (S.ch[y][1] === x) === (S.ch[z][1] === y);
+        rotate(zz ? y : x); rotate(x); moved += 2;
+        if (lv >= 2) snap(zz ? `Zig-zig: <code>${x}</code>, its parent <code>${y}</code> and grandparent <code>${z}</code> lean the same way, so rotate <code>${y}</code> first, then <code>${x}</code>. That order is what halves deep chains.`
+          : `Zig-zag: <code>${x}</code> is an inner grandchild, so rotate <code>${x}</code> twice. In-order (the path's top-to-bottom order) never changes, only the shape.`, [LN.sZig, LN.sRot], { focus: x, sn: { [x]: "cur" }, rn: { [x]: "cur" } });
+      } else {
+        rotate(x); moved++;
+        if (lv >= 2) snap(`Zig: the parent <code>${y}</code> is the splay root, one rotation lifts <code>${x}</code> to the top. <code>${x}</code> also inherits <code>${y}</code>'s path-parent pointer (<code>p[x] = z</code>).`, [LN.sRot, LN.rotP], { focus: x, sn: { [x]: "cur" }, rn: { [x]: "cur" } });
+      }
+    }
+    return moved;
+  }
+  function access(x, lv) {
+    let last = 0;
+    for (let y = x; y; last = y, y = S.p[y]) {
+      const dot = last ? { dot: [["s", last], ["s", y]] } : {};
+      const moved = splay(y, lv);
+      let shown = false;
+      if (lv === 1 && moved) {
+        snap((last ? `Follow the path-parent pointer up to <code>${y}</code> and ` : `<code>access(${x})</code> starts at <code>${y}</code>: `) + `<code>splay(${y})</code> inside its own path, so <code>${y}</code> becomes the root of that splay tree (${moved} rotation${moved > 1 ? "s" : ""}). Its right subtree is now exactly the part of its path deeper than <code>${y}</code>.`, LN.accSplay, Object.assign({ focus: y, sn: { [y]: "cur" }, rn: { [y]: "cur" } }, dot));
+        shown = true;
+      }
+      const old = S.ch[y][1];
+      S.ch[y][1] = last; pull(y);
+      if (old !== last) cnt.pref++;
+      if (lv >= 1) {
+        const seq = pathList(y), i = seq.indexOf(y), nw = last ? seq[i + 1] : 0, oldTop = old ? subtreeTop(old) : 0;
+        const re = {}; if (oldTop) re[oldTop] = "bad"; if (nw) re[nw] = "cur";
+        const sp = {}; if (old) sp[old] = "bad";
+        const head = shown ? `Now replace <code>${y}</code>'s right child. ` : last ? `Follow the path-parent pointer up to <code>${y}</code> and splay it. ` : `<code>access(${x})</code> starts at <code>${y}</code>: splay it. `;
+        let say;
+        if (!last && !old) say = head + `It has no deeper part, so the path already ends exactly at <code>${x}</code>.`;
+        else if (!last) say = head + `Cut off its right subtree (the part of the path below ${y}, top <code>${oldTop}</code>, red). That part stays a path of its own; its root still points to <code>${y}</code>, now as a path-parent pointer.`;
+        else if (!old) say = head + `Hang the splay built so far as its right child: edge ${y}-${nw} becomes preferred. There was no deeper part to cut.`;
+        else say = head + `The old deeper part (top <code>${oldTop}</code>, red) becomes its own path, and the splay built so far (top <code>${nw}</code>) takes its place: edge ${y}-${nw} is now preferred.`;
+        snap(say, LN.accSw, Object.assign({ focus: y, sn: { [y]: "cur" }, rn: { [y]: "cur" }, re, sp }, shown ? {} : dot));
+      }
+    }
+    const moved = splay(x, lv);
+    if (lv >= 1) snap(`Last step of <code>access(${x})</code>: splay <code>${x}</code> to the top. Root..${x} = <code>${pathList(x).join(" → ")}</code> is now ONE splay tree, rooted at <code>${x}</code>, and nothing below <code>${x}</code> is on it.${moved ? "" : " (It was already the root.)"}`, LN.accEnd, { focus: x, sn: { [x]: "cur" }, rn: { [x]: "cur" } });
+  }
+  function makeRoot(x, lv) {
+    access(x, lv); flip(x);
+    if (lv >= 1) snap(`<code>makeRoot(${x})</code>: after the access, <code>${x}</code> is the deepest node of its splay. Flip the whole splay lazily (<b>rev</b> flag on <code>${x}</code>): the in-order reverses, so <code>${x}</code> becomes the shallowest node, i.e. the new root of the real tree.`, LN.mk, { focus: x, sn: { [x]: "cur" }, rn: { [x]: "cur" } });
+  }
+  function findRoot(x, lv) {
+    const x0 = x;
+    access(x, lv - 1);
+    while (true) { push(x); if (!S.ch[x][0]) break; x = S.ch[x][0]; }
+    splay(x, lv - 1);
+    if (lv >= 1) snap(`<code>findRoot(${x0})</code>: after access(${x0}), walk to the leftmost node of the splay (pushing flags on the way). Leftmost = shallowest = the real root, <code>${x}</code>. Splaying it keeps the walk amortised.`, [LN.frWalk, LN.frSplay], { focus: x, rn: { [x]: "cur" }, sn: { [x]: "cur" } });
+    return x;
+  }
+  R.access = access; R.makeRoot = makeRoot; R.findRoot = findRoot; R.splay = splay;
+  R.connected = (u, v, lv) => {
+    const a = findRoot(u, lv - 1), b = findRoot(v, lv - 1);
+    if (lv >= 1) snap(`<code>connected(${u}, ${v})</code>: findRoot gives <code>${a}</code> and <code>${b}</code>, so they are ${a === b ? "in the same tree" : "in <b>different</b> trees"}.`, LN.conn, { focus: b, rn: { [u]: "cur", [v]: "cur" } });
+    return a === b;
+  };
+  R.pathSum = (u, v, lv) => {
+    makeRoot(u, lv); access(v, lv);
+    const ans = S.sum[v];
+    snap(`Path <code>${u} .. ${v}</code> = <code>${pathList(v).join(" → ")}</code>. After makeRoot(${u}) and access(${v}) it is exactly one splay tree rooted at <code>${v}</code>, so the answer is its stored <b>Σ = ${ans}</b>.`, LN.path, { focus: v, focusS: "done", sn: { [v]: "cur" } });
+    return ans;
+  };
+  R.link = (u, v, lv) => {
+    makeRoot(u, lv);
+    const rv = findRoot(v, lv);
+    if (rv !== u) {
+      S.p[u] = v;
+      snap(`<code>link(${u}, ${v})</code>: findRoot(${v}) = ${rv} ≠ ${u}, so they are in different trees. <code>${u}</code> is the root of its tree and of its splay, so one pointer does it: <code>p[${u}] = ${v}</code> (a path-parent pointer). The whole tree of ${u} now hangs below ${v}.`, LN.linkP, { rn: { [u]: "cur", [v]: "done" }, sn: { [u]: "cur", [v]: "done" }, sp: { [u]: "cur" } });
+    } else snap(`<code>link(${u}, ${v})</code> refused: they are already in the same tree, an edge would close a cycle.`, LN.link, { rn: { [u]: "bad", [v]: "bad" } });
+  };
+  R.cut = (u, v, lv) => {
+    makeRoot(u, lv);
+    if (findRoot(v, lv) === u && S.p[v] === u && !S.ch[v][0]) {
+      S.ch[u][1] = 0; S.p[v] = 0; pull(u);
+      snap(`<code>cut(${u}, ${v})</code>: with ${u} as root, the edge exists iff ${v} directly follows ${u} on the path (<code>p[${v}] == ${u}</code> and ${v} has no left child). Detach the right child: two trees.`, LN.cutIf, { rn: { [u]: "cur", [v]: "cur" }, sn: { [u]: "cur", [v]: "cur" } });
+    } else snap(`<code>cut(${u}, ${v})</code> ignored: there is no edge ${u}-${v}.`, LN.cut, { rn: { [u]: "bad", [v]: "bad" } });
+  };
+  R.setVal = (x, w, lv) => {
+    splay(x, lv - 1); S.val[x] = w; pull(x);
+    snap(`<code>setVal(${x}, ${w})</code>: splay <code>${x}</code> to the root of its splay tree, so no stored Σ above it needs fixing; change the value and pull.`, LN.set, { rn: { [x]: "cur" }, sn: { [x]: "cur" } });
+  };
+  /* initial rooted tree: every node is its own path, every edge a path-parent pointer */
+  R.hang = par => { par.forEach((pp, v) => { if (v >= 1 && pp) S.p[v] = pp; }); };
+  return R;
+}
+
+/* ---------- the example ---------- */
+const VALS = [3, 1, 4, 1, 5, 9, 2, 6];
+const PAR = [0, 0, 1, 1, 2, 2, 3, 5, 5];     // 1 is the root; 2,3 under 1; 4,5 under 2; 6 under 3; 7,8 under 5
+const fresh = () => { const R = LCTRec(8, VALS); R.hang(PAR); return R; };
+const pathsDesc = R => { const G = derive(R.S); return G.roots.slice().sort((a, b) => G.ord[a][0] - G.ord[b][0]).map(r => G.ord[r].length > 1 ? G.ord[r].join("-") : "{" + G.ord[r][0] + "}").join(", "); };
+const ppHL = R => { const G = derive(R.S), sp = {}, re = {}; G.roots.forEach(r => { if (R.S.p[r]) { sp[r] = "cur"; re[G.ord[r][0]] = "cur"; } }); return { sp, re }; };
+const splayRootOf = (R, v) => derive(R.S).splayOf[v];
+const pathOf = (R, v) => { const G = derive(R.S); return G.ord[G.splayOf[v]]; };
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = fresh(); R.showCnt = false;
+  const plain = {}; for (let v = 2; v <= 8; v++) plain[v] = "idle";
+  R.snap("A forest of <b>n</b> weighted vertices changes online.", null, { re: plain });
+  const ops = "link u v · cut u v · set val[u] = x · sum of values on path u..v";
+  s1.push({ say: "We are given a forest of <b>n</b> weighted vertices (here a single tree 1..8).", els: R.frames[0].els.filter(e => e.id[0] === "r" || e.id === "pl") });
+  s1.push({ say: "Then <b>q</b> online operations: <b>link</b> two trees by an edge, <b>cut</b> an edge, <b>set</b> a value, ask the <b>sum on the path u..v</b> (or -1 if disconnected). n, q up to 2·10<sup>5</sup>.",
+    els: R.frames[0].els.filter(e => e.id[0] === "r" || e.id === "pl").concat([
+      { t: "para", id: "ops", x: 420, y: 110, w: 360, h: 210, s: "cur", html: "<b>link 5 3</b> &nbsp; join two trees<br><b>cut 2 5</b> &nbsp; split one tree<br><b>set 6 = 10</b><br><b>sum 4 7</b> &nbsp; = val on every vertex of the path<br><br>The tree itself changes, so nothing can be precomputed once." }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = 9, xs = i => 60 + i * 85;
+  const chain = (st, extra) => {
+    const els = [];
+    for (let i = 1; i < n; i++) els.push({ t: "edge", id: "ce" + i, x1: xs(i - 1), y1: 150, x2: xs(i), y2: 150, r1: 18, r2: 18, s: st[i] && st[i - 1] ? "active" : "idle" });
+    for (let i = 0; i < n; i++) els.push({ t: "node", id: "cn" + i, x: xs(i), y: 150, r: 18, label: String(i + 1), s: st[i] || "idle" });
+    return els.concat(extra || []);
+  };
+  const st = {};
+  for (let i = 0; i < n; i++) {
+    st[i] = "active";
+    s2.push({ say: i === 0 ? "Store parent pointers and walk the path. On a chain, <code>sum 1 9</code> visits every vertex." : `Visiting vertex ${i + 1}...`, hold: 650,
+      els: chain(st, [{ t: "counter", id: "ops", x: 400, y: 260, size: 28, prefix: "vertices walked: ", value: i + 1, s: "active" },
+        { t: "dot", id: "dot", path: [[xs(Math.max(0, i - 1)), 150], [xs(i), 150]] }]) });
+  }
+  const all = {}; for (let i = 0; i < n; i++) all[i] = "bad";
+  s2.push({ say: "q path queries on a chain of n vertices: <b>n·q = 4·10<sup>10</sup></b> steps.",
+    els: chain(all, [{ t: "counter", id: "ops", x: 400, y: 260, size: 28, prefix: "total steps ≈ ", from: 9, value: 40000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 320, label: "naive walk: O(n) per query", s: "bad" }]) });
+  s2.push({ say: "Heavy-light decomposition makes a path O(log² n), but only for a <b>fixed</b> tree: one link or cut changes sizes, heavy children and positions, and a rebuild costs O(n) again.",
+    els: chain({}, [{ t: "badge", id: "b1", x: 400, y: 260, label: "HLD: queries fast, but link / cut = rebuild O(n)", s: "bad" },
+      { t: "badge", id: "b2", x: 400, y: 310, label: "goal: link, cut, set, path sum all O(log n) amortised", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = fresh(); R.mute = 1; R.access(4, 0); R.access(7, 0); R.access(6, 0); R.mute = 0; R.showCnt = false;
+  const leftOnly = els => els.filter(e => e.id[0] === "r" || e.id === "pl");
+  R.snap("", null, {}); R.snap("", null, { focus: 5 }); R.snap("", null, ppHL(R));
+  const f = R.frames;
+  s3.push({ say: `<b>Step 1: preferred paths.</b> Every vertex keeps at most one <i>preferred</i> child (thick purple edges). That cuts the tree into vertex-disjoint paths: ${pathsDesc(R)}. Dashed edges are not preferred.`, els: leftOnly(f[0].els) });
+  s3.push({ say: `<b>Step 2: one splay tree per path, keyed by depth.</b> Reading a splay tree in-order gives its path top to bottom. The highlighted path ${pathOf(R, 5).join("-")} is the splay tree with root ${splayRootOf(R, 5)} on the right: in-order ${pathOf(R, 5).join(", ")}. Each node also stores <b>Σ</b> of its splay subtree.`, els: f[1].els });
+  s3.push({ say: "<b>Step 3: path-parent pointers.</b> The root of each splay tree points (dashed arrow) to the real parent of its path's top: the path 2-5-7 hangs off 1. The parent does <b>not</b> list it as a child, so <code>isRoot(x)</code> is just: my parent does not know me.", els: f[2].els });
+  R.mute = 1; R.access(8, 0); R.mute = 0; R.snap("", null, { focus: 8, focusS: "done", sn: { 8: "cur" }, rn: { 8: "cur" } });
+  s3.push({ say: `<b>Step 4: access(v)</b> rewires preferred children on the way from v up to the root, so that root..v becomes ONE path, hence ONE splay tree, with v at its root. Here <code>access(8)</code> made ${pathOf(R, 8).join("-")} a single splay: <b>Σ at 8 = ${pathOf(R, 8).map(v => R.S.val[v]).join(" + ")} = ${R.S.sum[8]}</b>, the root-to-8 path sum.`, els: R.frames[R.frames.length - 1].els });
+  R.mute = 1; R.makeRoot(4, 0); R.mute = 0; R.snap("", null, { focus: 4, rn: { 4: "cur" }, sn: { 4: "cur" } });
+  s3.push({ say: "<b>Step 5: makeRoot(u)</b> = access(u), then reverse that one splay tree with a lazy <b>rev</b> flag. Reversing in-order reverses depth along root..u, which is exactly what rerooting at u does. Every other path keeps hanging off the same vertex.", els: R.frames[R.frames.length - 1].els });
+  R.mute = 1; R.access(6, 0); R.mute = 0; R.snap("", null, { focus: 6, focusS: "done", sn: { 6: "cur" } });
+  s3.push({ say: `Now everything is access plus O(1) pointer work. <b>sum u v</b> = makeRoot(u), access(v), read Σ at v (here ${pathOf(R, 6).join(" → ")}, Σ = ${R.S.sum[6]}). <b>link</b> = makeRoot(u), point u at v. <b>cut</b> = makeRoot(u), access(v), detach.`, els: R.frames[R.frames.length - 1].els });
+}
+
+/* scene 4: run on the example */
+const s4 = [];
+{
+  const R = fresh();
+  R.foot = "start: tree rooted at 1, all paths single vertices";
+  R.snap("Start: the tree rooted at 1. No preferred children yet, so every vertex is its own splay tree and every real edge is a path-parent pointer (dashed arrows on the right).", LN.isRoot, {});
+  R.foot = "access(7)"; R.access(7, 2);
+  R.foot = "sum 4 6"; R.pathSum(4, 6, 1);
+  R.foot = "cut 2 5"; R.cut(2, 5, 1);
+  R.foot = "link 5 6"; R.link(5, 6, 1);
+  R.foot = "sum 7 4"; R.pathSum(7, 4, 1);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>In-order is depth order.</b> Each splay tree holds one path; its in-order lists the path top to bottom. A rotation never changes in-order, so splaying reshapes the tree without changing the path it stores.",
+    "<b>Two meanings of p[x].</b> p[x] is a splay parent if that parent lists x as a child, otherwise it is the path-parent pointer of x's splay tree (real parent of the path's top). When x rotates above the splay root y, x inherits y's pointer (p[x] = z), so the path-parent pointer always sits on the current splay root.",
+    "<b>access loop invariant.</b> When the loop reaches y, the splay built so far (last) is the path from the top of last's old path down to x. Splaying y and replacing its right child (everything deeper than y) by last joins them: y's top .. x. The cut-off part keeps p = y, which is now a valid path-parent pointer. At the real root, root..x is one splay.",
+    "<b>makeRoot is a reversal.</b> After access(x) the splay holds exactly root..x with x last. Rerooting at x flips parent and child on exactly that path and nowhere else, which is reversing its in-order. Other paths still hang off the same vertices, so their pointers stay valid.",
+    "<b>link and cut are local.</b> After makeRoot(u), findRoot(v) == u iff u, v are connected. Edge u-v exists iff v is right after u on the path: p[v] == u and v has no left child. For link, u is a splay root with no left subtree, so p[u] = v is a correct path-parent pointer."
+  ];
+  const R = fresh(); R.showCnt = false; R.mute = 1; R.access(4, 0); R.access(7, 0); R.access(6, 0); R.mute = 0;
+  R.snap("", null, { focus: 5 });
+  const c1 = `Claim 1: path ${pathOf(R, 5).join("-")} is stored as the splay tree rooted at ${splayRootOf(R, 5)}; in-order ${pathOf(R, 5).join(", ")} is its top-to-bottom order.`;
+  R.snap("", null, ppHL(R));
+  R.mute = 1; R.access(8, 0); R.mute = 0; R.snap("", null, { focus: 8, sn: { 8: "cur" }, rn: { 8: "cur" } });
+  R.mute = 1; R.makeRoot(8, 0); R.mute = 0; R.snap("", null, { focus: 8, rn: { 8: "cur" }, sn: { 8: "cur" } });
+  const C = fresh(); C.showCnt = false; C.mute = 1; C.makeRoot(5, 0); C.findRoot(7, 0); C.mute = 0;
+  C.snap("", null, { rn: { 5: "cur", 7: "cur" }, sn: { 5: "cur", 7: "cur" }, re: { 7: "cur" } });
+  const F = R.frames;
+  s5.push({ say: c1, extra: H.claims(claims, 0), els: F[0].els });
+  s5.push({ say: "Claim 2: the dashed arrows are path-parent pointers. Each one starts at a splay root and ends at the real parent of that path's top.", extra: H.claims(claims, 1), els: F[1].els });
+  s5.push({ say: "Claim 3: after access(8) the whole root..8 path is one splay; the paths it cut off (3-6, 7) still point into it.", extra: H.claims(claims, 2), els: F[2].els });
+  s5.push({ say: "Claim 4: makeRoot(8) reversed 1-2-5-8 into 8-5-2-1; every other path moved with the vertex it hangs from.", extra: H.claims(claims, 3), els: F[3].els });
+  s5.push({ say: "Claim 5: after makeRoot(5), the edge 5-7 is exactly 'p[7] == 5 and 7 has no left child' in the splay. All five claims together: every operation answers on the real forest.", extra: H.claims(claims, 4), els: C.frames[0].els });
+}
+
+/* scene 6: complexity (a real measurement, deterministic) */
+const s6 = [];
+{
+  let seed = 12345; const rnd = m => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed % m; };
+  const N = 400, OPS = 4000, R = LCTRec(N, Array(N).fill(1)); R.mute = 1;
+  for (let v = 2; v <= N; v++) R.link(v, 1 + rnd(v - 1), 0);
+  const base = R.cnt.rot; const pts = []; let accesses = 0;
+  for (let k = 1; k <= OPS; k++) {
+    const t = rnd(3), u = 1 + rnd(N), v = 1 + rnd(N);
+    if (t === 0) { if (R.connected(u, v, 0)) R.pathSum(u, v, 0); }
+    else if (t === 1) R.cut(u, v, 0); else R.link(u, v, 0);
+    if (k % 200 === 0) pts.push([k, R.cnt.rot - base]);
+  }
+  const total = R.cnt.rot - base, per = total / OPS, lg = Math.log2(N);
+  const X = k => 70 + 660 * k / OPS, ymax = Math.max(total, 2 * lg * OPS) * 1.05, Y = c => 380 - 300 * c / ymax;
+  const axes = [{ t: "poly", id: "ax", pts: [[70, 80], [70, 380], [730, 380]], closed: false, s: "idle" },
+    { t: "text", id: "xl", x: 730, y: 400, anchor: "end", size: 13, label: "operations (link / cut / path sum) on n = 400", s: "idle" },
+    { t: "text", id: "yl", x: 78, y: 70, anchor: "start", size: 13, label: "total splay rotations", s: "idle" }];
+  const curve = [[X(0), Y(0)]].concat(pts.map(([k, c]) => [X(k), Y(c)]));
+  const bound = [[X(0), Y(0)], [X(OPS), Y(2 * lg * OPS)]];
+  s6.push({ say: `Measured on a random forest with n = 400 and ${OPS} random operations: count every rotation the real code performs.`, els: axes.concat([{ t: "poly", id: "cv", pts: curve, closed: false, s: "cur" },
+    { t: "counter", id: "c1", x: 300, y: 120, size: 20, prefix: "rotations: ", from: 0, value: total, s: "cur" }]) });
+  s6.push({ say: `That is about <b>${per.toFixed(1)}</b> rotations per operation, while log₂ 400 ≈ ${lg.toFixed(1)}. The curve stays straight and under the 2·log₂ n line: the cost per operation does not grow as the run goes on, exactly what an amortised O(log n) bound predicts.`, els: axes.concat([{ t: "poly", id: "cv", pts: curve, closed: false, s: "cur" }, { t: "poly", id: "bd", pts: bound, closed: false, s: "bad", dash: true },
+    { t: "counter", id: "c1", x: 300, y: 120, size: 20, prefix: "rotations per op ≈ ", from: total, value: per, fixed: 1, s: "cur" },
+    { t: "text", id: "bl", x: X(OPS) - 4, y: Y(2 * lg * OPS) - 14, anchor: "end", size: 13, label: "2 · log₂ n per op", s: "bad" }]) });
+  s6.push({ say: "<b>Why 1: few path switches.</b> Call edge (v, child c) heavy if size(c) > size(v)/2. An access turns at most log₂ n <i>light</i> edges preferred (each light step halves the size). A heavy edge can become preferred only after it stopped being preferred, which happens only when a light sibling edge became preferred. So preferred-child changes are O(log n) amortised per access.",
+    els: [{ t: "para", id: "pa", x: 60, y: 90, w: 680, h: 230, s: "acc", html: "<b>Preferred-child changes per access</b><br>light edges switched on: at most log₂ n per access (each one at least halves the subtree size).<br>heavy edges switched on: a heavy edge must first be switched off, which happens only when a light sibling is switched on (or once per access, below x). So at most (light switches) + m + (n − 1).<br>So m accesses do O(m log n + n) path switches." }] });
+  s6.push({ say: "<b>Why 2: the splays telescope.</b> Use the splay potential Φ = Σ log(size) over the whole tree of splay trees glued by path-parent pointers. Splaying y costs 3(log size(root) − log size(y)) + 1, and in access each splay's root size is at most the next y's size, so the sum telescopes to 3 log n + (number of path switches).",
+    els: [{ t: "para", id: "pa", x: 60, y: 90, w: 680, h: 230, s: "acc", html: "<b>Splay cost inside one access</b><br>Σ over the k splays of 3·(log s(top) − log s(y)) + 1<br>= 3·log n + k (the middle terms cancel: one splay's top is inside the next y's subtree)<br>Switching a preferred child changes no size in this glued tree, so it costs no potential.<br>k = path switches = O(log n) amortised, so one access is O(log n) amortised." },
+      { t: "badge", id: "b1", x: 400, y: 345, label: "access, link, cut, path sum, set: O(log n) amortised", s: "done" }, { t: "badge", id: "b2", x: 400, y: 380, label: "memory O(n)", s: "cur" }] });
+}
+
+/* scene 7: code synced on a chain of 5 */
+const s7 = [];
+{
+  const R = LCTRec(5, [2, 7, 1, 8, 3]); R.hang([0, 0, 1, 2, 3, 4]);
+  R.foot = "access(5) on a chain";
+  R.snap("A chain 1-2-3-4-5, every vertex its own splay tree. The pointers <code>p[v]</code> are all path-parent pointers: <code>isRoot(v)</code> is true for every v.", LN.isRoot, {});
+  R.access(5, 2);
+  R.foot = "makeRoot(5)"; R.makeRoot(5, 2);
+  R.foot = "cut 3 4"; R.cut(3, 4, 1);
+  R.foot = "sum 1 3"; R.pathSum(1, 3, 1);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls and when to use */
+const pit = [
+  "<b>rotate must respect path-parents.</b> If y is a splay root, z = p[y] is only a path-parent: do NOT write x into z's children (the <code>!isRoot(y)</code> test). Keep node 0's children {0, 0} so isRoot works.",
+  "<b>Push before you rotate.</b> Pending <b>rev</b> flags must be pushed from the splay root down to x first, or zig-zig vs zig-zag is decided on stale left/right.",
+  "<b>Check before link / cut.</b> Link only different trees; cut only if p[v] == u and v has no left child. findRoot must push while walking left and splay the root it finds."
+];
+const trig = [
+  "Online <b>link and cut</b> plus path queries or path updates (sum, max, xor) on a forest.",
+  "Dynamic MST / spanning forest: make each edge a node, keep the max-weight edge on a path.",
+  "Pointer jumping that changes (i points to i + k, count jumps to leave): each pointer is a parent edge.",
+  "Static tree? Use HLD. Subtree sums? Euler tour tree or LCT with virtual-subtree info. Offline? Segment tree over time + DSU with rollback."
+];
+const s8 = [
+  { say: "Three traps that break link-cut trees.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for a link-cut tree when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 22 + i * 192, y: 90, w: 180, h: 250, html: p, s: i === 3 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>values | ops</code>. Values give n (at most 10 vertices, numbered 1..n, all isolated at the start). Ops separated by <code>;</code>: <code>link u v</code>, <code>cut u v</code>, <code>sum u v</code>, <code>set u x</code>. At most 12 ops.",
+  value: "3 1 4 1 5 9 2 | link 1 2; link 3 2; link 4 3; link 5 2; link 6 5; link 7 1; sum 4 6; cut 2 5; link 5 4; sum 6 7",
+  tests: ["5 | sum 1 1", "1 2 3 4 | link 1 2; link 2 3; link 3 4; sum 1 4; cut 2 3; sum 1 4; set 4 10; link 1 4; sum 3 2", "7 7 7 | link 1 2; link 2 1; cut 1 3; sum 1 3"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Use exactly one | between the values and the operations.");
+    const vals = parts[0].trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!vals.length || vals.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Values must be integers between -999 and 999.");
+    if (vals.length > 10) throw new Error("Use at most 10 vertices so both panels stay readable.");
+    const n = vals.length;
+    const ops = parts[1].split(";").map(s => s.trim()).filter(Boolean);
+    if (!ops.length) throw new Error("Give at least one operation.");
+    if (ops.length > 12) throw new Error("Use at most 12 operations.");
+    const parsed = ops.map(o => {
+      const w = o.split(/\s+/), k = w[0].toLowerCase(), a = Number(w[1]), b = Number(w[2]);
+      if (!["link", "cut", "sum", "set"].includes(k) || w.length !== 3) throw new Error(`Cannot read "${o}". Use link u v, cut u v, sum u v or set u x.`);
+      if (!Number.isInteger(a) || a < 1 || a > n) throw new Error(`In "${o}": vertex must be 1..${n}.`);
+      if (k === "set") { if (!Number.isInteger(b) || Math.abs(b) > 999) throw new Error(`In "${o}": value must be an integer in -999..999.`); }
+      else if (!Number.isInteger(b) || b < 1 || b > n) throw new Error(`In "${o}": vertex must be 1..${n}.`);
+      return [k, a, b];
+    });
+    const R = LCTRec(n, vals);
+    R.foot = "start"; R.snap("Your forest: every vertex alone. Each op below re-runs the real link-cut code.", LN.isRoot, {});
+    const few = parsed.length <= 5;   // path queries always show their access steps; other ops only when there are few
+    parsed.forEach(([k, a, b]) => {
+      R.foot = `${k} ${a} ${b}`;
+      const lv = few || k === "sum" ? 1 : 0;
+      if (k === "link") R.link(a, b, lv);
+      else if (k === "cut") R.cut(a, b, lv);
+      else if (k === "set") R.setVal(a, b, lv);
+      else if (R.connected(a, b, lv)) R.pathSum(a, b, lv);
+      else R.snap(`<code>sum ${a} ${b}</code>: ${a} and ${b} are in different trees, the program prints <b>-1</b>.`, LN.m0, { rn: { [a]: "bad", [b]: "bad" } });
+    });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Dynamic Tree Connectivity (DYNACON1)", url: "https://www.spoj.com/problems/DYNACON1/", judge: "SPOJ", level: "easy", note: "link, cut, connected: the bare skeleton" },
+  { name: "Dynamic LCA (DYNALCA)", url: "https://www.spoj.com/problems/DYNALCA/", judge: "SPOJ", level: "medium", note: "access(u), then the last node the access(v) loop splays is lca(u, v)" },
+  { name: "P3690 template: dynamic tree", url: "https://www.luogu.com.cn/problem/P3690", judge: "Luogu", level: "medium", note: "xor instead of sum, exactly this code" },
+  { name: "P3203 [HNOI2010] Bounce", url: "https://www.luogu.com.cn/problem/P3203", judge: "Luogu", level: "medium", note: "jump pointers are parent edges; answer = path size" },
+  { name: "Matches Are Not a Child's Play (1137F)", url: "https://codeforces.com/problemset/problem/1137/F", judge: "Codeforces", level: "hard", note: "access paints a path: count by colour with a Fenwick tree" }
+];
+const s10 = [{ say: "Practice, easy to hard. DYNACON1 and P3690 are this exact code; the last one uses access as a path-colouring tool.", extra: H.practice(practice), els: s3[3].els }];
+
+const TOPIC = {
+  title: "Link-cut trees: splay + access",
+  subtitle: "Split a changing forest into preferred paths, keep each path in a splay tree ordered by depth, and let access(v) splice root..v into one splay tree. Link, cut, reroot and path queries all become O(log n) amortised.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

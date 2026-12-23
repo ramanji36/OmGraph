@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lagrange interpolation in O(n) for x = 0..n-1 · CP Atlas</title>
+<meta name="description" content="With consecutive nodes, the product over all j except i is prefix times suffix and the denominator is ±i!(n-1-i)!, so f(X) costs O(n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;lagrange interpolation&quot;,&quot;polynomials&quot;,&quot;prefix products&quot;,&quot;modular inverse&quot;,&quot;sum of powers&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Lagrange interpolation in O(n) for x = 0..n-1
+// @blurb With consecutive nodes, the product over all j except i is prefix times suffix and the denominator is ±i!(n-1-i)!, so f(X) costs O(n).
+// @tags lagrange interpolation, polynomials, prefix products, modular inverse, sum of powers
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long MOD = 1'000'000'007;
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    for (; e; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+int main() {
+    int n, q;
+    cin >> n >> q;                               // f has degree < n and y[i] = f(i), i = 0..n-1
+    vector<long long> y(n);
+    for (auto& v : y) cin >> v;
+    vector<long long> fact(n, 1), ifact(n, 1);
+    for (int i = 1; i < n; i++) fact[i] = fact[i - 1] * i % MOD;
+    ifact[n - 1] = power(fact[n - 1], MOD - 2);
+    for (int i = n - 1; i > 0; i--) ifact[i - 1] = ifact[i] * i % MOD;
+    while (q--) {
+        long long X;
+        cin >> X;                                // evaluate f(X) mod p, X up to 1e18
+        long long x = X % MOD;
+        vector<long long> pre(n + 1, 1), suf(n + 1, 1);
+        for (int i = 0; i < n; i++) pre[i + 1] = pre[i] * ((x - i + MOD) % MOD) % MOD;      // prod_{j<i+1} (x-j)
+        for (int i = n - 1; i >= 0; i--) suf[i] = suf[i + 1] * ((x - i + MOD) % MOD) % MOD; // prod_{j>=i} (x-j)
+        long long ans = 0;
+        for (int i = 0; i < n; i++) {
+            long long num = pre[i] * suf[i + 1] % MOD;          // prod over j != i of (x - j)
+            long long den = ifact[i] * ifact[n - 1 - i] % MOD;  // 1 / (i! (n-1-i)!)
+            long long term = y[i] % MOD * num % MOD * den % MOD;
+            if ((n - 1 - i) & 1) term = (MOD - term) % MOD;     // (i - j) < 0 for the n-1-i nodes j > i
+            ans = (ans + term) % MOD;
+        }
+        cout << ans << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  fact: L("fact[i] = fact[i - 1] * i"), ifact: L("ifact[n - 1] = power("), x: L("long long x = X % MOD;"),
+  pre: L("pre[i + 1] = pre[i]"), suf: L("suf[i] = suf[i + 1]"), num: L("long long num = pre[i] * suf[i + 1]"),
+  den: L("long long den = ifact[i]"), term: L("long long term = y[i]"), sign: L("if ((n - 1 - i) & 1)"), add: L("ans = (ans + term)"), out: L("cout << ans")
+};
+const MODB = 1000000007n;
+const fmt = b => { const s = b.toString(); return s.length <= 6 ? s.replace("-", "−") : Number(b).toExponential(1).replace("e+", "e").replace("-", "−"); };
+const factB = k => { let r = 1n; for (let i = 2n; i <= BigInt(k); i++) r *= i; return r; };
+/* float evaluation, only for drawing the curve */
+function lagF(y, x) { let s = 0; for (let i = 0; i < y.length; i++) { let t = y[i]; for (let j = 0; j < y.length; j++) if (j !== i) t *= (x - j) / (i - j); s += t; } return s; }
+function basisF(y, i, x) { let t = y[i]; for (let j = 0; j < y.length; j++) if (j !== i) t *= (x - j) / (i - j); return t; }
+
+/* ---------- geometry ---------- */
+const PX0 = 70, PX1 = 380, PY0 = 40, PY1 = 222;
+function plotGeo(y, X, nodesOnly) {
+  const n = y.length;
+  const onChart = !nodesOnly && X <= Math.max(2 * n, n + 4);
+  const xr = Math.max(1, onChart ? Math.max(n - 1, X) : n - 1);
+  const vals = y.slice();
+  const fns = nodesOnly ? y.map((_, i) => x => basisF(y, i, x)) : [x => lagF(y, x)];
+  fns.forEach(f => { for (let k = 0; k <= 40; k++) vals.push(f(xr * k / 40)); });
+  const neg = Math.min(...vals) < 0;
+  let lo = Math.min(0, ...vals), hi = Math.max(...vals); if (hi - lo < 1) hi = lo + 1;
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  return { n, X, xr, onChart, lo, hi, neg, mx: x => PX0 + x / xr * (PX1 - PX0), my: v => PY1 - (v - lo) / (hi - lo) * (PY1 - PY0) };
+}
+function curve(P, f, id, s, dash) {
+  const pts = []; for (let k = 0; k <= 40; k++) { const x = P.xr * k / 40; pts.push([P.mx(x), Math.max(PY0 - 12, Math.min(PY1 + 6, P.my(f(x))))]); }
+  return { t: "poly", id, pts, closed: false, s, dash };
+}
+function plotBase(P, y, ns) {
+  const els = [{ t: "edge", id: "axx", x1: PX0 - 8, y1: PY1 + 12, x2: PX1 + 10, y2: PY1 + 12, s: "idle" }, { t: "edge", id: "axy", x1: PX0 - 8, y1: PY1 + 12, x2: PX0 - 8, y2: PY0 - 14, s: "idle" }];
+  if (P.neg && P.hi > 0) els.push({ t: "poly", id: "zero", pts: [[PX0 - 8, P.my(0)], [PX1 + 10, P.my(0)]], closed: false, s: "idle", dash: true });
+  const step = P.xr > 12 ? Math.ceil(P.xr / 10) : 1;
+  for (let j = 0; j <= P.xr; j += step) els.push({ t: "text", id: "tx" + j, x: P.mx(j), y: PY1 + 27, size: 12, label: String(j), s: "plain" });
+  y.forEach((v, i) => els.push({ t: "node", id: "p" + i, x: P.mx(i), y: P.my(v), r: 7, label: "", s: (ns && ns[i]) || "done", sub: String(v), subPos: "top" }));
+  return els;
+}
+function queryNode(P, y, known) {
+  if (!P.onChart) return [{ t: "text", id: "qoff", x: PX1 + 8, y: PY1 + 50, anchor: "end", size: 13, label: `X = ${P.X} is off the chart →`, s: "cur" }];
+  const v = known ? lagF(y, P.X) : null;
+  return [{ t: "node", id: "pX", x: P.mx(P.X), y: known ? P.my(v) : PY1 + 12, r: 8, label: "", s: known ? "cur" : "ghost", sub: known ? "f(X)" : "X = " + P.X, subPos: "top" }];
+}
+/* bottom strip: factors (X - j), prefix and suffix products */
+const fx = j => 124 + j * 70, bx = k => 89 + k * 70, FY = 344, PRY = 387, SUY = 427;
+function strip(st) {
+  const n = st.n, els = [
+    { t: "text", id: "lf", x: 32, y: FY, size: 13, label: "X − j", s: "plain" },
+    { t: "text", id: "lp", x: 32, y: PRY, size: 13, label: "pre", s: "done" },
+    { t: "text", id: "ls", x: 32, y: SUY, size: 13, label: "suf", s: "acc" }];
+  if (st.hole != null) {
+    const i = st.hole;
+    if (i > 0) els.push({ t: "box", id: "bp", x: fx(0) - 33, y: FY - 20, w: fx(i - 1) - fx(0) + 66, h: 40, s: "done", label: "" });
+    if (i < n - 1) els.push({ t: "box", id: "bs", x: fx(i + 1) - 33, y: FY - 20, w: fx(n - 1) - fx(i + 1) + 66, h: 40, s: "acc", label: "" });
+  }
+  for (let j = 0; j < n; j++) els.push({ t: "cell", id: "f" + j, x: fx(j), y: FY, w: 60, h: 30, label: st.fac[j], s: st.facS[j] || "idle", sub: "j=" + j, subPos: "top" });
+  for (let k = 0; k <= n; k++) {
+    els.push({ t: "cell", id: "pr" + k, x: bx(k), y: PRY, w: 60, h: 28, label: st.pre[k] == null ? "" : st.pre[k], s: st.preS[k] || (st.pre[k] == null ? "ghost" : "idle") });
+    els.push({ t: "cell", id: "su" + k, x: bx(k), y: SUY, w: 60, h: 28, label: st.suf[k] == null ? "" : st.suf[k], s: st.sufS[k] || (st.suf[k] == null ? "ghost" : "idle") });
+  }
+  return els;
+}
+const TCOL = [440, 482, 560, 650, 742], THEAD = ["i", "y[i]", "pre · suf", "Π(i − j)", "term"];
+function table(st) {
+  const els = THEAD.map((h, c) => ({ t: "text", id: "th" + c, x: TCOL[c], y: 48, size: 13, bold: true, label: h, s: "plain" }));
+  st.rows.forEach((r, i) => { if (r) r.c.forEach((v, c) => els.push({ t: "text", id: "t" + i + "_" + c, x: TCOL[c], y: 76 + i * 26, size: 14, mono: true, label: v, s: r.s })); });
+  if (st.sum != null) els.push({ t: "text", id: "sum", x: 742, y: 300, anchor: "end", size: 16, bold: true, label: "f(X) = Σ term = " + st.sum, s: st.sumS || "active" });
+  return els;
+}
+
+/* records frames by running the real O(n) evaluation, in exact integers */
+function Recorder(y, X) {
+  const n = y.length, P = plotGeo(y, X), Xb = BigInt(X), yb = y.map(BigInt);
+  const st = { n, fac: [], facS: {}, pre: Array(n + 1).fill(null), suf: Array(n + 1).fill(null), preS: {}, sufS: {}, rows: Array(n).fill(null), sum: null, hole: null, known: false };
+  const preB = Array(n + 1).fill(1n), sufB = Array(n + 1).fill(1n);
+  for (let j = 0; j < n; j++) st.fac.push(fmt(Xb - BigInt(j)));
+  const frames = [], R = { P, st, frames, quiet: false };
+  const snap = (say, line, more) => { if (!R.quiet) frames.push({ say, line, els: plotBase(P, y).concat([curve(P, x => lagF(y, x), "curve", "acc")], queryNode(P, y, st.known), strip(st), table(st), more || []) }); };
+  R.snap = snap;
+  R.run = () => {
+    snap(`Evaluate at <b>X = ${X}</b>. The factors <code>X − j</code> for every node j are the raw material.`, LN.x);
+    st.pre[0] = "1"; st.preS[0] = "done";
+    for (let i = 0; i < n; i++) {
+      preB[i + 1] = preB[i] * (Xb - BigInt(i)); st.pre[i + 1] = fmt(preB[i + 1]); st.preS = { [i + 1]: "cur" }; st.facS = { [i]: "done" };
+      snap(`<code>pre[${i + 1}] = pre[${i}] · (X − ${i}) = ${fmt(preB[i])} · ${st.fac[i]} = ${fmt(preB[i + 1])}</code>: product of the factors left of position ${i + 1}.`, LN.pre,
+        [{ t: "dot", id: "dot", path: [[fx(i), FY + 15], [bx(i + 1), PRY - 14]] }]);
+    }
+    st.preS = {}; st.suf[n] = "1";
+    for (let i = n - 1; i >= 0; i--) {
+      sufB[i] = sufB[i + 1] * (Xb - BigInt(i)); st.suf[i] = fmt(sufB[i]); st.sufS = { [i]: "cur" }; st.facS = { [i]: "acc" };
+      snap(`<code>suf[${i}] = suf[${i + 1}] · (X − ${i}) = ${fmt(sufB[i])}</code>: product of the factors from position ${i} to the end.`, LN.suf,
+        [{ t: "dot", id: "dot", path: [[fx(i), FY + 15], [bx(i), SUY - 14]] }]);
+    }
+    st.sufS = {}; st.facS = {};
+    let sum = 0n;
+    for (let i = 0; i < n; i++) {
+      const num = preB[i] * sufB[i + 1];
+      const den = factB(i) * factB(n - 1 - i) * ((n - 1 - i) % 2 ? -1n : 1n);
+      const term = yb[i] * num / den; sum += term;
+      st.hole = i; st.facS = {}; for (let j = 0; j < n; j++) st.facS[j] = j < i ? "done" : j > i ? "acc" : "bad";
+      st.preS = { [i]: "done" }; st.sufS = { [i + 1]: "acc" };
+      st.rows.forEach(r => { if (r) r.s = "plain"; });
+      st.rows[i] = { c: [String(i), String(y[i]), fmt(num), fmt(den), fmt(term)], s: "cur" };
+      st.sum = fmt(sum); st.sumS = "active";
+      snap(`i = ${i}: skip factor ${i}. <code>num = pre[${i}] · suf[${i + 1}] = ${fmt(num)}</code>, <code>Π(i − j) = (−1)<sup>${n - 1 - i}</sup> · ${i}! · ${n - 1 - i}! = ${fmt(den)}</code>, so the term is <code>${y[i]} · ${fmt(num)} / ${fmt(den)} = ${fmt(term)}</code>.`,
+        `${LN.num}-${LN.add}`);
+    }
+    st.hole = null; st.facS = {}; st.preS = {}; st.sufS = {}; st.rows.forEach(r => { if (r) r.s = "plain"; }); st.known = true; st.sumS = "done";
+    const md = ((sum % MODB) + MODB) % MODB;
+    snap(`<b>f(${X}) = ${fmt(sum)}</b>${sum.toString().length > 6 ? " (" + sum.toString() + ")" : ""}; the program prints it mod 10<sup>9</sup>+7 = <b>${md}</b>. ${P.onChart ? "The query point lands on the curve." : ""}`, LN.out);
+    return sum;
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const Y = [2, 4, 3, 1], X0 = 5, P0 = plotGeo(Y, X0), n0 = Y.length;
+const emptyStrip = () => ({ n: n0, fac: Y.map((_, j) => String(X0 - j)), facS: {}, pre: Array(n0 + 1).fill(null), suf: Array(n0 + 1).fill(null), preS: {}, sufS: {}, rows: [], sum: null, hole: null });
+
+/* scene 1 */
+const s1 = [
+  { say: "A polynomial f of degree &lt; n is known only by its values at <code>x = 0, 1, …, n−1</code>.", els: plotBase(P0, Y) },
+  { say: "Find <b>f(X)</b> mod 10<sup>9</sup>+7 for a far-away X (up to 10<sup>18</sup>), many times. Here n = 4 and X = 5.",
+    els: plotBase(P0, Y).concat(queryNode(P0, Y, false), [{ t: "text", id: "qq", x: 590, y: 130, size: 22, mono: true, label: "f(5) = ?", s: "cur" },
+      { t: "text", id: "q2", x: 590, y: 175, size: 15, label: "y = 2, 4, 3, 1 at x = 0, 1, 2, 3", s: "plain" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0;
+  for (let i = 0; i < n0; i++) {
+    ops += n0 - 1; const st = emptyStrip(); for (let j = 0; j < n0; j++) st.facS[j] = j === i ? "bad" : "active";
+    s2.push({ say: i === 0 ? "Textbook Lagrange: for each i multiply all n − 1 other factors (and the n − 1 differences i − j) from scratch." : `Term ${i}: again n − 1 multiplications, mostly the same factors as before.`, hold: 1000,
+      els: plotBase(P0, Y).concat(strip(st).filter(e => !/^(pr|su|lp|ls)/.test(e.id)), [{ t: "counter", id: "c", x: 590, y: 150, size: 18, prefix: "multiplications: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "That is n(n − 1) per query, plus a modular inverse per term. For n = 10<sup>6</sup> points: 10<sup>12</sup>. Solving for coefficients is even worse, O(n³).",
+    els: plotBase(P0, Y).concat([{ t: "counter", id: "c", x: 590, y: 150, size: 18, prefix: "multiplications ≈ ", from: ops, value: 1000000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 590, y: 200, label: "textbook Lagrange: O(n²) per query", s: "bad" }, { t: "badge", id: "b2", x: 590, y: 240, label: "Gauss on Vandermonde: O(n³)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const Pn = plotGeo(Y, X0, true);
+  for (let i = 0; i < n0; i++) {
+    const ns = {}; Y.forEach((_, j) => ns[j] = j === i ? "cur" : "idle");
+    s3.push({ say: i === 0 ? "Build f from pieces: <code>L<sub>i</sub>(x) = Π<sub>j≠i</sub> (x − j)/(i − j)</code> is 1 at node i and 0 at every other node. The dashed curve is <code>y[i]·L<sub>i</sub></code>." :
+      `<code>y[${i}]·L<sub>${i}</sub></code> passes through (${i}, ${Y[i]}) and vanishes at the other nodes. Summing all n of them gives f.`, hold: 1500,
+      els: plotBase(Pn, Y, ns).concat([curve(Pn, x => basisF(Y, i, x), "Li", "cur", true), { t: "text", id: "lt", x: 590, y: 120, size: 18, mono: true, label: `y[${i}] · L${i}(x)`, s: "cur" },
+        { t: "text", id: "lt2", x: 590, y: 160, size: 15, label: "f = Σ y[i] · L_i", s: "plain" }]) });
+  }
+  const R = Recorder(Y, X0); R.quiet = true; R.run();
+  const base = H.clone(R.st);
+  [1, 2].forEach(i => {
+    const st = H.clone(base); st.hole = i; st.rows = []; st.sum = null; st.known = false;
+    for (let j = 0; j < n0; j++) st.facS[j] = j < i ? "done" : j > i ? "acc" : "bad";
+    st.preS = { [i]: "done" }; st.sufS = { [i + 1]: "acc" };
+    s3.push({ say: i === 1 ? "The numerator of L<sub>i</sub>(X) is <b>all factors except one</b>. With nodes in a row that is a prefix product times a suffix product: <code>pre[i] · suf[i+1]</code>." :
+      "Slide i: the hole moves, the green prefix grows and the purple suffix shrinks. Precompute both arrays once in O(n), then each numerator is one multiplication.",
+      els: plotBase(P0, Y).concat([curve(P0, x => lagF(Y, x), "curve", "acc")], strip(st), [
+        { t: "text", id: "k1", x: 600, y: 110, size: 16, mono: true, label: `num = pre[${i}] · suf[${i + 1}]`, s: "cur" },
+        { t: "text", id: "k2", x: 600, y: 145, size: 16, mono: true, label: `= ${st.pre[i]} · ${st.suf[i + 1]}`, s: "plain" }]) });
+  });
+  const st = H.clone(base); st.rows = []; st.sum = null; st.hole = 2; for (let j = 0; j < n0; j++) st.facS[j] = j < 2 ? "done" : j > 2 ? "acc" : "bad";
+  s3.push({ say: "The denominator needs no work at all: <code>Π<sub>j&lt;i</sub>(i − j) = i!</code> and <code>Π<sub>j&gt;i</sub>(i − j) = (−1)<sup>n−1−i</sup> (n−1−i)!</code>. Precompute inverse factorials and every term is O(1).",
+    els: plotBase(P0, Y).concat([curve(P0, x => lagF(Y, x), "curve", "acc")], strip(st), [
+      { t: "text", id: "k1", x: 600, y: 110, size: 16, mono: true, label: "j < i:  i · (i−1) · … · 1 = i!", s: "done" },
+      { t: "text", id: "k2", x: 600, y: 145, size: 16, mono: true, label: "j > i:  (−1)(−2)…(−(n−1−i))", s: "acc" },
+      { t: "badge", id: "k3", x: 590, y: 190, label: "term = y[i]·pre[i]·suf[i+1] / (±i!(n−1−i)!)", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(Y, X0); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>n values pin f down.</b> If two polynomials of degree &lt; n agree at n points, their difference has degree &lt; n and n roots, so it is 0.",
+    "<b>Σ y[i]·L<sub>i</sub> is that polynomial.</b> Each L<sub>i</sub> has degree n − 1 and L<sub>i</sub>(j) = [i = j], so the sum has degree &lt; n and hits every y[j]. By claim 1 it equals f.",
+    "<b>Numerator = pre[i] · suf[i+1].</b> pre[i] covers j &lt; i, suf[i+1] covers j &gt; i: together every j except i, each once.",
+    "<b>Denominator = (−1)<sup>n−1−i</sup> i! (n−1−i)!.</b> The n − 1 − i nodes right of i give negative factors. For prime p &gt; n − 1 the factorials are invertible, and f(X) mod p depends only on X mod p."
+  ];
+  const R = Recorder(Y, X0); R.run();
+  const fin = R.frames[R.frames.length - 1].els, term2 = R.frames[2 * n0 + 3].els;
+  const Pn = plotGeo(Y, X0, true), ns = { 0: "idle", 1: "idle", 2: "cur", 3: "idle" };
+  s5.push({ say: "Claim 1: a cubic through 4 points is unique, so any formula that hits them is f.", extra: H.claims(claims, 0), els: plotBase(P0, Y).concat([curve(P0, x => lagF(Y, x), "curve", "acc")]) });
+  s5.push({ say: "Claim 2: y[2]·L<sub>2</sub> is 3 at node 2 and 0 at nodes 0, 1, 3.", extra: H.claims(claims, 1), els: plotBase(Pn, Y, ns).concat([curve(Pn, x => basisF(Y, 2, x), "Li", "cur", true)]) });
+  s5.push({ say: "Claim 3: the green box and the purple box cover every factor except the red hole.", extra: H.claims(claims, 2), els: term2 });
+  s5.push({ say: "Claim 4: the sign column alternates with the parity of n − 1 − i.", extra: H.claims(claims, 3), els: fin.concat([{ t: "box", id: "dc", x: TCOL[3] - 34, y: 60, w: 68, h: 26 * n0 + 6, s: "cur", label: "" }]) });
+  s5.push({ say: "So the O(n) formula is exactly f(X).", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(Y, X0); R.quiet = true; R.run();
+  const fin = plotBase(P0, Y).concat([curve(P0, x => lagF(Y, x), "curve", "acc")], queryNode(P0, Y, true), strip(R.st));
+  s6.push({ say: "Per query: n multiplications for pre, n for suf, a constant number per term. Here 4 + 4 + 4·4.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 600, y: 150, size: 20, prefix: "mults = ", from: 0, value: 24, s: "cur" }]) });
+  s6.push({ say: "For n = 10<sup>6</sup>: about 6·10<sup>6</sup> multiplications instead of 10<sup>12</sup>.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 600, y: 150, size: 20, prefix: "mults ≈ ", from: 24, value: 6000000, s: "done" }]) });
+  s6.push({ say: "Factorials and inverse factorials are built once with a single modular power.",
+    els: plotBase(P0, Y).concat([curve(P0, x => lagF(Y, x), "curve", "acc"), queryNode(P0, Y, true)[0],
+      { t: "badge", id: "b1", x: 600, y: 140, label: "precompute O(n + log p)", s: "done" }, { t: "badge", id: "b2", x: 600, y: 180, label: "each query O(n)", s: "done" },
+      { t: "badge", id: "b3", x: 600, y: 220, label: "memory O(n)", s: "done" }, { t: "badge", id: "b4", x: 600, y: 260, label: "arbitrary nodes: O(n²)", s: "active" }]) });
+}
+
+/* scene 7: code synced, X is a node */
+const s7 = [];
+{
+  const R = Recorder(Y, 2);
+  R.snap("Same polynomial, now <code>X = 2</code>, which is a node. Watch the factor <code>X − 2 = 0</code> poison every product that contains it.", LN.x);
+  R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>The sign.</b> For j &gt; i the difference i − j is negative: multiply by (−1)<sup>n−1−i</sup>. Drop it and every term with n − 1 − i odd flips sign. Cheap test: at X &lt; n the formula must return y[X].",
+  "<b>Count the points.</b> Degree d needs d + 1 values. Σ<sub>i≤N</sub> i<sup>k</sup> has degree k + 1, so compute k + 2 values.",
+  "<b>Negative residues.</b> Reduce X mod p first and write <code>(x − i + MOD) % MOD</code>. Nodes must be consecutive (or evenly spaced) for the factorial trick."
+];
+const trig = [
+  "The answer is a polynomial in N of known degree, but N is up to 10<sup>9</sup> or 10<sup>18</sup>",
+  "Σ i<sup>k</sup>, sums of polynomials, or counting where only the bound is huge",
+  "A DP over values whose result is a polynomial in the value bound: compute it for small bounds, interpolate"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Use O(n) interpolation when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>f(0) f(1) … f(n−1) | X</code>. Up to 8 integer values with |f(i)| ≤ 10000, and 0 ≤ X ≤ 10<sup>6</sup>.",
+  value: "1 2 5 10 17 | 9",
+  tests: ["7 | 100", "0 1 8 27 64 | 1000000", "2 4 3 1 | 2", "3 -1 4 -1 5 -9 2 6 | 20"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const y = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!y.length || y.some(v => !Number.isInteger(v) || Math.abs(v) > 10000)) throw new Error("Values must be integers with |f(i)| <= 10000.");
+    if (y.length > 8) throw new Error("Use at most 8 values so the factor strip fits.");
+    const X = Number(parts[1]);
+    if (parts[1] == null || parts[1] === "" || !Number.isInteger(X) || X < 0 || X > 1000000) throw new Error("Give X after a bar, an integer between 0 and 1000000.");
+    const R = Recorder(y, X); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Luogu P4781 Lagrange interpolation template", url: "https://www.luogu.com.cn/problem/P4781", judge: "Luogu", level: "easy", note: "arbitrary nodes, the O(n²) form" },
+  { name: "The Sum of the k-th Powers (622F)", url: "https://codeforces.com/problemset/problem/622/F", judge: "Codeforces", level: "medium", note: "k + 2 values, then this O(k) evaluation" },
+  { name: "Cumulative Sum (ABC208 F)", url: "https://atcoder.jp/contests/abc208/tasks/abc208_f", judge: "AtCoder", level: "medium", note: "the answer is a polynomial in N of degree K + M" },
+  { name: "Cowmpany Cowmpensation (995F)", url: "https://codeforces.com/problemset/problem/995/F", judge: "Codeforces", level: "hard", note: "tree DP that is a polynomial in D" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two are about spotting that the answer is a polynomial.", extra: H.practice(practice), els: plotBase(P0, Y).concat([curve(P0, x => lagF(Y, x), "curve", "acc")], queryNode(P0, Y, true)) }];
+
+const TOPIC = {
+  title: "Lagrange interpolation in O(n) for consecutive nodes",
+  subtitle: "f(X) = Σ y[i] · Π(X − j)/(i − j). With nodes 0..n-1 the numerator is a prefix product times a suffix product and the denominator is ±i!(n-1-i)!, so each query is O(n).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sweep line and events · CP Atlas</title>
+<meta name="description" content="Nothing changes between two consecutive endpoints, so turn the objects into sorted +1/−1 events and walk them once, keeping a tiny running state.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;sweep line&quot;,&quot;events&quot;,&quot;intervals&quot;,&quot;sorting&quot;,&quot;offline processing&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Sweep line and events
+// @blurb Nothing changes between two consecutive endpoints, so turn the objects into sorted +1/−1 events and walk them once, keeping a tiny running state.
+// @tags sweep line, events, intervals, sorting, offline processing
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+int main() {
+    int n; cin >> n;
+    vector<pair<ll, int>> ev;                 // (x, type): type 0 = open, 1 = close
+    for (int i = 0; i < n; i++) {
+        ll l, r; cin >> l >> r;               // closed interval [l, r], l <= r
+        ev.push_back({l, 0});
+        ev.push_back({r, 1});
+    }
+    sort(ev.begin(), ev.end());               // by x; at equal x opens come before closes
+    int active = 0, best = 0;
+    ll bestX = 0, covered = 0, prevX = 0;
+    for (auto [x, type] : ev) {
+        if (active > 0) covered += x - prevX; // state was constant on [prevX, x)
+        prevX = x;
+        if (type == 0) {
+            active++;
+            if (active > best) { best = active; bestX = x; }   // new record depth
+        } else {
+            active--;
+        }
+    }
+    cout << best << " " << bestX << " " << covered << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  ev: L("vector<pair<ll, int>> ev;"), push: L("ev.push_back({l, 0});"), sort: L("sort(ev.begin(), ev.end());"), loop: L("for (auto [x, type] : ev)"),
+  cov: L("if (active > 0) covered += x - prevX;"), open: L("active++;"), rec: L("// new record depth"), close: L("active--;"), out: L("cout << best")
+};
+
+/* ---------- the real sweep (same as the C++), recording every event ---------- */
+function events(iv) {
+  const ev = [];
+  iv.forEach(([l, r], i) => { ev.push({ x: l, type: 0, i }); ev.push({ x: r, type: 1, i }); });
+  ev.sort((a, b) => a.x - b.x || a.type - b.type || a.i - b.i);     // equal x: opens first
+  return ev;
+}
+
+/* ---------- geometry ---------- */
+const AXY = 300, ROW0 = 78, ROWD = 30;
+function layout(iv) {
+  const lo = Math.min(...iv.map(v => v[0])) - 1, hi = Math.max(...iv.map(v => v[1])) + 1;
+  const X = v => 60 + (v - lo) / (hi - lo) * 680;
+  const n = iv.length, ne = 2 * n, CW = Math.min(46, 740 / ne);
+  return { iv, lo, hi, X, n, ne, CW, ecx: k => 400 - CW * ne / 2 + k * CW + CW / 2 };
+}
+function draw(G, st) {
+  const els = [], { X } = G;
+  (st.covSeg || []).forEach((sg, j) => els.push({ t: "box", id: "cv" + j, x: X(sg[0]), y: AXY - 7, w: X(sg[1]) - X(sg[0]), h: 14, s: "done" }));
+  els.push({ t: "edge", id: "axis", x1: 40, y1: AXY, x2: 760, y2: AXY, s: "idle", w: 1.2 });
+  const step = Math.max(1, Math.ceil((G.hi - G.lo) / 14));
+  for (let v = G.lo; v <= G.hi; v += step) els.push({ t: "text", id: "tk" + (v - G.lo), x: X(v), y: AXY + 22, size: 12, label: String(v), s: "idle" });
+  G.iv.forEach(([l, r], i) => els.push({ t: "box", id: "iv" + i, x: X(l) - 4, y: ROW0 + i * ROWD - 7, w: X(r) - X(l) + 8, h: 14, s: (st.ivS && st.ivS[i]) || "idle", label: st.noLabels ? "" : `[${l}, ${r}]` }));
+  if (st.x != null) {
+    els.push({ t: "edge", id: "sweep", x1: X(st.x), y1: 48, x2: X(st.x), y2: AXY + 6, s: "cur", w: 2.4 });
+    els.push({ t: "text", id: "swl", x: X(st.x), y: 42, size: 13, label: "x = " + st.x, s: "cur", bold: true });
+  }
+  if (st.ev) st.ev.forEach((e, k) => els.push({ t: "cell", id: "e" + k, x: G.ecx(k), y: 372, w: G.CW - 5, h: 34, label: String(e.x), s: (st.evS && st.evS[k]) || "idle", sub: e.type === 0 ? "open" : "close" }));
+  if (st.counters) {
+    els.push({ t: "counter", id: "cact", x: 30, y: 430, anchor: "start", size: 15, prefix: "active = ", value: st.active, s: "active" });
+    els.push({ t: "text", id: "cbest", x: 400, y: 430, size: 15, label: `best = ${st.best}` + (st.best ? ` at x = ${st.bestX}` : ""), s: "cur" });
+    els.push({ t: "counter", id: "ccov", x: 770, y: 430, anchor: "end", size: 15, prefix: "covered = ", value: st.covered, s: "done" });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(iv) {
+  const G = layout(iv), ev = events(iv);
+  const st = { ev, evS: {}, ivS: {}, active: 0, best: 0, bestX: 0, covered: 0, prevX: 0, covSeg: [], x: null, counters: true };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, evS: { ...st.evS }, ivS: { ...st.ivS }, covSeg: st.covSeg.slice(), extra: more || [] }) });
+  return {
+    G, frames, snap, st, ev,
+    run() {
+      const tie = ev.find(e => e.type === 0 && ev.some(f => f.type === 1 && f.x === e.x && f.i !== e.i));
+      const tieTxt = tie ? ` Here <code>[${iv[tie.i][0]}, ${iv[tie.i][1]}]</code> opens at ${tie.x} where another interval closes: both contain ${tie.x}.` : "";
+      snap(`Each interval becomes two events, sorted by x with <b>opens before closes</b> at equal x, because the intervals are closed.${tieTxt}`, LN.sort);
+      ev.forEach((e, k) => {
+        const px = st.x; let gap = "";
+        if (st.active > 0 && e.x > st.prevX) { st.covSeg.push([st.prevX, e.x]); st.covered += e.x - st.prevX; gap = ` The ${st.active} active interval${st.active > 1 ? "s" : ""} covered <code>[${st.prevX}, ${e.x})</code>: covered += ${e.x - st.prevX}.`; }
+        st.prevX = e.x; st.x = e.x;
+        for (let j = 0; j < k; j++) st.evS[j] = "done"; st.evS[k] = "cur";
+        const dot = px != null && px !== e.x ? [{ t: "dot", id: "dot", path: [[G.X(px), AXY], [G.X(e.x), AXY]], dur: 700 }] : [];
+        if (e.type === 0) {
+          st.active++; st.ivS[e.i] = "active";
+          if (st.active > st.best) {
+            st.best = st.active; st.bestX = e.x;
+            snap(`Open <code>[${iv[e.i][0]}, ${iv[e.i][1]}]</code> at x = ${e.x}.${gap} Now <b>${st.active}</b> interval${st.active > 1 ? "s contain" : " contains"} x: a new record depth.`, [LN.cov, LN.rec], dot);
+          } else snap(`Open <code>[${iv[e.i][0]}, ${iv[e.i][1]}]</code> at x = ${e.x}.${gap} active = ${st.active}, not above the record ${st.best}.`, [LN.cov, LN.open], dot);
+        } else {
+          st.active--; st.ivS[e.i] = "done";
+          snap(`Close <code>[${iv[e.i][0]}, ${iv[e.i][1]}]</code> at x = ${e.x}.${gap} active drops to ${st.active}.`, [LN.cov, LN.close], dot);
+        }
+      });
+      st.evS[ev.length - 1] = "done";
+      snap(`All ${ev.length} events done: max depth <b>${st.best}</b> first reached at x = ${st.bestX}, union length <b>${st.covered}</b>. One sort plus one pass.`, LN.out);
+      return st;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const IV = [[1, 4], [2, 6], [3, 5], [6, 9], [8, 10], [11, 13]];
+const G0 = layout(IV);
+const depth = (iv, x) => iv.filter(([l, r]) => l <= x && x <= r).length;
+
+/* scene 1 */
+const s1 = [
+  { say: "n closed intervals on a line, coordinates up to 10<sup>9</sup>.", els: draw(G0, {}) },
+  { say: "Questions: what is the <b>largest number of intervals sharing one point</b> (and where), and what total length do they <b>cover</b>?",
+    els: draw(G0, { ivS: { 0: "active", 1: "active", 2: "active" }, x: 3, extra: [{ t: "text", id: "q", x: 400, y: 372, size: 17, label: "depth at x = 3 is 3      union length = ?", s: "cur" }] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0; const cand = [1, 2, 3, 4, 5, 6];
+  cand.forEach((x, j) => {
+    ops += IV.length; const ivS = {}; IV.forEach(([l, r], i) => ivS[i] = l <= x && x <= r ? "active" : "bad");
+    s2.push({ say: j === 0 ? "Direct way: for every candidate point (every endpoint is enough), test all n intervals." : `x = ${x}: depth ${depth(IV, x)}, after ${IV.length} more tests.`, hold: 900,
+      els: draw(G0, { x, ivS, extra: [{ t: "counter", id: "ops", x: 400, y: 380, size: 22, prefix: "interval tests: ", value: ops, s: "active" }] }) });
+  });
+  s2.push({ say: "2n candidates × n tests = O(n<sup>2</sup>). For n = 2·10<sup>5</sup> that is 8·10<sup>10</sup>; scanning every coordinate instead is O(n·R), even worse.",
+    els: draw(G0, { extra: [{ t: "counter", id: "ops", x: 400, y: 360, size: 24, prefix: "tests ≈ ", from: 36, value: 80000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 410, label: "O(n²) point-by-point", s: "bad" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const ev = events(IV), xs = [...new Set(ev.map(e => e.x))];
+  // step function of depth drawn under the axis (y grows downward from the axis)
+  const SY = d => 400 - d * 22;
+  // exact staircase on the reals: value at each integer v (a spike if it differs), then the value on the open gap (v, v+1)
+  const step = []; let prev = depth(IV, G0.lo);
+  for (let v = G0.lo; v < G0.hi; v++) { const g = depth(IV, v + 0.5); step.push([G0.X(v), SY(prev)], [G0.X(v), SY(depth(IV, v))], [G0.X(v), SY(g)], [G0.X(v + 1), SY(g)]); prev = g; }
+  const stepPoly = { t: "poly", id: "step", pts: step, closed: false, s: "active" };
+  const base = { noLabels: true };
+  s3.push({ say: "Plot <b>depth(x)</b> = number of intervals containing x (amber, bottom). It is a staircase.", els: draw(G0, { ...base, extra: [stepPoly, { t: "text", id: "dl", x: 40, y: 345, anchor: "start", size: 13, label: "depth(x)", s: "active" }] }) });
+  s3.push({ say: "It can only change at an <b>endpoint</b>. Between two consecutive endpoints nothing starts or stops, so depth is constant there: 2n x-values carry all the information.",
+    els: draw(G0, { ...base, extra: [stepPoly, { t: "text", id: "dl", x: 40, y: 345, anchor: "start", size: 13, label: "depth(x)", s: "active" }].concat(xs.map(x => ({ t: "edge", id: "vx" + x, x1: G0.X(x), y1: 56, x2: G0.X(x), y2: 404, s: "cur", w: 1 }))) }) });
+  const evEls = ev.map((e, k) => ({ t: "cell", id: "e" + k, x: G0.ecx(k), y: 366, w: G0.CW - 5, h: 32, label: (e.type === 0 ? "+1" : "−1"), s: e.type === 0 ? "active" : "acc", sub: "x=" + e.x, subPos: "top" }));
+  let run = 0; const sums = ev.map((e, k) => { run += e.type === 0 ? 1 : -1; return { t: "cell", id: "ps" + k, x: G0.ecx(k), y: 416, w: G0.CW - 5, h: 28, label: String(run), s: run === 3 ? "cur" : "idle" }; });
+  s3.push({ say: "So replace each interval by two <b>events</b>: +1 at l, −1 at r. Sort them by x. The running sum of the deltas <b>is</b> depth(x): max depth 3 is just the largest prefix sum.",
+    els: draw(G0, { ...base, extra: evEls.concat(sums, [{ t: "text", id: "dl", x: 14, y: 421, anchor: "start", size: 12, label: "sum", s: "idle" }]) }) });
+  s3.push({ say: "Any quantity that is constant between events can be integrated the same way: covered length = Σ (gap to next event) over gaps where the running sum is > 0.",
+    els: draw(G0, { ...base, covSeg: [[1, 10], [11, 13]], extra: evEls.concat(sums, [{ t: "text", id: "dl", x: 14, y: 421, anchor: "start", size: 12, label: "sum", s: "idle" }, { t: "text", id: "cv", x: 400, y: 270, size: 15, label: "covered = 9 + 2 = 11", s: "done" }]) }) });
+}
+
+/* scene 4: run */
+const s4 = (() => { const R = Recorder(IV); R.run(); return R.frames; })();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Events suffice.</b> Between consecutive event coordinates no interval starts or ends, so depth and the set of active intervals are constant there. Depth only rises at a left endpoint, so the maximum is attained at some l.",
+    "<b>Tie order.</b> For closed intervals, at a shared x both [a, x] and [x, b] contain x. Sorting (x, 0 = open) before (x, 1 = close) makes the count after the opens at x equal the true depth at x.",
+    "<b>Running sum = depth.</b> Right after the last open at x, active = #{l ≤ x} − #{r &lt; x} = #{l ≤ x ≤ r}. Records are only taken right after opens, so every recorded value is a real depth, and the true maximum is recorded at its first point.",
+    "<b>Integration is exact.</b> Before applying the event at x, add (x − prevX) if active &gt; 0: on [prevX, x) the active set is constant, so this adds exactly the covered part of that gap."
+  ];
+  const fin = s4[s4.length - 1].els;
+  const ev = events(IV), xs = [...new Set(ev.map(e => e.x))];
+  s5.push({ say: "Claim 1: only these vertical lines matter; the record depth sits on a left endpoint (x = 3).", extra: H.claims(claims, 0),
+    els: draw(G0, { ivS: { 0: "cur", 1: "cur", 2: "cur" }, x: 3, extra: xs.map(x => ({ t: "edge", id: "vx" + x, x1: G0.X(x), y1: 56, x2: G0.X(x), y2: AXY, s: "idle", w: 1 })) }) });
+  s5.push({ say: "Claim 2: at x = 6, [2, 6] and [6, 9] both contain 6. Opening [6, 9] before closing [2, 6] shows depth 2 at x = 6; the wrong order would show 1.", extra: H.claims(claims, 1),
+    els: draw(G0, { ivS: { 1: "active", 3: "active" }, x: 6, extra: [{ t: "badge", id: "tb", x: 400, y: 380, label: "events at 6:  open [6,9]  then  close [2,6]", s: "cur" }] }) });
+  const R = Recorder(IV); R.run();
+  const recF = R.frames.find(f => /new record depth/.test(f.say) && /x = 3/.test(f.say));
+  s5.push({ say: "Claim 3: here the running sum hits 3 right after the opens at x = 3, which is exactly depth(3).", extra: H.claims(claims, 2), els: recF.els });
+  s5.push({ say: "Claim 4: green pieces on the axis were added gap by gap; together they are the union, length 11.", extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "All four hold, so one pass over sorted events gives both answers exactly.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const ev = events(IV);
+  ev.forEach((e, k) => { if (k % 3 === 2 || k === ev.length - 1) s6.push({ say: k === 2 ? "The sweep touches each event once with O(1) work." : `${k + 1} of ${ev.length} events processed.`, hold: 800,
+    els: draw(G0, { ev, evS: Object.fromEntries(ev.map((_, j) => [j, j <= k ? "done" : "idle"])), x: e.x, extra: [{ t: "counter", id: "c1", x: 400, y: 430, size: 18, prefix: "O(1) steps: ", value: k + 1, s: "cur" }] }) }); });
+  s6.push({ say: "The cost is the sort: 2n events in O(n log n). The pass is O(n), memory O(n), and coordinates up to 10<sup>9</sup> cost nothing because we never index by them.",
+    els: draw(G0, { ev, evS: Object.fromEntries(ev.map((_, j) => [j, "done"])), extra: [{ t: "badge", id: "b1", x: 220, y: 430, label: "sort O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 420, y: 430, label: "sweep O(n)", s: "done" }, { t: "badge", id: "b3", x: 600, y: 430, label: "memory O(n)", s: "cur" }] }) });
+}
+
+/* scene 7: code synced on a second input */
+const s7 = (() => { const R = Recorder([[0, 3], [3, 7], [1, 2], [5, 9], [9, 9]]); R.run(); return R.frames; })();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Tie-break decides the answer.</b> Closed [l, r]: opens first at equal x. Half-open [l, r) (times, \"leaves at r\"): closes first. Write the comparator on purpose, never by accident.",
+  "<b>Integrate before you update.</b> The gap [prevX, x) belongs to the old state. Apply the event first and every gap is measured with the wrong count.",
+  "<b>Don't index by coordinate.</b> A difference array over 10<sup>9</sup> values does not fit; sort events (or compress coordinates) instead."
+];
+const trig = [
+  "Intervals or time windows: max overlap, rooms needed, union length, points covered exactly k times",
+  "2D problems that become 1D after fixing one axis: rectangle union area (sweep x + segment tree), counting intersections (sweep + Fenwick)",
+  "Offline queries mixed with objects: sort queries and objects by one key into one event list and keep a structure for the other key"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for a sweep when you see ...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 250, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: closed intervals <code>l r</code> separated by commas, 0 ≤ l ≤ r ≤ 30, up to 7 intervals.",
+  value: "0 4, 2 7, 4 9, 12 15, 13 13, 7 8",
+  tests: ["5 5", "0 30, 0 30, 0 30", "0 1, 2 3, 4 5, 6 7, 8 9, 10 11, 12 13", "3 10, 10 20, 20 30"],
+  run(text) {
+    const iv = text.split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!iv.length || iv.some(q => q.length !== 2 || q.some(v => !Number.isInteger(v)))) throw new Error("Give intervals like \"0 4, 2 7\".");
+    if (iv.length > 7) throw new Error("Use at most 7 intervals so they fit on screen.");
+    if (iv.some(([l, r]) => l < 0 || r > 30 || l > r)) throw new Error("Each interval needs 0 ≤ l ≤ r ≤ 30.");
+    const R = Recorder(iv); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Restaurant Customers", url: "https://cses.fi/problemset/task/1619", judge: "CSES", level: "easy", note: "max overlap, exactly this sweep" },
+  { name: "Covered Points Count (1000C)", url: "https://codeforces.com/problemset/problem/1000/C", judge: "Codeforces", level: "medium", note: "integrate the gap into count[active]" },
+  { name: "Room Allocation", url: "https://cses.fi/problemset/task/1164", judge: "CSES", level: "medium", note: "events + a pool of free rooms" },
+  { name: "Nested Segments (652D)", url: "https://codeforces.com/problemset/problem/652/D", judge: "Codeforces", level: "hard", note: "sweep + Fenwick tree" },
+  { name: "Intersection Points", url: "https://cses.fi/problemset/task/1740", judge: "CSES", level: "hard", note: "sweep x, Fenwick over y" }
+];
+const s10 = [{ say: "Practice, easy to hard. The later ones keep a data structure as the sweep state instead of one counter.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Sweep line and events",
+  subtitle: "Turn every object into events at its endpoints, sort them, and walk left to right keeping a small state. Between events nothing changes, so the state there can be read or integrated in O(1).",
+  code: CODE,
+  tryIt,
+  legend: [["active", "open interval / open event"], ["done", "closed / covered"], ["cur", "sweep line, current event"], ["idle", "not reached"], ["acc", "close event"], ["bad", "test fails"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

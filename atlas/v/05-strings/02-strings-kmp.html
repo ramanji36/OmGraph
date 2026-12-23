@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KMP as an automaton (states, transitions, failure jumps) · CP Atlas</title>
+<meta name="description" content="State q means &quot;q pattern chars matched&quot;; a mismatch falls to the longest border, and precomputing go[q][c] = go[fail(q)][c] turns the fallback loop into one table lookup per text char.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;kmp&quot;,&quot;automaton&quot;,&quot;prefix function&quot;,&quot;string matching&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title KMP as an automaton (states, transitions, failure jumps)
+// @blurb State q means "q pattern chars matched"; a mismatch falls to the longest border, and precomputing go[q][c] = go[fail(q)][c] turns the fallback loop into one table lookup per text char.
+// @tags kmp, automaton, prefix function, string matching
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    string p, t;
+    cin >> p >> t;                        // lowercase pattern and text
+    int m = p.size();
+    vector<int> pi(m, 0);                 // prefix function of the pattern
+    for (int i = 1; i < m; i++) {
+        int k = pi[i - 1];
+        while (k > 0 && p[i] != p[k]) k = pi[k - 1];
+        if (p[i] == p[k]) k++;
+        pi[i] = k;
+    }
+    // state q = how many pattern chars are matched right now (0..m)
+    vector<array<int, 26>> go(m + 1);
+    for (int q = 0; q <= m; q++)
+        for (int c = 0; c < 26; c++) {
+            if (q < m && p[q] - 'a' == c) go[q][c] = q + 1;  // match: one step forward
+            else if (q == 0) go[q][c] = 0;                   // nothing matched, stay at 0
+            else go[q][c] = go[pi[q - 1]][c];                // failure jump: copy that row
+        }
+    int q = 0;
+    vector<int> occ;
+    for (int i = 0; i < (int)t.size(); i++) {
+        q = go[q][t[i] - 'a'];            // exactly one transition per text char
+        if (q == m) occ.push_back(i - m + 1);  // accepting state: match ends at i
+    }
+    cout << occ.size() << "\\n";
+    for (int i = 0; i < (int)occ.size(); i++)
+        cout << occ[i] << (i + 1 == (int)occ.size() ? "\\n" : " ");
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  pi: L("vector<int> pi(m, 0);"), piLoop: L("while (k > 0 && p[i] != p[k])"),
+  goDecl: L("vector<array<int, 26>> go(m + 1);"), match: L("// match: one step forward"), zero: L("// nothing matched, stay at 0"), fail: L("// failure jump: copy that row"),
+  step: L("q = go[q][t[i] - 'a'];"), acc: L("if (q == m) occ.push_back"), out: L("cout << occ.size()")
+};
+
+/* ---------- pure algorithm ---------- */
+function prefixFn(p) { const m = p.length, pi = new Array(m).fill(0); for (let i = 1; i < m; i++) { let k = pi[i - 1]; while (k > 0 && p[i] !== p[k]) k = pi[k - 1]; if (p[i] === p[k]) k++; pi[i] = k; } return pi; }
+function buildGo(p, pi) {
+  const m = p.length, go = [];
+  for (let q = 0; q <= m; q++) { go.push({}); for (let c = 0; c < 26; c++) { const ch = String.fromCharCode(97 + c); go[q][ch] = (q < m && p[q] === ch) ? q + 1 : q === 0 ? 0 : go[pi[q - 1]][ch]; } }
+  return go;
+}
+const failOf = (pi, q) => q === 0 ? 0 : pi[q - 1];
+
+/* ---------- geometry ---------- */
+const NY = 88;
+function geo(p, t) {
+  const m = p.length, D = Math.min(120, 660 / Math.max(1, m)), x0 = 400 - D * m / 2;
+  const letters = [...new Set((p + t).split(""))].sort();
+  const TW = Math.min(46, 640 / Math.max(1, t.length)), TX0 = 400 - TW * t.length / 2;
+  return { m, D, nx: q => x0 + q * D, letters, rowY: r => 236 + r * 38, cw: Math.min(D - 10, 44), TW, TX0, tx: i => TX0 + i * TW + TW / 2, TY: 410 };
+}
+const depth = (G, a, b) => 16 + Math.abs(G.nx(a) - G.nx(b)) * 0.14;
+const arcMid = (G, a, b) => [(G.nx(a) + G.nx(b)) / 2, NY + depth(G, a, b)];
+
+/* state -> elements. st: {q, ns, es, fs, table(rows filled up to), tc (cell states), tape, ts, extra} */
+function draw(G, p, pi, go, st) {
+  const els = (st.extra || []).filter(e => e.t === "box"), m = G.m;
+  for (let q = 0; q < m; q++) els.push({ t: "edge", id: "f" + q, x1: G.nx(q), y1: NY, x2: G.nx(q + 1), y2: NY, r1: 20, r2: 20, dir: true, label: p[q], s: (st.es && st.es[q]) || "idle" });
+  if (st.showFail !== false) for (let q = 1; q <= m; q++) { const f = failOf(pi, q); els.push({ t: "edge", id: "k" + q, x1: G.nx(q), y1: NY, x2: G.nx(f), y2: NY, r1: 20, r2: 20, dir: true, bend: -depth(G, q, f), s: (st.fs && st.fs[q]) || "acc", w: 1.6 }); }
+  for (let q = 0; q <= m; q++) els.push({ t: "node", id: "n" + q, x: G.nx(q), y: NY, r: 20, label: String(q), s: (st.ns && st.ns[q]) || (q === m ? "done" : "idle"), sub: q === 0 ? "(empty)" : p.slice(0, q), subPos: "top" });
+  if (st.table != null) {
+    els.push({ t: "text", id: "tg", x: G.nx(0) - 38, y: G.rowY(0) - 30, label: "go", s: "idle", size: 13, mono: true });
+    G.letters.forEach((ch, r) => {
+      els.push({ t: "text", id: "tl" + ch, x: G.nx(0) - 38, y: G.rowY(r) + 4, label: ch, s: "idle", size: 15, mono: true });
+      for (let q = 0; q <= m; q++) {
+        const known = q <= st.table, v = known ? go[q][ch] : null;
+        els.push({ t: "cell", id: "c" + q + ch, x: G.nx(q), y: G.rowY(r), w: G.cw, h: 30, label: v == null ? "" : String(v), s: (st.tc && st.tc[q + ch]) || (known ? (v === q + 1 && p[q] === ch ? "done" : "idle") : "ghost") });
+      }
+    });
+  }
+  if (st.tape) {
+    els.push({ t: "text", id: "tt", x: G.TX0 - 14, y: G.TY + 4, label: "t", s: "idle", anchor: "end", mono: true });
+    for (let i = 0; i < st.tape.length; i++) els.push({ t: "cell", id: "t" + i, x: G.tx(i), y: G.TY, w: G.TW - 6, h: 34, label: st.tape[i], s: (st.ts && st.ts[i]) || "idle", sub: String(i) });
+  }
+  (st.extra || []).forEach(e => { if (e.t !== "box") els.push(e); });
+  return els;
+}
+
+function Recorder(p, t) {
+  const pi = prefixFn(p), go = buildGo(p, pi), m = p.length, G = geo(p, t), frames = [];
+  const snap = (say, line, st, more) => frames.push({ say, line, els: draw(G, p, pi, go, { ...st, extra: (st.extra || []).concat(more || []) }) });
+  const top = s => ({ t: "text", id: "top", x: 16, y: 22, label: s, s: "cur", anchor: "start", size: 14, mono: true });
+  let found = [];
+  return {
+    G, frames, pi, go, snap, found,
+    build(verbose = true, upto = m) {
+      for (let q = 0; q <= upto; q++) {
+        if (!verbose) continue;
+        const f = failOf(pi, q), tc = {}, ns = { [q]: "cur" }, fs = {};
+        G.letters.forEach(ch => {
+          const isM = q < m && p[q] === ch;
+          tc[q + ch] = isM ? "done" : "active";
+          if (q > 0 && !isM) tc[f + ch] = "acc";
+        });
+        if (q > 0) { ns[f] = "acc"; fs[q] = "cur"; }
+        const say = q === 0 ? `Row 0: on <code>'${p[0]}'</code> go to 1, every other letter stays at 0 (nothing to fall back to).`
+          : q === m ? `Row ${m} (full match): no forward edge, so every letter copies row <code>fail(${m}) = pi[${m - 1}] = ${f}</code>. This is what lets matches overlap.`
+          : `Row ${q}: <code>'${p[q]}'</code> moves forward to ${q + 1}; every other letter copies row <code>fail(${q}) = pi[${q - 1}] = ${f}</code>, already built because ${f} &lt; ${q}.`;
+        const dots = q > 0 ? [{ t: "dot", id: "dot", path: [[G.nx(f), G.rowY(0) - 22], [(G.nx(f) + G.nx(q)) / 2, G.rowY(0) - 36], [G.nx(q), G.rowY(0) - 22]] }] : [];
+        snap(say, q === 0 ? [LN.match, LN.zero] : q === m ? LN.fail : [LN.match, LN.fail], { table: q, tc, ns, fs }, dots.concat([top(`building row ${q}`)]));
+      }
+    },
+    run(verbose = true) {
+      let q = 0; const ts = {};
+      for (let i = 0; i < t.length; i++) {
+        const c = t[i], nq = go[q][c];
+        const forward = q < m && p[q] === c;
+        // the failure chain classic KMP would walk
+        const chain = [q]; let f = q;
+        if (!forward) { while (f > 0 && !(f < m && p[f] === c)) { f = failOf(pi, f); chain.push(f); } }
+        const path = [[G.nx(q), NY]], fs = {}, es = {}, ns = { [q]: "active", [nq]: "cur" };
+        for (let k = 1; k < chain.length; k++) { const a = chain[k - 1], b = chain[k]; path.push(arcMid(G, a, b), [G.nx(b), NY]); fs[a] = "active"; }
+        const last = chain[chain.length - 1];
+        if (last < m && p[last] === c) { path.push([G.nx(last + 1), NY]); es[last] = "done"; }
+        if (path.length < 2) path.push([G.nx(nq), NY + 0.1]);
+        for (let j = 0; j < i; j++) if (!ts[j]) ts[j] = "idle";
+        const tsx = { ...ts, [i]: "cur" }; found.forEach(o => { for (let j = o; j < o + m; j++) tsx[j] = j === i ? "cur" : "done"; });
+        const tc = { [q + c]: "cur" };
+        let say;
+        if (forward) say = `Read <code>t[${i}] = '${c}'</code> in state ${q}: it equals <code>p[${q}]</code>, step forward to ${nq}.`;
+        else if (chain.length > 1) say = `Read <code>t[${i}] = '${c}'</code> in state ${q}: ${q < m ? `<code>p[${q}] = '${p[q]}'</code> ≠ '${c}'` : "no forward edge from the full match"}. Plain KMP would walk failure links ${chain.join(" → ")}${last < m && p[last] === c ? " and then step" : ""}; the table already says <code>go[${q}]['${c}'] = ${nq}</code>.`;
+        else say = `Read <code>t[${i}] = '${c}'</code> in state 0: no prefix starts with it, stay at 0.`;
+        q = nq;
+        const more = [{ t: "dot", id: "dot", path, dur: 900 + 300 * chain.length }, top(`state ${chain[0]} --'${c}'--> ${nq}`)];
+        if (q === m) {
+          found.push(i - m + 1);
+          for (let j = i - m + 1; j <= i; j++) tsx[j] = "done";
+          say += ` <b>State ${m} = m: match ending at ${i}, starting at ${i - m + 1}.</b>`;
+        }
+        found.forEach((o, k) => more.push({ t: "box", id: "mb" + k, x: G.TX0 + o * G.TW, y: G.TY - 21, w: m * G.TW, h: 42, s: "done", label: "match at " + o }));
+        if (verbose) snap(say, q === m ? [LN.step, LN.acc] : LN.step, { table: m, tc, ns, fs, es, tape: t, ts: tsx }, more);
+      }
+      return { found: found.slice(), q };
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const P = "ababc", T = "abababcab";
+const R0 = Recorder(P, T); const G0 = R0.G, PI = R0.pi, GO = R0.go;
+const D = st => draw(G0, P, PI, GO, st);
+
+/* scene 1 */
+const s1 = [
+  { say: "Find every occurrence of a pattern <b>p</b> in a text <b>t</b>, reading the text left to right, one character at a time, never going back.",
+    els: D({ showFail: false, ns: {}, tape: T }).filter(e => e.id[0] === "t").concat([{ t: "text", id: "pp", x: 400, y: 200, label: "p = " + P, s: "cur", size: 22, mono: true }]) },
+  { say: "Here <code>p = ababc</code> occurs once, at position 2. We want O(1) work per text character, guaranteed.",
+    els: D({ showFail: false, tape: T, ts: { 2: "done", 3: "done", 4: "done", 5: "done", 6: "done" } }).filter(e => e.id[0] === "t").concat([
+      { t: "text", id: "pp", x: 400, y: 200, label: "p = " + P, s: "cur", size: 22, mono: true },
+      { t: "box", id: "mb0", x: G0.TX0 + 2 * G0.TW, y: G0.TY - 21, w: 5 * G0.TW, h: 42, s: "done", label: "match at 2" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const t = "aaaaaaab", p = "aaab", W = 46, X = 400 - W * t.length / 2, cx = i => X + i * W + W / 2;
+  let ops = 0;
+  const tape = (cs) => t.split("").map((ch, i) => ({ t: "cell", id: "t" + i, x: cx(i), y: 200, w: 40, h: 36, label: ch, s: cs[i] || "idle", sub: String(i) }));
+  for (let sft = 0; sft <= 3; sft++) {
+    const cs = {}; let j = 0;
+    while (j < p.length) { ops++; if (t[sft + j] !== p[j]) { cs[sft + j] = "bad"; break; } cs[sft + j] = "done"; j++; }
+    s2.push({ say: sft === 0 ? "The naive way slides p one step at a time and re-compares from scratch." : `Shift ${sft}: the ${j} matching <code>a</code>s were already seen, yet we compare them again.`, hold: 1100,
+      els: tape(cs).concat(p.split("").map((ch, k) => ({ t: "cell", id: "p" + k, x: cx(sft + k), y: 270, w: 40, h: 36, label: ch, s: k < j ? "done" : k === j ? "bad" : "idle" })), [
+        { t: "text", id: "pl", x: cx(sft) - 34, y: 274, label: "p", s: "idle", mono: true },
+        { t: "counter", id: "ops", x: 400, y: 360, size: 26, prefix: "comparisons: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "Each shift can cost up to m comparisons: <b>O(n·m)</b>. For <code>t = a<sup>n</sup></code> and <code>p = a<sup>m-1</sup>b</code> with n = 10<sup>6</sup>, m = 10<sup>5</sup>, that is 10<sup>11</sup>.",
+    els: tape({}).concat([{ t: "counter", id: "ops", x: 400, y: 330, size: 26, prefix: "comparisons ≈ ", from: ops, value: 100000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 380, label: "naive: O(n·m)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Remember only one number: <b>state q</b> = how many pattern chars are matched right now (the longest prefix of p that ends the text read so far). The right char moves q to q + 1.",
+    els: D({ showFail: false, es: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "done" } }) });
+  s3.push({ say: "A mismatch in state q does not reset to 0: the best fallback is the longest border of <code>p[0..q)</code>, <code>fail(q) = pi[q-1]</code> (purple arcs). The text is never re-read.",
+    els: D({ ns: { 4: "cur", 2: "acc" }, fs: { 4: "cur" } }).concat([{ t: "text", id: "kx", x: 400, y: 200, label: "in state 4 (\"abab\") a wrong char falls to state 2 (\"ab\")", s: "acc", size: 14 }]) });
+  const tc = {}; G0.letters.forEach(ch => { if (ch !== P[4]) { tc["2" + ch] = "acc"; tc["4" + ch] = "active"; } else tc["4" + ch] = "done"; });
+  s3.push({ say: "Now precompute where every (state, letter) pair lands: <code>go[q][c] = q + 1</code> if <code>p[q] = c</code>, else <code>go[fail(q)][c]</code>. Row 4 is row 2 copied, except column 'c'.",
+    els: D({ table: 4, tc, ns: { 4: "cur", 2: "acc" }, fs: { 4: "cur" } }).concat([{ t: "dot", id: "dot", path: [[G0.nx(2), G0.rowY(0) - 22], [G0.nx(3), G0.rowY(0) - 40], [G0.nx(4), G0.rowY(0) - 22]] }]) });
+  s3.push({ say: "The finished table answers every pair in O(1): the whole fallback loop of KMP is folded into the table. Each text char is now exactly <b>one lookup</b>.",
+    els: D({ table: 5 }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(P, T);
+  R.snap("First the prefix function of p: <code>pi = [" + R.pi.join(", ") + "]</code>, which gives every failure link <code>fail(q) = pi[q-1]</code>.", LN.pi, { table: -1 });
+  R.build(true); R.run(true);
+  R.snap(`Text finished. One occurrence, at ${R.found.join(", ")}; ${T.length} lookups for ${T.length} chars.`, LN.out, { table: G0.m, tape: T, ts: Object.fromEntries(T.split("").map((_, i) => [i, i >= 2 && i <= 6 ? "done" : "idle"])) },
+    [{ t: "box", id: "mb0", x: G0.TX0 + 2 * G0.TW, y: G0.TY - 21, w: 5 * G0.TW, h: 42, s: "done", label: "match at 2" }]);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> After reading t[0..i], q = the longest prefix of p that is a suffix of t[0..i]. So q = m exactly when an occurrence ends at i.",
+    "<b>Only q matters.</b> If the new state is j > 0, then p[0..j-1) is a suffix of t[0..i] that is a prefix of p, so j - 1 ≤ q and it is a suffix of p[0..q). Everything before the last q chars is irrelevant.",
+    "<b>Recurrence.</b> If p[q] = c the answer is q + 1. Otherwise the candidates are the borders of p[0..q) extended by c; the longest is fail(q) and go[fail(q)][c] already searched that chain. fail(q) < q, so rows are built in order.",
+    "<b>Edges.</b> State 0 with a mismatch stays at 0. State m has no forward edge and always falls back, which keeps overlapping matches."
+  ];
+  const R = Recorder(P, T); R.run(true);
+  const f4 = R.frames[4].els; // after reading t[4], state 3
+  s5.push({ say: "Claim 1: after <code>ababa</code> the state is 3, because <code>aba</code> is the longest prefix of p ending here.", extra: H.claims(claims, 0),
+    els: f4.concat([{ t: "box", id: "cl", x: G0.TX0 + 2 * G0.TW, y: G0.TY - 21, w: 3 * G0.TW, h: 42, s: "cur", label: "aba = p[0..3)" }]) });
+  s5.push({ say: "Claim 2: the next state is decided by those 3 chars and the next letter. <code>t[0..1]</code> can be forgotten.", extra: H.claims(claims, 1),
+    els: f4.concat([{ t: "box", id: "cl", x: G0.TX0 + 2 * G0.TW, y: G0.TY - 21, w: 3 * G0.TW, h: 42, s: "cur", label: "state 3" }, { t: "box", id: "cl2", x: G0.TX0, y: G0.TY - 21, w: 2 * G0.TW, h: 42, s: "idle", dash: true, label: "forgotten" }]) });
+  const tc = {}; G0.letters.forEach(ch => { if (ch !== P[4]) { tc["2" + ch] = "acc"; tc["4" + ch] = "active"; } else tc["4" + ch] = "done"; });
+  s5.push({ say: "Claim 3: row 4 equals row 2 except at <code>p[4] = 'c'</code>.", extra: H.claims(claims, 2), els: D({ table: 5, tc, ns: { 4: "cur", 2: "acc" }, fs: { 4: "cur" } }) });
+  s5.push({ say: "Claim 4: from the accepting state 5, the next <code>a</code> falls back through <code>fail(5) = 0</code> and continues, so a match that overlaps the previous one is never missed.", extra: H.claims(claims, 3), els: R.frames[7].els });
+  s5.push({ say: "So the state after each char is exactly the invariant, and a match is reported precisely when it happens.", extra: H.claims(claims, 4), els: R.frames[R.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(P, T); R.run(false);
+  const base = D({ table: 5, tape: T, ts: Object.fromEntries(T.split("").map((_, i) => [i, "done"])) });
+  s6.push({ say: "Matching: one table lookup per text char, never a loop. That is O(1) per char in the worst case, not just amortised, so it works on a stream.",
+    els: base.concat([{ t: "dot", id: "dot", path: [[G0.tx(0), G0.TY - 26], [G0.tx(T.length - 1), G0.TY - 26]], dur: 2200 },
+      { t: "counter", id: "c1", x: 640, y: 22, size: 16, prefix: "lookups = ", from: 0, value: T.length, s: "cur", dur: 2200 }]), hold: 2600 });
+  s6.push({ say: "Building: (m + 1) rows of Σ entries, each O(1) because it copies an earlier row. Here 6 × 26 = 156; for m = 10<sup>5</sup> that is 2.6·10<sup>6</sup>.",
+    els: base.concat([{ t: "counter", id: "c1", x: 640, y: 22, size: 16, prefix: "table entries = ", from: T.length, value: 156, s: "active" }]) });
+  s6.push({ say: "Totals. Plain KMP (the while loop) is O(n + m) amortised with no Σ factor; the automaton pays O(mΣ) memory for strict O(1) steps and for DP over states.",
+    els: base.concat([
+      { t: "badge", id: "b1", x: 150, y: 20, label: "build O(m·Σ)", s: "done" },
+      { t: "badge", id: "b2", x: 400, y: 20, label: "match O(n), 1 step per char", s: "done" },
+      { t: "badge", id: "b3", x: 660, y: 20, label: "memory O(m·Σ)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder("aab", "aaabaab");
+  R.snap("Small case: <code>p = aab</code>, <code>t = aaabaab</code>. First the prefix function: <code>pi = [" + R.pi.join(", ") + "]</code>.", LN.pi, { table: -1 });
+  R.build(true); R.run(true);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Give state m transitions too.</b> Stopping at the first match, or leaving row m empty, loses overlapping occurrences (aaa in aaaa).",
+  "<b>Memory is (m + 1)·Σ ints.</b> m = 10<sup>6</sup> with 26 letters is about 100 MB; then use plain KMP with the while loop.",
+  "<b>Map chars to 0..Σ-1.</b> <code>c - 'a'</code> breaks on uppercase or digits; size Σ to the real alphabet."
+];
+const trig = [
+  "Count or build strings of length n that avoid (or contain) a pattern: DP over (position, state)",
+  "Strict O(1) work per char on a stream, or many texts against one pattern",
+  "The one-pattern case of Aho-Corasick; failure links + transitions are the same idea on a trie"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "bad" })) },
+  { say: "Reach for the automaton when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>pattern | text</code>, lowercase letters, pattern up to 6, text up to 14, at most 4 different letters in total.",
+  value: "abaab | abaababaabaab",
+  tests: ["a | aaaa", "aa | aaaaa", "abcd | dcbaabcdab", "zz | z"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write it as: pattern | text");
+    const [p, t] = parts;
+    if (!/^[a-z]+$/.test(p) || !/^[a-z]+$/.test(t)) throw new Error("Pattern and text must be lowercase letters a-z, no spaces.");
+    if (p.length > 6) throw new Error("Keep the pattern to at most 6 letters so the automaton fits.");
+    if (t.length > 14) throw new Error("Keep the text to at most 14 letters.");
+    if (new Set(p + t).size > 4) throw new Error("Use at most 4 different letters so the table fits.");
+    const R = Recorder(p, t);
+    R.snap(`<code>pi = [${R.pi.join(", ")}]</code>, so the failure links are ${p.split("").map((_, i) => `${i + 1}→${R.pi[i]}`).join(", ")}.`, LN.pi, { table: -1 });
+    R.build(true); const res = R.run(true);
+    R.snap(res.found.length ? `Done: ${res.found.length} occurrence(s), at ${res.found.join(", ")}.` : "Done: no occurrence.", LN.out, { table: p.length, tape: t },
+      res.found.map((o, k) => ({ t: "box", id: "mb" + k, x: R.G.TX0 + o * R.G.TW, y: R.G.TY - 21, w: p.length * R.G.TW, h: 42, s: "done", label: "match at " + o })));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "String Matching", url: "https://cses.fi/problemset/task/1753", judge: "CSES", level: "easy" },
+  { name: "Required Substring", url: "https://cses.fi/problemset/task/1112", judge: "CSES", level: "medium", note: "DP over (length, automaton state)" },
+  { name: "Compress Words (1200E)", url: "https://codeforces.com/problemset/problem/1200/E", judge: "Codeforces", level: "medium" },
+  { name: "Anthem of Berland (808G)", url: "https://codeforces.com/problemset/problem/808/G", judge: "Codeforces", level: "hard", note: "DP with the KMP automaton" },
+  { name: "Mysterious Code (1163D)", url: "https://codeforces.com/problemset/problem/1163/D", judge: "Codeforces", level: "hard", note: "two automata at once" }
+];
+const s10 = [{ say: "Practice, easy to hard. From the second one on, the table is the point: DP over automaton states.", extra: H.practice(practice), els: D({ table: 5 }) }];
+
+const TOPIC = {
+  title: "KMP as an automaton",
+  subtitle: "States 0..m count matched pattern chars. A mismatch falls back along failure links fail(q) = pi[q-1]; precomputing go[q][c] folds that fallback into one table lookup per text char.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "failure link / copied row"], ["cur", "current state / lookup"], ["active", "being filled / fallback walked"], ["done", "forward match / accepting"], ["idle", "untouched"], ["bad", "mismatch"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

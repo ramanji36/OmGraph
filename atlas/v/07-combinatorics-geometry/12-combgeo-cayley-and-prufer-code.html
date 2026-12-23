@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cayley's formula and the Prüfer code · CP Atlas</title>
+<meta name="description" content="Repeatedly cut the smallest leaf and write down its neighbour: every vertex is written deg − 1 times, so the n − 2 numbers rebuild the tree and n^(n−2) trees exist.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;trees&quot;,&quot;combinatorics&quot;,&quot;prufer code&quot;,&quot;cayley formula&quot;,&quot;bijection&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Cayley's formula and the Prüfer code
+// @blurb Repeatedly cut the smallest leaf and write down its neighbour: every vertex is written deg − 1 times, so the n − 2 numbers rebuild the tree and n^(n−2) trees exist.
+// @tags trees, combinatorics, prufer code, cayley formula, bijection
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Labelled trees on 1..n  <->  sequences in [1..n]^(n-2), so there are n^(n-2) trees.
+// Both directions run in O(n): a pointer sweeps upward for the smallest leaf, and a
+// freshly created leaf that is smaller than the pointer is used immediately.
+
+vector<int> encode(int n, const vector<vector<int>>& adj) {
+    vector<int> par(n + 1, 0), deg(n + 1), order = {n};
+    for (size_t i = 0; i < order.size(); i++)              // root at n: n is never removed
+        for (int u : adj[order[i]])
+            if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+    for (int v = 1; v <= n; v++) deg[v] = adj[v].size();
+    vector<int> code;
+    int ptr = 1;
+    while (deg[ptr] != 1) ptr++;
+    int leaf = ptr;
+    for (int i = 0; i < n - 2; i++) {
+        int next = par[leaf];                              // the leaf's only neighbour
+        code.push_back(next);
+        if (--deg[next] == 1 && next < ptr) leaf = next;   // new leaf below ptr: use it now
+        else { ptr++; while (deg[ptr] != 1) ptr++; leaf = ptr; }
+    }
+    return code;
+}
+
+vector<pair<int, int>> decode(int n, const vector<int>& code) {
+    vector<int> deg(n + 1, 1);
+    for (int x : code) deg[x]++;                           // deg(v) = 1 + occurrences of v
+    int ptr = 1;
+    while (deg[ptr] != 1) ptr++;
+    int leaf = ptr;
+    vector<pair<int, int>> edges;
+    for (int x : code) {
+        edges.push_back({leaf, x});                        // smallest leaf hangs off x
+        if (--deg[x] == 1 && x < ptr) leaf = x;
+        else { ptr++; while (deg[ptr] != 1) ptr++; leaf = ptr; }
+    }
+    edges.push_back({leaf, n});                            // the last two vertices
+    return edges;
+}
+
+int main() {                                               // "encode n edges" or "decode n code"
+    string mode; int n; cin >> mode >> n;
+    if (mode == "encode") {
+        vector<vector<int>> adj(n + 1);
+        for (int i = 0; i < n - 1; i++) {
+            int u, v; cin >> u >> v;
+            adj[u].push_back(v); adj[v].push_back(u);
+        }
+        for (int x : encode(n, adj)) cout << x << ' ';
+        cout << "\\n";
+    } else {
+        vector<int> code(n - 2);
+        for (auto& x : code) cin >> x;
+        for (auto [u, v] : decode(n, code)) cout << u << ' ' << v << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  eRoot: L("// root at n: n is never removed"), eDeg: L("for (int v = 1; v <= n; v++) deg[v]"), ePtr0: L("int ptr = 1;"),
+  eNext: L("int next = par[leaf];"), ePush: L("code.push_back(next);"), eShort: L("// new leaf below ptr: use it now"), eScan: L("else { ptr++; while (deg[ptr] != 1) ptr++; leaf = ptr; }"),
+  dDeg: L("// deg(v) = 1 + occurrences of v"), dEdge: L("// smallest leaf hangs off x"), dShort: L("if (--deg[x] == 1 && x < ptr) leaf = x;"), dLast: L("// the last two vertices"),
+  dHead: L("vector<pair<int, int>> decode(")
+};
+const LN_eScan = LN.eScan, LN_dScan = H.lineOf(CODE.split("\n").slice(LN.dShort).join("\n"), "else { ptr++;") + LN.dShort;
+
+/* ================= the real algorithms (ports of sol.cpp) ================= */
+function rootAtN(n, edges) {
+  const adj = [...Array(n + 1)].map(() => []); edges.forEach(([u, v]) => { adj[u].push(v); adj[v].push(u); });
+  const par = Array(n + 1).fill(0), order = [n];
+  for (let i = 0; i < order.length; i++) adj[order[i]].forEach(u => { if (u !== par[order[i]]) { par[u] = order[i]; order.push(u); } });
+  return { adj, par };
+}
+function decodeJS(n, code) {
+  const deg = Array(n + 1).fill(1); code.forEach(x => deg[x]++);
+  let ptr = 1; while (deg[ptr] !== 1) ptr++; let leaf = ptr; const edges = [];
+  for (const x of code) { edges.push([leaf, x]); if (--deg[x] === 1 && x < ptr) leaf = x; else { ptr++; while (deg[ptr] !== 1) ptr++; leaf = ptr; } }
+  edges.push([leaf, n]); return edges;
+}
+/* layout: tree rooted at n, drawn top-down */
+function layout(n, edges) {
+  const { par } = rootAtN(n, edges);
+  const p0 = []; for (let v = 1; v <= n; v++) p0.push(v === n ? -1 : par[v] - 1);
+  let depth = 0; for (let v = 1; v <= n; v++) { let d = 0, u = v; while (u !== n) { u = par[u]; d++; } depth = Math.max(depth, d); }
+  const T = H.tree(p0, { x: 90, x1: 710, y: 45, dy: Math.min(78, 240 / Math.max(1, depth)) });
+  const pos = {}; for (let v = 1; v <= n; v++) pos[v] = T.pos[v - 1];
+  return { n, pos, par };
+}
+const ek = (u, v) => "e" + Math.min(u, v) + "_" + Math.max(u, v);
+
+/* ================= drawing ================= */
+/* st = {edges:[[u,v,state]], ns:{v:state}, deg:[], degS:{}, code:[], codeS:{}, ptr, dot, top} */
+function draw(G, st) {
+  const els = [], n = G.n, W = Math.min(52, 640 / n);
+  (st.edges || []).forEach(([u, v, s]) => { const [x1, y1] = G.pos[u], [x2, y2] = G.pos[v]; els.push({ t: "edge", id: ek(u, v), x1, y1, x2, y2, r1: 18, r2: 18, s: s || "idle" }); });
+  for (let v = 1; v <= n; v++) { const [x, y] = G.pos[v]; els.push({ t: "node", id: "n" + v, x, y, r: 18, label: String(v), s: (st.ns && st.ns[v]) || "idle" }); }
+  if (st.deg) {
+    els.push({ t: "text", id: "degT", x: 400 - n * W / 2 - 12, y: 352, size: 13, label: "deg", s: "plain", anchor: "end" });
+    for (let v = 1; v <= n; v++) els.push({ t: "cell", id: "d" + v, x: 400 - n * W / 2 + (v - 0.5) * W, y: 352, w: W - 6, h: 32, label: String(st.deg[v]), s: (st.degS && st.degS[v]) || (st.deg[v] === 1 ? "acc" : "idle"), sub: String(v), subPos: "top" });
+    if (st.ptr) els.push({ t: "text", id: "ptr", x: 400 - n * W / 2 + (st.ptr - 0.5) * W, y: 382, size: 12, label: "▲ ptr", s: "cur", bold: true });
+  }
+  if (st.code) {
+    const m = st.code.length, CW = 50;
+    els.push({ t: "text", id: "codeT", x: 400 - Math.max(m, 1) * CW / 2 - 12, y: 418, size: 13, label: "code", s: "plain", anchor: "end" });
+    st.code.forEach((c, i) => els.push({ t: "cell", id: "c" + i, x: 400 - m * CW / 2 + (i + 0.5) * CW, y: 418, w: CW - 6, h: 30, label: c == null ? "" : String(c), s: (st.codeS && st.codeS[i]) || (c == null ? "ghost" : "done") }));
+  }
+  if (st.top) els.push({ t: "text", id: "top", x: 790, y: 22, size: 14, label: st.top, s: st.topS || "cur", anchor: "end" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ================= recorder ================= */
+function Recorder(n, edges) {
+  const G = layout(n, edges), frames = [];
+  const push = (say, line, els, hold) => frames.push({ say, line, els, hold });
+  const dotUV = (u, v) => ({ t: "dot", id: "dot", path: [G.pos[u], G.pos[v]] });
+  return {
+    G, frames, push,
+    encode() {
+      const { adj, par } = rootAtN(n, edges);
+      const deg = Array(n + 1).fill(0); for (let v = 1; v <= n; v++) deg[v] = adj[v].length;
+      const alive = new Set(edges.map(([u, v]) => ek(u, v))), gone = new Set(), code = Array(n - 2).fill(null);
+      const E = () => edges.filter(([u, v]) => alive.has(ek(u, v))).map(([u, v]) => [u, v, "idle"]);
+      const ns = () => { const o = {}; gone.forEach(v => o[v] = "ghost"); return o; };
+      let ptr = 1; while (deg[ptr] !== 1) ptr++; let leaf = ptr;
+      push(`Degrees are counted; <code>ptr</code> scans up from 1 to the first leaf, <b>${ptr}</b>. Leaves are the purple degree cells.`, LN.ePtr0,
+        draw(G, { edges: E(), ns: { [leaf]: "cur" }, deg, code, ptr, top: "encode" }));
+      for (let i = 0; i < n - 2; i++) {
+        const next = par[leaf];
+        code[i] = next; deg[next]--; alive.delete(ek(leaf, next)); const cut = leaf;
+        const nsA = ns(); nsA[cut] = "cur"; nsA[next] = "active";
+        const codeS = { [i]: "cur" };
+        push(`Cut leaf <b>${cut}</b>; its only neighbour is <b>${next}</b>, so write ${next}. deg(${next}) drops to ${deg[next]}.`, [LN.eNext, LN.ePush],
+          draw(G, { edges: E().concat([[cut, next, "cur"]]), ns: nsA, deg, degS: { [next]: "active" }, code, codeS, ptr, extra: [dotUV(cut, next)], top: "encode" }));
+        gone.add(cut);
+        let say, line;
+        if (deg[next] === 1 && next < ptr) { leaf = next; say = `${next} just became a leaf and ${next} &lt; ptr = ${ptr}: it is the smallest leaf now, take it without moving the pointer.`; line = LN.eShort; }
+        else {
+          const why = deg[next] === 1 ? `${next} became a leaf but is above ptr, so the scan will meet it.` : `${next} is not a leaf yet.`;
+          ptr++; while (deg[ptr] !== 1) ptr++; leaf = ptr;
+          say = `${why} <code>ptr</code> moves forward to the next leaf, <b>${ptr}</b>.`; line = LN_eScan;
+        }
+        if (i < n - 3) push(say, line, draw(G, { edges: E(), ns: Object.assign(ns(), { [leaf]: "cur" }), deg, code, ptr, top: "encode" }), 1500);
+      }
+      const rest = []; for (let v = 1; v <= n; v++) if (!gone.has(v)) rest.push(v);
+      push(`Two vertices remain (${rest.join(" and ")}): stop. The code of the tree is <b>${code.join(" ")}</b>.`, LN.ePush,
+        draw(G, { edges: E().map(e => [e[0], e[1], "done"]), ns: Object.assign(ns(), { [rest[0]]: "done", [rest[1]]: "done" }), deg, code, top: "encode", topS: "done" }));
+      return code;
+    },
+    decode(code, fromEnc) {
+      const deg = Array(n + 1).fill(1); code.forEach(x => deg[x]++);
+      const built = [], used = new Set();
+      const ns = extra => { const o = {}; used.forEach(v => o[v] = "done"); return Object.assign(o, extra || {}); };
+      push(`Decoding <code>${code.join(" ")}</code>: every vertex starts with degree 1 + (times it appears). Absent numbers have degree 1: they are the leaves.`, LN.dDeg,
+        draw(G, { edges: [], deg, code, top: "decode" }));
+      let ptr = 1; while (deg[ptr] !== 1) ptr++; let leaf = ptr;
+      code.forEach((x, i) => {
+        built.push([leaf, x, "cur"]);
+        push(`Code[${i}] = ${x}: the smallest leaf <b>${leaf}</b> must have hung off <b>${x}</b>. Add edge ${leaf} − ${x}.`, LN.dEdge,
+          draw(G, { edges: built.map(e => [e[0], e[1], e[2]]), ns: ns({ [leaf]: "cur", [x]: "active" }), deg, degS: { [leaf]: "cur" }, code, codeS: { [i]: "cur" }, ptr, extra: [dotUV(leaf, x)], top: "decode" }));
+        built[built.length - 1][2] = "done"; used.add(leaf);
+        let say, line;
+        if (--deg[x] === 1 && x < ptr) { leaf = x; say = `deg(${x}) is now 1 and ${x} &lt; ptr: ${x} is the next leaf.`; line = LN.dShort; }
+        else { ptr++; while (deg[ptr] !== 1) ptr++; leaf = ptr; say = `deg(${x}) = ${deg[x]}. Scan <code>ptr</code> up to the next leaf, <b>${ptr}</b>.`; line = LN_dScan; }
+        push(say, line, draw(G, { edges: built, ns: ns({ [leaf]: "cur" }), deg, code, codeS: { [i]: "done" }, ptr, top: "decode" }), 1300);
+      });
+      built.push([leaf, n, "cur"]);
+      push(`Code used up: join the last leaf <b>${leaf}</b> to <b>${n}</b>. ${n - 1} edges, one tree${fromEnc ? ", and it is the original one" : ""}.`, LN.dLast,
+        draw(G, { edges: built, ns: ns({ [leaf]: "cur", [n]: "cur" }), deg, code, top: "decode", topS: "done" }));
+      return built;
+    }
+  };
+}
+
+/* ================= scenes ================= */
+const N0 = 8, E0 = [[1, 6], [2, 6], [3, 5], [4, 3], [6, 8], [5, 8], [7, 8]];
+const C0 = [6, 6, 3, 5, 8, 8];
+const G0 = layout(N0, E0);
+const allE = (G, s) => E0.map(([u, v]) => [u, v, s || "idle"]);
+
+/* scene 1 */
+const s1 = [
+  { say: "How many trees are there on n <b>labelled</b> vertices 1..n? Cayley: <b>n<sup>n−2</sup></b>. For n = 8 that is 262 144 trees; this is one of them.",
+    els: draw(G0, { edges: allE(G0) }).concat([{ t: "counter", id: "cnt", x: 680, y: 330, size: 20, prefix: "8^6 = ", from: 0, value: 262144, s: "active" }]) },
+  { say: "The proof is a bijection: each tree ↔ a sequence of n − 2 numbers from 1..n, its <b>Prüfer code</b>. The same bijection lets you store, generate or count trees with given degrees.",
+    els: draw(G0, { edges: allE(G0), code: C0 }).concat([{ t: "counter", id: "cnt", x: 680, y: 330, size: 20, prefix: "8^6 = ", value: 262144, s: "active" }]) }
+];
+
+/* scene 2: naive enumeration of edge subsets */
+const s2 = [];
+{
+  const P = { 1: [300, 120], 2: [500, 120], 3: [500, 300], 4: [300, 300] };
+  const K = [[1, 2], [1, 3], [1, 4], [2, 3], [2, 4], [3, 4]];
+  const subsets = []; for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) for (let c = b + 1; c < 6; c++) subsets.push([K[a], K[b], K[c]]);
+  const isTree = es => { const p = [0, 1, 2, 3, 4]; const f = x => p[x] === x ? x : (p[x] = f(p[x])); for (const [u, v] of es) { const a = f(u), b = f(v); if (a === b) return false; p[a] = b; } return true; };
+  let checked = 0, trees = 0; const pick = new Set([0, 1, 4, 9, 13, 19]);
+  subsets.forEach((S, j) => {
+    checked++; const ok = isTree(S); if (ok) trees++;
+    if (!pick.has(j)) return;
+    const els = K.map(([u, v]) => ({ t: "edge", id: "k" + u + v, x1: P[u][0], y1: P[u][1], x2: P[v][0], y2: P[v][1], r1: 18, r2: 18, s: S.some(e => e[0] === u && e[1] === v) ? (ok ? "done" : "bad") : "idle", w: S.some(e => e[0] === u && e[1] === v) ? 3.5 : 1.2 }))
+      .concat([1, 2, 3, 4].map(v => ({ t: "node", id: "k" + v, x: P[v][0], y: P[v][1], r: 18, label: String(v), s: "idle" })),
+        [{ t: "counter", id: "c1", x: 160, y: 380, size: 18, prefix: "subsets checked: ", value: checked, s: "active" }, { t: "counter", id: "c2", x: 640, y: 380, size: 18, prefix: "trees: ", value: trees, s: "done" }]);
+    s2.push({ say: j === 0 ? "Brute force for n = 4: try every set of n − 1 = 3 of the 6 possible edges and keep those without a cycle." : ok ? "No cycle: a tree." : "This one closes a cycle (red): rejected.", hold: 1100, els });
+  });
+  s2.push({ say: `All ${checked} subsets give ${trees} = 4² trees. But the number of subsets is C(n(n−1)/2, n−1): already 886 163 135 for n = 10. Counting needs a formula, encoding needs better than an O(n²) leaf search.`,
+    els: [{ t: "counter", id: "c1", x: 400, y: 160, size: 22, prefix: "subsets for n = 10: ", from: 20, value: 886163135, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 240, label: "enumeration: exponential", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 280, label: "goal: a bijection, computed in O(n)", s: "cur" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const deg = Array(N0 + 1).fill(0); E0.forEach(([u, v]) => { deg[u]++; deg[v]++; });
+  s3.push({ say: "Encoding rule: <b>cut the smallest leaf, write its neighbour</b>, repeat until two vertices remain. For this tree the result is <code>6 6 3 5 8 8</code>.",
+    els: draw(G0, { edges: allE(G0), code: C0, deg }) });
+  const occ = v => { const o = {}; C0.forEach((c, i) => { if (c === v) o[i] = "cur"; }); return o; };
+  s3.push({ say: "Look at vertex 8: degree 3, written <b>2</b> times. Vertex 6: degree 3, written 2 times. A vertex is written once for each neighbour cut away while it stays: <b>deg − 1 times</b>.",
+    els: draw(G0, { edges: allE(G0).map(([u, v]) => [u, v, u === 8 || v === 8 ? "active" : "idle"]), ns: { 8: "cur" }, deg, degS: { 8: "cur" }, code: C0, codeS: occ(8) }) });
+  const leaves = [1, 2, 4, 7], nsL = {}; leaves.forEach(v => nsL[v] = "acc");
+  s3.push({ say: "So the <b>leaves are exactly the numbers missing from the code</b>: 1, 2, 4, 7. The decoder can see them without seeing the tree.",
+    els: draw(G0, { edges: allE(G0), ns: nsL, deg, degS: { 1: "acc", 2: "acc", 4: "acc", 7: "acc" }, code: C0 }) });
+  s3.push({ say: "The first cut leaf was the smallest one, <b>1</b>, and it hung off code[0] = <b>6</b>. That recovers edge 1 − 6; delete 1 and repeat on the rest of the code. Nothing is lost, so the map is a bijection and there are <b>n<sup>n−2</sup></b> trees.",
+    els: draw(G0, { edges: allE(G0).map(([u, v]) => [u, v, (u === 1 && v === 6) ? "cur" : "idle"]), ns: { 1: "cur", 6: "active" }, deg, code: C0, codeS: { 0: "cur" }, extra: [{ t: "dot", id: "dot", path: [G0.pos[1], G0.pos[6]] }] }) });
+}
+
+/* scene 4: run encode then decode */
+const s4 = [];
+{
+  const R = Recorder(N0, E0);
+  const code = R.encode();
+  R.decode(code, true);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>v is written deg(v) − 1 times.</b> v is written whenever a neighbour is cut while v survives. v keeps one neighbour until it is cut itself or ends in the final edge, so all but one neighbour are cut before it.",
+    "<b>Decoding is forced.</b> By claim 1 the leaves are the values absent from the code, so the first cut leaf is the smallest absent value and its edge is (leaf, code[0]). Remove it and induct on n.",
+    "<b>Every sequence is a code.</b> Each step attaches a degree-1 vertex to a vertex still present and retires it, so the n − 1 edges form a tree (read backwards: leaves are added to a growing tree). Encoding it gives the sequence back.",
+    "<b>The pointer finds the smallest leaf.</b> All vertices below ptr are cut or non-leaves; a new leaf can only be <code>next</code>. If next &lt; ptr it is the smallest, otherwise the smallest leaf is above ptr and the scan meets it."
+  ];
+  const deg = Array(N0 + 1).fill(0); E0.forEach(([u, v]) => { deg[u]++; deg[v]++; });
+  const occ = v => { const o = {}; C0.forEach((c, i) => { if (c === v) o[i] = "cur"; }); return o; };
+  s5.push({ say: "Claim 1: vertex 6 (degree 3) appears twice; vertex 3 (degree 2) once; leaves never.", extra: H.claims(claims, 0),
+    els: draw(G0, { edges: allE(G0), ns: { 6: "cur", 3: "active" }, deg, degS: { 6: "cur", 3: "active" }, code: C0, codeS: Object.assign(occ(6), { 2: "active" }) }) });
+  s5.push({ say: "Claim 2: smallest absent value is 1, so edge (1, 6) is forced; the same argument on the remaining code finishes by induction.", extra: H.claims(claims, 1),
+    els: draw(G0, { edges: [[1, 6, "cur"]], ns: { 1: "cur", 6: "active" }, deg: (() => { const d = Array(N0 + 1).fill(1); C0.forEach(x => d[x]++); return d; })(), code: C0, codeS: { 0: "cur" } }) });
+  const rnd = [3, 3, 8, 1, 1, 2], Er = decodeJS(8, rnd), Gr = layout(8, Er);
+  s5.push({ say: `Claim 3: an arbitrary sequence, <code>${rnd.join(" ")}</code>, decodes to a valid tree with ${Er.length} edges.`, extra: H.claims(claims, 2),
+    els: draw(Gr, { edges: Er.map(([u, v]) => [u, v, "done"]), code: rnd }) });
+  const R = Recorder(N0, E0); R.encode(); const f = R.frames.find(fr => /without moving the pointer/.test(fr.say));
+  s5.push({ say: "Claim 4: here 3 became a leaf below ptr = 4, so it is used at once; otherwise ptr only moves up, at most n steps in total.", extra: H.claims(claims, 3), els: f.els });
+  s5.push({ say: "Encode and decode are inverse, so trees on n labelled vertices ↔ [1..n]<sup>n−2</sup>: <b>n<sup>n−2</sup></b> of them.", extra: H.claims(claims, 4),
+    els: draw(G0, { edges: allE(G0, "done"), code: C0 }).concat([{ t: "badge", id: "b", x: 680, y: 300, label: "trees = n^(n−2)", s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(N0, E0); R.encode();
+  const ptrFrames = R.frames.filter(fr => fr.els.some(e => e.id === "ptr"));
+  ptrFrames.filter((_, i) => i % 3 === 0).slice(0, 3).forEach((fr, j) => s6.push({ say: j === 0 ? "Watch the pointer: it only moves right. Total pointer movement ≤ n, every other step O(1)." : "Still moving right only.", line: LN_eScan, hold: 1100, els: fr.els.filter(e => e.t !== "dot") }));
+  s6.push({ say: "So encode and decode are <b>O(n)</b>. A min-heap of leaves gives O(n log n); rescanning for the smallest leaf each step gives O(n²).",
+    els: [{ t: "badge", id: "b1", x: 400, y: 150, label: "pointer trick: O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 195, label: "heap of leaves: O(n log n)", s: "active" }, { t: "badge", id: "b3", x: 400, y: 240, label: "rescan for the smallest leaf: O(n²)", s: "bad" },
+      { t: "para", id: "pp", x: 170, y: 290, w: 460, h: 90, s: "cur", html: "Bonus from claim 1: trees with degrees d<sub>1</sub>..d<sub>n</sub> number (n−2)! / ∏(d<sub>i</sub>−1)!, the multinomial count of codes." }] });
+}
+
+/* scene 7: code synced - decode a short code */
+const s7 = [];
+{
+  const code = [4, 4, 1], n = 5, E = decodeJS(n, code);
+  const R = Recorder(n, E);
+  R.push(`<code>decode(5, {4, 4, 1})</code>.`, LN.dHead, draw(R.G, { edges: [], code }));
+  R.decode(code);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Forget the last edge.</b> The code has n − 2 numbers but the tree has n − 1 edges: finish with (leaf, n). And n = 2 has an empty code.",
+  "<b>Wrong neighbour.</b> \"The leaf's neighbour\" must be its current one. Rooting at n gives it as par[leaf], because n is never cut.",
+  "<b>Skipping the shortcut.</b> Without <code>next &lt; ptr</code> the pointer misses leaves created behind it; without the pointer you rescan in O(n²)."
+];
+const trig = [
+  "\"Count labelled trees\" with constraints on degrees: count codes instead",
+  "Connect k components of sizes s<sub>i</sub> into one tree: n<sup>k−2</sup>·∏ s<sub>i</sub> ways (generalised Cayley)",
+  "Generate a uniformly random labelled tree: decode a random sequence"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for Prüfer codes when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Either edges like <code>1-6 2-6 3-5 4-3 6-8 5-8 7-8</code> (a tree on 1..n, n ≤ 10): encode then decode. Or a code like <code>3 3 8 1 1 2</code> (values in 1..n where n = length + 2 ≤ 10): decode it.",
+  value: "1-6 2-6 3-5 4-3 6-8 5-8 7-8",
+  tests: ["3 3 8 1 1 2", "1-2", "1-2 2-3 3-4 4-5 5-6 6-7 7-8 8-9 9-10", "10 10 10 10 10 10 10 10", "1 1"],
+  run(text) {
+    const t = text.trim();
+    if (t.includes("-")) {
+      const edges = t.split(/[\s,]+/).filter(Boolean).map(s => { const m = s.match(/^(\d+)-(\d+)$/); if (!m) throw new Error("Write edges as u-v separated by spaces."); return [+m[1], +m[2]]; });
+      const n = edges.length + 1;
+      if (n < 2 || n > 10) throw new Error("Use a tree with 2 to 10 vertices.");
+      const p = [...Array(n + 1)].map((_, i) => i), f = x => p[x] === x ? x : (p[x] = f(p[x]));
+      for (const [u, v] of edges) { if (u < 1 || v < 1 || u > n || v > n || u === v) throw new Error(`Vertices must be 1..${n} (n − 1 edges means n = ${n}).`); const a = f(u), b = f(v); if (a === b) throw new Error("Those edges contain a cycle: not a tree."); p[a] = b; }
+      const R = Recorder(n, edges);
+      if (n === 2) { R.push("n = 2: the code is empty and the only tree is the edge 1 − 2.", LN.dLast, draw(R.G, { edges: [[1, 2, "done"]], code: [] })); return R.frames; }
+      const code = R.encode(); R.decode(code, true); return R.frames;
+    }
+    const code = t.split(/[\s,]+/).filter(Boolean).map(Number);
+    const n = code.length + 2;
+    if (n > 10) throw new Error("Use at most 8 numbers (n ≤ 10).");
+    if (code.some(v => !Number.isInteger(v) || v < 1 || v > n)) throw new Error(`With ${code.length} numbers, n = ${n}: every value must be in 1..${n}.`);
+    const R = Recorder(n, decodeJS(n, code)); R.decode(code); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Prüfer Code", url: "https://cses.fi/problemset/task/1134", judge: "CSES", level: "easy", note: "decode a given code" },
+  { name: "Clues (156D)", url: "https://codeforces.com/problemset/problem/156/D", judge: "Codeforces", level: "medium", note: "n^(k−2) ∏ s_i" },
+  { name: "Sasha and Interesting Fact from Graph Theory (1109D)", url: "https://codeforces.com/problemset/problem/1109/D", judge: "Codeforces", level: "hard", note: "forests rooted on a path" },
+  { name: "Stranger Trees (917D)", url: "https://codeforces.com/problemset/problem/917/D", judge: "Codeforces", level: "hard", note: "count trees sharing k edges" }
+];
+const s10 = [{ say: "Practice, easy to hard. The middle two use the generalised Cayley formula that falls out of the same counting.", extra: H.practice(practice), els: draw(G0, { edges: allE(G0, "done"), code: C0 }) }];
+
+const TOPIC = {
+  title: "Cayley's formula and the Prüfer code",
+  subtitle: "Cut the smallest leaf, write its neighbour. Each vertex is written deg − 1 times, so the leaves are the missing numbers and the code decodes uniquely: n^(n−2) labelled trees.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current leaf / step"], ["active", "neighbour written"], ["acc", "degree 1 (leaf)"], ["done", "built / written"], ["ghost", "cut away"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

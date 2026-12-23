@@ -1,0 +1,375 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convex hull: Jarvis march (gift wrapping) · CP Atlas</title>
+<meta name="description" content="From a sure corner, the next corner is the most clockwise point: one pass of cross products per corner, so the hull costs O(n·h) with no sort at all.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;convex hull&quot;,&quot;jarvis march&quot;,&quot;gift wrapping&quot;,&quot;output-sensitive&quot;,&quot;cross product&quot;,&quot;geometry&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Convex hull: Jarvis march (gift wrapping)
+// @blurb From a sure corner, the next corner is the most clockwise point: one pass of cross products per corner, so the hull costs O(n·h) with no sort at all.
+// @tags convex hull, jarvis march, gift wrapping, output-sensitive, cross product, geometry
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+struct Pt { ll x, y; bool operator==(const Pt& o) const { return x == o.x && y == o.y; } };
+// > 0 if o -> a -> b turns left (counter-clockwise), 0 if collinear, < 0 if right
+ll cross(const Pt& o, const Pt& a, const Pt& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
+// squared distance; with |coordinates| <= 1e9 it is at most 8e18 < 9.2e18
+ll dist2(const Pt& a, const Pt& b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+
+vector<Pt> hull(const vector<Pt>& p) {
+    int n = p.size();
+    int start = 0;                                      // leftmost, then lowest: always a corner
+    for (int i = 1; i < n; i++)
+        if (p[i].x < p[start].x || (p[i].x == p[start].x && p[i].y < p[start].y)) start = i;
+    vector<Pt> h;
+    int cur = start;
+    do {
+        h.push_back(p[cur]);
+        int nxt = (cur + 1) % n;                        // any point as the first candidate
+        for (int i = 0; i < n; i++) {
+            ll c = cross(p[cur], p[nxt], p[i]);
+            if (c < 0 || (c == 0 && dist2(p[cur], p[i]) > dist2(p[cur], p[nxt])))
+                nxt = i;                                // i is more clockwise, or farther on the same line
+        }
+        cur = nxt;                                      // every point is now left of (or on) cur -> nxt
+    } while (!(p[cur] == p[start]));                    // compare coordinates: copies of start may exist
+    return h;
+}
+
+int main() {
+    int n; cin >> n;
+    vector<Pt> p(n);
+    for (auto& q : p) cin >> q.x >> q.y;
+    vector<Pt> h = hull(p);                             // counter-clockwise from the leftmost point, no collinear points
+    cout << h.size() << "\\n";
+    for (auto& q : h) cout << q.x << " " << q.y << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  cross: L("ll cross(const Pt& o"), dist: L("ll dist2("), start: L("int start = 0;"), startCmp: L("if (p[i].x < p[start].x"),
+  doL: L("    do {"), pushH: L("h.push_back(p[cur]);"), init: L("int nxt = (cur + 1) % n;"), forI: L("for (int i = 0; i < n; i++) {"),
+  crossL: L("ll c = cross(p[cur], p[nxt], p[i]);"), cond: L("if (c < 0 ||"), swing: L("// i is more clockwise"), move: L("cur = nxt;"),
+  stop: L("} while (!(p[cur] == p[start]));"), ret: L("    return h;")
+};
+const crs = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+const d2 = (a, b) => (a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]);
+
+/* ---------- geometry: plot on the left (x <= 580), corner list on the right ---------- */
+const BOX = { x0: 30, x1: 590, y0: 22, y1: 438 };
+function geo(pts) {
+  let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+  if (x1 === x0) { x0 -= 1; x1 += 1; } if (y1 === y0) { y0 -= 1; y1 += 1; }
+  const s = Math.min(500 / (x1 - x0), 340 / (y1 - y0));
+  const ox = 60 + (500 - s * (x1 - x0)) / 2, oy = 400 - (340 - s * (y1 - y0)) / 2;
+  return { X: p => ox + (p[0] - x0) * s, Y: p => oy - (p[1] - y0) * s };
+}
+function rayEnd(A, B) {
+  const dx = B[0] - A[0], dy = B[1] - A[1]; let t = Infinity;
+  if (dx > 0) t = Math.min(t, (BOX.x1 - A[0]) / dx); if (dx < 0) t = Math.min(t, (BOX.x0 - A[0]) / dx);
+  if (dy > 0) t = Math.min(t, (BOX.y1 - A[1]) / dy); if (dy < 0) t = Math.min(t, (BOX.y0 - A[1]) / dy);
+  if (!isFinite(t)) t = 1;
+  return [A[0] + dx * t, A[1] + dy * t];
+}
+/* screen positions; the k-th copy of a point is nudged so every copy stays visible */
+function layout(pts) {
+  const G = geo(pts), seen = {}, S = pts.map(p => {
+    const key = p[0] + "," + p[1], k = seen[key] = (seen[key] || 0) + 1;
+    return [G.X(p) + (k - 1) * 15, G.Y(p) - (k - 1) * 15];
+  });
+  return { G, S };
+}
+
+/* st: { ps, hull, cur, cand, test, sweepX, supp, hullEdges, final, panel, tests, testsFrom, dot, dotS, spin, extra } */
+function draw(D, st) {
+  const { pts, S } = D, els = [], P = v => S[v];
+  const hull = st.hull || [];
+  if (st.final) els.push({ t: "poly", id: "hullPoly", pts: hull.map(P), s: "done", filled: true });
+  if (st.sweepX != null) els.push({ t: "edge", id: "base", x1: st.sweepX, y1: BOX.y0, x2: st.sweepX, y2: BOX.y1, s: "acc", w: 1.4 });
+  if (st.supp) { const a = rayEnd(P(st.supp[1]), P(st.supp[0])), b = rayEnd(P(st.supp[0]), P(st.supp[1])); els.push({ t: "edge", id: "supp", x1: a[0], y1: a[1], x2: b[0], y2: b[1], s: "acc", w: 1.2 }); }
+  if (st.spin) els.push({ t: "edge", id: "spin", x1: st.spin[0][0], y1: st.spin[0][1], x2: st.spin[1][0], y2: st.spin[1][1], s: "cur", w: 2.2, r1: 12 });
+  const ne = st.final ? hull.length : (st.edges != null ? st.edges : Math.max(0, hull.length - 1));
+  for (let k = 0; k < ne; k++) {
+    const a = P(hull[k]), b = P(hull[(k + 1) % hull.length]);
+    if (hull.length < 2) break;
+    els.push({ t: "edge", id: "he" + k, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 12, r2: 12, s: "done", w: 2.6 });
+  }
+  if (st.test != null && st.cur != null) { const a = P(st.cur), b = P(st.test); els.push({ t: "edge", id: "test", x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 12, r2: 12, s: "acc", w: 1.2 }); }
+  if (st.cand != null && st.cur != null) { const a = P(st.cur), b = P(st.cand); els.push({ t: "edge", id: "string", x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 12, r2: 12, s: "active", w: 3, dir: true }); }
+  pts.forEach((p, v) => els.push({ t: "node", id: "p" + v, x: P(v)[0], y: P(v)[1], r: 12, size: 12, label: String(v), s: (st.ps && st.ps[v]) || "idle" }));
+  if (!st.noList) {
+    const sh = Math.min(28, 250 / Math.max(1, pts.length));
+    els.push({ t: "text", id: "hlT", x: 700, y: 440, label: "corners h", s: "idle", size: 13 });
+    hull.forEach((v, q) => els.push({ t: "cell", id: "hl" + q, x: 700, y: 410 - q * (sh + 3), w: 74, h: sh, label: "p" + v, size: 13,
+      s: st.final ? "done" : (q === hull.length - 1 ? "cur" : "done") }));
+  }
+  (st.panel || []).forEach((t, q) => els.push({ t: "text", id: "pn" + q, x: 790, y: 30 + q * 24, label: t[0], s: t[1] || "plain", size: 14, anchor: "end" }));
+  if (st.tests != null) els.push({ t: "counter", id: "tests", x: 790, y: 84, anchor: "end", size: 15, prefix: "tests = ", value: st.tests, from: st.testsFrom != null ? st.testsFrom : st.tests, s: "acc" });
+  if (st.dot) els.push({ t: "dot", id: "dot", path: st.dot.map(P), s: st.dotS || "cur", dur: 1200 });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Recorder: runs hull() from the C++ step by step ---------- */
+function Recorder(raw, opts) {
+  opts = opts || {};
+  const verbose = opts.verbose == null ? 1 : opts.verbose;
+  const pts = raw.map(p => p.slice()), n = pts.length, D = Object.assign({ pts, n }, layout(pts)), frames = [];
+  const nm = v => "p" + v, same = (a, b) => pts[a][0] === pts[b][0] && pts[a][1] === pts[b][1];
+  const ps = {}, hull = []; let tests = 0, lastTests = 0;
+  const snap = (say, line, more) => {
+    frames.push({ say, line, els: draw(D, Object.assign({ ps: { ...ps }, hull: hull.slice(), tests, testsFrom: lastTests }, more || {})) });
+    lastTests = tests;
+  };
+  let start = 0;
+  for (let i = 1; i < n; i++) if (pts[i][0] < pts[start][0] || (pts[i][0] === pts[start][0] && pts[i][1] < pts[start][1])) start = i;
+  snap("No sorting at all. Find the start: the leftmost point, ties broken by lowest y. A vertical line sweeping in from the left touches it first.", [LN.start, LN.startCmp], { sweepX: BOX.x0, tests: null });
+  ps[start] = "cur";
+  snap(`Start at <code>${nm(start)} = (${pts[start]})</code>. Nothing is to its left and nothing below it on its column, so it is a corner.`, LN.startCmp, { sweepX: D.S[start][0], tests: null });
+  let cur = start, step = 0;
+  do {
+    hull.push(cur); ps[cur] = "cur";
+    let nxt = (cur + 1) % n;
+    const full = step < verbose;
+    if (nxt !== cur) ps[nxt] = "active";
+    snap(`Corner ${nm(cur)} is on the hull. Tie the string from ${nm(cur)} to any point, here ${nm(nxt)} (the next index), then test all n points against it.`, [LN.pushH, LN.init], { cur, cand: nxt, edges: hull.length - 1 });
+    for (let i = 0; i < n; i++) {
+      tests++;
+      const c = crs(pts[cur], pts[nxt], pts[i]);
+      const better = c < 0 || (c === 0 && d2(pts[cur], pts[i]) > d2(pts[cur], pts[nxt]));
+      if (better) {
+        const old = nxt; nxt = i;
+        ps[old] = same(old, cur) ? "cur" : "bad"; ps[i] = "active";
+        const why = c < 0 ? `cross(${nm(cur)}, ${nm(old)}, ${nm(i)}) = <b>${c}</b> &lt; 0: ${nm(i)} is right of the string, more clockwise. Swing to ${nm(i)}.`
+          : (same(old, cur) ? `${nm(old)} is a copy of ${nm(cur)} (distance 0), so any real point beats it: swing to ${nm(i)}.`
+            : `cross = <b>0</b> and ${nm(i)} is farther along the same line: take it, so ${nm(old)} will not become a collinear corner.`);
+        snap(why, [LN.crossL, LN.cond, LN.swing], { cur, cand: nxt, test: i, dot: [cur, old, i], dotS: "bad", edges: hull.length - 1,
+          panel: [["cross = " + c, "bad"], [c < 0 ? "< 0  →  new candidate " + nm(i) : "= 0, farther  →  " + nm(i), "bad"]] });
+        if (!hull.includes(old) && ps[old] === "bad") ps[old] = "idle";
+      } else if (full && i !== cur && i !== nxt) {
+        snap(c > 0 ? `cross(${nm(cur)}, ${nm(nxt)}, ${nm(i)}) = <b>${c}</b> &gt; 0: ${nm(i)} is left of the string. Keep ${nm(nxt)}.`
+          : same(i, cur) ? `${nm(i)} is a copy of ${nm(cur)}: cross = 0 and distance 0, so it can never win. Keep ${nm(nxt)}.`
+          : `cross = <b>0</b> but ${nm(i)} is not farther than ${nm(nxt)} on this line. Keep ${nm(nxt)}.`, [LN.crossL, LN.cond],
+          { cur, cand: nxt, test: i, dot: [cur, nxt, i], dotS: "done", edges: hull.length - 1, panel: [["cross = " + c, "done"], [c > 0 ? "> 0  →  keep " + nm(nxt) : "= 0, not farther  →  keep", "done"]] });
+      }
+    }
+    const back = same(nxt, start);
+    snap(`All ${n} points tested: each is left of ${nm(cur)} → ${nm(nxt)} or on it and nearer, so this is a hull edge${back ? ", and it leads back to the start" : ` and ${nm(nxt)} is the next corner`}.`, LN.move,
+      { cur, cand: nxt, supp: same(cur, nxt) ? null : [cur, nxt], dot: [cur, nxt], dotS: "done", edges: hull.length - 1, panel: [["pass " + (step + 1) + " cost n = " + n + " tests", "done"]] });
+    ps[cur] = "done"; if (ps[nxt] === "active") ps[nxt] = "idle";
+    cur = nxt; step++;
+    pts.forEach((p, v) => { if (!hull.includes(v) && ps[v] !== "idle") ps[v] = "idle"; });
+    hull.forEach(v => ps[v] = "done");
+  } while (!same(cur, start));
+  snap(`Back at the start's coordinates: stop. Hull, counter-clockwise: <b>${hull.map(nm).join(", ")}</b>. That took h = ${hull.length} passes of n = ${n}: <b>${tests}</b> tests.`, LN.stop,
+    { final: true, tests, panel: [["h = " + hull.length + " corners", "done"]] });
+  return { frames, D, hull: hull.slice(), tests, start };
+}
+
+/* ---------- main example (input order matters: it decides the first candidate and the scan order) ---------- */
+const PTS = [[4, 4], [2, 6], [5, 7], [9, 4], [5, 1], [1, 3], [8, 1], [7, 5], [3, 1], [6, 2]];
+const R0 = Recorder(PTS), D0 = R0.D, S0 = D0.S;
+const finalEls = R0.frames[R0.frames.length - 1].els;
+const pic = st => draw(D0, Object.assign({ noList: true }, st));
+const HULL = R0.hull;
+
+/* scene 1 */
+const s1 = [
+  { say: "Given n points in the plane, find the smallest convex polygon containing them all.", els: pic({}) },
+  { say: "Its corners are the <b>hull</b>: here 6 of the 10 points. p4 lies on the bottom edge, so it is not a corner. Jarvis finds them one by one, so its cost depends on h, the number of corners.", els: finalEls.filter(e => !/^hl|^pn|^tests/.test(e.id)) }
+];
+
+/* scene 2: naive O(n^3) edge test (real tests on the example) */
+const s2 = [];
+{
+  const P = D0.pts; const pairs = [[5, 9], [5, 8], [8, 4], [8, 6]]; let tests = 0;
+  pairs.forEach(([a, b], t) => {
+    const ps = { [a]: "cur", [b]: "cur" }; let ok = true;
+    P.forEach((p, c) => {
+      if (c === a || c === b) return; tests++; const v = crs(P[a], P[b], p);
+      const between = v === 0 && Math.min(P[a][0], P[b][0]) <= p[0] && p[0] <= Math.max(P[a][0], P[b][0]) && Math.min(P[a][1], P[b][1]) <= p[1] && p[1] <= Math.max(P[a][1], P[b][1]);
+      ps[c] = v > 0 || between ? "done" : "bad"; if (!(v > 0 || between)) ok = false;
+    });
+    s2.push({ say: t === 0 ? "Brute force: a directed pair a → b is a hull edge iff every other point is left of it (or on the segment). Test all n(n−1) pairs against all n − 2 points." :
+      `Pair p${a} → p${b}: ${ok ? "every point is on the left (green): a hull edge" : "some points are on the right (red): not an edge"}.`, hold: 1200,
+      els: pic({ ps, cur: a, cand: b }).concat([{ t: "counter", id: "cnt", x: 700, y: 120, size: 20, prefix: "tests ", value: tests, from: t ? tests - 8 : 0, s: "active" }]) });
+  });
+  const n = P.length;
+  s2.push({ say: `That is n(n−1)(n−2) tests: ${n * (n - 1) * (n - 2)} for 10 points, about 10<sup>15</sup> for n = 10<sup>5</sup>.`,
+    els: pic({}).concat([{ t: "counter", id: "cnt", x: 700, y: 120, size: 20, prefix: "tests ", value: n * (n - 1) * (n - 2), from: tests, s: "bad" }, { t: "badge", id: "b1", x: 700, y: 175, label: "brute: O(n³)", s: "bad" }, { t: "badge", id: "b2", x: 700, y: 215, label: "goal: O(n·h)", s: "cur" }]) });
+  s2.push({ say: "The waste: we test every pair. But once we stand on a corner, the next hull edge starts <b>there</b>, and one pass over the points can pick it. That turns n² candidate edges per corner into n tests.",
+    els: pic({ ps: { 5: "cur", 8: "done" }, hull: [5, 8], edges: 1 }).concat([{ t: "badge", id: "b2", x: 700, y: 215, label: "goal: O(n·h)", s: "cur" }]) });
+}
+
+/* scene 3: key idea, the rotating string */
+const s3 = [];
+{
+  const P = D0.pts, st0 = R0.start;
+  const ang = (a, b) => Math.atan2(P[b][1] - P[a][1], P[b][0] - P[a][0]);
+  const spinAt = (v, th) => { const A = S0[v]; return [A, rayEnd(A, [A[0] + Math.cos(th), A[1] - Math.sin(th)])]; };
+  const k1 = HULL[1], k2 = HULL[2];
+  s3.push({ say: `Gift wrapping. Tie a string to the leftmost point ${"p" + st0} (a sure corner) and hold it straight down.`, els: pic({ ps: { [st0]: "cur" }, spin: spinAt(st0, -Math.PI / 2) }) });
+  const t1 = ang(st0, k1);
+  s3.push({ say: "Rotate it counter-clockwise around the corner, keeping it taut...", hold: 1100, els: pic({ ps: { [st0]: "cur" }, spin: spinAt(st0, (-Math.PI / 2 + t1) / 2) }) });
+  s3.push({ say: `The first point it touches is p${k1}. At that moment every other point lies on the string's left: p${st0} → p${k1} is a hull edge.`,
+    els: pic({ ps: { [st0]: "done", [k1]: "cur" }, spin: spinAt(st0, t1), hull: [st0, k1], edges: 1 }) });
+  const t2 = ang(k1, k2), mid = PTS.findIndex((p, v) => v !== k1 && v !== k2 && crs(P[k1], P[k2], p) === 0 && d2(P[k1], p) < d2(P[k1], P[k2]));
+  s3.push({ say: `Now the string wraps around p${k1} and keeps turning. It touches p${mid} and p${k2} at the same moment (one line): keep the <b>farther</b> one, so p${mid} is not a corner.`,
+    els: pic({ ps: { [st0]: "done", [k1]: "cur", [mid]: "bad", [k2]: "active" }, spin: spinAt(k1, t2), hull: [st0, k1], edges: 1 }) });
+  // the code's version: candidate replaced by a more clockwise point
+  const cur = k2, cand = 7, test = 3, c = crs(P[cur], P[cand], P[test]);
+  s3.push({ say: `In code nothing rotates. From corner p${cur}, hold a candidate (say p${cand}). Point p${test} is <b>right</b> of p${cur} → p${cand}: cross = ${c} &lt; 0, so it is more clockwise...`,
+    els: pic({ ps: { [st0]: "done", [k1]: "done", [cur]: "cur", [cand]: "active", [test]: "bad" }, hull: [st0, k1, cur], edges: 2, cur, cand, test, dot: [cur, cand, test], dotS: "bad" }) });
+  s3.push({ say: `...and replaces the candidate. After one pass over all n points the candidate is the <b>most clockwise</b> point: the next corner. No sorting, just a running best.`,
+    els: pic({ ps: { [st0]: "done", [k1]: "done", [cur]: "cur", [test]: "active" }, hull: [st0, k1, cur], edges: 2, cur, cand: test }) });
+  s3.push({ say: "Repeat from each new corner until the string comes back to the start: h corners, each found with one pass of n cross products.",
+    els: finalEls.filter(e => !/^pn|^tests/.test(e.id)).concat([{ t: "dot", id: "tour", path: HULL.concat([HULL[0]]).map(v => S0[v]), s: "done", dur: 2600 }]) });
+}
+
+/* scene 4: run */
+const s4 = R0.frames;
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>The start is a corner.</b> No point has smaller x, and among points with the same x it is the lowest. So it is the unique extreme point in a direction just below (−1, 0): a strict corner.",
+    "<b>One pass finds the next corner.</b> Let q be the next corner counter-clockwise (the far end of the hull edge leaving cur). Every point is left of cur → q or on that segment. Testing q replaces any other candidate (q is strictly right of cur → cand, or on its ray and farther). Once the candidate is q nothing replaces it: no point is right of cur → q, none is farther on that ray, and none lies behind cur on the line, because cur is a strict corner.",
+    "<b>Ties and copies.</b> Taking the farther point on a line skips collinear points, so only strict corners are output. A copy of cur has distance 0 and never wins; if every point is a copy, the candidate stays a copy and the loop stops at once.",
+    "<b>It wraps exactly once.</b> Each pass moves to the next corner counter-clockwise, so after h passes the string is back at the start. Stop on coordinates, not indices (the candidate may be a copy of the start). All collinear: start → far end → start, 2 corners."
+  ];
+  s5.push({ say: "Claim 1: the leftmost-lowest point cannot be skipped by any hull.", extra: H.claims(claims, 0), els: R0.frames[1].els });
+  const ends = R0.frames.filter(f => /^All \d+ points tested/.test(f.say));
+  s5.push({ say: "Claim 2: after a pass the whole set sits left of the purple supporting line through cur and its candidate.", extra: H.claims(claims, 1), els: ends[2].els });
+  const tie = R0.frames.find(f => /farther along the same line/.test(f.say));
+  s5.push({ say: "Claim 3: on a tie the farther point wins, which is what keeps collinear points out.", extra: H.claims(claims, 2), els: tie.els });
+  const col = Recorder([[0, 0], [3, 1], [9, 3], [6, 2], [3, 1]], { verbose: 0 });
+  s5.push({ say: "Claim 4: four collinear points (one copied) wrap in two passes to the two endpoints.", extra: H.claims(claims, 3), els: col.frames[col.frames.length - 1].els });
+  s5.push({ say: "So the output is the strict convex hull, counter-clockwise from the leftmost point: the same list monotone chain prints.", extra: H.claims(claims, 4), els: finalEls });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const n = D0.n, h = HULL.length;
+  s6.push({ say: `Each pass tests all n points, and there is one pass per corner. Our run: n = ${n}, h = ${h}.`, els: finalEls.filter(e => e.id !== "tests").concat([{ t: "counter", id: "cnt", x: 330, y: 440, size: 18, prefix: "tests = n·h = ", from: 0, value: R0.tests, s: "cur" }]) });
+  const circ = [[0, 5], [3, 4], [4, 3], [5, 0], [4, -3], [3, -4], [0, -5], [-3, -4], [-4, -3], [-5, 0], [-4, 3], [-3, 4]];
+  const RC = Recorder(circ, { verbose: 0 });
+  const fc = RC.frames[RC.frames.length - 1].els.filter(e => e.id !== "tests");
+  s6.push({ say: `Worst case: all points on a circle. Every point is a corner, h = n, and the cost is n²: ${RC.tests} tests for 12 points, 4·10<sup>10</sup> for n = 2·10<sup>5</sup>.`,
+    els: fc.concat([{ t: "counter", id: "cnt", x: 330, y: 440, size: 18, prefix: "tests = n² = ", from: R0.tests, value: RC.tests, s: "bad" }]) });
+  s6.push({ say: "Output-sensitive: O(n·h). It beats O(n log n) when h &lt; log n. Random points in a square have only O(log n) corners on average, in a disk Θ(n<sup>1/3</sup>), and integer points in a C × C box at most O(C<sup>2/3</sup>).",
+    els: finalEls.filter(e => e.id !== "tests").concat([{ t: "badge", id: "b1", x: 330, y: 425, label: "time O(n·h),  memory O(n)", s: "done" }, { t: "badge", id: "b2", x: 700, y: 120, label: "h = n  →  O(n²)", s: "bad" }, { t: "badge", id: "b3", x: 700, y: 160, label: "h small  →  ~O(n)", s: "done" }]) });
+  s6.push({ say: "Chan's algorithm gets O(n log h) for every h: split into groups of size m, hull each group in O(m log m), then Jarvis-march over the groups, asking each mini hull for its tangent by binary search. Guess m = 4, 16, 256, … (square it, never double it) until the wrap closes within m steps.",
+    els: finalEls.filter(e => e.id !== "tests").concat([{ t: "badge", id: "b1", x: 330, y: 425, label: "time O(n·h),  memory O(n)", s: "done" }, { t: "badge", id: "b4", x: 700, y: 120, label: "Chan: O(n log h)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a small input with a copied point and a collinear tie */
+const s7 = (() => {
+  const R = Recorder([[2, 2], [0, 0], [0, 0], [4, 0], [2, 0], [3, 3]], { verbose: 9 });
+  const f0 = R.frames[0];
+  return [{ say: "<code>cross(o, a, b)</code> &gt; 0 means o → a → b turns left. With |coordinates| ≤ 10<sup>9</sup> each factor is at most 2·10<sup>9</sup>: <code>long long</code> is enough.", line: LN.cross, els: f0.els },
+    { say: "<code>dist2</code> only settles ties on one line. Its worst value is 8·10<sup>18</sup> &lt; 9.2·10<sup>18</sup>.", line: LN.dist, els: f0.els }].concat(R.frames);
+})();
+
+/* scene 8: pitfalls, comparison, triggers */
+const pit = [
+  "<b>Collinear ties.</b> On cross = 0 take the <i>farther</i> point. Swapping on every cross ≤ 0 can pick a nearer point and then step backwards along the same line, never getting home (an infinite loop).",
+  "<b>O(n·h) is a trap on big hulls.</b> Points on a circle or a parabola make h = n: 4·10<sup>10</sup> tests for n = 2·10<sup>5</sup>. If h is not known to be small, use monotone chain.",
+  "<b>Start and stop.</b> Start at a sure corner (leftmost, then lowest), not at p[0]. With copies, compare coordinates to stop, or the loop may never end. Keep cross and dist2 in long long."
+];
+const cmp = "<b>Jarvis vs monotone chain.</b> Monotone chain is O(n log n) whatever the input and is the contest default. Jarvis needs no sort and very little code, but costs O(n·h): it only wins when the hull is tiny (h &lt; log n) or when you need just the first few corners. Its real value is as an idea: 3D gift wrapping and Chan's O(n log h) algorithm are built on it.";
+const trig = [
+  "The hull is known to be small: a few corners among many points, or integer points in a small box",
+  "You need only a few corners, or the boundary walked from a given corner, step by step",
+  "Building block: Chan's O(n log h) algorithm, 3D gift wrapping, peeling convex layers with small layers"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 95, w: 240, h: 260, html: p, s: "bad" })) },
+  { say: "How it compares with Andrew's monotone chain.", extra: cmp,
+    els: [{ t: "para", id: "cmp", x: 60, y: 60, w: 680, h: 160, html: cmp, s: "acc" },
+      { t: "para", id: "c1", x: 60, y: 245, w: 330, h: 120, html: "<b>Jarvis</b>: no sort, one pass of n tests per corner. O(n·h). Output starts at the leftmost point.", s: "cur" },
+      { t: "para", id: "c2", x: 410, y: 245, w: 330, h: 120, html: "<b>Monotone chain</b>: sort by x, two stack passes. O(n log n) always. Same output order.", s: "done" }] },
+  { say: "Reach for Jarvis march when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 95, w: 240, h: 260, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Points as <code>x y</code> pairs separated by commas, integers in −50..50, at most 12 points. Input order matters: it decides the first candidate. Copies and collinear points are fine.",
+  value: "0 0, 6 1, 9 0, 7 4, 4 8, 1 5, 3 3, 6 3, 2 2, 3 0",
+  tests: ["3 3", "1 1, 1 1", "0 0, 1 1, 2 2, 3 3", "4 0, 0 4, 2 2, 1 3", "0 0, 4 0, 4 4, 0 4, 2 0, 2 2, 0 2, 0 0", "-50 -50, 50 50, -50 50, 50 -50, 0 0, 10 -3, -7 22, 33 1, 0 49, -49 0, 12 12, 5 -40"],
+  run(text) {
+    const nums = text.split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (!nums.length || nums.length % 2 || nums.some(v => !Number.isInteger(v) || Math.abs(v) > 50)) throw new Error("Give integer pairs x y with |x|, |y| ≤ 50.");
+    if (nums.length / 2 > 12) throw new Error("Use at most 12 points so the picture stays readable.");
+    const pts = []; for (let i = 0; i < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+    return Recorder(pts, { verbose: 1 }).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Convex Hull", url: "https://open.kattis.com/problems/convexhull", judge: "Kattis", level: "easy", note: "strict hull; fine unless a test has a huge hull" },
+  { name: "Build the Fence (BSHEEP)", url: "https://www.spoj.com/problems/BSHEEP/", judge: "SPOJ", level: "easy", note: "perimeter plus the corners; mind copies" },
+  { name: "Wall (POJ 1113)", url: "http://poj.org/problem?id=1113", judge: "POJ", level: "medium", note: "n ≤ 1000: O(n·h) is plenty; answer = perimeter + 2πL" },
+  { name: "Convex Hull", url: "https://cses.fi/problemset/task/2195", judge: "CSES", level: "hard", note: "the trap: hulls of 2·10⁵ points make O(n·h) time out, and collinear points must be kept" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is there to feel O(n·h) fail, then solve it with monotone chain.", extra: H.practice(practice), els: finalEls }];
+
+/* scene 8, last frame: which convex hull method to pick (the same table on every hull page) */
+s8.push((() => {
+  const ME = 2;
+  const rows = [
+    ["Monotone chain", "O(n log n)", "Default for a fresh point set: (x, y) sort, no angles, easy collinear output"],
+    ["Graham scan", "O(n log n)", "You already sort by angle around a point, or want the hull from the lowest one"],
+    ["Jarvis march", "O(n·h)", "h is tiny (h < log n) or you only need the next few corners; no sort at all"],
+    ["QuickHull", "O(n log n) typical, O(n·h) worst", "Random clouds with few corners; the same idea is the practical 3D hull"],
+    ["Divide and conquer", "O(n log n) guaranteed", "You hold two hulls split by a line and must merge them: the bridge walk"],
+    ["Chan's algorithm", "O(n log h) guaranteed", "n is huge, h is small, and the bound must hold on every input"],
+    ["Online hull (map)", "O(log n) amortised per add", "Points arrive between queries, insert-only (deletions: go offline)"]
+  ];
+  const els = [{ t: "text", id: "pkT", x: 400, y: 30, label: "Which hull method? Pick by n, h and how the points arrive", s: "plain", size: 15, anchor: "middle", bold: true }];
+  rows.forEach(([name, cost, when], i) => {
+    const y = 78 + i * 52, me = i === ME;
+    if (me) els.push({ t: "box", id: "pkB", x: 12, y: y - 25, w: 776, h: 50, s: "cur" });
+    els.push({ t: "cell", id: "pkN" + i, x: 112, y, w: 184, h: 38, label: name, size: 14, s: me ? "cur" : i === 0 ? "done" : "idle" });
+    els.push({ t: "text", id: "pkC" + i, x: 218, y: y - 7, label: cost, s: me ? "cur" : "acc", size: 13, anchor: "start", mono: true });
+    els.push({ t: "text", id: "pkW" + i, x: 218, y: y + 13, label: when, s: me ? "cur" : "plain", size: 13, anchor: "start" });
+  });
+  const extra = "<ul>" + rows.map(([name, cost, when], i) => "<li>" + (i === ME ? "<b>" + name + "</b>" : name) + " (" + cost + "): " + when.replace("<", "&lt;") + "</li>").join("") + "</ul>";
+  return { say: "All seven hull methods side by side. Highlighted: this page. When the trigger on another row matches your problem better, reach for that one instead.", extra, els, hold: 4000 };
+})());
+
+const TOPIC = {
+  title: "Convex hull: Jarvis march (gift wrapping)",
+  subtitle: "Start at the leftmost point and wrap a string around the set: from each corner the next one is the most clockwise point, found with one pass of cross products. h corners cost O(n·h), with no sort at all.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "hull corners and edges"], ["cur", "current corner"], ["active", "candidate (the string)"], ["bad", "beaten candidate"], ["acc", "point under test / supporting line"], ["idle", "not a corner"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

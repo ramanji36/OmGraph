@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Euler tour technique (subtree = contiguous tin..tout range) · CP Atlas</title>
+<meta name="description" content="A DFS writes a whole subtree before it leaves it, so numbering vertices by entry time turns every subtree into the slot range tin..tout.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;euler tour&quot;,&quot;dfs order&quot;,&quot;tin tout&quot;,&quot;subtree queries&quot;,&quot;fenwick&quot;,&quot;ancestor test&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Euler tour technique (subtree = contiguous tin..tout range)
+// @blurb A DFS writes a whole subtree before it leaves it, so numbering vertices by entry time turns every subtree into the slot range tin..tout.
+// @tags euler tour, dfs order, tin tout, subtree queries, fenwick, ancestor test
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, q, timer_ = 0;
+vector<vector<int>> adj;
+vector<int> tin, tout;
+vector<long long> bit;                         // Fenwick tree over the flat array
+
+void dfs(int v, int p) {
+    tin[v] = timer_++;                         // enter: v takes the next free slot
+    for (int c : adj[v])
+        if (c != p) dfs(c, v);                 // the whole subtree is written next
+    tout[v] = timer_ - 1;                      // exit: last slot used by v's subtree
+}
+void add(int i, long long d) { for (++i; i <= n; i += i & -i) bit[i] += d; }
+long long pre(int i) { long long s = 0; for (++i; i > 0; i -= i & -i) s += bit[i]; return s; }
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    cin >> n >> q;
+    vector<long long> val(n + 1);
+    for (int v = 1; v <= n; v++) cin >> val[v];
+    adj.assign(n + 1, {}); tin.assign(n + 1, 0); tout.assign(n + 1, 0); bit.assign(n + 1, 0);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    dfs(1, 0);
+    for (int v = 1; v <= n; v++) add(tin[v], val[v]);   // flat[tin[v]] = val[v]
+    while (q--) {
+        int type, s; cin >> type >> s;
+        if (type == 1) {                                 // set value of s to x
+            long long x; cin >> x;
+            add(tin[s], x - val[s]); val[s] = x;
+        } else {                                         // subtree of s = slots tin..tout
+            cout << pre(tout[s]) - pre(tin[s] - 1) << "\\n";
+        }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  dfs: L("void dfs(int v, int p)"), enter: L("// enter:"), loop: L("if (c != p) dfs(c, v)"), exit: L("// exit:"),
+  flat: L("// flat[tin[v]]"), upd: L("add(tin[s], x - val[s])"), qry: L("pre(tout[s]) - pre(tin[s] - 1)"), call: L("dfs(1, 0);")
+};
+
+/* ---------- tree toolkit ---------- */
+function buildTree(n, edges) {
+  const adj = [...Array(n + 1)].map(() => []);
+  edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const par = Array(n + 1).fill(0), ch = [...Array(n + 1)].map(() => []), dep = Array(n + 1).fill(0);
+  (function rec(v, p) { for (const c of adj[v]) if (c !== p) { par[c] = v; dep[c] = dep[v] + 1; ch[v].push(c); rec(c, v); } })(1, 0);
+  return { n, adj, par, ch, dep };
+}
+/* tidy layout with children in adjacency order, so left-to-right = DFS order */
+function layoutTree(T, o) {
+  const maxd = Math.max(1, ...T.dep.slice(1)), dy = Math.min(o.dy, (o.y1 - o.y0) / maxd);
+  let leaf = 0; const X = {}, P = {};
+  (function rec(v) { if (!T.ch[v].length) { X[v] = leaf++; return; } T.ch[v].forEach(rec); X[v] = (X[T.ch[v][0]] + X[T.ch[v][T.ch[v].length - 1]]) / 2; })(1);
+  const Lf = Math.max(1, leaf - 1);
+  for (let v = 1; v <= T.n; v++) P[v] = [leaf === 1 ? (o.x0 + o.x1) / 2 : o.x0 + (o.x1 - o.x0) * X[v] / Lf, o.y0 + T.dep[v] * dy];
+  return P;
+}
+function geom(T) {
+  const P = layoutTree(T, { x0: 80, x1: 690, y0: 44, y1: 230, dy: 62 });
+  const n = T.n, cw = Math.min(56, 640 / n - 6), gap = 6, x0 = 400 - (n * (cw + gap) - gap) / 2;
+  return { T, P, r: n > 9 ? 16 : 18, cw, gap, x0, cx: i => x0 + i * (cw + gap) + cw / 2, rowA: 330, rowB: 385 };
+}
+
+/* state -> element list */
+function draw(G, st) {
+  const T = G.T, P = G.P, els = [];
+  for (let v = 2; v <= T.n; v++) { const p = T.par[v]; els.push({ t: "edge", id: "e" + v, x1: P[p][0], y1: P[p][1], x2: P[v][0], y2: P[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || "idle" }); }
+  for (let v = 1; v <= T.n; v++) {
+    els.push({ t: "node", id: "n" + v, x: P[v][0], y: P[v][1], r: G.r, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+    if (st.val) els.push({ t: "text", id: "w" + v, x: P[v][0] - G.r - 5, y: P[v][1] + 4, label: "w=" + st.val[v], size: 12, anchor: "end", s: st.ns && st.ns[v] === "cur" ? "cur" : "idle" });
+    if (st.iv && st.iv[v]) els.push({ t: "text", id: "iv" + v, x: P[v][0] + G.r + 5, y: P[v][1] + 4, label: st.iv[v], size: 12, anchor: "start", s: "acc", mono: true });
+  }
+  if (st.rows !== false) {
+    const lx = G.x0 - 12;
+    els.push({ t: "text", id: "lA", x: lx, y: G.rowA + 4, label: "vertex", size: 13, anchor: "end", s: "plain" });
+    els.push({ t: "text", id: "lB", x: lx, y: G.rowB + 4, label: "weight", size: 13, anchor: "end", s: "plain" });
+    els.push({ t: "text", id: "lC", x: lx, y: G.rowB + 35, label: "slot", size: 12, anchor: "end", s: "plain" });
+    if (st.range) {
+      const [a, b] = st.range;
+      els.push({ t: "box", id: "rng", x: G.cx(a) - G.cw / 2 - 4, y: G.rowA - 25, w: (b - a) * (G.cw + G.gap) + G.cw + 8, h: G.rowB - G.rowA + 50, s: st.rangeS || "cur", label: st.rangeL || "" });
+    }
+    for (let i = 0; i < T.n; i++) {
+      const v = st.slot[i];
+      els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.rowA, w: G.cw, h: 40, label: v ? String(v) : "", s: (st.cs && st.cs[i]) || (v ? "idle" : "ghost") });
+      els.push({ t: "cell", id: "b" + i, x: G.cx(i), y: G.rowB, w: G.cw, h: 40, label: v ? String(st.val[v]) : "", s: (st.bs && st.bs[i]) || (st.cs && st.cs[i]) || (v ? "idle" : "ghost"), sub: String(i) });
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real DFS + queries and records a frame at each step */
+function Recorder(T, vals) {
+  const G = geom(T), n = T.n;
+  const st = { val: vals.slice(), ns: {}, es: {}, iv: {}, slot: Array(n).fill(0), cs: {}, bs: {}, range: null, extra: [] };
+  const tin = Array(n + 1).fill(0), tout = Array(n + 1).fill(0), frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, iv: { ...st.iv }, slot: st.slot.slice(), cs: { ...st.cs }, bs: { ...st.bs }, val: st.val.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const dot = (a, b) => [{ t: "dot", id: "dot", path: [G.P[a], G.P[b]], dur: 700 }];
+  const resText = label => ({ t: "text", id: "res", x: 790, y: 22, anchor: "end", size: 15, label, s: "cur", mono: true });
+  return {
+    G, st, frames, snap, tin, tout,
+    dfs(verbose = true) {
+      let timer = 0;
+      const rec = (v, p) => {
+        tin[v] = timer++; st.slot[tin[v]] = v; st.ns[v] = "cur"; if (p) st.es[v] = "active";
+        st.iv[v] = "tin " + tin[v]; st.cs = { [tin[v]]: "cur" }; st.bs = {}; st.range = null;
+        if (verbose) snap(`Enter <b>${v}</b>: it takes the next free slot, <code>tin[${v}] = ${tin[v]}</code>.`, LN.enter, p ? dot(p, v) : []);
+        st.ns[v] = "active";
+        for (const c of T.ch[v]) rec(c, v);
+        tout[v] = timer - 1; st.ns[v] = "done"; if (p) st.es[v] = "done";
+        st.iv[v] = `[${tin[v]},${tout[v]}]`; st.cs = {}; st.bs = {};
+        for (let i = tin[v]; i <= tout[v]; i++) st.cs[i] = "done";
+        st.range = [tin[v], tout[v]]; st.rangeS = "done"; st.rangeL = `subtree(${v})`;
+        if (verbose) snap(T.ch[v].length
+          ? `Leave <b>${v}</b>: every slot written since entering ${v} belongs to its subtree, so <code>tout[${v}] = ${tout[v]}</code> and subtree(${v}) = slots <b>${tin[v]}..${tout[v]}</b>.`
+          : `Leaf <b>${v}</b> leaves at once: <code>tout[${v}] = tin[${v}] = ${tout[v]}</code>, a block of one slot.`, LN.exit, p ? dot(v, p) : []);
+      };
+      rec(1, 0); st.range = null; st.cs = {}; st.bs = {};
+      for (let v = 1; v <= n; v++) st.ns[v] = "idle"; st.es = {};
+    },
+    load() {
+      st.ns = {}; st.es = {}; st.cs = {}; st.bs = {}; st.range = null;
+      snap("Put <code>w(v)</code> into slot <code>tin[v]</code> of a Fenwick tree. From now on the tree is just this array.", LN.flat);
+    },
+    query(s) {
+      st.ns = {}; st.es = {}; st.cs = {}; st.bs = {};
+      for (let v = 1; v <= n; v++) if (tin[s] <= tin[v] && tin[v] <= tout[s]) { st.ns[v] = "cur"; if (v !== s) st.es[v] = "cur"; }
+      for (let i = tin[s]; i <= tout[s]; i++) st.cs[i] = "cur";
+      st.range = [tin[s], tout[s]]; st.rangeS = "cur"; st.rangeL = `subtree(${s})`;
+      const pre = i => { let t = 0; for (let j = 0; j <= i; j++) t += st.val[st.slot[j]]; return t; };
+      const a = pre(tout[s]), b = pre(tin[s] - 1), res = a - b;
+      snap(`Sum over subtree(${s}) is the range sum of slots <code>${tin[s]}..${tout[s]}</code>: <code>pre(${tout[s]}) − pre(${tin[s] - 1}) = ${a} − ${b} = <b>${res}</b></code>.`, LN.qry, [resText(`subtree(${s}) sum = ${res}`)]);
+      return res;
+    },
+    update(s, x) {
+      st.ns = { [s]: "cur" }; st.es = {}; st.cs = { [tin[s]]: "cur" }; st.bs = {}; st.range = null;
+      const old = st.val[s]; st.val[s] = x;
+      snap(`Set <code>w(${s}) = ${x}</code>: vertex ${s} owns exactly one slot, <code>tin[${s}] = ${tin[s]}</code>, so this is one point update <code>add(${tin[s]}, ${x - old})</code>.`, LN.upd, [resText(`w(${s}): ${old} → ${x}`)]);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const E = buildTree(8, [[1, 2], [1, 3], [1, 4], [2, 5], [2, 6], [4, 7], [6, 8]]);
+const W = [0, 3, 5, 1, 4, 2, 6, 7, 1];
+const G0 = geom(E);
+function done() { const R = Recorder(E, W); R.dfs(false); return R; }
+const D = done();
+const treeOnly = (ns, es, more) => draw(G0, { val: W, ns: ns || {}, es: es || {}, rows: false, extra: more || [] });
+const SUB2 = [2, 5, 6, 8];
+
+/* scene 1 */
+const s1 = [
+  { say: "A tree rooted at <b>1</b>, with a weight <code>w(v)</code> on every vertex.", els: treeOnly() },
+  { say: "Online operations: <b>sum of the weights in the subtree of s</b>, and <b>set w(s) = x</b>. n, q up to 2·10<sup>5</sup>.",
+    els: treeOnly({ 2: "cur", 5: "cur", 6: "cur", 8: "cur" }, { 5: "cur", 6: "cur", 8: "cur" }, [{ t: "text", id: "q", x: 400, y: 340, size: 17, mono: true, s: "cur", label: "sum(subtree 2) = ?    set w(6) = 10    sum(subtree 2) = ?" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const ns = {}, es = {}; let cnt = 0; const path = [[1, 2], [2, 5], [2, 6], [6, 8]];
+  path.forEach(([p, v], k) => {
+    cnt++; for (const u in ns) ns[u] = "done"; ns[v] = "cur"; if (k) es[v] = "active";
+    s2.push({ say: k === 0 ? "The direct way: walk the subtree of 2 and add up what you see." : `Visit <b>${v}</b>... the cost is the subtree size.`, hold: 900,
+      els: treeOnly({ ...ns }, { ...es }, [{ t: "counter", id: "ops", x: 400, y: 330, size: 28, prefix: "vertices visited: ", value: cnt, s: "active" }].concat(k ? [{ t: "dot", id: "dot", path: [G0.P[p], G0.P[v]], dur: 700 }] : [])) });
+  });
+  const all = {}; for (let v = 1; v <= 8; v++) all[v] = "bad";
+  s2.push({ say: "Worst case every query asks for the root's subtree (or a long chain): <b>O(n)</b> per query, <b>4·10<sup>10</sup></b> steps for n = q = 2·10<sup>5</sup>.",
+    els: treeOnly(all, {}, [{ t: "counter", id: "ops", x: 400, y: 320, size: 28, prefix: "total visits ≈ ", from: 4, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 370, label: "O(subtree size) per query  →  O(n·q)", s: "bad" }]) });
+  const idRow = H.arr("id", [1, 2, 3, 4, 5, 6, 7, 8], { x: G0.x0, y: G0.rowA, w: G0.cw, gap: G0.gap, states: [0, 1, 2, 3, 4, 5, 6, 7].map(i => SUB2.includes(i + 1) ? "cur" : "idle") });
+  s2.push({ say: "We want array tools (Fenwick, segment tree). But in vertex-number order subtree(2) = {2, 5, 6, 8} is <b>scattered</b>, not a range. We need a numbering where every subtree is one block.",
+    els: treeOnly({ 2: "cur", 5: "cur", 6: "cur", 8: "cur" }, { 5: "cur", 6: "cur", 8: "cur" }, idRow.concat([{ t: "text", id: "lA", x: G0.x0 - 12, y: G0.rowA + 4, label: "vertex", size: 13, anchor: "end", s: "plain" }, { t: "badge", id: "bo", x: 400, y: 395, label: "subtree(2) is not contiguous in 1..n", s: "bad" }])) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const base = { ...D.st, ns: {}, es: {}, cs: {}, bs: {}, range: null, iv: {} };
+  s3.push({ say: "Renumber the vertices in the order a DFS <b>enters</b> them: vertex v goes to slot <code>tin[v]</code>.", els: draw(G0, base) });
+  const hl = (s, tin, tout, dotPath, say) => {
+    const ns = {}, es = {}, cs = {};
+    for (let v = 1; v <= 8; v++) if (D.tin[s] <= D.tin[v] && D.tin[v] <= D.tout[s]) { ns[v] = "cur"; if (v !== s) es[v] = "cur"; }
+    for (let i = tin; i <= tout; i++) cs[i] = "cur";
+    s3.push({ say, hold: 2600, els: draw(G0, { ...base, ns, es, cs, range: [tin, tout], rangeS: "cur", rangeL: `subtree(${s})`, iv: { [s]: `[${tin},${tout}]` }, extra: [{ t: "dot", id: "dot", path: dotPath.map(v => G0.P[v]), dur: 2200 }] }) });
+  };
+  hl(2, 1, 4, [2, 5, 2, 6, 8, 6, 2], "Once the DFS enters 2 it cannot leave until it has entered every descendant of 2. Nothing else gets a slot meanwhile, so <b>subtree(2) = slots 1..4</b>.");
+  hl(4, 6, 7, [4, 7, 4], "Same for 4: entered at slot 6, last descendant at slot 7, so <b>subtree(4) = slots 6..7</b>. Every subtree is one block.");
+  const iv = {}; for (let v = 1; v <= 8; v++) iv[v] = `[${D.tin[v]},${D.tout[v]}]`;
+  s3.push({ say: "Store <code>tout[v]</code> = the last slot used inside v. Then <b>subtree query = range [tin, tout]</b> and <b>vertex update = slot tin</b>. The tree problem is now an array problem.",
+    els: draw(G0, { ...base, iv, extra: [{ t: "badge", id: "k1", x: 160, y: 22, label: "subtree(v)  =  [tin[v], tout[v]]", s: "done" }, { t: "badge", id: "k2", x: 640, y: 290, label: "+ Fenwick on slots", s: "cur" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(E, W);
+  R.snap("Call <code>dfs(1, 0)</code> with <code>timer = 0</code>. Every slot is still empty.", LN.call);
+  R.dfs(true); R.load(); R.query(2); R.update(6, 10); R.query(2); R.query(4);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>A window of time.</b> dfs(v) starts with timer = tin[v] and returns with timer = tout[v] + 1. Every slot handed out in between comes from a call nested inside dfs(v).",
+    "<b>Only descendants inside.</b> Calls go from a vertex to a child (the parent is skipped), so a call nested in dfs(v) is dfs(c) for a descendant c. Outsiders never land in the window.",
+    "<b>Every descendant inside.</b> dfs(v) calls dfs on each child before returning; by induction every descendant is entered in the window. So subtree(v) = [tin[v], tout[v]] and sz(v) = tout − tin + 1.",
+    "<b>Windows nest like brackets.</b> Two windows are nested or disjoint, so u is an ancestor of v ⇔ tin[u] ≤ tin[v] ≤ tout[u]: an O(1) ancestor test."
+  ];
+  const base = { ...D.st, cs: {}, bs: {}, range: null };
+  const iv2 = { 2: "[1,4]" };
+  const sub = { 2: "cur", 5: "cur", 6: "cur", 8: "cur" }, sube = { 5: "cur", 6: "cur", 8: "cur" };
+  const win = s => { const c = {}; for (let i = 1; i <= 4; i++) c[i] = s; return c; };
+  s5.push({ say: "Claim 1: look at the time dfs(2) is running.", extra: H.claims(claims, 0),
+    els: draw(G0, { ...base, ns: { 2: "active" }, iv: iv2, cs: win("active"), range: [1, 4], rangeS: "active", rangeL: "while dfs(2) runs" }) });
+  s5.push({ say: "Claim 2: slots 0, 5, 6, 7 (vertices 1, 3, 4, 7) are handed out before dfs(2) starts or after it returns.", extra: H.claims(claims, 1),
+    els: draw(G0, { ...base, ns: { 1: "bad", 3: "bad", 4: "bad", 7: "bad", ...sub }, es: sube, iv: iv2, cs: { 0: "bad", 5: "bad", 6: "bad", 7: "bad", ...win("cur") }, range: [1, 4], rangeS: "cur", rangeL: "subtree(2)" }) });
+  s5.push({ say: "Claim 3: all four descendants of 2 are inside, so the block has exactly sz(2) = 4 slots.", extra: H.claims(claims, 2),
+    els: draw(G0, { ...base, ns: { 2: "done", 5: "done", 6: "done", 8: "done" }, es: { 5: "done", 6: "done", 8: "done" }, iv: iv2, cs: win("done"), range: [1, 4], rangeS: "done", rangeL: "4 − 1 + 1 = 4 slots" }) });
+  const br = [], anc = [1, 2, 6, 8], iv = {};
+  for (let v = 1; v <= 8; v++) {
+    iv[v] = `[${D.tin[v]},${D.tout[v]}]`;
+    const y = 302 - E.dep[v] * 9, xl = G0.cx(D.tin[v]) - G0.cw / 2 + 3, xr = G0.cx(D.tout[v]) + G0.cw / 2 - 3;
+    br.push({ t: "poly", id: "br" + v, pts: [[xl, y + 5], [xl, y], [xr, y], [xr, y + 5]], closed: false, s: anc.includes(v) ? "cur" : "idle" });
+  }
+  const ansNs = {}; anc.forEach(v => ansNs[v] = "cur");
+  s5.push({ say: "Claim 4: the brackets [tin, tout] never cross. Slot 4 (vertex 8) sits inside exactly the brackets of 1, 2, 6, 8: its ancestors.", extra: H.claims(claims, 3),
+    els: draw(G0, { ...base, ns: ansNs, es: { 2: "cur", 6: "cur", 8: "cur" }, iv, cs: { 4: "cur" }, extra: br }) });
+  s5.push({ say: "So a subtree is exactly one range, and every array range-query structure now answers subtree queries.", extra: H.claims(claims, 4),
+    els: draw(G0, { ...base, ns: {}, iv, extra: br.map(b => ({ ...b, s: "done" })) }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const iv = {}; for (let v = 1; v <= 8; v++) iv[v] = `[${D.tin[v]},${D.tout[v]}]`;
+  const base = draw(G0, { ...D.st, ns: {}, cs: {}, bs: {}, range: null, iv });
+  const ctr = (value, from, prefix, s) => ({ t: "counter", id: "c1", x: 160, y: 22, size: 18, prefix, from, value, s });
+  s6.push({ say: "The DFS enters and leaves each vertex once and scans each edge twice: <b>O(n)</b> preprocessing.", els: base.concat([ctr(2 * 8 + 2 * 7, 0, "DFS steps = 2n + 2(n−1) = ", "cur")]) });
+  s6.push({ say: "A query is two Fenwick prefix sums, an update is one Fenwick add: <b>O(log n)</b> each, whatever the shape of the tree.",
+    els: base.concat([ctr(2 * 18, 0, "per query ≈ 2·log₂(2·10⁵) ≈ ", "cur")]) });
+  s6.push({ say: "For n = q = 2·10<sup>5</sup>: about 7·10<sup>6</sup> steps in total, against 4·10<sup>10</sup> for walking subtrees.",
+    els: base.concat([ctr(7400000, 0, "total ≈ ", "done"), { t: "badge", id: "k1", x: 160, y: 285, label: "DFS O(n)", s: "done" }, { t: "badge", id: "k2", x: 320, y: 285, label: "query O(log n)", s: "done" }, { t: "badge", id: "k3", x: 480, y: 285, label: "update O(log n)", s: "done" }, { t: "badge", id: "k4", x: 640, y: 285, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a smaller tree */
+const s7 = [];
+{
+  const T7 = buildTree(5, [[1, 2], [1, 3], [2, 4], [2, 5]]);
+  const R = Recorder(T7, [0, 2, 7, 1, 8, 3]);
+  R.snap("<code>dfs(1, 0)</code>: follow the highlighted line as the timer hands out slots.", LN.call);
+  R.dfs(true); R.load(); R.query(2); R.update(4, 5); R.query(1);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>One convention for tout.</b> Here tout = last slot inside (timer − 1), so the range is [tin, tout]. If you store timer instead, the range is [tin, tout). Mixing them is an off-by-one.",
+  "<b>Index by tin[v], never by v.</b> Both the initial load and every update must go to slot tin[v]. Writing to slot v silently corrupts other subtrees.",
+  "<b>Deep recursion.</b> A path of 2·10<sup>5</sup> is fine on most judges; 10<sup>6</sup> vertices can overflow the stack. Then compute tin/tout with an explicit stack."
+];
+const trig = [
+  "\"sum / max / count over the subtree of v\" with point updates: Fenwick or segment tree on slots",
+  "\"add x to every vertex in the subtree of v\": range update on [tin, tout], point query at tin",
+  "\"is u an ancestor of v?\" or offline subtree queries (distinct colours, k-th): sort by tin and solve on an array"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for the Euler tour when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parseTree(text, maxN) {
+  const parts = text.split("|").map(s => s.trim());
+  const toks = (parts[0] || "").split(/[\s,]+/).filter(Boolean);
+  const edges = toks.map(t => {
+    const m = t.match(/^(\d+)-(\d+)$/);
+    if (!m) throw new Error(`Edges look like 1-2 3-1 ... ("${t}" is not an edge).`);
+    return [+m[1], +m[2]];
+  });
+  const n = edges.length ? Math.max(...edges.flat()) : 1;
+  if (n > maxN) throw new Error(`Use at most ${maxN} vertices so the drawing fits.`);
+  if (edges.length !== n - 1) throw new Error(`Vertices are 1..${n}, so a tree needs exactly ${n - 1} edges (got ${edges.length}).`);
+  if (edges.some(([a, b]) => a < 1 || b < 1 || a === b)) throw new Error("Vertices are numbered from 1 and an edge joins two different vertices.");
+  const adj = [...Array(n + 1)].map(() => []); edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const seen = Array(n + 1).fill(false), stk = [1]; seen[1] = true; let cnt = 1;
+  while (stk.length) { const v = stk.pop(); for (const c of adj[v]) if (!seen[c]) { seen[c] = true; cnt++; stk.push(c); } }
+  if (cnt !== n) throw new Error("Those edges are not connected, so they do not form a tree.");
+  return { n, edges, parts };
+}
+const tryIt = {
+  hint: "Format: <code>edges | weights | s</code>. Edges like <code>1-2 1-3</code> (root 1, up to 12 vertices). Weights optional (default w(v) = v). The last part is the vertex whose subtree sum to show.",
+  value: "1-2 1-3 2-4 2-5 3-6 3-7 5-8 | 4 1 6 2 9 3 5 7 | 3",
+  tests: ["1-2 | 5 6 | 1", "1-2 2-3 3-4 4-5 | | 2", "| 7 | 1", "1-2 1-3 1-4 1-5 1-6 1-7 1-8 1-9 1-10 1-11 1-12 | | 1"],
+  run(text) {
+    const { n, edges, parts } = parseTree(text, 12);
+    let w = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!w.length) w = [...Array(n)].map((_, i) => i + 1);
+    if (w.length !== n || w.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error(`Give ${n} integer weights between -999 and 999 (or leave them out).`);
+    const s = parts[2] ? Number(parts[2]) : 1;
+    if (!Number.isInteger(s) || s < 1 || s > n) throw new Error(`The query vertex must be between 1 and ${n}.`);
+    const T = buildTree(n, edges), R = Recorder(T, [0].concat(w));
+    R.snap("Your tree. Running <code>dfs(1, 0)</code>…", LN.call);
+    R.dfs(n <= 9);
+    if (n > 9) R.snap("DFS done (steps skipped for large trees): every vertex has its slot.", LN.exit);
+    R.load(); R.query(s);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Subtree Queries", url: "https://cses.fi/problemset/task/1137", judge: "CSES", level: "easy", note: "exactly this page" },
+  { name: "Distinct Colors", url: "https://cses.fi/problemset/task/1139", judge: "CSES", level: "medium", note: "offline distinct count on [tin, tout]" },
+  { name: "Propagating tree (383C)", url: "https://codeforces.com/problemset/problem/383/C", judge: "Codeforces", level: "medium", note: "subtree add with sign by depth" },
+  { name: "Water Tree (343D)", url: "https://codeforces.com/problemset/problem/343/D", judge: "Codeforces", level: "hard", note: "subtree assign, path clear" },
+  { name: "New Year Tree (620E)", url: "https://codeforces.com/problemset/problem/620/E", judge: "Codeforces", level: "hard", note: "subtree recolour, bitmask segment tree" }
+];
+const ivAll = {}; for (let v = 1; v <= 8; v++) ivAll[v] = `[${D.tin[v]},${D.tout[v]}]`;
+const s10 = [{ say: "Practice, easy to hard. Each one is a classic array problem after the flattening.", extra: H.practice(practice), els: draw(G0, { ...D.st, ns: {}, cs: {}, bs: {}, range: null, iv: ivAll }) }];
+
+const TOPIC = {
+  title: "Euler tour technique: subtree = one range",
+  subtitle: "A DFS finishes a whole subtree before it leaves it. Number vertices by entry time and every subtree becomes the contiguous slot range tin..tout of a flat array.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current / queried"], ["active", "on the DFS stack"], ["done", "finished"], ["ghost", "slot not written yet"], ["bad", "outside"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

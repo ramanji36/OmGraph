@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Random set hashing (Zobrist / XOR hashing) · CP Atlas</title>
+<meta name="description" content="Give every value a random 64-bit key; XOR of keys turns &quot;which values occur an odd number of times&quot; into one number, so set comparisons become equality checks.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;hashing&quot;,&quot;xor hashing&quot;,&quot;zobrist&quot;,&quot;randomized&quot;,&quot;prefix xor&quot;,&quot;sets and multisets&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Random set hashing (Zobrist / XOR hashing)
+// @blurb Give every value a random 64-bit key; XOR of keys turns "which values occur an odd number of times" into one number, so set comparisons become equality checks.
+// @tags hashing, xor hashing, zobrist, randomized, prefix xor, sets and multisets
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Count subarrays a[l..r] in which every value occurs an even number of times.
+mt19937_64 rng(chrono::steady_clock::now().time_since_epoch().count());  // unpredictable keys
+
+int main() {
+    int n;
+    cin >> n;
+    map<long long, unsigned long long> key;            // value -> its random 64-bit key
+    unordered_map<unsigned long long, long long> seen;  // prefix hash -> how many prefixes had it
+    unsigned long long h = 0;                           // XOR of keys of a[0..i-1]
+    seen[h] = 1;                                        // the empty prefix
+    long long ans = 0;
+    for (int i = 0; i < n; i++) {
+        long long x;
+        cin >> x;
+        auto it = key.find(x);
+        if (it == key.end()) it = key.emplace(x, rng()).first;  // first time: draw a key
+        h ^= it->second;                                // toggle x in or out of the odd set
+        ans += seen[h]++;                               // equal hashes: all counts even in between
+    }
+    cout << ans << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  h0: L("unsigned long long h = 0;"), seed: L("seen[h] = 1;"), find: L("auto it = key.find(x);"), draw: L("if (it == key.end())"),
+  tog: L("h ^= it->second;"), cnt: L("ans += seen[h]++;"), out: L("cout << ans"), rng: L("mt19937_64 rng")
+};
+
+/* ---------- small deterministic PRNG for the pictures (16-bit keys shown, 64-bit in code) ---------- */
+function mulberry(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0); }; }
+const hex = v => v.toString(16).padStart(4, "0");
+const setStr = s => "{" + [...s].sort((x, y) => x - y).join(",") + "}";
+
+/* real algorithm on 16-bit keys; reseed until no accidental collision so the picture is honest */
+function solve(a) {
+  for (let seed = 7; ; seed++) {
+    const rnd = mulberry(seed), key = new Map(), order = [];
+    const P = [0], S = [new Set()];
+    let ok = true;
+    for (const x of a) {
+      if (!key.has(x)) { let k; do { k = rnd() & 0xffff; } while (k === 0 || [...key.values()].includes(k)); key.set(x, k); order.push(x); }
+      const s = new Set(S[S.length - 1]); if (s.has(x)) s.delete(x); else s.add(x);
+      P.push(P[P.length - 1] ^ key.get(x)); S.push(s);
+    }
+    for (let i = 0; i < P.length && ok; i++) for (let j = 0; j < i; j++) if ((P[i] === P[j]) !== (setStr(S[i]) === setStr(S[j]))) { ok = false; break; }
+    if (ok) return { key, order, P, S };
+  }
+}
+
+/* ---------- geometry ---------- */
+function geom(n, d) {
+  const P = Math.min(76, 720 / (n + 1)), X0 = 400 - (n + 1) * P / 2;
+  const KP = Math.min(84, 720 / Math.max(1, d)), KX0 = 400 - d * KP / 2;
+  return { n, P, X0, px: j => X0 + j * P + P / 2, ax: i => X0 + i * P + P, cw: P - 6, KP, kx: k => KX0 + k * KP + KP / 2, yA: 100, yP: 205, yK: 350, yC: 400, yT: 438 };
+}
+
+/* state -> elements */
+function draw(G, R, st) {
+  const els = [];
+  if (st.box) { const [l, r] = st.box; els.push({ t: "box", id: "mbox", x: G.ax(l) - G.P / 2 + 2, y: G.yA - 26, w: (r - l + 1) * G.P - 4, h: 52, s: st.boxS || "done", label: st.boxLabel || "" }); }
+  R.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.ax(i), y: G.yA, w: G.cw, h: 38, label: String(v), s: (st.as && st.as[i]) || "idle", sub: String(i) }));
+  for (let j = 0; j <= G.n; j++) {
+    const known = j <= st.upto;
+    els.push({ t: "cell", id: "p" + j, x: G.px(j), y: G.yP, w: G.cw, h: 38, label: known && !st.hideHash ? hex(R.P[j]) : "", s: (st.ps && st.ps[j]) || (known ? "idle" : "ghost"), sub: "P" + j, subPos: "top" });
+  }
+  (st.arcs || []).forEach(([l, r, s]) => els.push({ t: "edge", id: "arc" + l + "-" + r, x1: G.px(l), y1: G.yP + 21, x2: G.px(r), y2: G.yP + 21, bend: Math.min(52, 12 + 6 * (r - l)), s: s || "done" }));
+  if (st.sets) for (let j = 0; j <= Math.min(st.upto, G.n); j++) els.push({ t: "text", id: "os" + j, x: G.px(j), y: G.yA + 56, size: G.P < 60 ? 11 : 12.5, label: setStr(R.S[j]), s: (st.setS && st.setS[j]) || "plain" });
+  const nk = st.keysUpto == null ? R.order.length : st.keysUpto;
+  R.order.slice(0, nk).forEach((x, k) => els.push({ t: "cell", id: "k" + k, x: G.kx(k), y: G.yK, w: G.KP - 8, h: 36, label: hex(R.key.get(x)), s: (st.ks && st.ks[k]) || "acc", sub: "key(" + x + ")", subPos: "top" }));
+  if (st.ans != null) els.push({ t: "counter", id: "ans", x: G.X0 + 4, y: G.yC, anchor: "start", size: 18, prefix: "ans = ", value: st.ans, s: "done" });
+  if (st.status) els.push({ t: "text", id: "stat", x: 400, y: G.yT, size: 14, mono: true, label: st.status, s: "cur" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(a, opt) {
+  opt = opt || {};
+  const sol = solve(a);
+  const R = { a, ...sol };
+  const G = geom(a.length, sol.order.length);
+  const frames = [];
+  const arcs = [];
+  let ans = 0;
+  const snap = (say, line, st) => frames.push({ say, line, els: draw(G, R, { ans, arcs: arcs.map(x => x.slice()), ...st }) });
+  return {
+    G, R, frames, snap,
+    run() {
+      snap("Prefix hash <code>P0 = 0</code> is the empty prefix (empty odd set). Record it once in <code>seen</code>.", LN.seed, { upto: 0, keysUpto: 0, ps: { 0: "cur" }, status: "seen = { 0000: 1 }" });
+      for (let i = 0; i < a.length; i++) {
+        const x = a[i], k = R.order.indexOf(x), fresh = R.order.indexOf(x) >= 0 && a.indexOf(x) === i;
+        const nk = Math.max(...a.slice(0, i + 1).map(v => R.order.indexOf(v))) + 1;
+        const ks = {}; ks[k] = fresh ? "cur" : "active";
+        const as = {}; as[i] = "cur";
+        if (!opt.compact) {
+          snap(fresh ? `Read <code>a[${i}] = ${x}</code>: a new value, so draw it a random key <b>${hex(R.key.get(x))}</b> once and keep it forever.`
+                     : `Read <code>a[${i}] = ${x}</code>: seen before, reuse its key <b>${hex(R.key.get(x))}</b>.`,
+            fresh ? LN.draw : LN.find, { upto: i, keysUpto: nk, ks, as });
+        }
+        const eq = []; for (let j = 0; j <= i; j++) if (R.P[j] === R.P[i + 1]) eq.push(j);
+        const ps = {}; ps[i + 1] = "cur";
+        const tog = { t: "dot", id: "tg", path: [[G.kx(k), G.yK - 20], [G.px(i + 1), G.yP + 22]], s: "cur" };
+        const togSay = `<code>P${i + 1} = P${i} ^ key(${x}) = ${hex(R.P[i])} ^ ${hex(R.key.get(x))} = ${hex(R.P[i + 1])}</code>. ${x} ${R.S[i].has(x) ? "leaves" : "joins"} the odd set: now <code>${setStr(R.S[i + 1])}</code>.`;
+        if (!eq.length) {
+          snap(togSay + " This hash is new, so no good subarray ends here.", [LN.tog, LN.cnt], { upto: i + 1, keysUpto: nk, ks, as, ps, extra: [tog], status: `odd set ${setStr(R.S[i + 1])}   P${i + 1} = ${hex(R.P[i + 1])}   seen ${0} times` });
+          continue;
+        }
+        if (!opt.compact) snap(togSay, LN.tog, { upto: i + 1, keysUpto: nk, ks, as, ps, extra: [tog], status: `odd set ${setStr(R.S[i + 1])}   P${i + 1} = ${hex(R.P[i + 1])}` });
+        eq.forEach(j => { ps[j] = "done"; });
+        arcs.forEach(x => x[2] = "done");
+        eq.forEach(j => arcs.push([j, i + 1, "cur"]));
+        ans += eq.length;
+        const l = eq[eq.length - 1];
+        const as2 = {}; for (let q = l; q <= i; q++) as2[q] = "done";
+        snap((opt.compact ? togSay + " " : "") + `<code>${hex(R.P[i + 1])}</code> was seen ${eq.length} time${eq.length > 1 ? "s" : ""} before (${eq.map(j => "P" + j).join(", ")}): each pair is a subarray with every count even, e.g. <code>a[${l}..${i}] = ${a.slice(l, i + 1).join(" ")}</code>. <code>ans += ${eq.length}</code>.`,
+          opt.compact ? [LN.tog, LN.cnt] : LN.cnt, { upto: i + 1, keysUpto: nk, ks: opt.compact ? ks : {}, as: as2, ps, box: [l, i], boxLabel: `a[${l}..${i}]`, extra: opt.compact ? [tog] : [], status: `odd set ${setStr(R.S[i + 1])}   P${i + 1} = ${hex(R.P[i + 1])}   seen ${eq.length} times` });
+      }
+      arcs.forEach(x => x[2] = "done");
+      snap(`Done: <b>${ans}</b> good subarrays, one per arc (a pair of equal prefix hashes). One pass, one hash-map lookup per element.`, LN.out, { upto: a.length, status: `answer ${ans}` });
+      return ans;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [5, 2, 5, 7, 7, 2, 3, 3];
+const full = Recorder(A); full.run();
+const RR = full.R, G0 = full.G;
+const allArcs = []; for (let r = 1; r <= A.length; r++) for (let l = 0; l < r; l++) if (RR.P[l] === RR.P[r]) allArcs.push([l, r, "done"]);
+
+/* scene 1 */
+const s1 = [
+  { say: "Count the subarrays in which <b>every value occurs an even number of times</b>.",
+    els: draw(G0, RR, { upto: -1, keysUpto: 0, hideHash: true }).filter(e => e.id[0] === "a") },
+  { say: "<code>5 2 5 7 7 2</code> is good: 5, 2 and 7 each appear twice.",
+    els: draw(G0, RR, { upto: -1, keysUpto: 0, box: [0, 5], boxLabel: "good", as: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "done", 5: "done" } }).filter(e => e.id[0] === "a" || e.id === "mbox") },
+  { say: "So are <code>7 7</code>, <code>3 3</code> and the whole array: the answer is <b>4</b>. With n = 2·10<sup>5</sup> we need it in about O(n).",
+    els: draw(G0, RR, { upto: -1, keysUpto: 0, box: [6, 7], boxLabel: "good", as: { 6: "done", 7: "done" } }).filter(e => e.id[0] === "a" || e.id === "mbox").concat([
+      { t: "text", id: "lst", x: 400, y: 230, size: 15, mono: true, label: "[7 7]   [3 3]   [5 2 5 7 7 2]   [5 2 5 7 7 2 3 3]", s: "done" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let checks = 0;
+  const odd = new Map();
+  for (let r = 0; r < A.length; r++) {
+    checks++;
+    odd.set(A[r], (odd.get(A[r]) || 0) ^ 1);
+    const oddCnt = [...odd.values()].filter(v => v).length;
+    if (r > 5) continue;
+    const as = {}; for (let q = 0; q <= r; q++) as[q] = q === r ? "cur" : "active";
+    s2.push({ hold: 950,
+      say: r === 0 ? "Brute force: fix <code>l = 0</code>, extend r, keep counts and the number of odd values." : `r = ${r}: ${oddCnt} value${oddCnt === 1 ? "" : "s"} with odd count${oddCnt ? "" : ", so this one is good"}.`,
+      els: draw(G0, RR, { upto: -1, keysUpto: 0, box: [0, r], boxS: oddCnt ? "active" : "done", boxLabel: `l = 0, r = ${r}`, as }).filter(e => e.id[0] === "a" || e.id === "mbox").concat([
+        { t: "counter", id: "chk", x: 400, y: 260, size: 24, prefix: "(l, r) pairs checked: ", value: checks, s: "active" },
+        { t: "text", id: "odd", x: 400, y: 210, size: 15, label: `odd-count values: ${oddCnt}`, s: oddCnt ? "active" : "done" }]) });
+  }
+  s2.push({ say: "Every pair (l, r) is visited: n(n+1)/2 of them. For n = 2·10<sup>5</sup> that is 2·10<sup>10</sup>.",
+    els: draw(G0, RR, { upto: -1, keysUpto: 0 }).filter(e => e.id[0] === "a").concat([
+      { t: "counter", id: "chk", x: 400, y: 260, size: 24, prefix: "(l, r) pairs checked: ", from: 6, value: 20000100000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 320, label: "O(n²)", s: "bad" }]) });
+  s2.push({ say: "What we really want: compare the <b>set of odd-count values</b> of two prefixes in O(1). Comparing sets directly costs their size.",
+    els: draw(G0, RR, { upto: A.length, keysUpto: 0, hideHash: true, sets: true }).filter(e => e.id[0] === "a" || e.id[0] === "p" || e.id.startsWith("os")).concat([
+      { t: "badge", id: "bo", x: 400, y: 320, label: "goal: one number per set", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Give every distinct value a <b>random 64-bit key</b> (16 bits shown here). Keys are drawn at run time, so no test can be built against them.",
+    els: draw(G0, RR, { upto: -1, keysUpto: RR.order.length, hideHash: true, ks: { 0: "cur", 1: "cur", 2: "cur", 3: "cur" } }).filter(e => e.id[0] === "a" || e.id[0] === "k") });
+  const k5 = hex(RR.key.get(5)), k2 = hex(RR.key.get(2));
+  s3.push({ say: "XOR is a toggle: <code>x ^ x = 0</code>. Over <code>5 2 5</code> the two 5s cancel and only key(2) is left. The XOR of keys depends <b>only on which values occur an odd number of times</b>.",
+    els: draw(G0, RR, { upto: 3, keysUpto: RR.order.length, as: { 0: "cur", 1: "cur", 2: "cur" }, ps: { 3: "cur" }, ks: { 0: "active", 1: "active" } }).concat([
+      { t: "text", id: "eq", x: 400, y: 296, size: 16, mono: true, label: `${k5} ^ ${k2} ^ ${k5} = ${k2} = key(2)`, s: "cur" }]) });
+  const ps = {}; allArcs.forEach(([l, r]) => { ps[l] = "done"; ps[r] = "done"; });
+  s3.push({ say: "Prefix hash <code>P<sub>j</sub></code> = XOR of keys of <code>a[0..j-1]</code>. A subarray <code>a[l..r-1]</code> is good exactly when its odd set is empty, i.e. when <b>P<sub>l</sub> = P<sub>r</sub></b>. Each arc is one good subarray.",
+    els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, ps, arcs: allArcs }) });
+  s3.push({ say: "So the answer is the number of <b>equal pairs</b> among the prefix hashes: group sizes 3 (0000) and 2, giving C(3,2) + C(2,2) = <b>4</b>. One hash map, one pass.",
+    els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, ps, arcs: allArcs, sets: true }).concat([
+      { t: "badge", id: "bg", x: 400, y: 394, label: "answer = Σ C(group size, 2) = 3 + 1 = 4", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = full.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Hash = odd set.</b> XOR is commutative and associative and <code>k ^ k = 0</code>, so P<sub>j</sub> is the XOR of key(x) over the values x with odd count in a[0..j-1], call that set O<sub>j</sub>.",
+    "<b>Good ⇔ equal odd sets.</b> The count of x in a[l..r-1] is cnt<sub>r</sub>(x) − cnt<sub>l</sub>(x); it is even for every x exactly when the parities agree, i.e. O<sub>l</sub> = O<sub>r</sub>.",
+    "<b>No false negatives, rare false positives.</b> O<sub>l</sub> = O<sub>r</sub> forces P<sub>l</sub> = P<sub>r</sub>. If they differ, P<sub>l</sub> ^ P<sub>r</sub> is the XOR of keys over the non-empty difference: a uniform 64-bit number, zero with probability 2<sup>−64</sup>.",
+    "<b>Union bound.</b> At most n²/2 pairs, so P(any wrong pair) ≤ n²/2<sup>65</sup> ≈ 10<sup>−9</sup> for n = 2·10<sup>5</sup>. The keys are drawn after the input is fixed, so no input is bad."
+  ];
+  const k = x => hex(RR.key.get(x));
+  s5.push({ say: "Claim 1: P6 covers 5 2 5 7 7 2. Every key appears twice and cancels, so P6 = 0000 = hash of the empty odd set.", extra: H.claims(claims, 0),
+    els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, sets: true, setS: { 6: "cur" }, ps: { 6: "cur" }, as: { 0: "cur", 1: "cur", 2: "cur", 3: "cur", 4: "cur", 5: "cur" } }).concat([
+      { t: "text", id: "eq", x: 400, y: 296, size: 14, mono: true, label: `${k(5)}^${k(2)}^${k(5)}^${k(7)}^${k(7)}^${k(2)} = 0000`, s: "cur" }]) });
+  s5.push({ say: "Claim 2: O3 = O5 = {2}. Between them sit 7 7: 7 flipped parity twice, every other value not at all. That subarray is good.", extra: H.claims(claims, 1),
+    els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, sets: true, setS: { 3: "done", 5: "done" }, ps: { 3: "done", 5: "done" }, arcs: [[3, 5, "done"]], box: [3, 4], boxLabel: "good", as: { 3: "done", 4: "done" } }) });
+  s5.push({ say: `Claim 3: O2 = {2,5} and O3 = {2} differ by {5}, so P2 ^ P3 = key(5) = ${k(5)} ≠ 0. Equal hashes for different sets would need a random key combination to be exactly 0.`, extra: H.claims(claims, 2),
+    els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, sets: true, setS: { 2: "bad", 3: "bad" }, ps: { 2: "bad", 3: "bad" }, ks: { 0: "cur" } }).concat([
+      { t: "text", id: "eq", x: 400, y: 296, size: 15, mono: true, label: `P2 ^ P3 = ${hex(RR.P[2])} ^ ${hex(RR.P[3])} = ${k(5)} = key(5)`, s: "bad" }]) });
+  s5.push({ say: "Claim 4: even counting every one of the n²/2 prefix pairs, the chance that any one collides is about one in a billion.", extra: H.claims(claims, 3),
+    els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, arcs: allArcs }).concat([
+      { t: "badge", id: "bg", x: 400, y: 394, label: "P(wrong) ≤ n² / 2^65 ≈ 1e-9", s: "done" }]) });
+  s5.push({ say: "All four hold: counting equal prefix hashes gives the exact answer with overwhelming probability.", extra: H.claims(claims, 4),
+    els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, arcs: allArcs, ans: 4 }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, arcs: allArcs }).filter(e => e.id[0] !== "k");
+  s6.push({ say: "Brute force compares every pair of prefixes.",
+    els: base.concat([{ t: "counter", id: "c1", x: 400, y: 340, size: 22, prefix: "pairs for n = 2·10^5: ", from: 0, value: 20000100000, s: "bad" }]) });
+  s6.push({ say: "Hashing touches each element once: one key lookup (O(log n) with <code>map</code>, O(1) expected after coordinate compression or <code>unordered_map</code>), one XOR, one <code>seen</code> lookup.",
+    els: base.concat([{ t: "counter", id: "c1", x: 400, y: 340, size: 22, prefix: "hash operations: ", from: 20000100000, value: 600000, s: "done" }]) });
+  s6.push({ say: "Final bounds. The failure probability is a design choice: 64-bit keys make it negligible, 32-bit keys do not (see pitfalls).",
+    els: base.concat([
+      { t: "badge", id: "bd1", x: 400, y: 330, label: "time O(n log n), or O(n) expected", s: "done" },
+      { t: "badge", id: "bd2", x: 400, y: 368, label: "memory O(n)", s: "done" },
+      { t: "badge", id: "bd3", x: 400, y: 406, label: "error ≤ n² / 2^65 per run", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([1, 2, 1, 1, 2, 1], { compact: true });
+  R.snap("Keys come from <code>mt19937_64</code> seeded with the clock: unpredictable for anyone writing tests.", LN.rng, { upto: -1, keysUpto: 0, hideHash: true });
+  R.snap("<code>h</code> is the running prefix hash P<sub>i</sub>; it starts at 0, the hash of the empty set.", LN.h0, { upto: 0, keysUpto: 0, ps: { 0: "cur" } });
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Weak keys.</b> A fixed seed or a known hash function can be hacked. 32-bit keys fail on their own: 2·10<sup>5</sup> prefixes give about n²/2<sup>33</sup> ≈ 4.7 false matches. Use <code>mt19937_64</code> seeded from the clock.",
+  "<b>XOR only sees parity.</b> For \"same multiset\" add keys mod 2<sup>64</sup> instead (x twice no longer cancels). For \"same set\", hash only first occurrences. For \"every count divisible by k\", hash the sum of key(x)·(cnt(x) mod k).",
+  "<b>Hash the value, not with the value.</b> <code>h ^= x</code> breaks: 1 ^ 2 ^ 3 = 0, so {1,2,3} looks empty. Draw one random key per distinct value and reuse it."
+];
+const trig = [
+  "\"Every value occurs an even number / exactly k / a multiple of k times\" in a subarray, path or subtree.",
+  "Compare the sets or multisets of two ranges in O(1): \"is a[l..r] a permutation of 1..len\" compares its hash with the hash of {1..len}.",
+  "Game search with repeated positions: a Zobrist board hash, updated with one XOR per move, keys the transposition table."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 240, h: 240, html: p, s: "bad" })) },
+  { say: "Reach for random set hashing when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 240, h: 240, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "An array of 1 to 12 whole numbers in 1..99, separated by spaces. The run counts subarrays where every value occurs an even number of times.",
+  value: "4 1 4 1 6 6 1 1",
+  tests: ["7", "1 1 1 1", "1 2 3 4 5 6 7 8 9 10 11 12", "3 3 3 3 3 3 3 3 3 3 3 3", "9 8 9 8 8 9 8 9"],
+  run(text) {
+    const a = text.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 1 || x > 99)) throw new Error("Use whole numbers between 1 and 99.");
+    if (a.length > 12) throw new Error("Use at most 12 numbers so every prefix fits on screen.");
+    const R = Recorder(a, { compact: a.length > 8 });
+    R.run();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Prefix Equality (ABC250 E)", url: "https://atcoder.jp/contests/abc250/tasks/abc250_e", judge: "AtCoder", level: "easy", note: "set of a prefix: hash first occurrences only" },
+  { name: "The Number of Subpermutations (1175F)", url: "https://codeforces.com/problemset/problem/1175/F", judge: "Codeforces", level: "medium", note: "compare with the hash of {1..len}" },
+  { name: "The Untended Antiquity (869E)", url: "https://codeforces.com/problemset/problem/869/E", judge: "Codeforces", level: "medium", note: "random value per rectangle in a 2D Fenwick tree" },
+  { name: "Three Occurrences (1418G)", url: "https://codeforces.com/problemset/problem/1418/G", judge: "Codeforces", level: "hard", note: "counts divisible by 3, plus a two-pointer cap" },
+  { name: "Kazaee (1746F)", url: "https://codeforces.com/problemset/problem/1746/F", judge: "Codeforces", level: "hard", note: "random subsets, sums mod k, repeated trials" }
+];
+const s10 = [{ say: "Practice, easy to hard. Each one is a different way to turn a set question into an equality of random sums.", extra: H.practice(practice),
+  els: draw(G0, RR, { upto: A.length, keysUpto: RR.order.length, arcs: allArcs, ans: 4 }) }];
+
+const TOPIC = {
+  title: "Random set hashing (Zobrist / XOR hashing)",
+  subtitle: "Map each value to a random 64-bit key. The XOR of keys over a range encodes which values occur an odd number of times, so \"same set\" becomes \"same number\" and a hash map counts the answer in one pass.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current"], ["done", "equal hashes / good"], ["acc", "random key"], ["active", "being used"], ["idle", "untouched"], ["ghost", "not computed yet"], ["bad", "different sets"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

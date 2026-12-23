@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Range linear basis (prefix basis, keep the newest) · CP Atlas</title>
+<meta name="description" content="Sweep r and keep, in every slot, the vector whose oldest ingredient is newest; then [l, r] is answered by the slots with pos >= l.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;xor basis&quot;,&quot;linear basis&quot;,&quot;range query&quot;,&quot;offline sweep&quot;,&quot;gf(2)&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Range linear basis (prefix basis, keep the newest)
+// @blurb Sweep r and keep, in every slot, the vector whose oldest ingredient is newest; then [l, r] is answered by the slots with pos >= l.
+// @tags xor basis, linear basis, range query, offline sweep, gf(2)
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const int B = 30;                                // values are < 2^30
+int b[B], pos[B];                                // pivot with top bit i, and the index it came from
+
+void insert(int x, int idx) {
+    for (int i = B - 1; i >= 0; i--) {
+        if (!(x >> i & 1)) continue;             // bit i is off: look lower
+        if (!b[i]) { b[i] = x; pos[i] = idx; return; }          // empty slot: take it
+        if (pos[i] < idx) { swap(b[i], x); swap(pos[i], idx); } // newer vector keeps the slot
+        x ^= b[i];                               // carry the older one down, bit i cancelled
+    }
+}
+int queryMax(int l) {                            // prefix basis restricted to pos >= l
+    int r = 0;
+    for (int i = B - 1; i >= 0; i--)
+        if (b[i] && pos[i] >= l && (r ^ b[i]) > r) r ^= b[i];   // only vectors born in [l, r]
+    return r;
+}
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+    int n;
+    cin >> n;
+    vector<int> a(n + 1);
+    for (int i = 1; i <= n; i++) cin >> a[i];
+    int q;
+    cin >> q;
+    vector<vector<pair<int, int>>> at(n + 1);    // queries grouped by right end
+    vector<int> ans(q);
+    for (int j = 0; j < q; j++) {
+        int l, r;
+        cin >> l >> r;
+        at[r].push_back({l, j});
+    }
+    for (int r = 1; r <= n; r++) {
+        insert(a[r], r);                         // now the basis answers every [l, r]
+        for (auto [l, j] : at[r]) ans[j] = queryMax(l);
+    }
+    for (int j = 0; j < q; j++) cout << ans[j] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  insHead: L("void insert("), skip: L("// bit i is off"), place: L("// empty slot: take it"), swap: L("// newer vector keeps the slot"),
+  xorP: L("// carry the older one down"), qHead: L("int queryMax("), qTake: L("// only vectors born in"), qRet: L("return r;"),
+  sweep: L("insert(a[r], r);"), ans: L("ans[j] = queryMax(l)")
+};
+const bin = (v, W) => v.toString(2).padStart(W, "0");
+
+/* ---------- geometry ---------- */
+function geo(W, n) {
+  const colW = 46, GL = 150, CY = 142, SY0 = 208;
+  const RG = W > 1 ? Math.min(46, (424 - SY0) / (W - 1)) : 46;
+  return {
+    W, n, colW, GL, CY, SY0, RG, GR: GL + W * colW, cw: colW - 6, ch: Math.min(36, RG - 8),
+    colX: j => GL + (W - 1 - j) * colW + colW / 2,
+    slotY: i => SY0 + (W - 1 - i) * RG,
+    ax: k => 60 + (k - 1) * 56 + 23
+  };
+}
+/* one vector row: bits, a position tag and its value */
+function vecRow(G, o, y, bitS, tagS, valS) {
+  const out = [];
+  for (let j = G.W - 1; j >= 0; j--) { const bit = o.v >> j & 1; out.push({ t: "cell", id: o.id + "_" + j, x: G.colX(j), y, w: G.cw, h: G.ch, label: String(bit), s: bitS(j, bit) }); }
+  out.push({ t: "cell", id: o.id + "_t", x: G.GR + 40, y, w: 58, h: G.ch, label: o.tag || "pos " + o.p, s: tagS });
+  out.push({ t: "text", id: o.id + "_v", x: G.GR + 80, y, anchor: "start", size: 14, mono: true, label: "= " + o.v, s: valS });
+  return out;
+}
+function arrEls(G, st) {
+  const out = [];
+  if (st.q) {
+    const x0 = G.ax(st.q.l) - 26, x1 = G.ax(st.q.r) + 26;
+    out.push({ t: "box", id: "qbox", x: x0, y: 24, w: x1 - x0, h: 46, s: "cur", label: `query [${st.q.l}, ${st.q.r}]` });
+  }
+  st.a.forEach((v, k0) => {
+    const k = k0 + 1;
+    out.push({ t: "cell", id: "a" + k, x: G.ax(k), y: 47, w: 46, h: 32, label: String(v), sub: String(k), s: st.r == null ? "idle" : k < st.r ? "done" : k === st.r ? (st.q ? "done" : "cur") : "idle" });
+  });
+  return out;
+}
+function headerEls(G) {
+  const out = [{ t: "text", id: "hb", x: G.GL - 14, y: 104, anchor: "end", size: 12, label: "bit", s: "plain" },
+    { t: "text", id: "ht", x: G.GR + 40, y: 104, size: 12, label: "oldest index", s: "plain" }];
+  for (let j = 0; j < G.W; j++) out.push({ t: "text", id: "h" + j, x: G.colX(j), y: 104, size: 12, label: String(j), s: "plain" });
+  return out;
+}
+function draw(G, st) {
+  const els = arrEls(G, st).concat(headerEls(G));
+  if (st.scan != null) {
+    const i = st.scan;
+    els.push({ t: "box", id: "scan", x: G.colX(i) - G.colW / 2 + 1, y: G.CY - G.ch / 2 - 6, w: G.colW - 2, h: G.slotY(0) - G.CY + G.ch + 12, s: "cur", label: "" });
+  }
+  for (let i = G.W - 1; i >= 0; i--) {
+    const y = G.slotY(i), o = st.slots[i];
+    els.push({ t: "text", id: "sl" + i, x: G.GL - 14, y, anchor: "end", size: 14, mono: true, label: "b[" + i + "]", s: "plain" });
+    if (!o) { for (let j = G.W - 1; j >= 0; j--) els.push({ t: "cell", id: "g" + i + "_" + j, x: G.colX(j), y, w: G.cw, h: G.ch, label: "", s: "ghost" }); continue; }
+    const hs = st.hl[i];
+    if (hs) els.push(...vecRow(G, o, y, (j, bit) => bit ? hs : "idle", hs, "acc"));
+    else if (st.q && o.p < st.q.l) els.push(...vecRow(G, o, y, () => "idle", "bad", "plain"));
+    else if (st.q) els.push(...vecRow(G, o, y, (j, bit) => j === i ? "done" : "idle", "done", "plain"));
+    else els.push(...vecRow(G, o, y, (j, bit) => j === i ? "done" : "idle", "idle", "plain"));
+  }
+  if (st.carry) {
+    const c = st.carry;
+    els.push({ t: "text", id: "cl", x: G.GL - 14, y: G.CY, anchor: "end", size: 16, mono: true, bold: true, label: c.name || "x", s: "plain" });
+    els.push(...vecRow(G, c, G.CY, (j, bit) => c.s ? c.s : (bit ? "active" : "idle"), c.s || "active", c.s || "active"));
+  }
+  if (st.q) {
+    els.push({ t: "text", id: "pt", x: 690, y: 210, size: 16, label: `use slots with pos ≥ ${st.q.l}`, s: "done" });
+    if (st.ans != null) els.push({ t: "counter", id: "ans", x: 690, y: 250, size: 20, prefix: "max xor = ", value: st.ans, s: "cur" });
+  } else if (st.r != null) els.push({ t: "text", id: "pt", x: 690, y: 210, size: 16, label: `prefix [1, ${st.r}] inserted`, s: "plain" });
+  return els;
+}
+
+/* records frames by running the real sweep */
+function Recorder(a, W) {
+  const G = geo(W, a.length);
+  const st = { a: a.slice(), r: null, slots: Array(W).fill(null), carry: null, scan: null, hl: {}, q: null, ans: null };
+  const frames = [];
+  const R = { G, st, frames, quiet: false };
+  const snap = (say, line, more) => { if (!R.quiet) frames.push({ say, line, els: draw(G, H.clone(st)).concat(more || []) }); };
+  const dotUp = i => [{ t: "dot", id: "dot", path: [[G.colX(i), G.slotY(i)], [G.colX(i), G.CY]] }];
+  R.snap = snap;
+  R.insert = r => {
+    st.r = r; st.q = null; st.ans = null;
+    const c = { id: "v" + r, v: a[r - 1], p: r }; st.carry = c; st.scan = null;
+    snap(`r = ${r}: insert <code>a[${r}] = ${c.v}</code> = <code>${bin(c.v, W)}</code>, tagged with its index <b>${r}</b>.`, LN.sweep);
+    for (let i = W - 1; i >= 0; i--) {
+      const x = st.carry;
+      if (!(x.v >> i & 1)) continue;
+      st.scan = i;
+      const s = st.slots[i];
+      if (!s) {
+        st.slots[i] = x; st.carry = null;
+        snap(`Slot <code>b[${i}]</code> is empty: the carried vector <code>${x.v}</code> (pos ${x.p}) takes it.`, LN.place);
+        st.scan = null; return;
+      }
+      if (s.p < x.p) {
+        st.slots[i] = x; st.carry = s;
+        snap(`<code>b[${i}] = ${s.v}</code> is older (pos ${s.p}) than the carried vector (pos ${x.p}): <b>swap</b>. The newer one keeps the slot, the older one is carried down.`, LN.swap);
+      }
+      const y = st.carry, keep = st.slots[i], nv = y.v ^ keep.v;
+      st.hl = { [i]: "acc" }; st.carry = { ...y, v: nv };
+      snap(`<code>x ^= b[${i}]</code>: <code>${y.v} ^ ${keep.v} = ${nv}</code>. The carry keeps tag pos ${y.p}: the slot's tag ${keep.p} is never older, so the result still lives inside [${y.p}, ${r}].`, LN.xorP, dotUp(i));
+      st.hl = {};
+      if (nv === 0) break;
+    }
+    const x = st.carry; st.scan = null; x.s = "bad";
+    snap(`The carry is <b>0</b>: the vector tagged pos ${x.p} was already spanned by slots tagged ≥ ${x.p}. Dropping it loses nothing for any range.`, LN.xorP);
+    st.carry = null;
+  };
+  R.query = l => {
+    const r = st.r; st.q = { l, r }; st.ans = 0; st.carry = { id: "rr", v: 0, p: l, name: "ans", tag: `[${l},${r}]` };
+    snap(`Query <code>[${l}, ${r}]</code> right after inserting a[${r}]: a slot is usable iff its tag is ≥ ${l}. Green tags are inside the range, red tags are too old.`, LN.ans);
+    let ans = 0;
+    for (let i = W - 1; i >= 0; i--) {
+      const o = st.slots[i]; if (!o) continue;
+      st.scan = i;
+      if (o.p < l) { snap(`<code>b[${i}] = ${o.v}</code> has pos ${o.p} < ${l}: it needs a[${o.p}], outside the range. Ignore it.`, LN.qTake); continue; }
+      st.hl = { [i]: "acc" };
+      if ((ans ^ o.v) > ans) {
+        const y = ans ^ o.v;
+        st.ans = y; st.carry = { ...st.carry, v: y };
+        snap(`<code>b[${i}] = ${o.v}</code> (pos ${o.p}) turns bit ${i} on: take it, <code>${ans} ^ ${o.v} = ${y}</code>.`, LN.qTake, dotUp(i)); ans = y;
+      } else snap(`<code>b[${i}] = ${o.v}</code> would clear bit ${i} of ${ans}: skip.`, LN.qTake);
+      st.hl = {};
+    }
+    st.scan = null; st.carry = { ...st.carry, s: "done" };
+    snap(`Answer for <code>[${l}, ${r}]</code>: <b>${ans}</b>.`, LN.qRet);
+    st.carry = null; return ans;
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const A = [13, 6, 11, 7, 2, 9], W0 = 4, G0 = geo(W0, A.length);
+function built(a, W) { const R = Recorder(a, W); R.quiet = true; a.forEach((_, k) => R.insert(k + 1)); R.quiet = false; return R; }
+const B0 = built(A, W0);
+
+/* scene 1 */
+const s1 = [
+  { say: "An array and many queries <code>[l, r]</code>: what is the <b>maximum xor of a subset of a[l..r]</b>?",
+    els: arrEls(G0, { a: A, r: null, q: null }) },
+  { say: "For <code>[3, 6]</code> the subset {11, 7, 2, 9} must be used; for <code>[5, 6]</code> only {2, 9}. With n, q up to 5·10<sup>5</sup>.",
+    els: arrEls(G0, { a: A, r: null, q: { l: 3, r: 6 } }).concat([
+      { t: "text", id: "q1", x: 400, y: 170, size: 20, mono: true, label: "[3, 6]  →  14 = 7 ^ 9", s: "cur" },
+      { t: "text", id: "q2", x: 400, y: 215, size: 20, mono: true, label: "[5, 6]  →  11 = 2 ^ 9", s: "plain" },
+      { t: "text", id: "q3", x: 400, y: 260, size: 20, mono: true, label: "[1, 6]  →  15", s: "plain" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const qs = [[1, 6], [2, 5], [3, 6], [1, 4], [2, 6]];
+  let ops = 0;
+  qs.forEach(([l, r], t) => {
+    ops += (r - l + 1) * W0;
+    s2.push({ say: t === 0 ? "Direct: for each query build a fresh basis from a[l..r], at B steps per element." : `Query [${l}, ${r}]: rebuild from scratch again.`, hold: 900,
+      els: arrEls(G0, { a: A, r: null, q: { l, r } }).concat([{ t: "counter", id: "c", x: 400, y: 190, size: 26, prefix: "bit steps: ", value: ops, s: "active" }]) });
+  });
+  s2.push({ say: "Worst case every query is long: O(n·B) each, O(q·n·B) total, about 7·10<sup>12</sup> for n = q = 5·10<sup>5</sup>, B = 30.",
+    els: arrEls(G0, { a: A, r: null, q: { l: 1, r: 6 } }).concat([{ t: "counter", id: "c", x: 400, y: 190, size: 26, prefix: "bit steps ≈ ", from: ops, value: 7500000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 250, label: "rebuild per query: O(q·n·B)", s: "bad" }]) });
+  s2.push({ say: "A segment tree of bases is better but merging two bases costs B², so a query costs O(B² log n). We want O(B) per query.",
+    els: arrEls(G0, { a: A, r: null, q: null }).concat([{ t: "badge", id: "bo", x: 400, y: 200, label: "segment tree of bases: O(B² log n) per query", s: "active" }, { t: "badge", id: "b2", x: 400, y: 245, label: "goal: O(B) per query", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  // the plain prefix basis keeps the OLDEST vector in each slot
+  const plain = (() => {
+    const sl = Array(W0).fill(null);
+    A.forEach((v0, k0) => {
+      let x = { id: "v" + (k0 + 1), v: v0, p: k0 + 1 };
+      for (let i = W0 - 1; i >= 0; i--) {
+        if (!(x.v >> i & 1)) continue;
+        if (!sl[i]) { sl[i] = x; break; }
+        x = { ...x, v: x.v ^ sl[i].v, p: Math.min(x.p, sl[i].p) };
+      }
+    });
+    return sl;
+  })();
+  const stP = { ...H.clone(B0.st), slots: plain, q: { l: 3, r: 6 }, ans: null, r: 6 };
+  const elsP = draw(G0, stP).filter(e => e.id !== "pt");
+  s3.push({ say: "The ordinary basis of a[1..6] keeps the <b>first</b> vector that claimed each bit. Tag each slot with the oldest index it uses. For <code>[3, 6]</code> the slot for bit 3 holds 13 from index 1: useless, and 11 and 9 were thrown away.",
+    els: elsP.concat([{ t: "text", id: "pl", x: 690, y: 210, size: 15, label: "keep oldest: bit 3 lost", s: "bad" }]) });
+  const stN = { ...H.clone(B0.st), q: { l: 3, r: 6 }, ans: null };
+  s3.push({ say: "Instead, when two vectors fight for a slot, keep the one with the <b>newer</b> tag and push the older one down. Now slot 3 holds 9 from index 6.",
+    els: draw(G0, stN).concat([{ t: "text", id: "pl", x: 690, y: 250, size: 15, label: "keep newest", s: "done" }]) });
+  [1, 2, 3, 4, 5, 6].forEach(l => {
+    const R = Recorder(A, W0); R.quiet = true; A.forEach((_, k) => R.insert(k + 1)); const ans = R.query(l);
+    const st = { ...H.clone(B0.st), q: { l, r: 6 }, ans };
+    s3.push({ say: l === 1 ? "<b>Invariant:</b> for every l, the slots tagged ≥ l form a basis of a[l..r]. One structure answers every left end: slide l and drop the slots that are too old." :
+      `l = ${l}: the usable slots are those with pos ≥ ${l}; greedy over them gives ${ans}.`, hold: l === 1 ? 2600 : 1300, els: draw(G0, st) });
+  });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A, W0);
+  R.snap("Sweep r from left to right. Each slot will hold a vector and the oldest array index it depends on.", LN.sweep);
+  [1, 2, 3, 4].forEach(r => R.insert(r));
+  R.query(2);
+  [5, 6].forEach(r => R.insert(r));
+  R.query(3);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Pool invariant.</b> Call slots plus the carry the pool. For every l ≤ r, the pool members tagged ≥ l span exactly a[l..r]. True when inserting a[r] starts: old slots handle a[l..r−1], the carry is a[r] tagged r.",
+    "<b>A swap keeps the pool.</b> It only changes which member sits in the slot and which is carried.",
+    "<b>An xor keeps the pool's spans.</b> After the swap, tag(b[i]) ≥ tag(x). For l ≤ tag(x) both are counted and x → x ^ b[i] is invertible; for l > tag(x) the carry is not counted at all.",
+    "<b>The end state answers every l.</b> The carry becomes 0 or fills an empty slot, so the slots alone satisfy the invariant. Distinct top bits make the slots tagged ≥ l a basis of a[l..r], and greedy maximises over it."
+  ];
+  const R = Recorder(A, W0); R.quiet = true; [1, 2, 3, 4, 5].forEach(r => R.insert(r)); R.quiet = false; R.insert(6);
+  const start = R.frames[0].els, swapF = R.frames[1].els, xorF = R.frames[2].els;
+  const Q = built(A, W0); Q.query(3); const fin = Q.frames[Q.frames.length - 1].els;
+  s5.push({ say: "Claim 1: the carried a[6] belongs to the pool with tag 6.", extra: H.claims(claims, 0), els: start });
+  s5.push({ say: "Claim 2: the swap moves 9 into slot 3 and 11 out; same pool.", extra: H.claims(claims, 1), els: swapF });
+  s5.push({ say: "Claim 3: the xor only mixes the carry (tag 3) with a slot tagged 6 ≥ 3.", extra: H.claims(claims, 2), els: xorF });
+  s5.push({ say: "Claim 4: so for <code>[3, 6]</code> the green slots are a basis of {11, 7, 2, 9}.", extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "Without the swap, the xor would mix an old vector into a newer one and the tags would lie.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = draw(G0, H.clone(B0.st));
+  s6.push({ say: "Each insert walks the bits once (a swap is O(1)), and so does each query. Here: 6 inserts and 2 queries at 4 bits each.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 690, y: 260, size: 20, prefix: "bit steps ≤ ", from: 0, value: 32, s: "cur" }]) });
+  s6.push({ say: "For n = q = 5·10<sup>5</sup>, B = 30: 3·10<sup>7</sup> steps instead of 7·10<sup>12</sup>.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 690, y: 260, size: 20, prefix: "bit steps ≤ ", from: 32, value: 30000000, s: "done" }]) });
+  s6.push({ say: "Offline (queries sorted by r) needs one basis: O(B) memory. Online, save the B pairs after every insert: O(nB) memory, any query any time.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 690, y: 250, label: "insert O(B)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 285, label: "query O(B)", s: "done" },
+      { t: "badge", id: "b3", x: 690, y: 320, label: "total O((n + q)·B)", s: "done" }, { t: "badge", id: "b4", x: 690, y: 355, label: "online: O(nB) memory", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(A, W0); R.quiet = true; [1, 2].forEach(r => R.insert(r)); R.quiet = false;
+  R.snap("Two elements are in. Follow the highlighted lines through <code>insert(11, 3)</code> and <code>insert(7, 4)</code>.", LN.insHead);
+  R.insert(3); R.insert(4); R.query(3);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Swap in the right direction.</b> Swap when <code>pos[i] &lt; idx</code>, so the slot keeps the larger index. The opposite test compiles, passes small cases and gives wrong answers.",
+  "<b>Swap the index with the value, and do not stop.</b> After a swap the old vector, now carried, must keep reducing: it may fill a lower slot.",
+  "<b>Online memory.</b> Copying (b, pos) for every prefix is n·B pairs: fine for B = 20, heavy for n = 10<sup>6</sup>, B = 60. If queries are known, sort them by r."
+];
+const trig = [
+  "\"Max xor of a subset of a[l..r]\" for many ranges, or forced-online appends with range queries",
+  "Paths in a tree: prefix bases along root paths with depth as the position (keep the deepest)",
+  "A segment tree of bases would be O(B² log n) per query and that is too slow"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Use the newest-first prefix basis when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r, l r</code> (1-indexed). Up to 10 numbers between 0 and 63 and up to 3 queries; each query is answered when the sweep reaches its r.",
+  value: "5 12 9 6 10 3 | 2 5, 4 6",
+  tests: ["0 | 1 1", "63 1 2 4 8 16 32 | 2 7, 1 1, 7 7", "13 6 11 7 2 9 | 3 6, 5 6", "7 7 7 7"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(v => !Number.isInteger(v) || v < 0 || v > 63)) throw new Error("Numbers must be integers between 0 and 63.");
+    if (a.length > 10) throw new Error("Use at most 10 numbers so the array fits.");
+    const qs = (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (qs.length > 3) throw new Error("Use at most 3 queries.");
+    qs.forEach(q => { if (q.length !== 2 || q.some(x => !Number.isInteger(x)) || q[0] < 1 || q[1] > a.length || q[0] > q[1]) throw new Error(`Each query must be "l r" with 1 <= l <= r <= ${a.length}.`); });
+    const W = Math.max(3, Math.max(1, ...a).toString(2).length);
+    const R = Recorder(a, W);
+    R.snap(`Your array, ${W} bits wide. Sweeping r from 1 to ${a.length}.`, LN.sweep);
+    for (let r = 1; r <= a.length; r++) { R.insert(r); qs.filter(q => q[1] === r).forEach(q => R.query(q[0])); }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Ivan and Burgers (1100F)", url: "https://codeforces.com/problemset/problem/1100/F", judge: "Codeforces", level: "medium", note: "exactly this sweep" },
+  { name: "Operation (HDU 6579)", url: "http://acm.hdu.edu.cn/showproblem.php?pid=6579", judge: "HDU", level: "medium", note: "forced online: store the basis per prefix" },
+  { name: "Lucky Numbers, SCOI2016 (Luogu P3292)", url: "https://www.luogu.com.cn/problem/P3292", judge: "Luogu", level: "hard", note: "max xor on a tree path" },
+  { name: "Trees and XOR Queries Again (1902F)", url: "https://codeforces.com/problemset/problem/1902/F", judge: "Codeforces", level: "hard", note: "prefix basis along root paths, depth as position" }
+];
+const s10 = [{ say: "Practice, easy to hard. The tree problems use depth where the array used the index.", extra: H.practice(practice), els: draw(G0, H.clone(B0.st)) }];
+
+const TOPIC = {
+  title: "Range linear basis: prefix bases that keep the newest",
+  subtitle: "Sweep r. Each slot stores a vector plus the oldest array index it depends on, and a newer vector always wins the slot. Then the slots with pos >= l form a basis of a[l..r].",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

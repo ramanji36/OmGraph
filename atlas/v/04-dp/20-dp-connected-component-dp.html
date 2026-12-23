@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connected-component (insertion) DP · CP Atlas</title>
+<meta name="description" content="Insert values in increasing order and track only how many separate blocks exist: each new value either starts a block, glues onto one, or merges two, and that choice decides whether it ends up a valley, a slope or a peak.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;connected component dp&quot;,&quot;insertion dp&quot;,&quot;permutations&quot;,&quot;kangaroo&quot;,&quot;zigzag&quot;,&quot;counting&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Connected-component (insertion) DP
+// @blurb Insert values in increasing order and track only how many separate blocks exist: each new value either starts a block, glues onto one, or merges two, and that choice decides whether it ends up a valley, a slope or a peak.
+// @tags connected component dp, insertion dp, permutations, kangaroo, zigzag, counting
+// @level expert
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1'000'000'007;
+
+// CEOI 2016 Kangaroo: count permutations p of 1..n with p[1] = cs, p[n] = cf in which
+// every inner element is a peak or a valley (higher or lower than BOTH neighbours).
+// Insert the values 1, 2, ..., n in increasing order. The placed values form j blocks
+// ("components") whose left-to-right order is final; gaps between blocks are filled later.
+// dp[i][j] = number of ways to place 1..i as j components.
+int main() {
+    int n, cs, cf; cin >> n >> cs >> cf;
+    vector<vector<long long>> dp(n + 1, vector<long long>(n + 2, 0));
+    dp[0][0] = 1;
+    for (int i = 1; i <= n; i++) {
+        for (int j = 1; j <= i; j++) {
+            if (i == cs || i == cf) {                       // must sit at its fixed end
+                dp[i][j] = (dp[i - 1][j - 1]                // new component at that end
+                          + dp[i - 1][j]) % MOD;            // or glue onto the end component
+            } else {
+                long long gaps = j - (i > cs) - (i > cf);   // ends already owned by cs / cf
+                dp[i][j] = (dp[i - 1][j - 1] * gaps         // new component: a future valley
+                          + dp[i - 1][j + 1] * j) % MOD;    // merge two neighbours: a peak
+            }
+        }
+    }
+    cout << dp[n][1] << "\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("dp[0][0] = 1;"), loopI: L("for (int i = 1; i <= n; i++)"), end: L("if (i == cs || i == cf)"),
+  endNew: L("// new component at that end"), endGlue: L("// or glue onto the end component"),
+  gaps: L("long long gaps"), newc: L("// new component: a future valley"), merge: L("// merge two neighbours: a peak"),
+  ans: L("cout << dp[n][1]")
+};
+const MOD = 1000000007;
+
+/* ---------- the real DP (same recurrence as the C++) ---------- */
+function solve(n, cs, cf) {
+  const dp = [...Array(n + 1)].map(() => Array(n + 2).fill(0));
+  dp[0][0] = 1;
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= i; j++) {
+    if (i === cs || i === cf) dp[i][j] = (dp[i - 1][j - 1] + dp[i - 1][j]) % MOD;
+    else { const g = j - (i > cs) - (i > cf); dp[i][j] = (dp[i - 1][j - 1] * g + dp[i - 1][j + 1] * j) % MOD; }
+  }
+  return dp;
+}
+function zig(p) { for (let k = 1; k + 1 < p.length; k++) if ((p[k] > p[k - 1]) !== (p[k] > p[k + 1])) return false; return true; }
+function brute(n, cs, cf) {
+  let cnt = 0; const p = [], used = Array(n + 1).fill(false);
+  (function rec() {
+    if (p.length === n) { if (p[0] === cs && p[n - 1] === cf && zig(p)) cnt++; return; }
+    for (let v = 1; v <= n; v++) if (!used[v]) {
+      if (p.length === 0 && v !== cs) continue;
+      if (p.length === n - 1 && v !== cf) continue;
+      used[v] = true; p.push(v); rec(); p.pop(); used[v] = false;
+    }
+  })();
+  return cnt;
+}
+
+/* ---------- picture 1: the skyline with a rising water level ---------- */
+function skyGeo(n) {
+  const step = Math.min(90, 560 / n), X0 = 400 - (n - 1) * step / 2, unit = Math.min(36, 230 / n);
+  return { n, step, X0, unit, base: 360, bw: step * 0.62, bx: k => X0 + k * step };
+}
+function islands(p, lvl) { const r = []; let a = -1; for (let k = 0; k <= p.length; k++) { const on = k < p.length && p[k] <= lvl; if (on && a < 0) a = k; if (!on && a >= 0) { r.push([a, k - 1]); a = -1; } } return r; }
+/* o: {newV, bad:{k:true}, hideWater, mv:{label,s}} */
+function sky(p, lvl, o = {}) {
+  const G = skyGeo(p.length), els = [];
+  const wy = G.base - (lvl + 0.5) * G.unit;
+  if (!o.hideWater) islands(p, lvl).forEach(([a, b], q) => els.push({ t: "box", id: "cb" + a, x: G.bx(a) - G.bw / 2 - 7, y: wy + 4, w: G.bx(b) - G.bx(a) + G.bw + 14, h: G.base + G.unit / 2 + 20 - wy, s: "acc", dash: true, label: "block " + (q + 1) }));
+  p.forEach((v, k) => {
+    const h = v * G.unit, on = v <= lvl;
+    els.push({ t: "cell", id: "bar" + k, x: G.bx(k), y: G.base + G.unit / 2 - h / 2, w: G.bw, h, label: on ? String(v) : "", s: o.bad && o.bad[k] ? "bad" : !on ? "ghost" : v === o.newV ? "cur" : "done", sub: k === 0 ? "start" : k === p.length - 1 ? "end" : "" });
+  });
+  if (!o.hideWater) {
+    const x1 = G.bx(0) - G.step / 2 - 10, x2 = G.bx(p.length - 1) + G.step / 2 + 10;
+    els.push({ t: "edge", id: "water", x1, y1: wy, x2, y2: wy, s: "cur", w: 1.8 });
+    els.push({ t: "text", id: "lvl", x: x2 + 8, y: wy + 5, anchor: "start", size: 14, s: "cur", label: "i = " + lvl });
+  }
+  if (o.mv && o.newV) {
+    const k = p.indexOf(o.newV);
+    els.push({ t: "badge", id: "mv", x: Math.min(690, Math.max(110, G.bx(k))), y: 78, label: o.mv.label, s: o.mv.s || "active" });
+  }
+  return els;
+}
+/* classify the move made by value v when the water reaches v */
+function moveOf(p, v) {
+  const k = p.indexOf(v), n = p.length;
+  const L0 = k > 0 && p[k - 1] < v, R0 = k < n - 1 && p[k + 1] < v;
+  if (k === 0 || k === n - 1) return (L0 || R0) ? { kind: "glue", label: "end: glue to its block" } : { kind: "new", label: "end: new block at the edge" };
+  if (L0 && R0) return { kind: "merge", label: "merge two blocks: a peak", s: "done" };
+  if (!L0 && !R0) return { kind: "new", label: "new block: a valley", s: "cur" };
+  return { kind: "extend", label: "extends one block: neither", s: "bad" };
+}
+
+/* ---------- picture 2: the dp table ---------- */
+function tabGeo(n) {
+  const cols = n + 1, sx = Math.min(56, 400 / cols), sy = Math.min(40, 330 / (n + 1));
+  return { n, sx, sy, w: sx - 5, h: sy - 5, x0: 78, y0: 92, cx: j => 78 + j * sx + sx / 2, cy: i => 92 + i * sy + sy / 2 };
+}
+/* st: {dp, done:{"i,j":1}, cs:{"i,j":state}} */
+function table(T, st) {
+  const els = [];
+  for (let j = 0; j <= T.n; j++) els.push({ t: "text", id: "hc" + j, x: T.cx(j), y: T.y0 - 12, size: 13, s: "plain", label: "j=" + j });
+  for (let i = 0; i <= T.n; i++) {
+    els.push({ t: "text", id: "hr" + i, x: T.x0 - 10, y: T.cy(i) + 5, size: 13, anchor: "end", s: "plain", label: "i=" + i });
+    for (let j = 0; j <= T.n; j++) {
+      const key = i + "," + j, known = st.done[key];
+      els.push({ t: "cell", id: "d" + i + "_" + j, x: T.cx(j), y: T.cy(i), w: T.w, h: T.h, label: known ? String(st.dp[i][j]) : "", s: (st.cs && st.cs[key]) || (known ? (st.dp[i][j] ? "done" : "idle") : "ghost") });
+    }
+  }
+  return els;
+}
+function panel(lines) { return lines.map((l, q) => ({ t: "text", id: "pl" + q, x: 528, y: 110 + q * 30, anchor: "start", size: q === 0 ? 16 : 14, bold: q === 0, s: l[1] || "plain", label: l[0] })); }
+
+function Recorder(n, cs, cf) {
+  const T = tabGeo(n), dp = solve(n, cs, cf), frames = [], done = { "0,0": 1 };
+  for (let j = 1; j <= n; j++) done["0," + j] = 1;
+  const head = [{ t: "text", id: "ttl", x: 30, y: 34, anchor: "start", size: 15, s: "cur", label: `n = ${n}, start = ${cs}, end = ${cf}` }];
+  const snap = (say, line, cs2, extra) => frames.push({ say, line, els: head.concat(table(T, { dp, done: { ...done }, cs: cs2 || {} }), extra || []) });
+  const arrow = (id, a, b, c, d, lab, s) => ({ t: "edge", id, x1: T.cx(b), y1: T.cy(a), x2: T.cx(d), y2: T.cy(c), r1: T.h / 2, r2: T.h / 2, dir: true, s, label: lab, bend: b === d ? 0 : (d > b ? -8 : 8) });
+  return {
+    T, dp, frames, snap,
+    init() { snap(`Start: <code>dp[0][0] = 1</code>, the empty arrangement with zero blocks. Row 0 is otherwise 0.`, LN.init, { "0,0": "cur" }); },
+    fill(verbose = true) {
+      for (let i = 1; i <= n; i++) {
+        done[i + ",0"] = 1;
+        for (let j = 1; j <= n; j++) {
+          if (j > i) { done[i + "," + j] = 1; continue; }
+          const key = i + "," + j, cs2 = { [key]: "cur" }, ex = [];
+          let say, line;
+          if (i === cs || i === cf) {
+            const a = dp[i - 1][j - 1], b = dp[i - 1][j], who = i === cs ? "start" : "end";
+            cs2[(i - 1) + "," + (j - 1)] = "active"; cs2[(i - 1) + "," + j] = "acc";
+            ex.push(arrow("ar1", i - 1, j - 1, i, j, "", "active"), arrow("ar2", i - 1, j, i, j, "", "acc"));
+            ex.push(...panel([[`dp[${i}][${j}]: ${i} is the ${who}`], [`new block at the ${who}: ${a}`, "active"], [`glue onto the ${who} block: ${b}`, "acc"], [`dp[${i}][${j}] = ${a} + ${b} = ${dp[i][j]}`, "cur"]]));
+            say = `<b>${i}</b> is the fixed ${who} value, so it goes to the ${who === "start" ? "far left" : "far right"}: open a new block there (from ${j - 1} block${j - 1 === 1 ? "" : "s"}) or glue onto the ${who === "start" ? "leftmost" : "rightmost"} block (from ${j} block${j === 1 ? "" : "s"}). Total <b>${dp[i][j]}</b>.`;
+            line = [LN.end, LN.endNew, LN.endGlue];
+          } else {
+            const g = j - (i > cs) - (i > cf), a = dp[i - 1][j - 1], b = dp[i - 1][j + 1];
+            if (!a && !b && !verbose) { done[key] = 1; continue; }
+            cs2[(i - 1) + "," + (j - 1)] = "active"; if (j + 1 <= n) cs2[(i - 1) + "," + (j + 1)] = "acc";
+            ex.push(arrow("ar1", i - 1, j - 1, i, j, "", "active"));
+            if (j + 1 <= n) ex.push(arrow("ar2", i - 1, j + 1, i, j, "", "acc"));
+            const own = (i > cs ? 1 : 0) + (i > cf ? 1 : 0);
+            ex.push(...panel([[`dp[${i}][${j}]: ${i} is an inner value`], [g > 0 ? `new block: ${a} × ${g} gaps` : "new block: no free gap", "active"], [`merge: ${b} × ${j} pairs`, "acc"], [`dp[${i}][${j}] = ${a * g + b * j}`, "cur"], [own ? `${own} end gap${own > 1 ? "s" : ""} owned by start/end` : "no end owned yet", "plain"]]));
+            say = `<b>${i}</b> must be a valley or a peak. ${g > 0 ? `Valley: a new block in one of <b>${g}</b> free gap${g === 1 ? "" : "s"}` : "Valley: impossible, <b>no</b> free gap"} (${j} gap${j === 1 ? "" : "s"} around ${j - 1} block${j - 1 === 1 ? "" : "s"}, minus ${own} owned end${own === 1 ? "" : "s"}). Peak: merge one of <b>${j}</b> adjacent pair${j === 1 ? "" : "s"} of ${j + 1} blocks. <code>${a}·${Math.max(g, 0)} + ${b}·${j} = ${dp[i][j]}</code>.`;
+            line = [LN.gaps, LN.newc, LN.merge];
+          }
+          done[key] = 1;
+          snap(say, line, cs2, ex.concat([{ t: "dot", id: "dot", path: [[T.cx(j - 1), T.cy(i - 1)], [T.cx(j), T.cy(i)]] }]));
+        }
+      }
+    },
+    finish() {
+      const bf = n <= 9 ? brute(n, cs, cf) : null;
+      snap(`Every value is placed and everything must be <b>one</b> block: the answer is <code>dp[${n}][1] = ${dp[n][1]}</code>.` + (bf != null ? ` Brute force over all permutations agrees: ${bf}.` : ""), LN.ans, { [n + ",1"]: "cur" },
+        panel([["answer = dp[n][1]"], [`dp[${n}][1] = ${dp[n][1]}`, "cur"]].concat(bf != null ? [[`brute force: ${bf}`, bf === dp[n][1] ? "done" : "bad"]] : [])));
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const P = [2, 6, 1, 4, 3, 5]; /* a valid kangaroo route for n = 6, start 2, end 5 */
+const N0 = 6, CS0 = 2, CF0 = 5;
+
+/* scene 1 */
+const s1 = [
+  { say: "Count permutations of <b>1..n</b> that start at <code>cs</code>, end at <code>cf</code>, and zigzag: every inner value is a <b>peak</b> (above both neighbours) or a <b>valley</b> (below both).", els: sky(P, 6, { hideWater: true }).concat([{ t: "text", id: "t1", x: 400, y: 50, size: 18, s: "cur", label: "2  6  1  4  3  5    (n = 6, cs = 2, cf = 5)", mono: true }]) },
+  { say: "This is CEOI 2016 <b>Kangaroo</b>, with n up to 2000 and the answer mod 10<sup>9</sup>+7. The bars are the values; zigzag means the skyline alternates up, down, up, down.", els: sky(P, 6, { hideWater: true }).concat([{ t: "text", id: "t1", x: 400, y: 50, size: 18, s: "cur", label: "count all such routes mod 1e9+7", mono: true }, { t: "poly", id: "zz", pts: P.map((v, k) => [skyGeo(6).bx(k), 360 + 18 - v * 36 - 8]), closed: false, s: "active" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const cand = [[2, 1, 3, 4, 6, 5], [2, 1, 4, 3, 6, 5], [2, 1, 6, 3, 4, 5], [2, 6, 1, 4, 3, 5]];
+  cand.forEach((p, q) => {
+    const bad = {}; for (let k = 1; k + 1 < p.length; k++) if ((p[k] > p[k - 1]) !== (p[k] > p[k + 1])) bad[k] = true;
+    const ok = !Object.keys(bad).length;
+    s2.push({ say: q === 0 ? "The direct way: try every permutation with the right ends and test the zigzag. Red bars break it." : ok ? "This one passes. But we only found it by testing them one by one." : `Rejected: value${Object.keys(bad).length > 1 ? "s" : ""} ${Object.keys(bad).map(k => p[k]).join(", ")} sit${Object.keys(bad).length > 1 ? "" : "s"} on a slope.`, hold: 1100,
+      els: sky(p, 6, { hideWater: true, bad }).concat([{ t: "counter", id: "cnt", x: 400, y: 60, size: 24, prefix: "permutations tested: ", value: q + 1, s: "active" }, { t: "badge", id: "vd", x: 400, y: 100, label: ok ? "zigzag" : "not zigzag", s: ok ? "done" : "bad" }]) });
+  });
+  s2.push({ say: "With n = 2000 there are 1998! candidates. Even n = 15 is already 6·10<sup>9</sup>. Positions are the wrong thing to choose one at a time.",
+    els: sky(P, 6, { hideWater: true }).concat([{ t: "counter", id: "cnt", x: 400, y: 60, size: 24, prefix: "for n = 15: ", from: 4, value: 6227020800, dur: 1400, s: "bad" }, { t: "badge", id: "vd", x: 400, y: 100, label: "O(n! · n)", s: "bad" }]) });
+  s2.push({ say: "Choosing p[1], p[2], ... left to right fails too: whether p[k] is a peak depends on p[k+1], which is not chosen yet, and on which values are still unused, an exponential set.",
+    els: sky(P, 6, { hideWater: true }).concat([{ t: "badge", id: "vd", x: 400, y: 100, label: "left-to-right state = set of used values", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Flip the order: do not fill positions, insert <b>values</b> 1, 2, 3, ... in increasing order. Think of a water level rising through the skyline.", els: sky(P, 0) });
+  for (let v = 1; v <= 6; v++) {
+    const mv = moveOf(P, v), j = islands(P, v).length;
+    const why = mv.kind === "new" && v !== CS0 && v !== CF0 ? `Both its neighbours are still under construction (they are larger), so it starts a new block and will end up a <b>valley</b>.`
+      : mv.kind === "merge" ? `Both neighbours are already placed (smaller), so it fuses two blocks into one: it is a <b>peak</b>.`
+      : v === CS0 ? `It is the start value: it opens a block glued to the left edge; its one neighbour comes later.`
+      : `It is the end value: it glues to the rightmost block, closing the right edge.`;
+    s3.push({ say: `Level ${v}: value <b>${v}</b> surfaces. ${why} Blocks now: <b>${j}</b>.`, els: sky(P, v, { newV: v, mv }) });
+  }
+  s3.push({ say: "The whole state is just <b>(i, j)</b>: values placed and number of blocks. The blocks' left-to-right order is final; where exactly the gaps are does not matter yet.",
+    els: [
+      { t: "para", id: "k1", x: 30, y: 120, w: 235, h: 170, s: "cur", html: "<b>New block</b><br>both neighbours come later, so both are larger: a <b>valley</b>.<br><br>j-1 → j, times the number of free gaps." },
+      { t: "para", id: "k2", x: 283, y: 120, w: 235, h: 170, s: "done", html: "<b>Merge two blocks</b><br>both neighbours are already there and smaller: a <b>peak</b>.<br><br>j+1 → j, times j adjacent pairs." },
+      { t: "para", id: "k3", x: 536, y: 120, w: 235, h: 170, s: "bad", html: "<b>Glue onto one block</b><br>one neighbour smaller, one larger: a slope. <b>Forbidden</b> for inner values; the only option besides 'new block' for the start and end values." },
+      { t: "badge", id: "st", x: 400, y: 330, label: "dp[i][j] = ways to place 1..i as j ordered blocks", s: "cur" }
+    ] });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0, CS0, CF0);
+  R.init(); R.fill(true); R.finish();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Bijection.</b> A permutation's blocks at level i are the maximal runs of positions holding values ≤ i. So each permutation has exactly one insertion history, and each history builds exactly one permutation.",
+    "<b>Neighbour test at insertion time.</b> When i is inserted, a neighbour already present is smaller and a missing one is larger. So valley ⇔ new block, peak ⇔ merge, slope ⇔ glue.",
+    "<b>New block count.</b> j−1 blocks leave j gaps (both ends included). An end gap owned by the start or end value is closed: nothing may ever go outside it.",
+    "<b>Merge count.</b> j+1 blocks have exactly j adjacent pairs, and merging two non-adjacent blocks would leave a block trapped between them.",
+    "<b>Start and end.</b> cs and cf have one neighbour and no zigzag rule: they go to their edge as a new block or glued to the edge block. Answer = dp[n][1]."
+  ];
+  const absRow = (k, opt) => {
+    const els = [], W = 80, gap = 70, tot = k * W + (k + 1) * gap, x0 = 400 - tot / 2;
+    for (let q = 0; q <= k; q++) {
+      const gx = x0 + q * (W + gap) + gap / 2, owned = (q === 0 && opt.ownL) || (q === k && opt.ownR);
+      if (opt.gaps) els.push({ t: "cell", id: "gp" + q, x: gx, y: 250, w: 34, h: 34, label: owned ? "x" : "+", s: owned ? "bad" : "active" });
+    }
+    for (let q = 0; q < k; q++) els.push({ t: "cell", id: "cm" + q, x: x0 + gap + q * (W + gap) + W / 2, y: 250, w: W, h: 50, label: "block " + (q + 1), s: (opt.hl && opt.hl[q]) || "done", size: 13 });
+    if (opt.pairs) for (let q = 0; q + 1 < k; q++) { const a = x0 + gap + q * (W + gap) + W / 2, b = a + W + gap; els.push({ t: "edge", id: "pr" + q, x1: a, y1: 222, x2: b, y2: 222, bend: -34, s: "acc", label: "pair " + (q + 1) }); }
+    return els;
+  };
+  s5.push({ say: "Claim 1: the dashed boxes are a function of the permutation and the level, so histories and permutations correspond one to one; counting histories counts routes.", extra: H.claims(claims, 0), els: sky(P, 3, {}) });
+  s5.push({ say: "Claim 2: at level 4 both neighbours of 4 (1 and 3) are present, hence smaller: 4 must be a peak, and it merges. A missing neighbour is larger by construction.", extra: H.claims(claims, 1), els: sky(P, 4, { newV: 4, mv: moveOf(P, 4) }) });
+  s5.push({ say: "Claim 3: with 3 blocks there are 4 gaps; if the start value is placed, the left gap is closed, leaving 3. That is <code>gaps = j − [i &gt; cs] − [i &gt; cf]</code> with j = 4.", extra: H.claims(claims, 2), els: absRow(3, { gaps: true, ownL: true }).concat([{ t: "badge", id: "bdg", x: 400, y: 340, label: "free gaps = 4 − 1 = 3", s: "active" }]) });
+  s5.push({ say: "Claim 4: 3 blocks give 2 adjacent pairs; the merged result has j = 2 blocks, so the multiplier is j.", extra: H.claims(claims, 3), els: absRow(3, { pairs: true }).concat([{ t: "badge", id: "bdg", x: 400, y: 340, label: "pairs = j = 2", s: "acc" }]) });
+  s5.push({ say: "Claim 5: the start value either opens the left gap as its own block or sticks to block 1. Both are fine since the ends have no peak or valley rule. At the end only one block may remain.", extra: H.claims(claims, 4), els: absRow(3, { gaps: true, hl: { 0: "acc" } }).filter(e => e.id !== "gp1" && e.id !== "gp2" && e.id !== "gp3").concat([{ t: "badge", id: "bdg", x: 400, y: 340, label: "dp[i][j] = dp[i-1][j-1] + dp[i-1][j]", s: "cur" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(N0, CS0, CF0); R.init(); R.fill(false); R.finish();
+  const fin = R.frames[R.frames.length - 1].els.filter(e => !/^pl/.test(e.id));
+  s6.push({ say: "States: <code>(i, j)</code> with 1 ≤ j ≤ i ≤ n, about n²/2 of them. Each is two multiplications and an addition.", els: fin.concat([{ t: "counter", id: "c1", x: 650, y: 170, size: 20, prefix: "states = ", from: 0, value: 21, s: "cur" }]) });
+  s6.push({ say: "For n = 2000 that is about 2·10<sup>6</sup> O(1) updates. Row i only reads row i−1, so two rows of memory suffice.", els: fin.concat([{ t: "counter", id: "c1", x: 650, y: 170, size: 20, prefix: "n=2000: ", from: 21, value: 2001000, s: "done" }, { t: "badge", id: "b1", x: 650, y: 230, label: "time O(n²)", s: "done" }, { t: "badge", id: "b2", x: 650, y: 270, label: "memory O(n²) or O(n)", s: "cur" }]) });
+  s6.push({ say: "Compare 1998! for brute force. The reduction came from forgetting <b>where</b> blocks are and keeping only <b>how many</b> there are.", els: fin.concat([{ t: "badge", id: "b1", x: 650, y: 230, label: "time O(n²)", s: "done" }, { t: "badge", id: "b2", x: 650, y: 270, label: "memory O(n²) or O(n)", s: "cur" }, { t: "badge", id: "b3", x: 650, y: 310, label: "brute force O(n!·n)", s: "bad" }]) });
+}
+
+/* scene 7: code synced on a smaller run */
+const s7 = [];
+{
+  const R = Recorder(4, 1, 3);
+  R.snap("Smaller run: <code>n = 4, cs = 1, cf = 3</code>. Read the highlighted lines; each cell is one pass of the inner loop.", LN.loopI);
+  R.init(); R.fill(true); R.finish();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Forgetting owned ends.</b> Once the start (or end) value is placed, no block may open outside it: subtract <code>[i &gt; cs] + [i &gt; cf]</code> from the gap count.",
+  "<b>Wrong insertion order.</b> The neighbour test only works because every later value is larger. Insert in increasing order (or decreasing, consistently).",
+  "<b>Index j+1.</b> The merge reads <code>dp[i-1][j+1]</code>, so allocate n+2 columns. Answer is <code>dp[n][1]</code>, not a sum over j."
+];
+const trig = [
+  "Counting permutations where each element's rule depends on whether its <b>neighbours are bigger or smaller</b> (zigzag, peaks, fixed ends).",
+  "A cost like <b>Σ|p<sub>i</sub> − p<sub>i+1</sub>|</b>: when value v is placed, each side that touches a later value contributes +v or −v, decided by the move.",
+  "If the rule is a fixed < / > pattern between positions, the simpler <b>relative-order DP</b> (insert by rank, prefix sums) is the better tool."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 170, html: p, s: "bad" })) },
+  { say: "Reach for connected-component DP when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 170, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n cs cf</code> with 2 ≤ n ≤ 8 and cs ≠ cf in 1..n. The table is filled by the real recurrence and checked against brute force.",
+  value: "7 3 6",
+  tests: ["2 1 2", "8 1 8", "5 4 2", "3 1 3"],
+  run(text) {
+    const a = text.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (a.length !== 3 || a.some(x => !Number.isInteger(x))) throw new Error("Give three integers: n cs cf.");
+    const [n, cs, cf] = a;
+    if (n < 2 || n > 8) throw new Error("Use 2 ≤ n ≤ 8 so the table fits on screen.");
+    if (cs < 1 || cs > n || cf < 1 || cf > n || cs === cf) throw new Error("cs and cf must be different values between 1 and n.");
+    const R = Recorder(n, cs, cf); R.init(); R.fill(n <= 6); R.finish();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Kangaroo (CEOI 2016)", url: "https://oj.uz/problem/view/CEOI16_kangaroo", judge: "oj.uz", level: "medium", note: "exactly the recurrence above" },
+  { name: "Phoenix and Computers (1515E)", url: "https://codeforces.com/problemset/problem/1515/E", judge: "Codeforces", level: "medium", note: "blocks of manually switched computers, gaps of size 1" },
+  { name: "Skyscraper (JOI Open 2016)", url: "https://oj.uz/problem/view/JOI16_skyscraper", judge: "oj.uz", level: "hard", note: "add the cost Σ|a_i − a_{i+1}| as a DP dimension" },
+  { name: "Ant Man (704B)", url: "https://codeforces.com/problemset/problem/704/B", judge: "Codeforces", level: "hard", note: "costs depend on the jump direction; fixed start and end chairs" }
+];
+const s10 = [{ say: "Practice, easier to harder. Skyscraper and Ant Man add a cost to every move; the block structure is identical.", extra: H.practice(practice), els: sky(P, 6, { hideWater: true }) }];
+
+const TOPIC = {
+  title: "Connected-component (insertion) DP",
+  subtitle: "Insert values from small to large. Every new value starts a block, glues to one, or merges two, and that choice fixes whether it becomes a valley, a slope or a peak. Count blocks, not positions.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

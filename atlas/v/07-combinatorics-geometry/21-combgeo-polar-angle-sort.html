@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polar angle sort (exact, no atan2) · CP Atlas</title>
+<meta name="description" content="Split the plane into two half-planes first; inside one half the cross product sign is the angle order, so integer math sorts by angle exactly.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;polar sort&quot;,&quot;cross product&quot;,&quot;comparator&quot;,&quot;angular sweep&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Polar angle sort (exact, no atan2)
+// @blurb Split the plane into two half-planes first; inside one half the cross product sign is the angle order, so integer math sorts by angle exactly.
+// @tags geometry, polar sort, cross product, comparator, angular sweep
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+struct P { ll x, y; };
+ll cross(P a, P b) { return a.x * b.y - a.y * b.x; }
+ll norm2(P a) { return a.x * a.x + a.y * a.y; }
+
+// half 0: angle in [0, pi)    half 1: angle in [pi, 2pi)
+int half(P p) { return (p.y < 0 || (p.y == 0 && p.x < 0)) ? 1 : 0; }
+
+bool angleLess(P a, P b) {
+    int ha = half(a), hb = half(b);
+    if (ha != hb) return ha < hb;             // upper half-plane first
+    ll c = cross(a, b);
+    if (c != 0) return c > 0;                 // same half: b is CCW of a
+    return norm2(a) < norm2(b);               // same ray: nearer first
+}
+
+int main() {
+    int n; cin >> n;
+    vector<P> p(n);
+    for (auto& q : p) cin >> q.x >> q.y;      // nonzero vectors, |coord| <= 1e9
+    sort(p.begin(), p.end(), angleLess);
+    for (auto& q : p) cout << q.x << " " << q.y << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  half: L("int half(P p)"), cmpHead: L("bool angleLess"), halfCmp: L("if (ha != hb)"), cross: L("ll c = cross(a, b)"),
+  crossRet: L("if (c != 0) return c > 0"), ray: L("return norm2(a) < norm2(b)"), sort: L("sort(p.begin()"), print: L("for (auto& q : p) cout")
+};
+
+/* ---------- exact helpers (same as the C++) ---------- */
+const half = p => (p[1] < 0 || (p[1] === 0 && p[0] < 0)) ? 1 : 0;
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const norm2 = a => a[0] * a[0] + a[1] * a[1];
+function compare(a, b) {           // mirrors angleLess, also says which line decided
+  const ha = half(a), hb = half(b);
+  if (ha !== hb) return { less: ha < hb, line: LN.halfCmp, why: `halves differ (${ha} vs ${hb})` };
+  const c = cross(a, b);
+  if (c !== 0) return { less: c > 0, line: LN.crossRet, why: `same half ${ha}, cross = ${c}`, c };
+  return { less: norm2(a) < norm2(b), line: LN.ray, why: `same ray, |a|² = ${norm2(a)} vs |b|² = ${norm2(b)}`, c: 0 };
+}
+
+/* ---------- plane geometry ---------- */
+function plane(maxAbs) {
+  const SC = Math.min(19, 165 / Math.max(1, maxAbs));
+  const O = [215, 222];
+  return { SC, O, X: x => O[0] + x * SC, Y: y => O[1] - y * SC, R: 172 };
+}
+const arcPts = (G, r, a0, a1, step = 6) => { const out = []; for (let a = a0; ; a += step) { const t = Math.min(a, a1) * Math.PI / 180; out.push([G.O[0] + r * Math.cos(t), G.O[1] - r * Math.sin(t)]); if (a >= a1) break; } return out; };
+const ang = p => { let a = Math.atan2(p[1], p[0]) * 180 / Math.PI; return a < 0 ? a + 360 : a; };  // drawing only
+
+function halfRegions(G, s0 = "done", s1 = "acc", show = true) {
+  if (!show) return [];
+  return [
+    { t: "poly", id: "rg0", pts: [[G.O[0], G.O[1]]].concat(arcPts(G, G.R, 0, 180)), s: s0, filled: true, dash: true },
+    { t: "poly", id: "rg1", pts: [[G.O[0], G.O[1]]].concat(arcPts(G, G.R, 180, 360)), s: s1, filled: true, dash: true },
+    { t: "text", id: "h0lab", x: G.O[0] + 118, y: G.O[1] - 150, label: "half 0: [0, π)", s: s0, size: 13 },
+    { t: "text", id: "h1lab", x: G.O[0] + 118, y: G.O[1] + 158, label: "half 1: [π, 2π)", s: s1, size: 13 }
+  ];
+}
+function axes(G) {
+  return [
+    { t: "edge", id: "ax", x1: G.O[0] - 185, y1: G.O[1], x2: G.O[0] + 185, y2: G.O[1], s: "idle", w: 1 },
+    { t: "edge", id: "ay", x1: G.O[0], y1: G.O[1] - 185, x2: G.O[0], y2: G.O[1] + 185, s: "idle", w: 1 },
+    { t: "node", id: "orig", x: G.O[0], y: G.O[1], r: 4, label: "", s: "idle" }
+  ];
+}
+const NAMES = "ABCDEFGHIJKL";
+function vec(G, p, k, s, sub) {
+  return [
+    { t: "edge", id: "v" + k, x1: G.O[0], y1: G.O[1], x2: G.X(p[0]), y2: G.Y(p[1]), r1: 0, r2: 7, s, dir: true, w: s === "idle" ? 1.6 : 2.6 },
+    { t: "node", id: "p" + k, x: G.X(p[0]), y: G.Y(p[1]), r: 7, label: "", s, sub: sub ?? NAMES[k], subPos: p[1] >= 0 ? "top" : undefined }
+  ];
+}
+
+/* ---------- recorder: insertion sort with the real comparator ---------- */
+function Recorder(P, opts = {}) {
+  const n = P.length, G = plane(Math.max(...P.map(p => Math.max(Math.abs(p[0]), Math.abs(p[1])))));
+  const frames = [];
+  const listX = 505, slotY = k => 48 + k * Math.min(40, 330 / Math.max(1, n - 1));
+  const cw = 104, ch = Math.min(34, 330 / Math.max(1, n - 1) - 4);
+  const lab = k => `${NAMES[k]} (${P[k][0]},${P[k][1]})`;
+  const st = { slot: {}, cs: {}, ps: {}, key: -1, keySlot: -1, sorted: 0, showHalf: false, rank: null };
+  for (let k = 0; k < n; k++) st.slot[k] = k;
+  const draw = more => {
+    const els = halfRegions(G, "done", "acc", st.showHalf).concat(axes(G));
+    for (let k = 0; k < n; k++) els.push(...vec(G, P[k], k, st.ps[k] || "idle", st.rank ? String(st.rank[k]) : undefined));
+    for (let k = 0; k < n; k++) {
+      const isKey = k === st.key;
+      els.push({ t: "cell", id: "c" + k, x: isKey ? listX + 140 : listX, y: slotY(isKey ? st.keySlot : st.slot[k]), w: cw, h: ch, label: lab(k), s: st.cs[k] || "idle", size: 12 });
+    }
+    els.push({ t: "text", id: "lt", x: listX, y: 22, label: "array (sorted prefix on top)", s: "plain", size: 12 });
+    return els.concat(more || []);
+  };
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  const info = s => [{ t: "text", id: "info", x: 400, y: 438, label: s, s: "cur", size: 14 }];
+  return {
+    G, frames, snap, st,
+    classify() {
+      st.showHalf = true;
+      for (let k = 0; k < n; k++) st.ps[k] = half(P[k]) ? "acc" : "done";
+      snap(`<code>half(p)</code> is one comparison per point: <b>upper</b> half-plane (y > 0, or the +x ray) is 0, the rest is 1. Every half-0 vector sorts before every half-1 vector.`, LN.half);
+      for (let k = 0; k < n; k++) st.ps[k] = "idle";
+    },
+    sort() {
+      const arr = [...Array(n).keys()]; let cmps = 0;
+      st.cs[arr[0]] = "done";
+      for (let i = 1; i < n; i++) {
+        const key = arr[i]; st.key = key; st.keySlot = i; st.cs[key] = "cur"; let j = i - 1;
+        while (j >= 0) {
+          const o = arr[j], r = compare(P[key], P[o]); cmps++;
+          st.cs[o] = "active"; st.ps = {}; st.ps[key] = "cur"; st.ps[o] = "active";
+          const verdict = r.less ? `${NAMES[key]} goes before ${NAMES[o]}: shift ${NAMES[o]} down` : `${NAMES[o]} stays before ${NAMES[key]}: stop`;
+          snap(`Insert <b>${NAMES[key]}</b>: compare with <b>${NAMES[o]}</b>. ${r.why} → ${verdict}.`, r.line, info(`angleLess(${NAMES[key]}, ${NAMES[o]}) = ${r.less}   ·   comparisons = ${cmps}`));
+          st.cs[o] = "done";
+          if (!r.less) break;
+          arr[j + 1] = o; st.slot[o] = j + 1; st.keySlot = j; j--;
+        }
+        arr[j + 1] = key; st.slot[key] = j + 1; st.key = -1; st.cs[key] = "done"; st.ps = {};
+        if (opts.insertFrames !== false) snap(`<b>${NAMES[key]}</b> drops into slot ${j + 1}. The top ${i + 1} entries are sorted by angle.`, LN.sort, info(`comparisons = ${cmps}`));
+      }
+      st.order = arr; st.cmps = cmps; return arr;
+    },
+    sweep() {
+      const arr = st.order; st.rank = {}; arr.forEach((k, i) => st.rank[k] = i + 1);
+      arr.forEach(k => st.ps[k] = "done");
+      snap(`Read the result as a ray sweeping counterclockwise from the +x axis: it meets the vectors exactly in sorted order (labels are ranks). Same-ray vectors come nearer first.`, LN.print,
+        [{ t: "dot", id: "sweep", path: arcPts(G, G.R + 4, 0, 359, 4), dur: 2600 }]);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const PTS = [[5, 2], [-3, 5], [6, 0], [-6, 0], [2, -5], [-4, -4], [1, 4], [2, 8]];
+const G0 = plane(8);
+const basePlane = (ps, sub) => axes(G0).concat(PTS.flatMap((p, k) => vec(G0, p, k, ps ? ps[k] || "idle" : "idle", sub ? sub[k] : undefined)));
+
+/* scene 1 */
+const s1 = [];
+{
+  s1.push({ say: "Given <b>n</b> nonzero integer vectors (coordinates up to 10<sup>9</sup>).", els: basePlane() });
+  const R = Recorder(PTS); R.st.showHalf = false; const ord = R.sort(); const rank = {}; ord.forEach((k, i) => rank[k] = String(i + 1));
+  const ps = {}; ord.forEach(k => ps[k] = "done");
+  s1.push({ say: "Sort them by polar angle in <b>[0, 2π)</b>, counterclockwise from the +x axis, ties (same ray) nearer first. Exactly, with integers only.",
+    els: basePlane(ps, rank).concat([{ t: "dot", id: "sweep", path: arcPts(G0, 176, 0, 359, 4), dur: 2600 },
+      { t: "para", id: "ans", x: 450, y: 150, w: 320, h: 120, s: "done", html: "order: <b>" + ord.map(k => NAMES[k]).join(" ") + "</b><br>C(6,0) → A → G(1,4) → H(2,8) → B → D(−6,0) → F → E" }]) });
+}
+
+/* scene 2: the two naive ways */
+const s2 = [];
+{
+  const Gs = { O: [215, 222], SC: 32 }; Gs.X = x => Gs.O[0] + x * Gs.SC; Gs.Y = y => Gs.O[1] - y * Gs.SC;
+  const U = [[4, 0], [-2, 3], [-2, -3]], nm = ["u", "v", "w"];
+  const tri = (ss) => axes({ O: Gs.O }).concat(U.flatMap((p, k) => [
+    { t: "edge", id: "v" + k, x1: Gs.O[0], y1: Gs.O[1], x2: Gs.X(p[0]), y2: Gs.Y(p[1]), r1: 0, r2: 7, dir: true, s: ss[k] || "idle", w: 2.4 },
+    { t: "node", id: "p" + k, x: Gs.X(p[0]), y: Gs.Y(p[1]), r: 7, label: "", s: ss[k] || "idle", sub: nm[k] + " (" + p + ")", subPos: p[1] >= 0 ? "top" : undefined }]));
+  const pairs = [[0, 1], [1, 2], [2, 0]]; let loops = 0; const shown = [];
+  s2.push({ say: "Naive comparator #1: <code>a &lt; b  ⇔  cross(a, b) &gt; 0</code> (\"b is counterclockwise of a\"). Looks right. Watch three vectors 120° apart.", els: tri({}).concat([{ t: "badge", id: "bn", x: 600, y: 60, label: "comparator: cross(a,b) > 0", s: "active" }]) });
+  for (let r = 0; r < 2; r++) pairs.forEach(([a, b], idx) => {
+    loops++; const ss = {}; ss[a] = "cur"; ss[b] = "active";
+    const c = cross(U[a], U[b]); if (r === 0) shown.push(idx);
+    const arrows = shown.map(i => { const [x, y] = pairs[i]; return { t: "edge", id: "cyc" + i, x1: Gs.X(U[x][0]), y1: Gs.Y(U[x][1]), x2: Gs.X(U[y][0]), y2: Gs.Y(U[y][1]), r1: 14, r2: 14, bend: 55, dir: true, s: i === idx ? "bad" : "acc", label: "<" }; });
+    s2.push({ say: r === 0 ? `cross(${nm[a]}, ${nm[b]}) = ${c} &gt; 0, so the comparator says <b>${nm[a]} &lt; ${nm[b]}</b>.` : `And around again: ${nm[a]} &lt; ${nm[b]} &lt; … the chain never ends. There is no first element.`, hold: 1100,
+      els: tri(ss).concat(arrows, [{ t: "counter", id: "cnt", x: 600, y: 120, size: 22, prefix: "steps around the cycle: ", value: loops, s: "bad" },
+        { t: "text", id: "rel", x: 600, y: 170, label: `${nm[a]} < ${nm[b]}`, size: 26, s: "bad", mono: true }]) });
+  });
+  s2.push({ say: "u &lt; v &lt; w &lt; u is a cycle, so this is not a strict weak ordering: <code>std::sort</code> has undefined behaviour (wrong order, or reading past the array).",
+    els: tri({ 0: "bad", 1: "bad", 2: "bad" }).concat([{ t: "badge", id: "bn", x: 600, y: 60, label: "cross only: not transitive → UB", s: "bad" },
+      { t: "counter", id: "cnt", x: 600, y: 120, size: 22, prefix: "steps around the cycle: ", value: loops, s: "bad" }]) });
+  s2.push({ say: "Naive #2: sort by <code>atan2(y, x)</code>. Still O(n log n), but (10<sup>9</sup>, 10<sup>9</sup>−1) and (10<sup>9</sup>−1, 10<sup>9</sup>−2) differ by about 5·10<sup>−19</sup> rad while doubles near π/4 are 1.1·10<sup>−16</sup> apart: they collide.",
+    els: axes({ O: Gs.O }).concat([
+      { t: "edge", id: "v0", x1: Gs.O[0], y1: Gs.O[1], x2: Gs.O[0] + 150, y2: Gs.O[1] - 150, r1: 0, r2: 7, dir: true, s: "active", w: 2.4 },
+      { t: "edge", id: "v1", x1: Gs.O[0], y1: Gs.O[1], x2: Gs.O[0] + 151, y2: Gs.O[1] - 150, r1: 0, r2: 7, dir: true, s: "cur", w: 2.4 },
+      { t: "badge", id: "bn", x: 600, y: 60, label: "atan2: O(n log n) but inexact", s: "bad" },
+      { t: "text", id: "rel", x: 600, y: 120, size: 17, label: "atan2 returns the same double for both", s: "bad" },
+      { t: "para", id: "xp", x: 450, y: 165, w: 330, h: 120, s: "done", html: "Exact check: cross = 10<sup>9</sup>(10<sup>9</sup>−2) − (10<sup>9</sup>−1)<sup>2</sup> = <b>−1</b>. Integers see the difference; floats do not." }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const Gk = plane(8); const Uk = [[6, 0], [-3, 5], [-3, -5]], nm = ["u", "v", "w"];
+  const vk = (ss, sub) => Uk.flatMap((p, k) => vec(Gk, p, k, ss[k] || "idle", (sub || nm)[k]));
+  s3.push({ say: "Cut the plane along the x-axis. <b>half 0</b> = angles [0, π): y &gt; 0, plus the +x ray. <b>half 1</b> = [π, 2π): y &lt; 0, plus the −x ray. Each half spans <b>less than π</b>.",
+    els: halfRegions(Gk).concat(axes(Gk), [
+      { t: "node", id: "px", x: Gk.O[0] + 172, y: Gk.O[1], r: 6, label: "", s: "done", sub: "+x ray: half 0" },
+      { t: "node", id: "nx", x: Gk.O[0] - 172, y: Gk.O[1], r: 6, label: "", s: "acc", sub: "−x ray: half 1" }]) });
+  s3.push({ say: "Inside one half, two vectors are less than π apart, so <code>cross(a, b) = |a||b| sin(θ<sub>b</sub> − θ<sub>a</sub>)</code> is positive exactly when b is further counterclockwise. The cross product is a correct order <b>there</b>.",
+    els: halfRegions(Gk, "done", "idle").concat(axes(Gk), vk({ 0: "cur", 1: "active" }, ["a", "b", ""]).slice(0, 4),
+      [{ t: "poly", id: "arc", pts: arcPts(Gk, 60, 0, ang(Uk[1])), closed: false, s: "cur" }, { t: "text", id: "ct", x: 600, y: 120, label: "cross(a, b) = 30 > 0  ⇒  a first", s: "cur", size: 16 }]) });
+  s3.push({ say: "Across halves we never look at the cross product: smaller half index wins. So u, v (half 0) come before w (half 1) and the cycle u &lt; v &lt; w &lt; u is cut where it wrapped around.",
+    els: halfRegions(Gk).concat(axes(Gk), vk({ 0: "done", 1: "done", 2: "acc" }), [
+      { t: "edge", id: "cyc0", x1: Gk.X(6), y1: Gk.Y(0), x2: Gk.X(-3), y2: Gk.Y(5), r1: 14, r2: 14, bend: 55, dir: true, s: "done", label: "<" },
+      { t: "edge", id: "cyc1", x1: Gk.X(-3), y1: Gk.Y(5), x2: Gk.X(-3), y2: Gk.Y(-5), r1: 14, r2: 14, bend: 55, dir: true, s: "done", label: "<" },
+      { t: "edge", id: "cyc2", x1: Gk.X(-3), y1: Gk.Y(-5), x2: Gk.X(6), y2: Gk.Y(0), r1: 14, r2: 14, bend: 55, dir: true, s: "bad", label: "×" },
+      { t: "text", id: "ct", x: 600, y: 120, label: "key = (half, angle) : u < v < w", s: "done", size: 16 }]) });
+  s3.push({ say: "The whole comparator: compare <code>half</code>; if equal, compare by cross sign; if the cross is 0 the two are on the <b>same ray</b> (opposite rays sit in different halves), so break the tie by length.",
+    els: halfRegions(Gk).concat(axes(Gk), vk({ 0: "done", 1: "done", 2: "acc" }), [
+      { t: "para", id: "cmp", x: 450, y: 110, w: 330, h: 200, s: "cur", html: "<b>1.</b> half(a) ≠ half(b) → smaller half first<br><b>2.</b> cross(a, b) ≠ 0 → positive means a first<br><b>3.</b> same ray → nearer first<br><br>Only + − × on integers. No angle is ever computed." }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(PTS);
+  R.snap("Eight vectors, given in the order A..H. We insert them one by one, each time using <code>angleLess</code> (the comparator std::sort would call).", LN.cmpHead);
+  R.classify(); R.sort(); R.sweep();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>The halves partition.</b> Every nonzero vector has exactly one half, and each half is an angle interval of length π, half-open: [0, π) and [π, 2π).",
+    "<b>Within a half, cross sign = angle order.</b> For a, b in one half, 0 ≤ |θ<sub>b</sub> − θ<sub>a</sub>| &lt; π, and sin is positive on (0, π), so cross(a, b) &gt; 0 ⇔ θ<sub>a</sub> &lt; θ<sub>b</sub>.",
+    "<b>Cross = 0 inside a half means the same ray.</b> sin = 0 needs θ<sub>b</sub> − θ<sub>a</sub> ∈ {0, ±π}; ±π is impossible within one half-open half.",
+    "<b>So angleLess compares the key (half, θ, |v|²) lexicographically.</b> A key comparison is a strict weak ordering, so std::sort is legal and outputs angle order from the +x axis.",
+    "<b>Exact.</b> |coord| ≤ 10<sup>9</sup> gives products ≤ 10<sup>18</sup>; cross and |v|² stay below 2·10<sup>18</sup> &lt; 9.2·10<sup>18</sup>. No rounding anywhere."
+  ];
+  const R = Recorder(PTS); R.sort(); const ord = R.st.order; const rank = {}; ord.forEach((k, i) => rank[k] = String(i + 1));
+  const hp = {}; PTS.forEach((p, k) => hp[k] = half(p) ? "acc" : "done");
+  const pl = (ps, sub, more, sh = true) => halfRegions(G0, "done", "acc", sh).concat(axes(G0), PTS.flatMap((p, k) => vec(G0, p, k, ps[k] || "idle", sub ? sub[k] : undefined)), more || []);
+  s5.push({ say: "Claim 1: two half-open halves, each exactly π wide, so every vector lands in one.", extra: H.claims(claims, 0), els: pl(hp) });
+  s5.push({ say: "Claim 2: take A and B in half 0. Their gap is under π, so the cross sign tells which is first.", extra: H.claims(claims, 1),
+    els: pl({ 0: "cur", 1: "active" }, null, [{ t: "poly", id: "arc", pts: arcPts(G0, 70, ang(PTS[0]), ang(PTS[1])), closed: false, s: "cur" }, { t: "text", id: "ct", x: 600, y: 120, label: `cross(A, B) = ${cross(PTS[0], PTS[1])} > 0 ⇒ A first`, s: "cur", size: 15 }]) });
+  s5.push({ say: "Claim 3: G and H give cross 0 and are on one ray; C and D are opposite (cross 0 too) but the halves already separate them.", extra: H.claims(claims, 2),
+    els: pl({ 6: "cur", 7: "cur", 2: "done", 3: "acc" }, null, [{ t: "text", id: "ct", x: 600, y: 110, label: "cross(G, H) = 0, same half → same ray", s: "cur", size: 14 }, { t: "text", id: "ct2", x: 600, y: 140, label: "cross(C, D) = 0, halves 0 vs 1", s: "acc", size: 14 }]) });
+  s5.push({ say: "Claim 4: so the comparator is a plain key comparison. The sorted ranks are the sweep order.", extra: H.claims(claims, 3), els: pl(Object.fromEntries(ord.map(k => [k, "done"])), rank, [{ t: "dot", id: "sweep", path: arcPts(G0, 176, 0, 359, 4), dur: 2600 }]) });
+  s5.push({ say: "Claim 5: every number we compute is an exact 64-bit integer. All five hold.", extra: H.claims(claims, 5), els: pl(Object.fromEntries(ord.map(k => [k, "done"])), rank, [{ t: "badge", id: "ex", x: 600, y: 120, label: "|cross| ≤ 2·10^18 < 9.2·10^18", s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(PTS); R.sort(); const cm = R.st.cmps;
+  const fin = halfRegions(G0).concat(axes(G0), PTS.flatMap((p, k) => vec(G0, p, k, "done")));
+  s6.push({ say: `Each comparison is two <code>half()</code> calls, one cross product and maybe one length: O(1). Our insertion run used ${cm} of them; std::sort uses about n log₂ n.`,
+    els: fin.concat([{ t: "counter", id: "c1", x: 600, y: 120, size: 22, prefix: "comparisons here = ", from: 0, value: cm, s: "cur" }]) });
+  s6.push({ say: "For n = 2·10<sup>5</sup>: about 3.5·10<sup>6</sup> comparisons, each a few multiplications. Same speed as atan2, but exact.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 600, y: 120, size: 22, prefix: "n log₂ n ≈ ", from: cm, value: 3521928, dur: 1500, s: "done" }]) });
+  s6.push({ say: "Sorting dominates. Memory is just the array.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 600, y: 170, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 600, y: 210, label: "O(1) exact work per comparison", s: "done" }, { t: "badge", id: "b3", x: 600, y: 250, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a small set that hits all three comparator lines */
+const s7 = [];
+{
+  const SP = [[3, 3], [-4, -2], [5, 0], [-5, 0], [2, 2]];
+  const R = Recorder(SP, { insertFrames: true });
+  R.snap("Five vectors: one on +x, one on −x, two on the same ray. Watch which line of <code>angleLess</code> decides each comparison.", LN.cmpHead);
+  R.classify(); R.sort();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>The zero vector.</b> half((0,0)) = 0 and its cross with everything is 0, so it \"ties\" with every half-0 vector and breaks transitivity. Remove it (or sort around a point not in the set).",
+  "<b>Boundary rays.</b> +x must be half 0 and −x half 1 (or the reverse, but consistently). If both rays land in one half, opposite vectors get cross 0 and compare as equal.",
+  "<b>Overflow when sorting around a point.</b> Differences of 10<sup>9</sup> coordinates reach 2·10<sup>9</sup>; cross then reaches 8·10<sup>18</sup>, right at the edge. Beyond that use __int128."
+];
+const trig = [
+  "Angular sweep around a point: events sorted by direction, count points in a rotating half-plane",
+  "Count triangles containing the origin / pairs with angle &lt; π (two pointers on the sorted circle)",
+  "Graham scan, Minkowski sums, merging edge vectors: anything that orders directions exactly"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for polar sort when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Vectors as <code>x y</code> pairs separated by commas, up to 10 of them, each coordinate between -9 and 9, none equal to (0, 0).",
+  value: "3 1, -2 4, 0 -3, -5 0, 4 0, 2 -6, -3 -3, 6 2",
+  tests: ["1 0", "1 1, 2 2, -1 -1, -2 -2", "0 5, 0 -5, 5 0, -5 0, 3 4, -3 -4"],
+  run(text) {
+    const parts = text.split(",").map(s => s.trim()).filter(Boolean);
+    if (!parts.length) throw new Error("Give at least one vector, like: 3 1, -2 4");
+    if (parts.length > 10) throw new Error("Use at most 10 vectors so the list fits.");
+    const P = parts.map(s => { const v = s.split(/\s+/).map(Number); if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 9)) throw new Error(`"${s}" must be two integers between -9 and 9.`); return v; });
+    if (P.some(p => p[0] === 0 && p[1] === 0)) throw new Error("(0, 0) has no angle; leave it out.");
+    const R = Recorder(P); R.snap("Your vectors. First split them into the two halves.", LN.cmpHead);
+    R.classify(); R.sort(); R.sweep(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Nearest vectors (598C)", url: "https://codeforces.com/problemset/problem/598/C", judge: "Codeforces", level: "easy", note: "sort by angle, check neighbours, including the wrap" },
+  { name: "ABC225 E - 7", url: "https://atcoder.jp/contests/abc225/tasks/abc225_e", judge: "AtCoder", level: "medium", note: "interval scheduling on exact angles" },
+  { name: "Disjoint Triangles (1025F)", url: "https://codeforces.com/problemset/problem/1025/F", judge: "Codeforces", level: "hard", note: "polar sort around every point + two pointers" },
+  { name: "New Year and Castle Construction (1284E)", url: "https://codeforces.com/problemset/problem/1284/E", judge: "Codeforces", level: "hard", note: "count via half-plane windows on the sorted circle" }
+];
+const s10 = [{ say: "Practice, easy to hard. All of them become two-pointer or counting problems once directions are sorted exactly.", extra: H.practice(practice), els: halfRegions(G0).concat(axes(G0), PTS.flatMap((p, k) => vec(G0, p, k, "done"))) }];
+
+const TOPIC = {
+  title: "Polar angle sort without atan2",
+  subtitle: "Split by half-plane, then compare by cross product: an exact integer comparator that orders vectors counterclockwise from the +x axis.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "half 0 / placed"], ["acc", "half 1"], ["cur", "vector being inserted"], ["active", "compared against"], ["bad", "broken order"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -29,15 +29,25 @@ type App struct {
 	lastSeen time.Time
 	lastPoll time.Time
 	lanErr   string
-	online   string // state of internet sync, shown in the window
+	old      []string // replaced codes the online server has not shut down yet
+	online   string   // state of internet sync, shown in the window
 }
 
 func (a *App) key() cipher.AEAD { a.mu.Lock(); defer a.mu.Unlock(); return a.aead }
 func (a *App) getCode() string  { a.mu.Lock(); defer a.mu.Unlock(); return a.code }
 func (a *App) sawPhone()        { a.mu.Lock(); a.lastSeen = time.Now(); a.mu.Unlock() }
 
+func (a *App) oldCodes() []string { a.mu.Lock(); defer a.mu.Unlock(); return a.old }
+func (a *App) dropOldCode() {
+	a.mu.Lock()
+	a.old = a.old[1:]
+	c := a.code
+	a.mu.Unlock()
+	a.setCode(c)
+}
+
 func (a *App) setCode(c string) error {
-	b, _ := json.Marshal(map[string]string{"code": c})
+	b, _ := json.Marshal(map[string]any{"code": c, "old": a.oldCodes()})
 	if err := writeAtomic(filepath.Join(a.dir, "pairing.json"), b); err != nil {
 		return err
 	}
@@ -57,9 +67,13 @@ func newApp(dir string) (*App, error) {
 		return nil, err
 	}
 	a := &App{store: s, dir: dir, token: randHex(16), lastPoll: time.Now()}
-	var p struct{ Code string }
+	var p struct {
+		Code string
+		Old  []string
+	}
 	b, _ := os.ReadFile(filepath.Join(dir, "pairing.json"))
 	json.Unmarshal(b, &p)
+	a.old = p.Old
 	if len(p.Code) == 8 {
 		a.code, a.aead = p.Code, deriveKey(p.Code)
 	} else if err := a.setCode(newCode()); err != nil {
@@ -84,6 +98,7 @@ func (a *App) uiHandler() http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		w.Write(page)
 	})
+	m.Handle("GET /atlas/", atlasFiles())
 	api := func(f func(w http.ResponseWriter, r *http.Request)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if !ok(r.Header.Get("X-K")) {
@@ -123,12 +138,15 @@ func (a *App) uiHandler() http.Handler {
 		json.NewEncoder(w).Encode(v)
 	}))
 	m.HandleFunc("POST /api/newcode", api(func(w http.ResponseWriter, r *http.Request) {
-		old := a.getCode()
+		if cloudURL != "" {
+			a.mu.Lock()
+			a.old = append(a.old, a.code)
+			a.mu.Unlock()
+		}
 		if a.setCode(newCode()) != nil {
 			http.Error(w, "save", 500)
 			return
 		}
-		go forget(old)
 		w.Write([]byte("{}"))
 	}))
 	return m

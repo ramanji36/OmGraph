@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Closest pair of points (divide and conquer) · CP Atlas</title>
+<meta name="description" content="After both halves are solved, a closer pair must cross the median line inside a strip of width 2d, and packing limits each strip point to 7 checks, so every level costs O(n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;closest pair&quot;,&quot;divide and conquer&quot;,&quot;merge sort&quot;,&quot;strip&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Closest pair of points (divide and conquer)
+// @blurb After both halves are solved, a closer pair must cross the median line inside a strip of width 2d, and packing limits each strip point to 7 checks, so every level costs O(n).
+// @tags geometry, closest pair, divide and conquer, merge sort, strip
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+struct P { ll x, y; };
+ll dist2(P a, P b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+bool byY(P a, P b) { return a.y < b.y; }
+
+ll best = LLONG_MAX;          // smallest squared distance seen so far (exact)
+vector<P> a, t;               // a: sorted by x;  t: the strip buffer
+
+// solves a[l, r) and leaves that block sorted by y (merge sort on the way back up)
+void rec(int l, int r) {
+    if (r - l <= 3) {                                        // tiny block: brute force
+        for (int i = l; i < r; i++)
+            for (int j = i + 1; j < r; j++) best = min(best, dist2(a[i], a[j]));
+        sort(a.begin() + l, a.begin() + r, byY);
+        return;
+    }
+    int m = (l + r) / 2;
+    ll midx = a[m].x;                                        // the dividing vertical line
+    rec(l, m), rec(m, r);                                    // best <= both halves' answers
+    inplace_merge(a.begin() + l, a.begin() + m, a.begin() + r, byY);
+    int k = 0;
+    for (int i = l; i < r; i++) {                            // walk the block by increasing y
+        ll dx = a[i].x - midx;
+        if (dx * dx >= best) continue;                       // outside the strip |x - midx| < d
+        for (int j = k - 1; j >= 0; j--) {                   // strip points below, nearest y first
+            ll dy = a[i].y - t[j].y;
+            if (dy * dy >= best) break;                      // too far below: stop (<= 7 checks)
+            best = min(best, dist2(a[i], t[j]));
+        }
+        t[k++] = a[i];
+    }
+}
+
+int main() {
+    int n; cin >> n;                                         // n >= 2, |coordinates| <= 1e9
+    a.resize(n); t.resize(n);
+    for (auto& p : a) cin >> p.x >> p.y;
+    sort(a.begin(), a.end(), [](P p, P q) { return p.x != q.x ? p.x < q.x : p.y < q.y; });
+    rec(0, n);
+    cout << best << "\\n";                                    // squared distance, exact
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  rec: L("void rec(int l, int r)"), base: L("if (r - l <= 3)"), brute: L("for (int j = i + 1; j < r; j++) best"), sortY: L("sort(a.begin() + l, a.begin() + r, byY);"),
+  split: L("int m = (l + r) / 2;"), midx: L("ll midx = a[m].x;"), recur: L("rec(l, m), rec(m, r);"), merge: L("inplace_merge("),
+  walk: L("// walk the block by increasing y"), skip: L("// outside the strip"), down: L("// strip points below"), stop: L("// too far below"),
+  upd: L("best = min(best, dist2(a[i], t[j]));"), push: L("t[k++] = a[i];"), sortX: L("sort(a.begin(), a.end(), [](P p, P q)"), call: L("rec(0, n);"), out: L("cout << best")
+};
+
+/* ---------- geometry and drawing ---------- */
+const d2 = (p, q) => (p.x - q.x) ** 2 + (p.y - q.y) ** 2;
+const fmt = v => String(Math.round(v * 100) / 100);
+const dTxt = b => b === Infinity ? "∞" : `${b}  (d ≈ ${fmt(Math.sqrt(b))})`;
+const LET = "ABCDEFGHIJKLMNOP";
+const pairNm = pq => pq.map(p => p.nm).sort().join("");
+function fit(P) {
+  const xs = P.map(p => p.x), ys = P.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const box = [40, 70, 540, 418];
+  const S = Math.min(48, (box[2] - box[0]) / Math.max(1, x1 - x0), (box[3] - box[1]) / Math.max(1, y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - S * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, X: x => cx + x * S, Y: y => cy - y * S };
+}
+const TOP = 36, BOT = 432, LEFT = 14, RIGHT = 562;
+const clampX = v => Math.max(LEFT, Math.min(RIGHT, v));
+const info = lines => lines.map((l, i) => ({ t: "text", id: "i" + i, x: 578, y: 52 + i * 30, label: l[0], s: l[1] || "plain", size: 14, anchor: "start" }));
+
+/* Runs the real divide and conquer (same steps as the C++) and records a frame per meaningful step.
+   level 2: every point of the strip walk; level 1: only strip points and their checks. */
+function Recorder(input, level = 1) {
+  const P = input.map((p, k) => ({ x: p[0], y: p[1], k }));
+  P.sort((p, q) => p.x !== q.x ? p.x - q.x : p.y - q.y);
+  P.forEach((p, i) => p.nm = LET[i]);
+  const n = P.length, G = fit(P), frames = [];
+  const a = P.slice(), t = [];
+  const st = { best: Infinity, bp: null, checks: 0, open: [], blk: null, mid: null, strip: false, pushed: new Set(), cur: null, cand: null, candS: "cur", win: false, depth: 0 };
+  const names = (l, r) => `${P[l].nm}..${P[r - 1].nm}`;
+  function draw(extra) {
+    const els = [], d = Math.sqrt(st.best);
+    if (st.blk) { const [l, r] = st.blk, X0 = clampX(G.X(P[l].x) - 18), X1 = clampX(G.X(P[r - 1].x) + 18);
+      els.push({ t: "box", id: "blk", x: X0, y: TOP, w: X1 - X0, h: BOT - TOP, s: "idle", dash: true, label: `block ${names(l, r)}` }); }
+    if (st.strip && st.best < Infinity) { const X0 = clampX(G.X(st.mid - d)), X1 = clampX(G.X(st.mid + d));
+      els.push({ t: "box", id: "strip", x: X0, y: TOP + 26, w: Math.max(2, X1 - X0), h: BOT - TOP - 26, s: "cur", label: "strip: |x − mid| < d" }); }
+    if (st.win && st.cur && st.best < Infinity) { const X0 = clampX(G.X(st.mid - d)), X1 = clampX(G.X(st.mid + d)), Y0 = G.Y(st.cur.y), Y1 = Math.min(BOT, G.Y(st.cur.y - d));
+      els.push({ t: "box", id: "win", x: X0, y: Y0, w: Math.max(2, X1 - X0), h: Math.max(2, Y1 - Y0), s: "active", dash: true }); }
+    st.open.forEach((o, k) => { const X = G.X(o.mid);
+      els.push({ t: "edge", id: "dv" + o.l + "_" + o.r, x1: X, y1: TOP + 26, x2: X, y2: BOT, s: k === st.open.length - 1 ? "acc" : "idle", w: k === st.open.length - 1 ? 2.4 : 1.4 }); });
+    if (st.bp) els.push({ t: "edge", id: "best", x1: G.X(st.bp[0].x), y1: G.Y(st.bp[0].y), x2: G.X(st.bp[1].x), y2: G.Y(st.bp[1].y), r1: 11, r2: 11, s: "done", w: 3.5, label: String(st.best) });
+    if (st.cur && st.cand) els.push({ t: "edge", id: "cand", x1: G.X(st.cur.x), y1: G.Y(st.cur.y), x2: G.X(st.cand.x), y2: G.Y(st.cand.y), r1: 11, r2: 11, s: st.candS, w: 2.2, label: String(d2(st.cur, st.cand)) });
+    const inBlk = p => st.blk && P.indexOf(p) >= st.blk[0] && P.indexOf(p) < st.blk[1];
+    P.forEach(p => {
+      let s = inBlk(p) ? "active" : "idle";
+      if (st.pushed.has(p)) s = "acc";
+      if (st.bp && (st.bp[0] === p || st.bp[1] === p)) s = "done";
+      if (st.cand === p) s = "hi";
+      if (st.cur === p) s = "cur";
+      els.push({ t: "node", id: "q" + p.nm, x: G.X(p.x), y: G.Y(p.y), r: 11, label: p.nm, s });
+    });
+    const yo = st.blk ? a.slice(st.blk[0], st.blk[1]).map(p => p.nm).join(st.blk[1] - st.blk[0] > 8 ? "" : " ") : "";
+    return els.concat(info([
+      [st.blk ? `rec(${names(st.blk[0], st.blk[1])})   depth ${st.depth}` : "", "plain"],
+      [st.mid != null && st.strip ? `mid x = ${st.mid}` : st.blk && st.blk[1] - st.blk[0] <= 3 ? "base case: brute force" : "", "acc"],
+      [`best d² = ${dTxt(st.best)}`, "done"],
+      [yo ? `order in a: ${yo}` : "", "plain"],
+      [`distance checks: ${st.checks}`, "cur"],
+      [`all pairs would be: ${n * (n - 1) / 2}`, "idle"]
+    ]), extra || []);
+  }
+  const snap = (say, line, extra) => frames.push({ say, line, els: draw(extra) });
+  const tryBest = (p, q) => { st.checks++; const v = d2(p, q); if (v < st.best) { st.best = v; st.bp = [p, q]; return true; } return false; };
+
+  function rec(l, r, depth) {
+    st.blk = [l, r]; st.depth = depth; st.strip = false; st.cur = st.cand = null; st.win = false; st.mid = null;
+    if (r - l <= 3) {
+      const msgs = [];
+      for (let i = l; i < r; i++) for (let j = i + 1; j < r; j++) { const got = tryBest(a[i], a[j]); msgs.push(`${a[i].nm}${a[j].nm}² = ${d2(a[i], a[j])}${got ? " (new best)" : ""}`); }
+      const seg = a.slice(l, r).sort((p, q) => p.y - q.y); for (let i = l; i < r; i++) a[i] = seg[i - l];
+      snap(`Block ${names(l, r)} has ${r - l} points: brute force. ${msgs.join(", ")}. Best is now <b>${st.best}</b>; the block is sorted by y on the way out.`, [LN.base, LN.brute, LN.sortY]);
+      return;
+    }
+    const m = (l + r) >> 1, midx = a[m].x;
+    st.open.push({ l, r, mid: midx }); st.mid = midx;
+    snap(`Block ${names(l, r)}: split at the median, the vertical line <b>x = ${midx}</b>. Solve the left ${names(l, m)} and the right ${names(m, r)} first.`, [LN.split, LN.midx]);
+    rec(l, m, depth + 1); rec(m, r, depth + 1);
+    st.blk = [l, r]; st.depth = depth; st.mid = midx;
+    const merged = []; { let i = l, j = m; while (i < m || j < r) { if (j >= r || (i < m && a[i].y <= a[j].y)) merged.push(a[i++]); else merged.push(a[j++]); } }
+    merged.forEach((p, k) => a[l + k] = p);
+    st.strip = true;
+    const inS = a.slice(l, r).filter(p => (p.x - midx) ** 2 < st.best), out = a.slice(l, r).filter(p => (p.x - midx) ** 2 >= st.best);
+    snap(`Back in ${names(l, r)} with best d² = ${st.best}. Merge both halves by y (merge sort). A closer pair must cross x = ${midx} with both ends in the strip |x − ${midx}| &lt; d${out.length ? `; ${out.map(p => p.nm).join(", ")} ${out.length > 1 ? "are" : "is"} outside it` : ""}.`, [LN.merge, LN.skip]);
+    st.pushed = new Set(); t.length = 0;
+    for (let i = l; i < r; i++) {
+      const p = a[i];
+      if ((p.x - midx) ** 2 >= st.best) {
+        if (level >= 2 || inS.includes(p)) { st.cur = p; st.cand = null; st.win = false;
+          snap(`${p.nm}: dx² = ${(p.x - midx) ** 2} ≥ ${st.best}, outside the strip${inS.includes(p) ? " <b>now</b>: best shrank during this walk, so the strip narrowed" : ""}. Skip it.`, LN.skip); }
+        continue;
+      }
+      st.cur = p; st.win = true; let checked = 0;
+      for (let j = t.length - 1; j >= 0; j--) {
+        const q = t[j], dy2 = (p.y - q.y) ** 2;
+        st.cand = q;
+        if (dy2 >= st.best) { st.candS = "bad"; snap(`${p.nm} looks down at ${q.nm}: dy² = ${dy2} ≥ ${st.best}. Everything further down is even farther: <b>stop</b>.`, LN.stop); break; }
+        const v = d2(p, q), old = st.best, got = tryBest(p, q); checked++;
+        st.candS = got ? "done" : "cur";
+        snap(`${p.nm} looks down at ${q.nm}: dy² = ${dy2} &lt; ${old}, so check: ${pairNm([p, q])}² = ${v}${got ? ` &lt; ${old}: <b>new best</b>, the strip narrows` : ` ≥ ${old}: no gain`}.`, LN.upd);
+      }
+      if (!t.length) { st.cand = null; snap(`${p.nm} is the lowest strip point so far: nothing below it to compare. It joins the strip buffer.`, LN.push); }
+      st.cand = null; t.push(p); st.pushed.add(p);
+    }
+    st.cur = null; st.win = false; st.pushed = new Set();
+    st.open.pop();
+  }
+  return {
+    P, G, st, frames, snap,
+    run() {
+      snap(`${n} points, sorted by x and named ${P[0].nm}..${P[n - 1].nm} from left to right.`, LN.sortX);
+      if (n >= 2) rec(0, n, 0);
+      st.blk = null; st.strip = false; st.mid = null; st.cur = st.cand = null;
+      snap(`Done: the closest pair is ${pairNm(st.bp)}, squared distance <b>${st.best}</b>, after ${st.checks} distance checks (all pairs: ${n * (n - 1) / 2}).`, LN.out);
+      return st.best;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const PTS = [[1, 7], [3, 2], [5, 9], [7, 4], [9, 5], [11, 1], [13, 8], [15, 3]];
+const R0 = Recorder(PTS); R0.run();
+const G0 = R0.G, P0 = R0.P, FINAL = R0.frames[R0.frames.length - 1];
+const noInfo = els => els.filter(e => !/^i\d$/.test(e.id));
+const pnode = (G, p, s) => ({ t: "node", id: "q" + p.nm, x: G.X(p.x), y: G.Y(p.y), r: 11, label: p.nm, s });
+const pedge = (G, id, p, q, s, lab) => ({ t: "edge", id, x1: G.X(p.x), y1: G.Y(p.y), x2: G.X(q.x), y2: G.Y(q.y), r1: 11, r2: 11, s, w: 2.4, label: lab == null ? String(d2(p, q)) : lab });
+
+/* scene 1 */
+const s1 = [
+  { say: "Given <b>n</b> points (n up to 2·10<sup>5</sup>, integer coordinates).", els: P0.map(p => pnode(G0, p, "idle")) },
+  { say: `Find the two closest points. Work with the <b>squared</b> distance to stay exact: here ${pairNm(R0.st.bp)}² = ${R0.st.best}.`,
+    els: P0.map(p => pnode(G0, p, R0.st.bp.includes(p) ? "done" : "idle")).concat([pedge(G0, "best", R0.st.bp[0], R0.st.bp[1], "done")]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const pairs = []; for (let i = 0; i < P0.length; i++) for (let j = i + 1; j < P0.length; j++) pairs.push([P0[i], P0[j]]);
+  [0, 5, 11, 17, 24].forEach((k, s) => {
+    const [p, q] = pairs[k];
+    s2.push({ say: s === 0 ? "Brute force: measure every pair and keep the smallest." : `Pair ${p.nm}${q.nm}: ${d2(p, q)}.`, hold: 800,
+      els: P0.map(x => pnode(G0, x, x === p || x === q ? "active" : "idle")).concat([pedge(G0, "try", p, q, "active"),
+        { t: "counter", id: "cnt", x: 672, y: 120, size: 20, prefix: "pairs: ", from: s ? [0, 5, 11, 17, 24][s - 1] + 1 : 0, value: k + 1, s: "active" }]) });
+  });
+  s2.push({ say: "n(n−1)/2 pairs. With n = 2·10<sup>5</sup> that is 2·10<sup>10</sup> distances: far too slow. Most pairs are obviously far apart; we need to avoid even looking at them.",
+    els: P0.map(x => pnode(G0, x, "idle")).concat([{ t: "counter", id: "cnt", x: 672, y: 120, size: 20, prefix: "pairs ≈ ", from: 28, value: 2e10, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 672, y: 175, label: "O(n²) pairs", s: "bad" }, { t: "badge", id: "b2", x: 672, y: 215, label: "goal: O(n log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea (top level of the example) */
+const s3 = [];
+{
+  const m = P0.length >> 1, mid = P0[m].x, X = G0.X(mid);
+  let dL = Infinity, pl = null, dR = Infinity, pr = null;
+  for (let i = 0; i < m; i++) for (let j = i + 1; j < m; j++) if (d2(P0[i], P0[j]) < dL) { dL = d2(P0[i], P0[j]); pl = [P0[i], P0[j]]; }
+  for (let i = m; i < P0.length; i++) for (let j = i + 1; j < P0.length; j++) if (d2(P0[i], P0[j]) < dR) { dR = d2(P0[i], P0[j]); pr = [P0[i], P0[j]]; }
+  const dd = Math.min(dL, dR), d = Math.sqrt(dd);
+  const line = { t: "edge", id: "dv", x1: X, y1: TOP + 26, x2: X, y2: BOT, s: "acc", w: 2.4 };
+  const base = P0.map(p => pnode(G0, p, p.x < mid || (p.x === mid && P0.indexOf(p) < m) ? "active" : "acc"));
+  s3.push({ say: `Split at the median x = ${mid}. Recursively find the best pair inside each half: left ${pl[0].nm}${pl[1].nm}² = ${dL}, right ${pr[0].nm}${pr[1].nm}² = ${dR}. Let d² = ${dd}.`, line: LN.recur,
+    els: [line].concat(base, [pedge(G0, "bl", pl[0], pl[1], "done"), pedge(G0, "br", pr[0], pr[1], "done")], info([["left: " + dL, "active"], ["right: " + dR, "acc"], [`d² = min = ${dd}`, "done"]])) });
+  const strip = { t: "box", id: "strip", x: clampX(G0.X(mid - d)), y: TOP + 26, w: clampX(G0.X(mid + d)) - clampX(G0.X(mid - d)), h: BOT - TOP - 26, s: "cur", label: "strip: |x − mid| < d" };
+  const inS = p => (p.x - mid) ** 2 < dd;
+  s3.push({ say: "Only a pair that <b>crosses</b> the line can still beat d, and then both ends are within d of the line. Everything outside the strip is ignored.", line: LN.skip,
+    els: [strip, line].concat(P0.map(p => pnode(G0, p, inS(p) ? "cur" : "idle")), info([[`d ≈ ${fmt(d)}`, "done"], [`strip holds ${P0.filter(inS).length} of ${P0.length}`, "cur"]])) });
+  // the d x 2d window under one strip point, split into 8 squares of side d/2
+  const sp = P0.filter(inS).sort((p, q) => q.y - p.y)[0], h = d / 2, cells = [];
+  for (let r = 0; r < 2; r++) for (let c = 0; c < 4; c++) {
+    const x0 = G0.X(mid - d + c * h), y0 = G0.Y(sp.y - r * h);
+    cells.push({ t: "box", id: "sq" + r + c, x: clampX(x0), y: y0, w: G0.S * h, h: G0.S * h, s: "active", dash: true });
+  }
+  s3.push({ say: `Walk the strip in increasing y. A partner of ${sp.nm} closer than d lies in the d × 2d box below it. Cut the box into 8 squares of side d/2: each square's diagonal is d/√2 &lt; d, and two points of the same half are ≥ d apart, so <b>each square holds at most one point</b>.`, line: LN.down,
+    els: [strip].concat(cells, [line], P0.map(p => pnode(G0, p, p === sp ? "cur" : inS(p) ? "acc" : "idle")), info([["8 squares, side d/2", "active"], ["≤ 1 point per square", "plain"], ["⇒ ≤ 7 checks per point", "done"]])) });
+  s3.push({ say: "So each strip point is compared with at most 7 points just below it in y order: the strip costs O(n). If the halves come back <b>already sorted by y</b> (merge sort on the way up), every level costs O(n) and the whole thing is O(n log n).", line: LN.merge,
+    els: [strip, line].concat(noInfo(FINAL.els).filter(e => e.t === "node" || e.id === "best"), info([["T(n) = 2T(n/2) + O(n)", "plain"], ["= O(n log n)", "done"]])) });
+}
+
+/* scene 4: run */
+const s4 = R0.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Every pair is seen by some block.</b> In a block, a pair is inside the left half, inside the right half, or crosses the line. The first two are handled by recursion, so best ≤ both halves' answers when the strip starts.",
+    "<b>A crossing pair closer than d lies in the strip.</b> Left points have x ≤ mid ≤ x of right points, so mid − x<sub>p</sub> ≤ x<sub>q</sub> − x<sub>p</sub> &lt; d, and the same on the right.",
+    "<b>Stopping at dy ≥ d is safe.</b> The buffer t is sorted by y, so points further back are even lower; any of them is at least dy ≥ d away. best only shrinks, so the test stays valid.",
+    "<b>At most 7 checks per point.</b> Candidates lie in the d × 2d box under p; its 8 squares of side d/2 hold ≤ 1 point each (same-half points are ≥ d apart). Duplicates give best = 0 and an empty strip.",
+    "<b>The y order is maintained.</b> Base cases sort ≤ 3 points; inplace_merge of two y-sorted halves gives a y-sorted block. So the strip walk is in y order at every level."
+  ];
+  const top = R0.frames.filter(f => f.line === LN.upd || f.line === LN.stop);
+  const firstMerge = R0.frames.find(f => Array.isArray(f.line) && f.line[0] === LN.merge);
+  const topMerge = R0.frames.filter(f => Array.isArray(f.line) && f.line[0] === LN.merge).pop();
+  s5.push({ say: "Claim 1: a pair inside one half was already measured deeper in the recursion.", extra: H.claims(claims, 0), els: firstMerge.els });
+  s5.push({ say: "Claim 2: a crossing pair closer than d must have both ends within d of the line.", extra: H.claims(claims, 1), els: topMerge.els });
+  const stopF = top.filter(f => f.line === LN.stop).pop() || top[top.length - 1];
+  s5.push({ say: "Claim 3: once dy² ≥ best, the rest of the buffer is even lower, so the loop may stop.", extra: H.claims(claims, 2), els: stopF.els });
+  const winF = top.find(f => f.els.some(e => e.id === "win")) || top[0];
+  s5.push({ say: "Claim 4: the dashed window below the current point can hold only a constant number of points.", extra: H.claims(claims, 3), els: winF.els });
+  s5.push({ say: "Claim 5: merging keeps each block sorted by y, which is exactly the order the strip walk needs. All claims hold, so the answer is the true minimum.", extra: H.claims(claims, 4), els: FINAL.els });
+}
+
+/* scene 6: complexity */
+function countChecks(pts) {   // the same algorithm, counting dist2 calls
+  const a = pts.map(p => ({ x: p[0], y: p[1] })).sort((p, q) => p.x - q.x || p.y - q.y), t = new Array(a.length); let best = Infinity, c = 0;
+  const rec = (l, r) => {
+    if (r - l <= 3) { for (let i = l; i < r; i++) for (let j = i + 1; j < r; j++) { c++; best = Math.min(best, d2(a[i], a[j])); }
+      const s = a.slice(l, r).sort((p, q) => p.y - q.y); for (let i = l; i < r; i++) a[i] = s[i - l]; return; }
+    const m = (l + r) >> 1, mid = a[m].x; rec(l, m); rec(m, r);
+    const mg = []; let i = l, j = m; while (i < m || j < r) { if (j >= r || (i < m && a[i].y <= a[j].y)) mg.push(a[i++]); else mg.push(a[j++]); }
+    mg.forEach((p, k) => a[l + k] = p);
+    let k = 0;
+    for (let i = l; i < r; i++) { if ((a[i].x - mid) ** 2 >= best) continue;
+      for (let j = k - 1; j >= 0; j--) { if ((a[i].y - t[j].y) ** 2 >= best) break; c++; best = Math.min(best, d2(a[i], t[j])); }
+      t[k++] = a[i]; }
+  };
+  rec(0, a.length); return c;
+}
+function rng(seed) { let s = seed >>> 0; return () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const s6 = [];
+{
+  const lev = [];
+  for (let d = 0; d < 4; d++) { const k = 1 << d, w = 480 / k;
+    for (let b = 0; b < k; b++) lev.push({ t: "box", id: `lv${d}_${b}`, x: 40 + b * w + 3, y: 70 + d * 78, w: w - 6, h: 44, s: d === 3 ? "done" : "active", label: d === 0 ? "n" : d < 3 ? `n/${k}` : "" }); }
+  const levT = [0, 1, 2, 3].map(d => ({ t: "text", id: "lt" + d, x: 600, y: 92 + d * 78, label: d < 3 ? `level ${d}: O(n) strip work` : "leaves: O(n) total", s: "plain", size: 14, anchor: "start" }));
+  s6.push({ say: "Each call does O(size) work after its children: the merge and the strip walk (≤ 7 checks per point). The blocks on one level partition the points, so <b>every level costs O(n)</b>.", line: LN.merge, els: lev.concat(levT) });
+  s6.push({ say: "There are log₂ n levels: T(n) = 2T(n/2) + O(n) = <b>O(n log n)</b>, plus the initial sort by x, also O(n log n).", line: LN.split,
+    els: lev.concat(levT, [{ t: "badge", id: "b1", x: 280, y: 400, label: "log₂ n levels × O(n) = O(n log n)", s: "done" }]) });
+  const R = rng(11), N = 20000, pts = []; for (let i = 0; i < N; i++) pts.push([Math.floor(R() * 2e6), Math.floor(R() * 2e6)]);
+  const c = countChecks(pts);
+  s6.push({ say: `Measured on ${N.toLocaleString("en-US")} random points: <b>${c.toLocaleString("en-US")}</b> distance checks, about ${(c / N).toFixed(1)} per point, against ${(N * (N - 1) / 2).toLocaleString("en-US")} pairs.`,
+    els: [{ t: "counter", id: "c1", x: 400, y: 160, size: 26, prefix: "checks = ", from: 0, value: c, s: "done" },
+      { t: "counter", id: "c2", x: 400, y: 220, size: 20, prefix: "all pairs = ", from: c, value: N * (N - 1) / 2, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 270, y: 300, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 530, y: 300, label: "memory O(n)", s: "done" }] });
+}
+
+/* scene 7: code synced, every step on 6 points */
+const s7 = (() => { const R = Recorder([[2, 6], [4, 1], [6, 8], [8, 3], [10, 6], [12, 2]], 2); R.run(); return R.frames; })();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Unsorted strip.</b> The early break needs the strip in y order. Sorting it per call gives O(n log² n) (usually fine); scanning it unsorted, or without the break, degrades to O(n²).",
+  "<b>Overflow and floats.</b> Coordinates 10<sup>9</sup>: dx² + dy² reaches 8·10<sup>18</sup>, so long long with no slack. Compare squared integers; take sqrt only to print.",
+  "<b>Wrong d in the strip.</b> Use the global best (min of both halves and anything found since), and compare dx² &lt; best strictly. Duplicates make best = 0: the strip is empty, which is correct."
+];
+const trig = [
+  "\"Minimum distance between any two of n points\", n up to 10<sup>5</sup>–10<sup>6</sup>",
+  "A min over pairs i &lt; j that is secretly a squared distance, e.g. (i − j)² + (S<sub>i</sub> − S<sub>j</sub>)² for prefix sums",
+  "Alternatives: sweep by x with a std::set by y (also O(n log n)), or a random grid hash (expected O(n)). For the farthest pair use rotating calipers instead"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 240, html: p, s: "bad" })) },
+  { say: "Reach for this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 240, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Points as <code>x y</code> pairs separated by commas, 2 to 12 points, coordinates between -40 and 40. They are named A, B, … from left to right.",
+  value: "0 0, 6 9, 11 2, 14 7, 19 3, 22 10, 25 1, 28 6, 9 6, 17 8",
+  tests: ["1 1, 1 1", "0 0, 3 4", "0 0, 1 0, 2 0, 3 0, 4 0, 5 0", "5 5, 5 1, 5 9, 5 3, 5 7, 5 11", "-40 -40, 40 40, -40 40, 40 -40, 0 0, 1 2, 20 -20, -20 20, 10 10, -10 -10, 30 0, 0 30"],
+  run(text) {
+    const P = text.split(",").map(s => s.trim()).filter(Boolean).map(s => {
+      const v = s.split(/\s+/).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 40)) throw new Error(`"${s}" must be two integers between -40 and 40.`);
+      return v;
+    });
+    if (P.length < 2) throw new Error("Give at least two points, like: 0 0, 3 4");
+    if (P.length > 12) throw new Error("Use at most 12 points so the picture stays readable.");
+    const R = Recorder(P, P.length <= 6 ? 2 : 1); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Minimum Euclidean Distance", url: "https://cses.fi/problemset/task/2194", judge: "CSES", level: "easy", note: "print the squared distance, exactly this code" },
+  { name: "Closest Point Pair (CLOPPAIR)", url: "https://www.spoj.com/problems/CLOPPAIR/", judge: "SPOJ", level: "easy", note: "also print the two indices" },
+  { name: "Closest Pair (Hard)", url: "https://open.kattis.com/problems/closestpair2", judge: "Kattis", level: "medium", note: "real coordinates, many test cases" },
+  { name: "Tricky Function (429D)", url: "https://codeforces.com/problemset/problem/429/D", judge: "Codeforces", level: "medium", note: "points (i, prefix sum)" },
+  { name: "Minimum Sum (120J)", url: "https://codeforces.com/problemset/problem/120/J", judge: "Codeforces", level: "hard", note: "fold sign flips into one quadrant first" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two hide the points: spot the squared distance first.", extra: H.practice(practice), els: noInfo(FINAL.els) }];
+
+const TOPIC = {
+  title: "Closest pair of points (divide and conquer)",
+  subtitle: "Split at the median x, solve both halves, then only a thin strip around the line can hold a closer pair, and each strip point needs at most 7 checks. O(n log n).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "best pair"], ["cur", "strip point being placed"], ["hi", "candidate below it"], ["acc", "in the strip buffer"], ["active", "current block"], ["idle", "outside the block"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rollback Mo's (add-only Mo) · CP Atlas</title>
+<meta name="description" content="When removing is hard but adding is easy, split each query at the end E of its l-block: the right part only grows, and the short left part is added and then rolled back from a snapshot.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;mo's algorithm&quot;,&quot;rollback&quot;,&quot;offline queries&quot;,&quot;add-only&quot;,&quot;sqrt decomposition&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Rollback Mo's (add-only Mo)
+// @blurb When removing is hard but adding is easy, split each query at the end E of its l-block: the right part only grows, and the short left part is added and then rolled back from a snapshot.
+// @tags mo's algorithm, rollback, offline queries, add-only, sqrt decomposition
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// importance of [l, r] = max over values v of v * (occurrences of v in [l, r])
+int main() {
+    int n, q; cin >> n >> q;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    vector<long long> vals(a);
+    sort(vals.begin(), vals.end());
+    vals.erase(unique(vals.begin(), vals.end()), vals.end());
+    vector<int> c(n);                             // c[i] = compressed a[i]
+    for (int i = 0; i < n; i++) c[i] = lower_bound(vals.begin(), vals.end(), a[i]) - vals.begin();
+
+    vector<int> L(q), R(q), ord(q);
+    for (int i = 0; i < q; i++) cin >> L[i] >> R[i];
+    int B = max(1, (int)(n / sqrt(q)));           // block size
+    iota(ord.begin(), ord.end(), 0);
+    sort(ord.begin(), ord.end(), [&](int x, int y) {
+        if (L[x] / B != L[y] / B) return L[x] / B < L[y] / B;   // by block of l
+        return R[x] < R[y];                                     // then r ascending (no snake)
+    });
+
+    vector<int> cnt(vals.size(), 0);
+    vector<long long> ans(q);
+    long long best = 0;                           // answer for the cells added so far
+    auto add = [&](int i) { best = max(best, ++cnt[c[i]] * a[i]); };   // add only: max is easy
+    int k = 0;
+    for (int b = 0; b * B < n; b++) {
+        int E = min(n, (b + 1) * B) - 1;          // last index of block b
+        int curR = E;                             // right part [E+1, curR], empty
+        best = 0;
+        for (; k < q && L[ord[k]] / B == b; k++) {
+            int id = ord[k];
+            if (R[id] <= E) {                     // short query inside block b: brute force
+                long long s = 0;                  // (cnt is all zero here: r sorted, so these come first)
+                for (int i = L[id]; i <= R[id]; i++) s = max(s, ++cnt[c[i]] * a[i]);
+                for (int i = L[id]; i <= R[id]; i++) cnt[c[i]]--;
+                ans[id] = s;
+                continue;
+            }
+            while (curR < R[id]) add(++curR);     // right part only grows
+            long long saved = best;               // snapshot: answer of [E+1, r]
+            for (int i = E; i >= L[id]; i--) add(i);           // temporary left part [l, E]
+            ans[id] = best;
+            for (int i = E; i >= L[id]; i--) cnt[c[i]]--;      // roll back the counts
+            best = saved;                         // roll back the answer
+        }
+        for (int i = E + 1; i <= curR; i++) cnt[c[i]]--;       // reset before the next block
+    }
+    for (int i = 0; i < q; i++) cout << ans[i] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  B: L("int B = max(1, (int)(n / sqrt(q)));"), sBlk: L("// by block of l"), sR: L("// then r ascending"),
+  add: L("auto add = [&]"), blk: L("for (int b = 0; b * B < n; b++)"), E: L("int E = min(n, (b + 1) * B) - 1;"), init: L("int curR = E;"),
+  short: L("if (R[id] <= E) {"), shortLoop: L("for (int i = L[id]; i <= R[id]; i++) s = max"), shortUndo: L("for (int i = L[id]; i <= R[id]; i++) cnt[c[i]]--;"), shortAns: L("ans[id] = s;"),
+  grow: L("// right part only grows"), save: L("long long saved = best;"), left: L("// temporary left part"), ans: L("ans[id] = best;"),
+  undo: L("// roll back the counts"), restore: L("best = saved;"), reset: L("// reset before the next block"), out: L("for (int i = 0; i < q; i++) cout")
+};
+
+/* the exact order the C++ sort produces (ties only swap queries with equal block and r) */
+function rbOrder(n, qs) {
+  const B = Math.max(1, Math.floor(n / Math.sqrt(qs.length)));
+  const ord = [...qs.keys()].sort((x, y) => {
+    const bx = Math.floor(qs[x][0] / B), by = Math.floor(qs[y][0] / B);
+    return bx !== by ? bx - by : qs[x][1] - qs[y][1];
+  });
+  return { B, ord };
+}
+
+/* ---------- geometry ---------- */
+function layout(n, nv, q) {
+  const w = 46, gap = 6, X0 = 80, cx = i => X0 + i * (w + gap) + w / 2;
+  const vw = 56, vgap = Math.min(30, Math.floor(560 / Math.max(1, nv)) - vw), vx = k => 80 + k * (vw + vgap) + vw / 2;
+  const cw = Math.min(104, Math.floor(700 / Math.max(1, q)) - 10);
+  return { n, w, X0, cx, vw, vx, cw, arrY: 100, ptrY: 148, cntY: 252, chipY: 398 };
+}
+const bnd = (G, i) => G.cx(i) + G.w / 2 + 3;   // x of the boundary right after cell i
+
+function draw(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "lab_a", x: 12, y: G.arrY + 5, anchor: "start", size: 13, label: "a", s: "plain" });
+  for (let b = 0; b * st.B < G.n; b++) {
+    const i0 = b * st.B, i1 = Math.min(G.n, (b + 1) * st.B) - 1;
+    els.push({ t: "box", id: "blk" + b, x: G.cx(i0) - G.w / 2 - 4, y: G.arrY - 26, w: G.cx(i1) - G.cx(i0) + G.w + 8, h: 52, s: st.blk === b ? "active" : "idle", dash: true, label: "block " + b });
+  }
+  const box = (id, a, b, s) => ({ t: "box", id, x: G.cx(a) - G.w / 2 - 2, y: G.arrY - 22, w: G.cx(b) - G.cx(a) + G.w + 4, h: 44, s });
+  if (st.E != null && st.curR > st.E) els.push(box("rp", st.E + 1, st.curR, "done"));
+  if (st.left != null) els.push(box("lp", st.left, st.E, "active"));
+  if (st.brute) els.push(box("bp", st.brute[0], st.brute[1], "acc"));
+  for (let i = 0; i < G.n; i++) {
+    const inR = st.E != null && i > st.E && i <= st.curR, inL = st.left != null && i >= st.left && i <= st.E, inB = st.brute && i >= st.brute[0] && i <= st.brute[1];
+    els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.w, h: 36, label: String(st.a[i]), s: st.cs[i] || (inL ? "active" : inR ? "done" : inB ? "acc" : "idle"), sub: String(i) });
+  }
+  if (st.E != null) {
+    const xe = bnd(G, st.E);
+    els.push({ t: "edge", id: "Em", x1: xe, y1: G.arrY - 30, x2: xe, y2: G.ptrY + 8, r1: 0, r2: 0, s: "active", w: 2.5 });
+    els.push({ t: "text", id: "El", x: xe, y: G.ptrY + 24, size: 13, bold: true, label: "E = " + st.E, s: "active" });
+    els.push({ t: "text", id: "pR", x: st.curR > st.E ? G.cx(st.curR) + 7 : xe + 10, y: G.ptrY, size: 15, bold: true, label: "R", s: "hi" });
+  }
+  // counts and the answer
+  els.push({ t: "text", id: "lab_c", x: 12, y: G.cntY + 5, anchor: "start", size: 13, label: "cnt", s: "plain" });
+  st.vals.forEach((v, k) => {
+    const c = st.cnt[v] || 0;
+    els.push({ t: "cell", id: "c" + v, x: G.vx(k), y: G.cntY, w: G.vw, h: 34, label: String(c), s: st.ccs[v] || (c > 0 ? "done" : "idle"), sub: `v=${v}: ${v * c}` });
+  });
+  els.push({ t: "text", id: "best", x: 790, y: 186, anchor: "end", size: 19, bold: true, label: `best = ${st.best}`, s: "cur" });
+  if (st.saved != null) els.push({ t: "text", id: "saved", x: 790, y: 214, anchor: "end", size: 14, label: `snapshot saved = ${st.saved}`, s: "acc" });
+  els.push({ t: "counter", id: "work", x: 790, y: 300, anchor: "end", size: 14, prefix: "cell steps = ", value: st.work, s: "active" });
+  // queries in sorted order, grouped by block of l
+  els.push({ t: "text", id: "lab_q", x: 12, y: G.chipY - 50, anchor: "start", size: 13, label: `queries sorted by (block of l, r), B = ${st.B}`, s: "plain" });
+  let k0 = 0;
+  while (k0 < st.chips.length) {
+    let k1 = k0; while (k1 + 1 < st.chips.length && st.chips[k1 + 1].b === st.chips[k0].b) k1++;
+    const x0 = 16 + k0 * (G.cw + 10), x1 = 16 + k1 * (G.cw + 10) + G.cw;
+    els.push({ t: "box", id: "qb" + st.chips[k0].b, x: x0 - 4, y: G.chipY - 21, w: x1 - x0 + 8, h: 42, s: st.blk === st.chips[k0].b ? "active" : "idle", dash: true, label: "block " + st.chips[k0].b });
+    k0 = k1 + 1;
+  }
+  st.chips.forEach((c, k) => els.push({ t: "cell", id: "q" + c.id, x: 16 + k * (G.cw + 10) + G.cw / 2, y: G.chipY, w: G.cw, h: 30, size: 13, label: `[${c.l}, ${c.r}]`, s: c.s, sub: c.ans == null ? "#" + c.id + (c.short ? " short" : "") : "ans " + c.ans }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real rollback-Mo loop; detail = how many long queries get one frame per added cell */
+function Recorder(a, qs, detail) {
+  const n = a.length, { B, ord } = rbOrder(n, qs);
+  const vals = [...new Set(a)].sort((x, y) => x - y), G = layout(n, vals.length, qs.length);
+  const st = { a, B, vals, cnt: {}, best: 0, saved: null, E: null, curR: -1, left: null, brute: null, blk: null, cs: {}, ccs: {}, work: 0,
+    chips: ord.map(id => ({ id, l: qs[id][0], r: qs[id][1], b: Math.floor(qs[id][0] / B), short: qs[id][1] <= Math.min(n, (Math.floor(qs[id][0] / B) + 1) * B) - 1, s: "idle", ans: null })), extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, cnt: { ...st.cnt }, cs: { ...st.cs }, ccs: { ...st.ccs }, chips: st.chips.map(c => ({ ...c })), extra: st.extra.concat(more || []) }) });
+  const inc = i => { st.work++; return st.cnt[a[i]] = (st.cnt[a[i]] || 0) + 1; };
+  const dec = i => { st.work++; st.cnt[a[i]]--; };
+  const add = i => { const c = inc(i); const old = st.best; st.best = Math.max(st.best, c * a[i]); return st.best > old; };
+  const dot = (i, j) => ({ t: "dot", id: "dot", path: [[G.cx(i), G.ptrY - 6], [G.cx(j), G.ptrY - 6]] });
+  let longSeen = 0;
+  return {
+    G, B, ord, st, frames, snap,
+    run() {
+      let k = 0;
+      for (let b = 0; b * B < n; b++) {
+        const E = Math.min(n, (b + 1) * B) - 1;
+        if (!(k < ord.length && Math.floor(qs[ord[k]][0] / B) === b)) continue;   // the C++ loop does nothing for an empty block
+        st.blk = b; st.E = E; st.curR = E; st.best = 0; st.saved = null; st.left = null;
+        snap(`Block ${b}: its last index is <b>E = ${E}</b>. The right part <code>[E+1, R]</code> starts empty and <code>best = 0</code>.`, [LN.E, LN.init]);
+        for (; k < ord.length && Math.floor(qs[ord[k]][0] / B) === b; k++) {
+          const id = ord[k], [l, r] = qs[id], chip = st.chips[k];
+          chip.s = "cur";
+          if (r <= E) {
+            st.brute = [l, r];
+            let s = 0; for (let i = l; i <= r; i++) s = Math.max(s, inc(i) * a[i]);
+            st.ccs = {}; for (let i = l; i <= r; i++) st.ccs[a[i]] = "acc";
+            snap(`Query #${id} <code>[${l}, ${r}]</code> ends before E: a <b>short query</b> inside one block. Brute force its ≤ B cells: max of v·cnt = <b>${s}</b>.`, [LN.short, LN.shortLoop], [{ t: "text", id: "sres", x: 790, y: 214, anchor: "end", size: 14, label: `short query s = ${s}`, s: "acc" }]);
+            for (let i = l; i <= r; i++) dec(i);
+            chip.s = "done"; chip.ans = s; st.ccs = {};
+            snap(`Undo those counts so <code>cnt</code> is clean again. Short queries come first in the block (r ascending), so nothing else was in <code>cnt</code>.`, [LN.shortUndo, LN.shortAns]);
+            st.brute = null; continue;
+          }
+          const verbose = longSeen++ < detail;
+          snap(`Query #${id} <code>[${l}, ${r}]</code> = left part <code>[${l}, ${E}]</code> + right part <code>[${E + 1}, ${r}]</code>.`, LN.grow);
+          if (st.curR < r) {
+            const from = st.curR, added = [];
+            while (st.curR < r) { st.curR++; added.push(st.curR); add(st.curR); }
+            st.cs = {}; added.forEach(i => st.cs[i] = "cur"); st.ccs = {}; added.forEach(i => st.ccs[a[i]] = "cur");
+            snap(`Right part grows: add ${added.join(", ")}. R moves ${from} → ${st.curR} and never comes back inside this block. best = ${st.best}.`, LN.grow, [dot(Math.max(from, E), st.curR)]);
+            st.cs = {}; st.ccs = {};
+          } else snap(`Right part is already <code>[${E + 1}, ${st.curR}]</code>: nothing to add.`, LN.grow);
+          st.saved = st.best;
+          snap(`<b>Snapshot</b>: <code>saved = best = ${st.best}</code>, the answer for the right part alone.`, LN.save);
+          if (verbose) {
+            for (let i = E; i >= l; i--) {
+              st.left = i; const up = add(i);
+              st.cs = { [i]: "cur" }; st.ccs = { [a[i]]: "cur" };
+              snap(`Temporary add(${i}): <code>cnt[${a[i]}]</code> → ${st.cnt[a[i]]}, v·cnt = ${a[i] * st.cnt[a[i]]}${up ? `, a new best <b>${st.best}</b>` : ", best stays " + st.best}.`, [LN.left, LN.add], [dot(Math.min(i + 1, E), i)]);
+            }
+          } else {
+            for (let i = E; i >= l; i--) add(i);
+            st.left = l; st.cs = {}; st.ccs = {}; for (let i = l; i <= E; i++) { st.cs[i] = "cur"; st.ccs[a[i]] = "cur"; }
+            snap(`Temporary left part: add ${l === E ? E : E - 1 > l ? E + ", …, " + l : E + ", " + l} (${E - l + 1} cell${E > l ? "s" : ""}, at most B). best = ${st.best}.`, LN.left, [dot(E, l)]);
+          }
+          st.cs = {}; st.ccs = {};
+          chip.ans = st.best;
+          snap(`The window is exactly <code>[${l}, ${r}]</code>: answer <b>${st.best}</b>.`, LN.ans);
+          for (let i = E; i >= l; i--) dec(i);
+          st.cs = {}; for (let i = l; i <= E; i++) st.cs[i] = "bad";
+          st.ccs = {}; for (let i = l; i <= E; i++) st.ccs[a[i]] = "bad";
+          const was = st.best; st.best = st.saved; st.left = null;
+          snap(`<b>Roll back</b>: decrement the left part's counts and restore <code>best = saved = ${st.saved}</code> (was ${was}). No max is ever recomputed.`, [LN.undo, LN.restore], [dot(l, E)]);
+          st.cs = {}; st.ccs = {}; st.saved = null; chip.s = "done";
+        }
+        if (st.curR > E) {
+          for (let i = E + 1; i <= st.curR; i++) dec(i);
+          st.cs = {}; for (let i = E + 1; i <= st.curR; i++) st.cs[i] = "bad";
+          const was = st.curR; st.curR = E;
+          snap(`Block ${b} is finished: undo the right part <code>[${E + 1}, ${was}]</code> (at most n steps) so the next block starts from zero.`, LN.reset);
+          st.cs = {};
+        }
+      }
+      st.blk = null; st.E = null;
+    },
+    answers() { const r = []; st.chips.forEach(c => r[c.id] = c.ans); return r; }
+  };
+}
+
+/* ---------- the example ---------- */
+const A = [2, 3, 2, 1, 3, 3, 1, 2, 3, 1, 2, 2];
+const QS = [[1, 6], [0, 9], [2, 3], [5, 11], [6, 7], [4, 10]];
+const RB = rbOrder(A.length, QS);
+function fresh() { return Recorder(A, QS, 0); }
+const G0 = fresh().G;
+const arrOnly = els => els.filter(e => /^(a\d|blk|lab_a)/.test(e.id));
+const fmt = x => Math.round(x).toLocaleString("en-US");
+const imp = (l, r) => { const m = {}; let b = 0; for (let i = l; i <= r; i++) { m[A[i]] = (m[A[i]] || 0) + 1; b = Math.max(b, m[A[i]] * A[i]); } return b; };
+
+/* scene 1 */
+const s1 = [
+  { say: "An array, and q offline queries: for <code>[l, r]</code>, the <b>importance</b> is max over values v of <b>v × (occurrences of v)</b>.", els: arrOnly(draw(G0, fresh().st)) },
+  { say: `Example: <code>[1, 6]</code> holds 3, 2, 1, 3, 3, 1: value 3 appears 3 times (9), value 1 twice (2), value 2 once (2). Importance = <b>${imp(1, 6)}</b>.`,
+    els: arrOnly(draw(G0, { ...fresh().st, cs: { 1: "cur", 2: "cur", 3: "cur", 4: "cur", 5: "cur", 6: "cur" } })).concat([
+      { t: "text", id: "q", x: 400, y: 230, size: 18, mono: true, label: "3·3 = 9,  1·2 = 2,  2·1 = 2   →   9", s: "cur" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let reads = 0;
+  QS.forEach(([l, r], k) => {
+    reads += r - l + 1; const cs = {}; for (let i = l; i <= r; i++) cs[i] = "active";
+    s2.push({ say: k ? `Query <code>[${l}, ${r}]</code>: count again from zero.` : "Brute force recounts every query: Θ(n) each.", hold: 900,
+      els: arrOnly(draw(G0, { ...fresh().st, cs })).concat([{ t: "counter", id: "rd", x: 400, y: 230, size: 26, prefix: "cells counted: ", from: reads - (r - l + 1), value: reads, s: "active" }]) });
+  });
+  const cs = { 4: "bad" };
+  s2.push({ say: "Plain Mo needs <b>remove</b>. Removing one 3 lowers v·cnt for value 3 from 9 to 6, but is 6 still the max? You would need the second best: a multiset of all v·cnt, an extra log factor.",
+    els: arrOnly(draw(G0, { ...fresh().st, cs })).concat([
+      { t: "cell", id: "x3", x: 300, y: 250, w: 120, h: 40, label: "3·3 = 9 → 6", s: "bad", sub: "the max shrinks" },
+      { t: "cell", id: "x1", x: 460, y: 250, w: 120, h: 40, label: "1·2 = 2", s: "idle", sub: "who is second?" },
+      { t: "text", id: "qq", x: 400, y: 330, size: 18, label: "best = ?", s: "bad" }]) });
+  s2.push({ say: "So brute force is O(n·q) and plain Mo with a multiset is O(n√q log n). Adding is the easy direction (a max only grows), so build an algorithm that <b>never removes</b>.",
+    els: arrOnly(draw(G0, fresh().st)).concat([{ t: "badge", id: "b1", x: 400, y: 220, label: "brute force: O(n·q)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 260, label: "Mo + multiset: O(n√q log n)", s: "active" }, { t: "badge", id: "b3", x: 400, y: 300, label: "goal: O(n√q) with add only", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const b = 0, E = Math.min(A.length, RB.B) - 1, inBlk = RB.ord.filter(id => Math.floor(QS[id][0] / RB.B) === b && QS[id][1] > E);
+  const base = st0 => ({ ...fresh().st, ...st0 });
+  const qbar = (id, y, s1c, s2c) => {
+    const [l, r] = QS[id], xe = bnd(G0, E);
+    return [{ t: "box", id: "qL" + id, x: G0.cx(l) - 20, y, w: xe - (G0.cx(l) - 20) - 1, h: 22, s: s1c, label: `#${id} [${l}, ${r}]` },
+      { t: "box", id: "qR" + id, x: xe + 1, y, w: G0.cx(r) + 20 - xe - 1, h: 22, s: s2c }];
+  };
+  s3.push({ say: `Fix one block of l, say block ${b}. Every query whose l is in it contains the boundary <b>E = ${E}</b> (the block's last index) unless it ends before E.`,
+    els: draw(G0, base({ E, curR: E, blk: b })).filter(e => /^(a\d|blk|lab_a|Em|El)/.test(e.id)).concat(qbar(inBlk[0], 200, "idle", "idle"), qbar(inBlk[1], 250, "idle", "idle")) });
+  s3.push({ say: "Cut each query at E: a <b>left part</b> [l, E] inside the block (at most B cells) and a <b>right part</b> [E+1, r].",
+    els: draw(G0, base({ E, curR: E, blk: b })).filter(e => /^(a\d|blk|lab_a|Em|El)/.test(e.id)).concat(qbar(inBlk[0], 200, "active", "done"), qbar(inBlk[1], 250, "active", "done")) });
+  const r0 = QS[inBlk[0]][1], r1 = QS[inBlk[1]][1];
+  s3.push({ say: "Sort the block's queries by r. Then the right parts are <b>nested and growing</b>: R only moves right, so the right part is built with add only, at most n steps per block.",
+    els: draw(G0, base({ E, curR: r1, blk: b })).filter(e => /^(a\d|blk|lab_a|Em|El|rp|pR)/.test(e.id)).concat(qbar(inBlk[0], 200, "idle", "done"), qbar(inBlk[1], 250, "idle", "done"),
+      [{ t: "dot", id: "dot", path: [[bnd(G0, E), G0.ptrY - 6], [G0.cx(r0), G0.ptrY - 6], [G0.cx(r1), G0.ptrY - 6]], dur: 1800 }]) });
+  s3.push({ say: "The left part differs per query and has no order. But it is tiny: <b>snapshot</b> the state, add its ≤ B cells, read the answer, then <b>roll back</b>: decrement those counts and restore the snapshot.",
+    els: draw(G0, base({ E, curR: r1, blk: b, left: QS[inBlk[1]][0], saved: imp(E + 1, r1) })).filter(e => /^(a\d|blk|lab_a|Em|El|rp|lp|pR)/.test(e.id)).concat(qbar(inBlk[0], 200, "idle", "done"), qbar(inBlk[1], 250, "active", "done"),
+      [{ t: "dot", id: "dot", path: [[G0.cx(E), G0.ptrY - 6], [G0.cx(QS[inBlk[1]][0]), G0.ptrY - 6], [G0.cx(E), G0.ptrY - 6]], dur: 2000 },
+       { t: "para", id: "pk", x: 470, y: 300, w: 320, h: 110, html: "Undoing is not removing: decrementing a count is O(1), and the hard part, the max, is simply <b>copied back</b> from the snapshot.", s: "acc" }]) });
+  const sq = RB.ord.find(id => QS[id][1] <= Math.min(A.length, (Math.floor(QS[id][0] / RB.B) + 1) * RB.B) - 1);
+  s3.push({ say: `A query that ends before E (like #${sq} <code>[${QS[sq][0]}, ${QS[sq][1]}]</code>) lies inside one block: just brute force its ≤ B cells.`,
+    els: draw(G0, base({ E, curR: E, blk: b, brute: QS[sq] })).filter(e => /^(a\d|blk|lab_a|Em|El|bp)/.test(e.id)).concat([{ t: "badge", id: "bz", x: 400, y: 230, label: "short query: O(B) brute force", s: "acc" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A, QS, 1);
+  R.snap(`Sort: <code>B = ⌊12 / √6⌋ = ${R.B}</code>, by block of l, then r ascending: ${R.ord.map(id => "#" + id).join(", ")}.`, [LN.sBlk, LN.sR]);
+  R.run();
+  R.snap(`All answers: <b>${R.answers().join(", ")}</b> in input order, using ${R.st.work} cell steps and not a single remove.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* ---------- a bigger random instance (deterministic) ---------- */
+const BIG = (() => {
+  let s = 99; const rnd = m => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor(s / 65536) % m; };
+  const n = 20000, q = 20000, qs = [];
+  for (let i = 0; i < q; i++) { const x = rnd(n), y = rnd(n); qs.push([Math.min(x, y), Math.max(x, y)]); }
+  const { B, ord } = rbOrder(n, qs);
+  let right = 0, left = 0, reset = 0, k = 0;
+  for (let b = 0; b * B < n; b++) {
+    const E = Math.min(n, (b + 1) * B) - 1; let cur = E;
+    for (; k < q && Math.floor(qs[ord[k]][0] / B) === b; k++) {
+      const [l, r] = qs[ord[k]];
+      if (r <= E) { left += 2 * (r - l + 1); continue; }
+      right += Math.max(0, r - cur); cur = Math.max(cur, r); left += 2 * (E - l + 1);
+    }
+    reset += cur - E;
+  }
+  return { n, q, B, right, left, reset };
+})();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Right-part invariant.</b> Before each long query of block b, cnt and best describe exactly [E+1, curR]: the block starts from all-zero counts (the previous block undid its right part, short queries undo themselves), and the right part is built by add only.",
+    "<b>Rollback restores it.</b> The left part increments cnt at cells l..E and then decrements exactly the same cells; best is overwritten by the saved copy. So the state after a query equals the state before it.",
+    "<b>Answers are exact.</b> Adding cells only raises counts, so v·cnt only grows and best = max(best, v·cnt) is the true maximum. Starting from the exact state of [E+1, r] and adding [l, E] gives the exact state of [l, r].",
+    "<b>Short queries.</b> If r ≤ E the query is inside one block; sorted by r, these come before any long query of the block, so cnt is zero while they brute force and clean up.",
+    "<b>Time.</b> Per block: R moves ≤ n and the reset ≤ n, over n/B blocks: O(n²/B). Per query: ≤ 2B steps for the left part or the brute force: O(q·B). B = n/√q gives O(n√q)."
+  ];
+  const R = Recorder(A, QS, 0); R.run();
+  const fr = re => R.frames.find(f => re.test(f.say)) || R.frames[1];
+  s5.push({ say: "Claim 1: at the snapshot, the green right part is the whole state.", extra: H.claims(claims, 0), els: fr(/Snapshot/).els });
+  s5.push({ say: "Claim 2: the red cells are undone one for one, and best is copied back.", extra: H.claims(claims, 1), els: fr(/Roll back/).els });
+  s5.push({ say: "Claim 3: an add-only max is exact, so the answer frame is correct.", extra: H.claims(claims, 2), els: fr(/is exactly/).els });
+  s5.push({ say: "Claim 4: short queries are handled on a clean cnt.", extra: H.claims(claims, 3), els: fr(/short query/).els });
+  s5.push({ say: `Claim 5, measured on random n = q = 20 000 (B = ${BIG.B}): right-part adds and resets stay under 2n·(n/B), left-part steps under 2q·B.`, extra: H.claims(claims, 4),
+    els: [
+      { t: "counter", id: "m1", x: 400, y: 150, size: 20, prefix: "right adds + resets: ", value: BIG.right + BIG.reset, s: "done" },
+      { t: "text", id: "m1b", x: 400, y: 180, size: 13, label: `bound 2n·(n/B + 1) = ${fmt(2 * BIG.n * (Math.ceil(BIG.n / BIG.B) + 1))}`, s: "plain" },
+      { t: "counter", id: "m2", x: 400, y: 240, size: 20, prefix: "left part + short steps: ", value: BIG.left, s: "active" },
+      { t: "text", id: "m2b", x: 400, y: 270, size: 13, label: `bound 2q·B = ${fmt(2 * BIG.q * BIG.B)}`, s: "plain" },
+      { t: "badge", id: "bb", x: 400, y: 330, label: `n√q = ${fmt(BIG.n * Math.sqrt(BIG.q))}`, s: "done" }] });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const n = 1e5, q = 1e5, B = Math.floor(n / Math.sqrt(q));
+  s6.push({ say: `n = q = 10<sup>5</sup>, <code>B = n/√q ≈ ${B}</code>. Right parts: each of the n/B blocks sweeps R once and resets once.`,
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "right + reset: 2n·(n/B) ≈ ", from: 0, value: 2 * n * n / B, s: "done" }] });
+  s6.push({ say: "Left parts and short queries: each query pays at most 2B (add then roll back).",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "right + reset: 2n·(n/B) ≈ ", value: 2 * n * n / B, s: "done" },
+      { t: "counter", id: "c2", x: 400, y: 200, size: 24, prefix: "left: 2q·B ≈ ", from: 0, value: 2 * q * B, s: "active" }] });
+  s6.push({ say: "Same O(n√q) as plain Mo, with no log factor even though the answer is a max. The price: roughly 2× the steps (every left cell is added and undone), and no snake ordering.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "right + reset: 2n·(n/B) ≈ ", value: 2 * n * n / B, s: "done" },
+      { t: "counter", id: "c2", x: 400, y: 200, size: 24, prefix: "left: 2q·B ≈ ", value: 2 * q * B, s: "active" },
+      { t: "badge", id: "b1", x: 400, y: 270, label: "time O(n√q + q log q)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 310, label: "memory O(n + q)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 350, label: "needs: add O(1) + cheap undo (snapshot)", s: "active" }] });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const a7 = [1, 2, 2, 1, 2, 1, 1], q7 = [[1, 5], [0, 1], [2, 6]];
+  const R = Recorder(a7, q7, 9);
+  R.snap(`n = 7, q = 3: <code>B = ⌊7 / √3⌋ = ${R.B}</code>. Sorted: ${R.ord.map(id => `#${id} [${q7[id][0]}, ${q7[id][1]}]`).join(", ")}.`, [LN.B, LN.sBlk, LN.sR]);
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>No snake.</b> Within a block r must be ascending, or the right part would need removes. The odd/even trick of plain Mo is wrong here.",
+  "<b>Restore the answer, not just the counts.</b> Save best before the left part and copy it back; reset best = 0 and undo the right part at every new block.",
+  "<b>Short queries.</b> If r &lt; E, the left part [l, E] would include cells past r. Brute force them (they come first in the block, so cnt is still zero)."
+];
+const trig = [
+  "Add is O(1) but remove is not: max of v·cnt, longest distance between equal values, max run, anything with a max/min over a changing multiset",
+  "Same with a DSU: edges with index in [l, r], count components (rollback DSU, union by size, no path compression)",
+  "The mirror case: remove is easy, add is hard (mex): start each block with the full range [L, n), shrink r from the right by removes only, and undo the left-part removes by restoring the saved answer"
+];
+const sib = [
+  "<b>Remove is O(1) too?</b> Use plain Mo: half the work, and the snake ordering is allowed.",
+  "<b>The answer merges from halves?</b> A segment tree or sparse table answers online in O(log n) or O(1).",
+  "<b>Updates between queries?</b> Rollback Mo is offline on a fixed array; with updates use Mo with updates if remove is cheap."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Use rollback Mo when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) },
+  { say: "…and pick a sibling when it fits better.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "active" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r | l r …</code> with 1 to 12 numbers (1..99) and 1 to 6 queries, 0-indexed. Computes max of v·cnt per query.",
+  value: "3 1 3 2 2 3 1 2 3 3 | 0 6 | 4 9 | 1 2 | 2 8 | 5 6",
+  tests: ["7 | 0 0", "5 5 5 1 | 0 3 | 1 2 | 3 3", "9 1 1 1 1 1 1 1 1 1 1 9 | 0 11 | 1 10 | 0 5 | 6 11 | 2 3 | 4 8"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 1 || x > 99)) throw new Error("Numbers must be integers between 1 and 99.");
+    if (a.length > 12) throw new Error("Use at most 12 numbers so the array fits on screen.");
+    if (new Set(a).size > 8) throw new Error("Use at most 8 different values so the counts fit.");
+    const qs = parts.slice(1).filter(Boolean).map(p => p.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Add at least one query, like \"| 0 3\".");
+    if (qs.length > 6) throw new Error("Use at most 6 queries.");
+    for (const q of qs) if (q.length !== 2 || q.some(x => !Number.isInteger(x)) || q[0] < 0 || q[1] >= a.length || q[0] > q[1]) throw new Error(`Each query is "l r" with 0 <= l <= r <= ${a.length - 1}.`);
+    const R = Recorder(a, qs, 0);
+    R.snap(`n = ${a.length}, q = ${qs.length}: <code>B = ${R.B}</code>. Sorted: ${R.ord.map(id => "#" + id).join(", ")}.`, [LN.sBlk, LN.sR]);
+    R.run();
+    const ans = R.answers();
+    R.snap(`Done in ${R.st.work} cell steps. Answers in input order: <b>${ans.join(", ")}</b>.`, LN.out,
+      [{ t: "text", id: "fin", x: 790, y: 340, anchor: "end", size: 14, label: "answers: " + ans.join("  "), s: "done" }]);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Historical Research (JOISC 2014 Day 1)", url: "https://atcoder.jp/contests/joisc2014/tasks/joisc2014_c", judge: "AtCoder", level: "easy", note: "exactly this demo" },
+  { name: "【模板】回滚莫队&不删除莫队 (P5906)", url: "https://www.luogu.com.cn/problem/P5906", judge: "Luogu", level: "easy", note: "max distance between equal values: keep first/last position" },
+  { name: "Rmq Problem / mex (P4137)", url: "https://www.luogu.com.cn/problem/P4137", judge: "Luogu", level: "medium", note: "the mirror: remove-only Mo for mex" },
+  { name: "Chef and Graph Queries (GERALD07)", url: "https://www.codechef.com/problems/GERALD07", judge: "CodeChef", level: "hard", note: "components of edges [l, r]: rollback DSU inside rollback Mo" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: arrOnly(draw(G0, fresh().st)) }];
+
+const TOPIC = {
+  title: "Rollback Mo's: add-only Mo",
+  subtitle: "When an answer is easy to grow but not to shrink, cut every query at the end E of its l-block. The right part [E+1, r] only grows (r sorted), and the left part [l, E] has at most B cells: add it, read the answer, roll it back from a snapshot. O(n√q), never a remove.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

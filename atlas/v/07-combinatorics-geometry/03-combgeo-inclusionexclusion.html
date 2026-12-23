@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inclusion-exclusion (Venn regions counted with signs) · CP Atlas</title>
+<meta name="description" content="Add every intersection with sign (-1)^(|S|+1): an element inside exactly j sets is counted 1 - (1-1)^j = 1 time, an element in none 0 times.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;inclusion-exclusion&quot;,&quot;counting&quot;,&quot;subsets&quot;,&quot;bitmask&quot;,&quot;number theory&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Inclusion-exclusion (Venn regions counted with signs)
+// @blurb Add every intersection with sign (-1)^(|S|+1): an element inside exactly j sets is counted 1 - (1-1)^j = 1 time, an element in none 0 times.
+// @tags inclusion-exclusion, counting, subsets, bitmask, number theory
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    long long n; int k;
+    cin >> n >> k;                                // count x in [1, n] divisible by some p[i]
+    vector<long long> p(k);
+    for (auto& x : p) cin >> x;                   // distinct primes
+    long long total = 0;
+    for (int mask = 1; mask < (1 << k); mask++) { // every non-empty subset S
+        long long prod = 1; bool over = false;
+        for (int i = 0; i < k; i++) if (mask >> i & 1) {
+            if (prod > n / p[i]) { over = true; break; }   // product > n: no multiples
+            prod *= p[i];
+        }
+        if (over) continue;
+        long long cnt = n / prod;                 // |intersection of S| = multiples of prod
+        if (__builtin_popcount(mask) % 2 == 1) total += cnt;   // odd |S|: add
+        else total -= cnt;                                      // even |S|: subtract
+    }
+    cout << total << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("cin >> n >> k;"), primes: L("// distinct primes"), mask: L("// every non-empty subset S"), over: L("// product > n"), mul: L("prod *= p[i];"),
+  skip: L("if (over) continue;"), cnt: L("long long cnt = n / prod;"), add: L("// odd |S|: add"), sub: L("// even |S|: subtract"), out: L('cout << total')
+};
+
+/* ---------- Venn geometry (k <= 3) ---------- */
+const VC = [[160, 120], [240, 120], [200, 188]], VR = 72;
+const circ = (c, r) => { const p = []; for (let i = 0; i < 40; i++) { const a = 2 * Math.PI * i / 40; p.push([+(c[0] + r * Math.cos(a)).toFixed(1), +(c[1] + r * Math.sin(a)).toFixed(1)]); } return p; };
+const LAB_POS = [[112, 82], [288, 82], [200, 252]];
+/* region centres, keyed by the bitmask of sets that contain the region */
+const REG = { 1: [130, 110], 2: [270, 110], 4: [200, 225], 3: [200, 92], 5: [158, 172], 6: [242, 172], 7: [200, 145] };
+function venn(primes, on) {
+  const k = primes.length, out = [];
+  for (let i = 0; i < k; i++) {
+    out.push({ t: "poly", id: "vc" + i, pts: circ(VC[i], VR), closed: true, filled: !!on && !!(on.mask >> i & 1), s: on && (on.mask >> i & 1) ? on.s : "idle" });
+    out.push({ t: "text", id: "vl" + i, x: LAB_POS[i][0], y: LAB_POS[i][1] + (i === 2 ? 0 : -14), size: 15, bold: true, s: on && (on.mask >> i & 1) ? on.s : "idle", label: "÷" + primes[i] });
+  }
+  return out;
+}
+const popc = m => { let c = 0; while (m) { c += m & 1; m >>= 1; } return c; };
+const setName = (primes, mask) => primes.filter((_, i) => mask >> i & 1).join("·");
+
+/* ---------- number grid ---------- */
+function grid(n, cov, hiSet, y0) {
+  const out = [], per = 10, gy = n > 30 ? 46 : 48, Y0 = y0 || (n > 30 ? 270 : 290);
+  for (let x = 1; x <= n; x++) {
+    const i = x - 1, c = cov[x];
+    const s = hiSet && hiSet.has(x) ? hiSet.s : c === 0 ? "idle" : c === 1 ? "done" : c === 2 ? "active" : "bad";
+    out.push({ t: "cell", id: "g" + x, x: 38 + (i % per) * 37, y: Y0 + Math.floor(i / per) * gy, w: 33, h: 28, label: String(x), size: 13, s, sub: "×" + c });
+  }
+  return out;
+}
+
+/* ---------- Recorder: runs the subset loop of the C++ exactly ---------- */
+function Recorder(n, primes, opts = {}) {
+  const k = primes.length, frames = [], cov = new Array(n + 1).fill(0), terms = [];
+  let total = 0;
+  const showVenn = k <= 3;
+  const termEls = () => {
+    const step = Math.min(24, 330 / Math.max(1, terms.length));
+    return terms.map((t, i) => ({ t: "text", id: "tm" + i, x: 450, y: 40 + i * step, size: step < 20 ? 13 : 15, mono: true, anchor: "start", label: t.label, s: t.s }));
+  };
+  const pic = (on, hi, extra) => (showVenn ? venn(primes, on) : [{ t: "text", id: "nov", x: 200, y: 130, size: 15, s: "idle", label: `k = ${k}: Venn not drawn` }])
+    .concat(grid(n, cov, hi), termEls(), [{ t: "counter", id: "tot", x: 620, y: 420, size: 22, prefix: "total = ", value: total, s: "cur" }], extra || []);
+  const snap = (say, line, els, hold) => frames.push({ say, line, els, hold: hold || opts.hold });
+  snap(`n = ${n}, primes {${primes.join(", ")}}. Each cell shows how many times it has been counted so far (×0). Goal: every multiple ends at ×1.`, LN.read, pic(null, null));
+  for (let mask = 1; mask < (1 << k); mask++) {
+    let prod = 1, over = false;
+    for (let i = 0; i < k; i++) if (mask >> i & 1) { if (prod > Math.floor(n / primes[i])) { over = true; break; } prod *= primes[i]; }
+    const name = setName(primes, mask), odd = popc(mask) % 2 === 1;
+    if (over) {
+      terms.push({ label: `S={${name}}: product > n, skip`, s: "idle" });
+      snap(`S = {${name}}: the product exceeds n = ${n}, so this intersection is empty. Stop multiplying and skip.`, LN.over, pic({ mask, s: "idle" }, null));
+      continue;
+    }
+    const cnt = Math.floor(n / prod), hits = new Set(); for (let x = prod; x <= n; x += prod) hits.add(x);
+    hits.s = "cur";
+    snap(`S = {${name}}: the intersection is the multiples of ${prod}: <code>⌊${n}/${prod}⌋ = ${cnt}</code> numbers.`, LN.cnt, pic({ mask, s: "cur" }, hits));
+    for (const x of hits) cov[x] += odd ? 1 : -1;
+    total += odd ? cnt : -cnt;
+    terms.push({ label: `${odd ? "+" : "−"} ⌊${n}/${prod}⌋ = ${odd ? "+" : "−"}${cnt}`, s: odd ? "done" : "bad" });
+    const h2 = new Set(hits); h2.s = odd ? "done" : "bad";
+    snap(`|S| = ${popc(mask)} is ${odd ? "odd: <b>add</b>" : "even: <b>subtract</b>"} ${cnt}. Those cells change by ${odd ? "+1" : "−1"}; total = ${total}.`, odd ? LN.add : LN.sub, pic({ mask, s: odd ? "done" : "bad" }, h2));
+  }
+  const ones = cov.filter(c => c === 1).length;
+  snap(`Done: every number divisible by some p<sub>i</sub> sits at exactly ×1, all others at ×0. Answer <b>${total}</b> (= ${ones} green cells).`, LN.out, pic(null, null), 2600);
+  return { frames, total };
+}
+
+/* ---------- scene 1 ---------- */
+const P0 = [2, 3, 5], N0 = 30;
+const s1 = [];
+{
+  const cov = new Array(N0 + 1).fill(0);
+  s1.push({ say: "Given n up to 10<sup>18</sup> and k ≤ 20 distinct primes, count the x in [1, n] divisible by <b>at least one</b> of them (CSES Prime Multiples).", els: venn(P0, null).concat(grid(N0, cov, null)) });
+  const hit = new Set(); for (let x = 1; x <= N0; x++) if (P0.some(p => x % p === 0)) hit.add(x); hit.s = "done";
+  s1.push({ say: `Here n = 30, primes {2, 3, 5}: the union of the three sets of multiples has <b>${hit.size}</b> elements.`, els: venn(P0, { mask: 7, s: "done" }).concat(grid(N0, cov, hit), [{ t: "badge", id: "ans", x: 620, y: 200, label: `|A ∪ B ∪ C| = ${hit.size}`, s: "done" }]) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const cov = new Array(N0 + 1).fill(0); let c = 0;
+  for (let x = 1; x <= 6; x++) {
+    const hit = new Set([x]); hit.s = P0.some(p => x % p === 0) ? "done" : "bad"; if (hit.s === "done") c++;
+    s2.push({ say: x === 1 ? "Direct way: test every x against every prime." : `x = ${x}: ${hit.s === "done" ? "divisible, count it" : "no prime divides it"}.`, hold: 800,
+      els: venn(P0, null).concat(grid(N0, cov, hit), [{ t: "counter", id: "ops", x: 620, y: 150, size: 22, prefix: "x tested: ", value: x, s: "active" }, { t: "counter", id: "c", x: 620, y: 190, size: 18, prefix: "found: ", value: c, s: "done" }]) });
+  }
+  s2.push({ say: "That is n·k operations. For n = 10<sup>18</sup> no loop over x can ever finish.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 180, size: 26, prefix: "x to test: ", from: 6, value: 1e18, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 240, label: "O(n · k)  with n = 10^18", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 280, label: "goal: depend on k only, O(2^k · k)", s: "cur" }] });
+}
+
+/* ---------- scene 3: key idea (multiplicity of each Venn region) ---------- */
+const s3 = [];
+{
+  const regs = [1, 2, 4, 3, 5, 6, 7];
+  const step = (vals, st) => regs.map(r => ({ t: "counter", id: "r" + r, x: REG[r][0], y: REG[r][1], size: 18, value: vals(r), s: st(vals(r)) }));
+  const col = v => v === 1 ? "done" : v === 0 ? "bad" : "active";
+  const formula = (txt, s) => [{ t: "para", id: "fm", x: 420, y: 60, w: 360, h: 150, s: s || "cur", html: txt }];
+  s3.push({ say: "Do not look at numbers, look at <b>regions</b>. Each region is labelled with how many times the formula has counted it.", els: venn(P0, null).concat(step(() => 0, () => "idle"), formula("|A ∪ B ∪ C| = ?", "idle")) });
+  s3.push({ say: "Add the three single sets. A region inside j circles is now counted j times: the overlaps are over-counted.", hold: 2400,
+    els: venn(P0, { mask: 7, s: "active" }).concat(step(r => popc(r), col), formula("<b>+ |A| + |B| + |C|</b>")) });
+  s3.push({ say: "Subtract the three pairwise intersections. Two-circle regions drop to 1, but the centre lies in all 3 pairs: 3 − 3 = <b>0</b>.", hold: 2600,
+    els: venn(P0, { mask: 7, s: "bad" }).concat(step(r => popc(r) - popc(r) * (popc(r) - 1) / 2, col), formula("+ |A| + |B| + |C|<br><b>− |A∩B| − |A∩C| − |B∩C|</b>")) });
+  s3.push({ say: "Add the triple intersection back: every region is now counted exactly <b>once</b>. In general a region in j sets gets C(j,1) − C(j,2) + C(j,3) − … = 1.", hold: 3000,
+    els: venn(P0, { mask: 7, s: "done" }).concat(step(() => 1, col), formula("+ |A| + |B| + |C|<br>− |A∩B| − |A∩C| − |B∩C|<br><b>+ |A∩B∩C|</b><br><br>|∪A<sub>i</sub>| = Σ<sub>S≠∅</sub> (−1)<sup>|S|+1</sup> |∩<sub>S</sub> A<sub>i</sub>|", "done")) });
+  s3.push({ say: "For divisibility, ∩<sub>S</sub> = multiples of Π<sub>S</sub> p, which is just ⌊n / Π p⌋. So 2<sup>k</sup> − 1 divisions replace the scan.", line: LN.cnt,
+    els: venn(P0, { mask: 3, s: "cur" }).concat(step(() => 1, col).filter(e => e.id !== "r3" && e.id !== "r7"),
+      [{ t: "text", id: "r3", x: 200, y: 92, size: 14, s: "cur", label: "÷6" }, { t: "text", id: "r7", x: 200, y: 145, size: 14, s: "cur", label: "÷30" }], formula("|A ∩ B| = #multiples of 2·3 = ⌊30/6⌋ = 5", "cur")) });
+}
+
+/* ---------- scene 4 ---------- */
+const s4 = Recorder(N0, P0).frames;
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Intersections are easy.</b> For distinct primes, x is divisible by every p in S iff it is divisible by their product (= lcm). So |∩<sub>S</sub>| = ⌊n / Π<sub>S</sub> p⌋.",
+    "<b>Each x is counted by its own sets only.</b> If x lies in exactly j of the sets, the term for S counts x iff S ⊆ those j sets: C(j, i) subsets of size i.",
+    "<b>The signed sum is 1.</b> Σ<sub>i=1..j</sub> (−1)<sup>i+1</sup> C(j, i) = 1 − (1 − 1)<sup>j</sup> = 1 for j ≥ 1, and 0 terms count x when j = 0.",
+    "<b>Skipping is safe.</b> If the product exceeds n the term is ⌊n/prod⌋ = 0; we stop before the multiplication can overflow."
+  ];
+  const cov = new Array(N0 + 1).fill(0).map((_, x) => x && P0.some(p => x % p === 0) ? 1 : 0);   /* final counts */
+  const m6 = new Set([6, 12, 18, 24, 30]); m6.s = "cur";
+  s5.push({ say: "Claim 1: A ∩ B (÷2 and ÷3) is exactly the multiples of 6.", extra: H.claims(claims, 0), els: venn(P0, { mask: 3, s: "cur" }).concat(grid(N0, cov, m6)) });
+  const tally = (x, seq) => seq.map((t, i) => ({ t: "text", id: "ty" + i, x: 470 + i * 44, y: 120, size: 18, mono: true, s: t[0] === "+" ? "done" : "bad", label: t }));
+  const x6 = new Set([6]); x6.s = "cur";
+  s5.push({ say: "Claim 2: x = 6 lies in A and B only. It is hit by {2}, {3} and {2,3}, nothing else.", extra: H.claims(claims, 1),
+    els: venn(P0, { mask: 3, s: "cur" }).concat(grid(N0, cov, x6), tally(6, ["+1", "+1", "−1"]), [{ t: "text", id: "tyr", x: 620, y: 170, size: 18, s: "done", label: "= 1   (j = 2: 2 − 1)" }]) });
+  const x30 = new Set([30]); x30.s = "cur";
+  s5.push({ say: "Claim 3: x = 30 is in all three sets: 3 − 3 + 1 = 1. Binomial theorem: 1 − (1−1)<sup>j</sup>.", extra: H.claims(claims, 2),
+    els: venn(P0, { mask: 7, s: "cur" }).concat(grid(N0, cov, x30), tally(30, ["+1", "+1", "+1", "−1", "−1", "−1", "+1"]), [{ t: "text", id: "tyr", x: 620, y: 170, size: 18, s: "done", label: "= 1   (j = 3: 3 − 3 + 1)" }]) });
+  s5.push({ say: "Claim 4: products above n add nothing, so checking <code>prod > n / p</code> before multiplying is both correct and overflow-free.", extra: H.claims(claims, 3), line: LN.over,
+    els: [{ t: "badge", id: "q1", x: 400, y: 160, label: "prod > n / p   ⇔   prod · p > n", s: "cur" }, { t: "badge", id: "q2", x: 400, y: 210, label: "then ⌊n / (prod · p · …)⌋ = 0", s: "done" }] });
+  s5.push({ say: "Every number is counted exactly as many times as it should be: once if it is in the union, zero otherwise.", extra: H.claims(claims, 4), els: s4[s4.length - 1].els });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [
+  { say: "The loop runs over 2<sup>k</sup> − 1 masks, each multiplying at most k numbers.", line: LN.mask,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "masks for k = 20: ", from: 0, value: 1048575, dur: 1300, s: "active" }] },
+  { say: "Total ≈ 2·10<sup>7</sup> cheap operations for k = 20, whatever n is. Pruning by <code>prod > n</code> often cuts far more.", line: LN.over,
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "masks · k ≈ ", from: 1048575, value: 20971500, s: "done" }] },
+  { say: "Final bounds.", els: [{ t: "badge", id: "b1", x: 400, y: 170, label: "time O(2^k · k)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 210, label: "independent of n", s: "done" }, { t: "badge", id: "b3", x: 400, y: 250, label: "memory O(k)", s: "done" }, { t: "badge", id: "b4", x: 400, y: 290, label: "DFS over subsets with pruning: same bound, faster in practice", s: "cur" }] }
+];
+
+/* ---------- scene 7: code synced on n = 20, primes {2, 3, 7} (shows the overflow skip) ---------- */
+const s7 = Recorder(20, [2, 3, 7], { hold: 1400 }).frames;
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>Overflow.</b> n and the product reach 10<sup>18</sup>; test <code>prod > n / p</code> before multiplying (or use __int128).",
+  "<b>Not coprime?</b> The intersection is the multiples of the <b>lcm</b>, not the product. For 4 and 6 that is 12, not 24.",
+  "<b>2<sup>k</sup> terms.</b> k = 20 is fine, k = 40 is not. Then look for symmetry (terms depending on |S| only) or Möbius over divisors."
+];
+const trig = [
+  "\"At least one of\" / \"none of\" (answer n − union) over a small family of conditions",
+  "Coprime to m: use the distinct primes of m (at most 15 for m ≤ 10<sup>18</sup>)",
+  "Counting with forbidden events: surjections, derangements, bounded stars and bars"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use inclusion-exclusion when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+const isPrime = x => { if (x < 2) return false; for (let d = 2; d * d <= x; d++) if (x % d === 0) return false; return true; };
+const tryIt = {
+  hint: "Format: <code>n | p1 p2 ...</code> with n ≤ 40 and 1 to 4 distinct primes. The Venn diagram is drawn for up to 3 primes.",
+  value: "36 | 2 3 5",
+  tests: ["12 | 2 3", "40 | 2 3 5 7", "10 | 11", "30 | 7", "40 | 3 5 7"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const n = Number(parts[0]);
+    if (!Number.isInteger(n) || n < 1 || n > 40) throw new Error("n must be an integer from 1 to 40 so the grid fits.");
+    const ps = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ps.length < 1 || ps.length > 4) throw new Error("Give 1 to 4 primes after the bar, e.g. 36 | 2 3 5.");
+    if (ps.some(p => !Number.isInteger(p) || !isPrime(p) || p > 1000000)) throw new Error("Each p must be a prime (up to 10^6).");
+    if (new Set(ps).size !== ps.length) throw new Error("The primes must be distinct.");
+    return Recorder(n, ps, { hold: 1200 }).frames;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Prime Multiples", url: "https://cses.fi/problemset/task/2185", judge: "CSES", level: "easy", note: "exactly this program" },
+  { name: "Number of Permutations (1207D)", url: "https://codeforces.com/problemset/problem/1207/D", judge: "Codeforces", level: "medium", note: "bad if sorted by first or by second: |A ∪ B|" },
+  { name: "Devu and Flowers (451E)", url: "https://codeforces.com/problemset/problem/451/E", judge: "Codeforces", level: "medium", note: "upper bounds on boxes, stars and bars per subset" },
+  { name: "Mike and Foam (547C)", url: "https://codeforces.com/problemset/problem/547/C", judge: "Codeforces", level: "hard", note: "coprime pairs via squarefree divisors with signs" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s3[3].els }];
+
+const TOPIC = {
+  title: "Inclusion-exclusion: Venn regions counted with signs",
+  subtitle: "Sum every intersection with sign (−1)^(|S|+1). An element in exactly j of the sets is counted 1 − (1 − 1)^j = 1 time, so the sum is the size of the union.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "counted once (×1) / added"], ["bad", "subtracted / ×3"], ["active", "over-counted (×2)"], ["cur", "current intersection"], ["idle", "not counted (×0)"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

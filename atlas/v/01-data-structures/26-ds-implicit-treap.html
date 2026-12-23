@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Implicit treap (split by size, lazy reverse) · CP Atlas</title>
+<meta name="description" content="Drop the keys: a node's position is the size of everything left of it, so split(k) cuts off the first k elements and a sequence can be cut, pasted and reversed in O(log n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;implicit treap&quot;,&quot;treap&quot;,&quot;split&quot;,&quot;merge&quot;,&quot;lazy propagation&quot;,&quot;reverse&quot;,&quot;sequence&quot;,&quot;rope&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Implicit treap (split by size, lazy reverse)
+// @blurb Drop the keys: a node's position is the size of everything left of it, so split(k) cuts off the first k elements and a sequence can be cut, pasted and reversed in O(log n).
+// @tags implicit treap, treap, split, merge, lazy propagation, reverse, sequence, rope
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+mt19937 rng(712367);
+struct Node { long long val, sum; unsigned pri; int sz, l, r; bool rev; };
+vector<Node> t(1, {0, 0, 0, 0, 0, 0, false});  // t[0] = empty tree (size 0, sum 0)
+int root = 0;
+
+int sz(int v) { return v ? t[v].sz : 0; }
+long long sm(int v) { return v ? t[v].sum : 0; }
+void pull(int v) {                             // recompute from the children
+    t[v].sz = 1 + sz(t[v].l) + sz(t[v].r);
+    t[v].sum = t[v].val + sm(t[v].l) + sm(t[v].r);
+}
+void push(int v) {                             // hand a pending reverse down one level
+    if (v && t[v].rev) {
+        swap(t[v].l, t[v].r);
+        if (t[v].l) t[t[v].l].rev ^= 1;
+        if (t[v].r) t[t[v].r].rev ^= 1;
+        t[v].rev = false;
+    }
+}
+int newNode(long long x) { t.push_back({x, x, (unsigned)rng(), 1, 0, 0, false}); return t.size() - 1; }
+
+// a = the first k elements of v, b = the rest (positions, not keys)
+void split(int v, int k, int& a, int& b) {
+    if (!v) { a = b = 0; return; }
+    push(v);
+    if (sz(t[v].l) < k) { split(t[v].r, k - sz(t[v].l) - 1, t[v].r, b); a = v; }  // v and its left part go to a
+    else                { split(t[v].l, k, a, t[v].l); b = v; }                   // v and its right part go to b
+    pull(v);
+}
+// every element of a comes before every element of b
+int merge(int a, int b) {
+    if (!a || !b) return a ? a : b;
+    if (t[a].pri > t[b].pri) { push(a); t[a].r = merge(t[a].r, b); pull(a); return a; }
+    else                     { push(b); t[b].l = merge(a, t[b].l); pull(b); return b; }
+}
+void insertAt(int pos, long long x) {          // x becomes element number pos
+    int a, b;
+    split(root, pos, a, b);
+    root = merge(merge(a, newNode(x)), b);
+}
+void eraseAt(int pos) {
+    int a, b, c;
+    split(root, pos, a, b);
+    split(b, 1, b, c);                         // b = exactly the element at pos
+    root = merge(a, c);
+}
+void reverseRange(int l, int r) {
+    int a, b, c;
+    split(root, l, a, b);
+    split(b, r - l + 1, b, c);                 // b = elements l..r
+    t[b].rev ^= 1;                             // O(1): tag the whole middle tree
+    root = merge(merge(a, b), c);
+}
+long long sumRange(int l, int r) {
+    int a, b, c;
+    split(root, l, a, b);
+    split(b, r - l + 1, b, c);
+    long long s = sm(b);                       // the middle root knows its sum
+    root = merge(merge(a, b), c);
+    return s;
+}
+void collect(int v, vector<long long>& out) {  // in-order = the sequence
+    if (!v) return;
+    push(v);
+    collect(t[v].l, out); out.push_back(t[v].val); collect(t[v].r, out);
+}
+
+int main() {
+    int n, q; cin >> n >> q;
+    for (int i = 0; i < n; i++) { long long x; cin >> x; root = merge(root, newNode(x)); }
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) { int pos; long long x; cin >> pos >> x; insertAt(pos, x); }
+        else if (type == 2) { int pos; cin >> pos; eraseAt(pos); }
+        else if (type == 3) { int l, r; cin >> l >> r; reverseRange(l, r); }
+        else { int l, r; cin >> l >> r; cout << sumRange(l, r) << "\\n"; }
+    }
+    vector<long long> out; collect(root, out);
+    for (size_t i = 0; i < out.size(); i++) cout << out[i] << " \\n"[i + 1 == out.size()];
+    if (out.empty()) cout << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LA = (after, s) => { const ls = CODE.split("\n"); for (let i = after; i < ls.length; i++) if (ls[i].includes(s)) return i + 1; return after; };
+const LN = {
+  pull: L("void pull(int v)"), push: L("void push(int v)"), pushSwap: L("swap(t[v].l, t[v].r);"),
+  sHead: L("void split(int v, int k"), sPush: L("    push(v);"), sLeft: L("if (sz(t[v].l) < k)"), sRight: L("{ split(t[v].l, k, a, t[v].l)"), sPull: L("    pull(v);"),
+  mHead: L("int merge(int a, int b)"), mA: L("if (t[a].pri > t[b].pri)"), mB: L("{ push(b); t[b].l"),
+  iHead: L("void insertAt"), iSplit: L("split(root, pos, a, b);"), iMerge: L("root = merge(merge(a, newNode(x)), b);"),
+  eHead: L("void eraseAt"), rHead: L("void reverseRange"), qHead: L("long long sumRange"), cHead: L("void collect")
+};
+LN.eSplit1 = LA(LN.eHead, "split(root, pos, a, b);"); LN.eSplit2 = LA(LN.eHead, "split(b, 1, b, c);"); LN.eMerge = LA(LN.eHead, "root = merge(a, c);");
+LN.rSplit1 = LA(LN.rHead, "split(root, l, a, b);"); LN.rSplit2 = LA(LN.rHead, "split(b, r - l + 1, b, c);"); LN.rTag = LA(LN.rHead, "t[b].rev ^= 1;"); LN.rMerge = LA(LN.rHead, "root = merge(merge(a, b), c);");
+LN.qSplit1 = LA(LN.qHead, "split(root, l, a, b);"); LN.qSplit2 = LA(LN.qHead, "split(b, r - l + 1, b, c);"); LN.qSum = LA(LN.qHead, "long long s = sm(b);"); LN.qMerge = LA(LN.qHead, "root = merge(merge(a, b), c);");
+
+/* ---------- geometry: x = position in the sequence, y = priority (high on top) ---------- */
+const py = p => 52 + (100 - p) * 2.6;
+const CY = 372;                                   // array row under the tree
+function slots(m) { const slot = Math.min(66, 720 / Math.max(1, m)); return { slot, x0: 420 - slot * m / 2 + slot / 2 }; }
+function axis() {
+  return [{ t: "poly", id: "ax", pts: [[30, py(98)], [30, py(2)]], closed: false, s: "idle" },
+    { t: "text", id: "axh", x: 30, y: 38, size: 12, label: "high pri", s: "idle" }, { t: "text", id: "axl", x: 30, y: py(2) + 20, size: 12, label: "low pri", s: "idle" }];
+}
+
+/* state -> element list. Nodes sit at x = their TRUE position in the sequence (tags applied), so the picture always shows the real sequence. */
+function draw(st, more) {
+  const T = st.T, els = st.noTree ? [] : axis(), m = st.order.length, { slot, x0 } = slots(m), X = {};
+  st.order.forEach((id, i) => X[id] = x0 + i * slot);
+  (st.cuts || []).forEach((c, j) => {
+    const x = x0 + c * slot - slot / 2;
+    els.push({ t: "poly", id: "cut" + j, pts: [[x, 44], [x, CY + 20]], closed: false, dash: true, s: "hi" });
+    els.push({ t: "text", id: "cutl" + j, x: x + (j ? 5 : -5), y: 418, anchor: j ? "start" : "end", size: 12, label: "cut " + c, s: "hi" });
+  });
+  if (!st.noTree) {
+    st.order.forEach(id => [T[id].l, T[id].r].forEach(c => { if (c) els.push({ t: "edge", id: "e" + c, x1: X[id], y1: py(T[id].pri), x2: X[c], y2: py(T[c].pri), r1: 17, r2: 17, s: (st.es && st.es[c]) || "idle" }); }));
+    st.order.forEach(id => {
+      const nd = T[id];
+      els.push({ t: "node", id: "n" + id, x: X[id], y: py(nd.pri), r: 17, label: String(nd.val), s: (st.ns && st.ns[id]) || st.def || "done", sub: (st.sub && st.sub[id] != null) ? st.sub[id] : (st.subMode === "pri" ? "p" + nd.pri : "sz " + nd.sz) });
+      if (nd.rev) els.push({ t: "text", id: "tag" + id, x: X[id], y: py(nd.pri) - 26, size: 12, bold: true, label: "rev", s: "hi" });
+    });
+  }
+  st.order.forEach((id, i) => els.push({ t: "cell", id: "c" + id, x: X[id], y: CY, w: Math.min(44, slot - 6), h: 32, label: String(T[id].val), s: (st.cs && st.cs[id]) || (st.ns && st.ns[id]) || st.def || "done", sub: String(i) }));
+  if (st.eq) els.push({ t: "text", id: "eq", x: 420, y: 441, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(typeof e === "function" ? e(X, st) : e));
+  return els;
+}
+
+/* the real implicit treap (same code as the C++), recording frames */
+function Recorder(vals, pris) {
+  const T = {}; let nid = 0, root = 0, quiet = true;
+  const st = { T, order: [], ns: {}, es: {}, sub: {}, cs: {}, cuts: [], eq: null, eqS: null, def: null };
+  const frames = [];
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(st, more) }); };
+  const V = v => T[v].val, P = v => T[v].pri, sz = v => v ? T[v].sz : 0, sm = v => v ? T[v].sum : 0;
+  const pull = v => { T[v].sz = 1 + sz(T[v].l) + sz(T[v].r); T[v].sum = T[v].val + sm(T[v].l) + sm(T[v].r); };
+  const sub = v => { const out = []; (function go(x) { if (!x) return; out.push(x); go(T[x].l); go(T[x].r); })(v); return out; };
+  const paint = (v, s) => sub(v).forEach(x => st.ns[x] = s);
+  const dot = (a, b) => (X) => ({ t: "dot", id: "dot", path: [[X[a], py(P(a))], [X[b], py(P(b))]] });
+  const clear = () => { st.def = null; st.ns = {}; st.es = {}; st.sub = {}; st.cs = {}; st.cuts = []; st.eq = null; st.eqS = null; };
+  const newNode = (x, p) => { const v = ++nid; T[v] = { id: v, val: x, pri: p, sz: 1, sum: x, l: 0, r: 0, rev: false }; return v; };
+  function push(v, from) {
+    if (!v || !T[v].rev) return;
+    const was = st.ns[v]; st.ns[v] = "cur";
+    const l = T[v].l, r = T[v].r; [T[v].l, T[v].r] = [r, l];
+    if (l) T[l].rev = !T[l].rev; if (r) T[r].rev = !T[r].rev; T[v].rev = false;
+    const kids = [l, r].filter(Boolean);
+    snap(`<b>${V(v)}</b> carries a pending reverse, so <code>push</code> first: swap its two child pointers and pass the tag to ${kids.length ? "its children" : "nobody (it is a leaf)"}. The sequence on screen does not move; only now do the stored pointers match it, so <code>sz(left)</code> is the true count.`, [LN.push, LN.pushSwap],
+      kids.map((c, i) => X => ({ t: "dot", id: "pd" + i, path: [[X[v], py(P(v))], [X[c], py(P(c))]] })).concat(from ? [dot(from, v)] : []));
+    st.ns[v] = was;
+  }
+  // a = first k elements of v, b = the rest
+  function split(v, k, from, cL, cR) {
+    if (!v) return [0, 0];
+    st.ns[v] = "cur";
+    if (T[v].rev) { push(v, from); from = 0; }
+    st.ns[v] = "cur";
+    const ls = sz(T[v].l); st.sub[v] = "left " + ls;
+    if (ls < k) {
+      snap(`At <b>${V(v)}</b> with k = ${k}: its left subtree holds ${ls} element${ls === 1 ? "" : "s"}, fewer than k. So that subtree and <b>${V(v)}</b> itself are all among the first k: they go left. Still need k − ${ls} − 1 = <b>${k - ls - 1}</b> from the right subtree.`, [LN.sLeft], from ? [dot(from, v)] : []);
+      paint(T[v].l, cL); st.ns[v] = cL; delete st.sub[v];
+      const old = T[v].r, [a, b] = split(T[v].r, k - ls - 1, v, cL, cR);
+      T[v].r = a; pull(v);
+      if (a !== old) { st.es = {}; if (a) st.es[a] = "cur";
+        snap(`Back at <b>${V(v)}</b>: its right child becomes ${a ? `<b>${V(a)}</b>, the part of the right subtree that stays left of the cut` : "empty"}. Re-hang, then <code>pull</code> fixes its size and sum.`, [LN.sLeft, LN.sPull]); }
+      return [v, b];
+    } else {
+      snap(`At <b>${V(v)}</b> with k = ${k}: its left subtree already holds ${ls} ≥ k elements, so the first k all lie inside it. <b>${V(v)}</b> and its right subtree go right; split the left subtree with the same k.`, [LN.sRight], from ? [dot(from, v)] : []);
+      paint(T[v].r, cR); st.ns[v] = cR; delete st.sub[v];
+      const old = T[v].l, [a, b] = split(T[v].l, k, v, cL, cR);
+      T[v].l = b; pull(v);
+      if (b !== old) { st.es = {}; if (b) st.es[b] = "cur";
+        snap(`Back at <b>${V(v)}</b>: its left child becomes ${b ? `<b>${V(b)}</b>, the part that stays right of the cut` : "empty"}. Re-hang and <code>pull</code>.`, [LN.sRight, LN.sPull]); }
+      return [a, v];
+    }
+  }
+  // every element of a comes before every element of b
+  function merge(a, b) {
+    if (!a || !b) return a || b;
+    if (P(a) > P(b)) {
+      const keep = st.ns[a];
+      push(a);
+      st.ns[a] = "cur";
+      snap(`Merge: roots <b>${V(a)}</b> (p${P(a)}) and <b>${V(b)}</b> (p${P(b)}). ${V(a)} has the higher priority, so it stays on top with its left subtree. Everything in ${V(b)}'s tree comes after ${V(a)}'s right subtree: merge those two.`, LN.mA);
+      st.ns[a] = keep || "done";
+      const old = T[a].r; T[a].r = 0; const r = merge(old, b); T[a].r = r; pull(a);
+      if (r !== old) { st.es = { [r]: "cur" }; snap(`Hang the merged result <b>${V(r)}</b> as the right child of ${V(a)} and pull.`, LN.mA); }
+      return a;
+    } else {
+      const keep = st.ns[b];
+      push(b);
+      st.ns[b] = "cur";
+      snap(`Merge: roots <b>${V(a)}</b> (p${P(a)}) and <b>${V(b)}</b> (p${P(b)}). ${V(b)} wins${P(a) === P(b) ? " the tie" : ""}, so it stays on top with its right subtree; ${V(a)}'s tree comes before ${V(b)}'s left subtree: merge those two.`, LN.mB);
+      st.ns[b] = keep || "done";
+      const old = T[b].l; T[b].l = 0; const l = merge(a, old); T[b].l = l; pull(b);
+      if (l !== old) { st.es = { [l]: "cur" }; snap(`Hang the merged result <b>${V(l)}</b> as the left child of ${V(b)} and pull.`, LN.mB); }
+      return b;
+    }
+  }
+  const finish = (say, line) => { clear(); snap(say, line); };
+  const R = {
+    st, frames, snap, clear, T, get root() { return root; }, sz: () => sz(root),
+    loud(on) { quiet = !on; },
+    quietly(fn) { const was = quiet; quiet = true; const r = fn(); quiet = was; return r; },
+    insertAt(pos, x, p) {
+      clear(); st.def = "idle"; st.cuts = [pos]; st.eq = `insertAt(${pos}, ${x})`;
+      snap(`<code>insertAt(${pos}, ${x})</code>: ${x} must become element number ${pos}. Split off the first ${pos} element${pos === 1 ? "" : "s"}.`, LN.iSplit);
+      const [a, b] = split(root, pos, 0, "acc", "active");
+      paint(a, "acc"); paint(b, "active"); st.es = {};
+      const v = newNode(x, p); st.order.splice(pos, 0, v); st.ns[v] = "cur";
+      snap(`Purple = the first ${pos}, amber = the rest. The new node <b>${x}</b> (p${p}) is a one-node treap that fits exactly in the gap.`, LN.iMerge);
+      st.cuts = [];
+      root = merge(merge(a, v), b);
+      finish(`Done: <b>${x}</b> is element ${pos}, and every later element moved one place right without a single stored index changing.`, LN.iMerge);
+      return v;
+    },
+    eraseAt(pos) {
+      clear(); st.def = "idle"; st.cuts = [pos]; st.eq = `eraseAt(${pos})`;
+      snap(`<code>eraseAt(${pos})</code>: cut before position ${pos} and after it, so the middle piece is exactly one element.`, LN.eSplit1);
+      let [a, b] = split(root, pos, 0, "acc", "active");
+      paint(a, "acc"); paint(b, "active"); st.es = {}; st.cuts = [pos, pos + 1];
+      let c; [b, c] = split(b, 1, 0, "bad", "active");
+      paint(a, "acc"); paint(c, "active"); st.es = {}; st.ns[b] = "bad";
+      snap(`The middle treap is the single node <b>${V(b)}</b>. Drop it and merge the outer two.`, LN.eSplit2);
+      st.order.splice(st.order.indexOf(b), 1); st.cuts = [];
+      root = merge(a, c);
+      finish(`Done: element ${pos} is gone and the later elements slid one place left.`, LN.eMerge);
+    },
+    reverse(l, r, brief) {
+      clear(); st.def = "idle"; st.cuts = [l]; st.eq = `reverse(${l}, ${r})`;
+      snap(`<code>reverse(${l}, ${r})</code>: cut the block out. First split off the first ${l} element${l === 1 ? "" : "s"}.`, LN.rSplit1);
+      const run = fn => brief ? R.quietly(fn) : fn();
+      let [a, b] = run(() => split(root, l, 0, "acc", "idle"));
+      paint(a, "acc"); paint(b, "idle"); st.es = {}; st.cuts = [l, r + 1];
+      snap(`Then split the rest: its first r − l + 1 = ${r - l + 1} elements are the block.`, LN.rSplit2);
+      let c; [b, c] = run(() => split(b, r - l + 1, 0, "active", "idle"));
+      clear(); st.cuts = [l, r + 1]; st.eq = `reverse(${l}, ${r})`; paint(a, "acc"); paint(b, "active"); paint(c, "idle");
+      snap(`Three treaps: purple = before ${l}, amber = the block ${l}..${r}, gray = after ${r}.`, LN.rSplit2);
+      T[b].rev = !T[b].rev; const seg = st.order.slice(l, r + 1).reverse(); st.order.splice(l, r - l + 1, ...seg); st.ns[b] = "cur";
+      snap(`Toggle <b>one</b> tag on the block's root <b>${V(b)}</b>: the block is now read mirrored. O(1): nothing under it is touched, the tag is a debt paid later by <code>push</code>.`, LN.rTag);
+      st.cuts = [];
+      if (brief) { root = R.quietly(() => merge(merge(a, b), c)); }
+      else root = merge(merge(a, b), c);
+      finish(`Glued back with two merges. The block ${l}..${r} is reversed${sub(root).some(x => T[x].rev) ? "; any tag still sitting inside is pushed the next time an operation walks through it" : ""}.`, LN.rMerge);
+    },
+    sum(l, r) {
+      clear(); st.def = "idle"; st.cuts = [l]; st.eq = `sumRange(${l}, ${r})`;
+      snap(`<code>sumRange(${l}, ${r})</code>: same cut-out as reverse, but read instead of tag.`, LN.qSplit1);
+      let [a, b] = split(root, l, 0, "acc", "idle");
+      paint(a, "acc"); paint(b, "idle"); st.es = {}; st.cuts = [l, r + 1];
+      let c; [b, c] = split(b, r - l + 1, 0, "active", "idle");
+      clear(); st.cuts = [l, r + 1]; paint(a, "acc"); paint(b, "active"); paint(c, "idle"); st.ns[b] = "cur";
+      const s = sm(b); st.eq = `sumRange(${l}, ${r}) = ${s}`; st.eqS = "done";
+      snap(`The middle root <b>${V(b)}</b> stores the sum of its whole subtree, which is exactly positions ${l}..${r}: <b>${s}</b>. A sum ignores order, so a pending reverse never has to fix it.`, LN.qSum);
+      st.cuts = [];
+      root = merge(merge(a, b), c);
+      clear(); st.eq = `sumRange(${l}, ${r}) = ${s}`; st.eqS = "done";
+      snap(`Glue the three pieces back so the next query sees one treap.`, LN.qMerge);
+      return s;
+    },
+    cut(k, say, line) {       // split quietly and show the two halves (no merge back)
+      const [a, b] = R.quietly(() => split(root, k, 0, "acc", "active"));
+      clear(); paint(a, "acc"); paint(b, "active"); st.cuts = [k]; snap(say, line); return [a, b];
+    },
+    seq() { const out = []; (function go(v, f) { if (!v) return; const g = f !== T[v].rev; go(g ? T[v].r : T[v].l, g); out.push(v); go(g ? T[v].l : T[v].r, g); })(root, false); return out; },
+    vals() { return st.order.map(id => T[id].val); }
+  };
+  vals.forEach((x, i) => { const v = newNode(x, pris[i]); st.order.push(v); root = merge(root, v); });
+  quiet = false;
+  return R;
+}
+
+/* ---------- example ---------- */
+const A = [3, 1, 4, 1, 5, 9, 2, 6], PR = [40, 72, 35, 95, 30, 60, 80, 48];
+const baseR = () => Recorder(A, PR);
+const pic = (R, o = {}, more) => draw({ ...R.st, ns: o.ns || {}, es: o.es || {}, sub: o.sub || {}, cs: o.cs || {}, cuts: o.cuts || [], eq: o.eq, eqS: o.eqS, def: o.def, subMode: o.subMode, noTree: o.noTree }, more);
+const idAt = (R, pos) => R.st.order[pos];
+const last = R => R.frames[R.frames.length - 1];
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = baseR();
+  s1.push({ say: "Keep a <b>sequence</b> a[0..n−1] under online operations: <b>insert x at position p</b>, <b>erase position p</b>, <b>reverse a[l..r]</b> and <b>sum a[l..r]</b>.", els: pic(R, { noTree: true, def: "idle" }) });
+  s1.push({ say: "Each in O(log n). The hard part: positions shift after every insert or erase, and a reversal permutes a whole block.",
+    els: pic(R, { noTree: true, def: "idle", cs: { [idAt(R, 2)]: "active", [idAt(R, 3)]: "active", [idAt(R, 4)]: "active", [idAt(R, 5)]: "active", [idAt(R, 6)]: "active" } }, [
+      { t: "text", id: "ops", x: 420, y: 200, size: 18, mono: true, s: "cur", label: "insertAt(3, 7)   eraseAt(0)   reverse(2, 6)   sum(1, 4)" }]) });
+}
+
+/* scene 2 */
+const s2 = [];
+{
+  const n = A.length, slot = slots(n).slot, x0 = slots(n).x0;
+  const row = (ord, cs) => ord.map((orig, i) => ({ t: "cell", id: "v" + orig, x: x0 + i * slot, y: 200, w: 44, h: 36, label: String(A[orig]), s: cs[orig] || "idle", sub: String(i) }));
+  let ord = A.map((_, i) => i), moves = 0;
+  s2.push({ say: "A plain array (std::vector) does <code>reverse(1, 6)</code> by swapping pairs from the outside in.", hold: 1100, els: row(ord, {}).concat([{ t: "counter", id: "cnt", x: 420, y: 110, size: 24, prefix: "elements moved: ", value: 0, s: "active" }]) });
+  for (let i = 1, j = 6; i < j; i++, j--) {
+    [ord[i], ord[j]] = [ord[j], ord[i]]; moves += 2;
+    s2.push({ say: `Swap positions ${i} and ${j}. Every element of the block is written once.`, hold: 900,
+      els: row(ord, { [ord[i]]: "cur", [ord[j]]: "cur" }).concat([{ t: "counter", id: "cnt", x: 420, y: 110, size: 24, prefix: "elements moved: ", value: moves, s: "active" }]) });
+  }
+  const ins = ord.slice(); const shifted = {}; ins.forEach(o => shifted[o] = "bad");
+  s2.push({ say: "<code>insert(0, x)</code> is no better: all n elements shift one slot right, and every stored index changes.", hold: 1300,
+    els: ins.map((orig, i) => ({ t: "cell", id: "v" + orig, x: x0 + (i + 1) * slot - slot / 2, y: 200, w: 44, h: 36, label: String(A[orig]), s: "bad", sub: String(i + 1) }))
+      .concat([{ t: "cell", id: "vnew", x: x0 - slot / 2, y: 200, w: 44, h: 36, label: "7", s: "cur", sub: "0" }, { t: "counter", id: "cnt", x: 420, y: 110, size: 24, prefix: "elements moved: ", from: moves, value: moves + n, s: "bad" }]) });
+  s2.push({ say: "So each operation is O(n): with n = q = 2·10<sup>5</sup> that is up to 4·10<sup>10</sup> moves. A segment tree does not help either: its leaves are pinned to fixed indices, so it can neither insert in the middle nor reverse a block.",
+    els: [{ t: "counter", id: "cnt", x: 420, y: 140, size: 26, prefix: "≈ ", from: moves + n, value: 40000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bd1", x: 420, y: 200, label: "vector: O(n) per insert / erase / reverse", s: "bad" },
+      { t: "badge", id: "bd2", x: 420, y: 240, label: "segment tree: indices are fixed", s: "bad" },
+      { t: "badge", id: "bd3", x: 420, y: 290, label: "goal: all four in O(log n)", s: "cur" }] });
+}
+
+/* scene 3: the key idea */
+const s3 = [];
+{
+  const R = baseR();
+  s3.push({ say: "Put the sequence into a treap whose BST key is the <b>position</b>: x = position, y = a random priority. The in-order traversal is the sequence itself.", els: pic(R, { subMode: "pri" }) });
+  // position = sum of (sz(left)+1) for right turns + own sz(left)
+  const r0 = idAt(R, 3), r1 = idAt(R, 6), tgt = idAt(R, 5);
+  s3.push({ say: "But we never <b>store</b> the position. Every node stores only <code>sz</code>, the size of its subtree. Where is <b>9</b>? Start at the root 1 (p95).",
+    els: pic(R, { ns: { [r0]: "cur" }, def: "idle" }, [{ t: "counter", id: "cnt", x: 690, y: 100, size: 18, prefix: "position = ", value: 0, s: "cur" }]) });
+  s3.push({ say: "9 is to the right of the root, so the root's left subtree (3 elements) and the root itself come before it: <b>+ 3 + 1</b>.",
+    els: pic(R, { ns: { [r0]: "acc", [idAt(R, 0)]: "acc", [idAt(R, 1)]: "acc", [idAt(R, 2)]: "acc", [r1]: "cur" }, es: { [r1]: "cur" }, def: "idle" }, [X => ({ t: "dot", id: "dot", path: [[X[r0], py(95)], [X[r1], py(80)]] }), { t: "counter", id: "cnt", x: 690, y: 100, size: 18, prefix: "position = ", from: 0, value: 4, s: "cur" }]) });
+  s3.push({ say: "At 2 we turn left: nothing new comes before 9. At 9 itself, its own left subtree (one element, 5) is before it: <b>+ 1</b>. Position = 4 + 1 = <b>5</b>. The index is recomputed on the way down, never stored.",
+    els: pic(R, { ns: { [r0]: "acc", [idAt(R, 0)]: "acc", [idAt(R, 1)]: "acc", [idAt(R, 2)]: "acc", [idAt(R, 4)]: "acc", [tgt]: "cur" }, es: { [r1]: "cur", [tgt]: "cur" }, def: "idle" }, [X => ({ t: "dot", id: "dot", path: [[X[r1], py(80)], [X[tgt], py(60)]] }), { t: "counter", id: "cnt", x: 690, y: 100, size: 18, prefix: "position = ", from: 4, value: 5, s: "done" }]) });
+  // why sizes: insert at front changes all indices but only one path of sizes
+  const Q = baseR(); Q.loud(false); const nv = Q.insertAt(0, 7, 50);
+  const anc = []; { const par = {}; Q.st.order.forEach(x => { if (Q.T[x].l) par[Q.T[x].l] = x; if (Q.T[x].r) par[Q.T[x].r] = x; }); let v = nv; while (v) { anc.push(v); v = par[v]; } }
+  const ns = {}, cs = {}; Q.st.order.forEach(x => { ns[x] = "idle"; cs[x] = "bad"; }); anc.forEach(x => ns[x] = "cur"); cs[nv] = "cur";
+  s3.push({ say: "Why sizes and not indices? Insert 7 at the front: <b>all</b> n stored indices would change (red), but the only sizes that change are on the new node's root path (cyan). One path = O(depth).",
+    els: pic(Q, { ns, cs, def: "idle" }) });
+  // split by size
+  const S = baseR(); S.loud(false); S.loud(true);
+  S.cut(3, "So split by <b>count</b>: <code>split(v, k)</code> returns the first k elements and the rest. Identical to the key split, with the test <code>key &lt; k</code> replaced by <code>sz(left) &lt; k</code>. Here k = 3.", LN.sLeft);
+  s3.push(last(S));
+  // reverse = tag
+  const Rv = baseR(); Rv.loud(true); Rv.reverse(2, 6, true);
+  const fr = Rv.frames, tagF = fr.find(f => f.line === LN.rTag), threeF = fr[fr.indexOf(tagF) - 1];
+  s3.push({ ...threeF, say: "Now reverse a[2..6]: two splits cut the block out as its own treap (amber)." });
+  s3.push({ ...tagF, say: "Reversing a whole tree = swap left and right children at <b>every</b> node of it. Do not do it now: toggle a <code>rev</code> tag on the block's root only. The block is read mirrored at once (watch the cells), at O(1) cost." });
+  s3.push({ ...last(Rv), say: "Merge the three pieces back. The tag is a debt: whenever a later split or merge enters a tagged node, <code>push</code> swaps its two children and hands the tag one level down. Lazy propagation, on a tree whose shape changes." });
+}
+
+/* scene 4: a real run */
+const s4 = [];
+{
+  const R = baseR();
+  R.snap("Start: the sequence 3 1 4 1 5 9 2 6 as an implicit treap. Each node shows its subtree size.", LN.sHead);
+  R.reverse(2, 6, false);
+  R.sum(1, 4);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> The sequence is the in-order traversal where a node with a <code>rev</code> tag means \"read my subtree mirrored\" (tags on a path XOR). <code>sz</code> and <code>sum</code> are correct for every subtree, and do not depend on order.",
+    "<b>split by size is exact.</b> After <code>push(v)</code> the subtree reads L, v, R in true order. If |L| &lt; k, then L and v are among the first k and we need k − |L| − 1 more from R; else all k lie in L. Induction on height.",
+    "<b>merge keeps order and heap.</b> If a's root has the higher priority it must be the root; its left part stays, and its right part followed by all of b is merged recursively. Symmetric for b. Both orders survive.",
+    "<b>The lazy tag is exact.</b> reverse(L, v, R) = reverse(R), v, reverse(L): swap the children and tag both. Two reverses cancel, so tags XOR. Every routine pushes before it reads children, so no decision sees stale pointers.",
+    "<b>Depth stays O(log n).</b> The shape is the Cartesian tree of the priorities in sequence order. Operations permute elements without looking at priorities, so those stay i.i.d. random and E[depth] &lt; 2 ln n, exactly as for a keyed treap."
+  ];
+  const R = baseR(); R.loud(false); R.reverse(2, 6, false);
+  const tagged = R.st.order.filter(x => R.T[x].rev);
+  s5.push({ say: "Claim 1: after reverse(2, 6) the stored pointers below the tag are still in old order, yet the cells show the true sequence because the tag tells us to read that subtree mirrored.", extra: H.claims(claims, 0),
+    els: pic(R, { ns: Object.fromEntries(tagged.map(x => [x, "cur"])) }) });
+  const S = baseR(); S.reverse(2, 6, false); S.frames.length = 0; S.sum(1, 4);
+  const splitF = S.frames.find(f => f.line && f.line[0] === LN.sLeft) || S.frames[1];
+  s5.push({ say: "Claim 2: each split step only compares k with the size of the left subtree, after the push has made that subtree the true left part.", extra: H.claims(claims, 1), els: splitF.els });
+  const mergeF = S.frames.filter(f => f.line === LN.mA || f.line === LN.mB);
+  s5.push({ say: "Claim 3: merge zips the right spine of the left piece with the left spine of the right piece, by priority. Order of elements is untouched.", extra: H.claims(claims, 2), els: (mergeF[mergeF.length - 1] || last(S)).els });
+  const pushF = S.frames.find(f => Array.isArray(f.line) && f.line[0] === LN.push);
+  s5.push({ say: "Claim 4: a push swaps one pair of pointers and moves the tag down one level. The picture (the real sequence) does not change, which is exactly the claim.", extra: H.claims(claims, 3), els: (pushF || last(S)).els });
+  s5.push({ say: "Claim 5: the y-coordinates (priorities) never change, and in any window of positions the highest one is the root of that window. Same random shape as a keyed treap.", extra: H.claims(claims, 4), els: pic(R, { subMode: "pri" }) });
+  s5.push({ say: "All five hold: every operation is exact and costs O(depth) = O(log n) expected.", extra: H.claims(claims, 5), els: pic(R, {}) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = baseR(); R.loud(false);
+  const n = 200000; let e = 0; for (let d = 1; d < n / 2; d++) e += 2 / (d + 1);
+  s6.push({ say: "Each operation is at most 2 splits + 2 merges, and each split or merge walks one root-to-leaf path (merge: two spines). So the cost is O(depth).",
+    els: pic(R, {}, [{ t: "counter", id: "cnt", x: 650, y: 418, size: 18, prefix: "paths per op ≤ ", value: 4, s: "cur" }]) });
+  s6.push({ say: "Expected depth of the middle element with n = 2·10<sup>5</sup> random priorities is Σ 2/(d+1) over distances d:",
+    els: pic(R, {}, [{ t: "counter", id: "cnt", x: 650, y: 418, size: 18, prefix: "E[depth] ≈ ", from: 0, value: e, fixed: 1, dur: 1500, s: "cur" }]) });
+  s6.push({ say: `≈ ${e.toFixed(1)}, below 2 ln n ≈ 24.4. A push is O(1) and happens only on nodes the walk visits anyway, so lazy tags add nothing asymptotically.`,
+    els: pic(R, {}, [{ t: "counter", id: "cnt", x: 650, y: 418, size: 18, prefix: "E[depth] ≈ ", from: e, value: e, fixed: 1, s: "done" }]) });
+  s6.push({ say: "Final bounds. Building by n merges is O(n log n) (a linear stack build exists but is rarely needed). n + q nodes of memory.",
+    els: pic(R, { def: "idle" }, [{ t: "badge", id: "bd1", x: 650, y: 60, label: "split / merge O(log n) exp.", s: "done" }, { t: "badge", id: "bd2", x: 650, y: 95, label: "insert / erase O(log n) exp.", s: "done" },
+      { t: "badge", id: "bd3", x: 650, y: 130, label: "reverse / sum O(log n) exp.", s: "done" }, { t: "badge", id: "bd4", x: 650, y: 165, label: "memory O(n + q)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = baseR();
+  R.snap("Follow the code: <code>insertAt(4, 7)</code>, and say the new node draws priority 90, then <code>eraseAt(1)</code>.", LN.iHead);
+  R.insertAt(4, 7, 90);
+  R.eraseAt(1);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Push before you look at children.</b> <code>sz(t[v].l)</code> is wrong while v holds a tag, because the real left child is t[v].r. Push in split, in merge on the root that stays, and in every traversal.",
+  "<b>Agree on what the tag means.</b> Here: \"my children are not swapped yet\". The other convention swaps at tag time and means \"my grandchildren are pending\". Mixing them double-swaps. Order-dependent aggregates (max prefix, hashes) must also swap prefix and suffix data.",
+  "<b>Off by one in the cuts.</b> split(k) gives the FIRST k elements. Block [l, r] (0-indexed) = split(root, l), then split(mid, r − l + 1). With 1-indexed input subtract one first."
+];
+const trig = [
+  "Insert or delete at a position, cut a block and paste it elsewhere, rotate a range",
+  "Reverse a[l..r] together with range sums, min, add or assign (add the tags to push)",
+  "A string or sequence edited in the middle, with queries on pieces of it"
+];
+const sib = [
+  "<b>Positions never shift?</b> A (lazy) segment tree is faster and simpler.",
+  "<b>Only cut and paste, no aggregates?</b> __gnu_cxx::rope is a one-liner, but it is slower and has no reverse.",
+  "<b>Offline, few block operations?</b> Sqrt decomposition into a list of blocks, rebuilt every √n operations, is easy to get right. Splay trees do the same as an implicit treap, with more code."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "pp" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "bad" })) },
+  { say: "Reach for an implicit treap when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "pp" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "done" })) },
+  { say: "When a sibling is the better pick.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "pp" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>values | op ; op ; …</code> (0-indexed). Ops: <code>r l r</code> reverse, <code>s l r</code> sum, <code>i p x</code> insert x at position p, <code>d p</code> erase position p. At most 12 elements and 5 ops; priorities are random 1..99.",
+  value: "5 2 8 1 9 3 7 | r 1 5 ; s 0 3 ; i 2 4 ; d 6",
+  tests: ["4 | s 0 0", "1 2 3 4 5 6 7 8 9 10 | r 0 9 ; r 2 7 ; s 1 8 ; d 0 ; i 9 11", "| i 0 5 ; i 0 6 ; i 1 7"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length > 2) throw new Error("Use at most one | between the values and the operations.");
+    const vals = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (vals.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Values must be integers from -999 to 999.");
+    const ops = (parts[1] || "").split(";").map(s => s.trim()).filter(Boolean).map(s => {
+      const m = s.match(/^([rsid])((?:\s+-?\d+)+)$/);
+      if (!m) throw new Error(`Cannot read "${s}". Use r l r, s l r, i p x or d p.`);
+      const a = m[2].trim().split(/\s+/).map(Number);
+      if (a.length !== (m[1] === "d" ? 1 : 2)) throw new Error(`"${s}" has the wrong number of arguments.`);
+      return { op: m[1], a };
+    });
+    if (ops.length > 5) throw new Error("Use at most 5 operations.");
+    let n = vals.length, peak = n;
+    ops.forEach(o => {
+      const [x, y] = o.a;
+      if (o.op === "i") { if (x < 0 || x > n) throw new Error(`Insert position ${x} must be between 0 and ${n} at that point.`); if (Math.abs(y) > 999) throw new Error("Values must be from -999 to 999."); n++; }
+      else if (o.op === "d") { if (x < 0 || x >= n) throw new Error(n ? `Erase position ${x} must be between 0 and ${n - 1} at that point.` : "Cannot erase from an empty sequence."); n--; }
+      else if (!(0 <= x && x <= y && y < n)) throw new Error(n ? `Range ${x} ${y} must satisfy 0 <= l <= r <= ${n - 1} at that point.` : "The sequence is empty at that point.");
+      peak = Math.max(peak, n);
+    });
+    if (peak > 12) throw new Error("At most 12 elements can be in the sequence at once.");
+    let seed = 1 + vals.reduce((s, x) => (s * 31 + x + 1000) % 100003, 7);
+    const rnd = () => { seed = (seed * 48271) % 2147483647; return 1 + seed % 99; };
+    const R = Recorder(vals, vals.map(() => rnd()));
+    R.snap(vals.length ? "Your sequence as an implicit treap (random priorities, sizes under the nodes)." : "An empty sequence.", LN.sHead);
+    ops.forEach(o => {
+      if (o.op === "r") R.reverse(o.a[0], o.a[1], false);
+      else if (o.op === "s") R.sum(o.a[0], o.a[1]);
+      else if (o.op === "i") R.insertAt(o.a[0], o.a[1], rnd());
+      else R.eraseAt(o.a[0]);
+    });
+    R.clear(); R.snap(`Final sequence: ${R.vals().join(" ") || "(empty)"}.`, LN.cHead);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Cut and Paste", url: "https://cses.fi/problemset/task/2072", judge: "CSES", level: "easy", note: "split twice, merge in a new order" },
+  { name: "Substring Reversals", url: "https://cses.fi/problemset/task/2073", judge: "CSES", level: "easy", note: "exactly the rev tag" },
+  { name: "Reversals and Sums", url: "https://cses.fi/problemset/task/2074", judge: "CSES", level: "medium", note: "the program above" },
+  { name: "Yet Another Array Queries Problem (863D)", url: "https://codeforces.com/problemset/problem/863/D", judge: "Codeforces", level: "medium", note: "cyclic shift = cut and paste" },
+  { name: "Can you answer these queries VI (GSS6)", url: "https://www.spoj.com/problems/GSS6/", judge: "SPOJ", level: "hard", note: "insert / delete + max subarray structs" }
+];
+const s10 = [{ say: "Practice, easy to hard. GSS6 keeps a struct (best prefix, suffix, subarray) in every node and merges it in pull.", extra: H.practice(practice), els: pic(baseR(), {}) }];
+
+const TOPIC = {
+  title: "Implicit treap: a sequence you can cut, paste and reverse",
+  subtitle: "A treap keyed by position, where the position is never stored: it is the size of everything to the left. split(k) cuts off the first k elements, merge glues two sequences, and a lazy reverse tag flips a block in O(1).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "settled tree"], ["acc", "first piece"], ["active", "middle / right piece"], ["idle", "untouched piece"], ["cur", "current node"], ["hi", "cut line / rev tag"], ["bad", "moved or removed"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

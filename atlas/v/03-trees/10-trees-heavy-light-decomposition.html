@@ -1,0 +1,441 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Heavy-light decomposition · CP Atlas</title>
+<meta name="description" content="Always continue into the biggest child: every other edge at least halves the subtree, so any path breaks into O(log n) heavy chains, each one contiguous range of a segment tree.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;hld&quot;,&quot;heavy light decomposition&quot;,&quot;path queries&quot;,&quot;segment tree&quot;,&quot;trees&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Heavy-light decomposition
+// @blurb Always continue into the biggest child: every other edge at least halves the subtree, so any path breaks into O(log n) heavy chains, each one contiguous range of a segment tree.
+// @tags hld, heavy light decomposition, path queries, segment tree, trees
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+// Path sum with point updates. Queries: "1 v x" sets value[v] = x,
+// "2 a b" prints the sum of values on the path a..b.
+int n, q, timer_ = 0;
+vector<vector<int>> g;
+vector<int> par, dep, heavy, head, pos, sz;
+vector<long long> seg;                       // iterative segment tree over pos
+
+int dfs1(int v, int p) {                     // sizes, depths, heavy child
+    par[v] = p; sz[v] = 1; heavy[v] = -1; int best = 0;
+    for (int c : g[v]) if (c != p) {
+        dep[c] = dep[v] + 1;
+        sz[v] += dfs1(c, v);
+        if (sz[c] > best) { best = sz[c]; heavy[v] = c; }
+    }
+    return sz[v];
+}
+void dfs2(int v, int h) {                    // heavy child first: chains are contiguous
+    head[v] = h; pos[v] = timer_++;
+    if (heavy[v] != -1) dfs2(heavy[v], h);   // stay on the same chain
+    for (int c : g[v]) if (c != par[v] && c != heavy[v])
+        dfs2(c, c);                          // light child starts a new chain
+}
+void setVal(int i, long long x) {
+    for (seg[i += n] = x; i > 1; i >>= 1) seg[i >> 1] = seg[i] + seg[i ^ 1];
+}
+long long rangeSum(int l, int r) {           // inclusive [l, r]
+    long long s = 0;
+    for (l += n, r += n + 1; l < r; l >>= 1, r >>= 1) {
+        if (l & 1) s += seg[l++];
+        if (r & 1) s += seg[--r];
+    }
+    return s;
+}
+long long pathSum(int a, int b) {
+    long long s = 0;
+    while (head[a] != head[b]) {             // different chains
+        if (dep[head[a]] < dep[head[b]]) swap(a, b);
+        s += rangeSum(pos[head[a]], pos[a]); // whole piece of a's chain
+        a = par[head[a]];                    // jump over the light edge
+    }
+    if (dep[a] > dep[b]) swap(a, b);         // same chain now
+    return s + rangeSum(pos[a], pos[b]);
+}
+
+int main() {
+    cin >> n >> q;
+    g.assign(n + 1, {}); par.assign(n + 1, 0); dep.assign(n + 1, 0);
+    heavy.assign(n + 1, -1); head.assign(n + 1, 0); pos.assign(n + 1, 0); sz.assign(n + 1, 0);
+    vector<long long> val(n + 1);
+    for (int v = 1; v <= n; v++) cin >> val[v];
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    dfs1(1, 0); dfs2(1, 1);
+    seg.assign(2 * n, 0);
+    for (int v = 1; v <= n; v++) setVal(pos[v], val[v]);
+    while (q--) {
+        int t; cin >> t;
+        if (t == 1) { int v; long long x; cin >> v >> x; setVal(pos[v], x); }
+        else { int a, b; cin >> a >> b; cout << pathSum(a, b) << "\\n"; }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  d1: L("int dfs1(int v, int p)"), heavy: L("if (sz[c] > best)"), d2: L("void dfs2(int v, int h)"), d2pos: L("head[v] = h; pos[v] = timer_++;"),
+  d2heavy: L("// stay on the same chain"), d2light: L("// light child starts a new chain"),
+  set: L("void setVal(int i, long long x)"), path: L("long long pathSum(int a, int b)"), loop: L("// different chains"),
+  swap: L("if (dep[head[a]] < dep[head[b]]) swap(a, b);"), piece: L("// whole piece of a's chain"), jump: L("// jump over the light edge"),
+  same: L("// same chain now"), last: L("return s + rangeSum(pos[a], pos[b]);"), upd: L("if (t == 1) {")
+};
+
+/* ---------- geometry ---------- */
+function subTops(n, par, ch, pos) {   // where a vertex's small label goes: below, on top, or beside when edges run straight up and down
+  const top = [];
+  for (let v = 0; v < n; v++) {
+    const below = ch[v].some(c => Math.abs(pos[c][0] - pos[v][0]) < 2), above = v > 0 && par[v] >= 0 && Math.abs(pos[par[v]][0] - pos[v][0]) < 2;
+    top[v] = !below ? "" : above ? "side" : "top";
+  }
+  return top;
+}
+
+function layoutH(inp) {
+  const n = inp.val.length;
+  const T = H.tree(inp.par, { x: 36, x1: 764, y: 44 });
+  const dep = [0]; let maxd = 0;
+  for (let v = 1; v < n; v++) { dep[v] = dep[inp.par[v]] + 1; maxd = Math.max(maxd, dep[v]); }
+  const dy = Math.min(60, 226 / Math.max(1, maxd)), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [T.pos[v][0], 44 + dep[v] * dy];
+  const cw = Math.min(46, Math.floor(740 / n) - 6), ax = 400 - (n * (cw + 6) - 6) / 2;
+  return { n, val: inp.val.slice(), par: inp.par, ch: T.ch, dep, pos, cw, ax, ay: 352, r: n > 14 ? 15 : 17, top: subTops(n, inp.par, T.ch, pos) };
+}
+
+function nodeEl(G, v, label, s, sub) {   // node plus its small label, placed by G.top[v]
+  const side = G.top[v] === "side";
+  const out = [{ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label, s, sub: side ? "" : sub, subPos: G.top[v] === "top" ? "top" : undefined }];
+  if (side && sub) out.push({ t: "text", id: "ns" + v, x: G.pos[v][0] + G.r + 5, y: G.pos[v][1] + 4, label: sub, size: 12, anchor: "start", s: "plain" });
+  return out;
+}
+const cellX = (G, i) => G.ax + i * (G.cw + 6) + G.cw / 2;
+
+function draw(G, st, more) {
+  const els = [];
+  for (let v = 1; v < G.n; v++) {
+    const p = G.par[v], hv = st.heavy && st.heavy[p] === v;
+    els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, w: hv ? 5 : 2, s: (st.es && st.es[v]) || (hv ? "acc" : "idle") });
+  }
+  for (let v = 0; v < G.n; v++)
+    els.push(...nodeEl(G, v, String(v + 1), (st.ns && st.ns[v]) || "idle", st.sz && st.sz[v] ? "sz " + st.sz[v] : ""));
+  if (st.order) {
+    els.push({ t: "text", id: "albl", x: G.ax - 8, y: G.ay + 5, label: "pos", size: 12, anchor: "end", s: "plain" });
+    for (let i = 0; i < G.n; i++) {
+      const v = st.order[i];
+      els.push({ t: "cell", id: "a" + i, x: cellX(G, i), y: G.ay, w: G.cw, h: 38, label: v == null ? "" : String(st.val[v]), sub: v == null ? String(i) : "v" + (v + 1), s: (st.cs && st.cs[i]) || (v == null ? "ghost" : "idle") });
+    }
+    (st.chains || []).forEach(([h, a, b]) => els.push({ t: "box", id: "ch" + h, x: G.ax + a * (G.cw + 6) - 3, y: G.ay - 25, w: (b - a + 1) * (G.cw + 6), h: 50, s: "acc", label: ((b - a + 1) * (G.cw + 6) >= 70 ? "head " : "h") + (h + 1) }));
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real HLD and records frames */
+function Recorder(inp) {
+  const G = layoutH(inp), n = G.n;
+  const st = { ns: {}, es: {}, cs: {}, sz: null, heavy: null, order: null, chains: [], val: G.val.slice() };
+  const frames = [], sz = [], heavy = [], head = [], pos = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, sz: st.sz && sz.slice(), heavy: st.heavy && heavy.slice(), order: st.order && st.order.slice(), chains: st.chains.slice() }, more) });
+  const upPath = (a, h) => { const p = [G.pos[a]]; while (a !== h) { a = G.par[a]; p.push(G.pos[a]); } return p; };
+  return {
+    G, frames, snap, st,
+    dfs1(verbose = true) {
+      st.sz = true; st.heavy = true;
+      const rec = v => {
+        sz[v] = 1; heavy[v] = -1; let best = 0;
+        for (const c of G.ch[v]) { rec(c); sz[v] += sz[c]; if (sz[c] > best) { best = sz[c]; heavy[v] = c; } }
+        if (verbose && G.ch[v].length) {
+          st.ns = {}; for (let u = 0; u < n; u++) if (sz[u]) st.ns[u] = "done";
+          st.ns[v] = "active"; if (heavy[v] >= 0) st.ns[heavy[v]] = "cur";
+          snap(`<code>sz[${v + 1}] = 1 + ${G.ch[v].map(c => sz[c]).join(" + ")} = ${sz[v]}</code>. Heavy child: <b>${heavy[v] + 1}</b>, the biggest subtree (${best}). Its edge becomes thick.`, LN.heavy, [], 1300);
+        }
+      };
+      rec(0); st.ns = {};
+    },
+    dfs2(verbose = true) {
+      st.order = new Array(n).fill(null); let timer = 0;
+      const rec = (v, h) => {
+        head[v] = h; pos[v] = timer; st.order[timer++] = v;
+        if (heavy[v] !== -1) rec(heavy[v], h);
+        else {
+          st.chains.push([h, pos[h], pos[v]]);
+          if (verbose) {
+            st.ns = {}; st.cs = {};
+            for (let u = 0; u < n; u++) if (pos[u] != null && head[u] !== h) st.ns[u] = "done";
+            for (let u = v; ; u = G.par[u]) { st.ns[u] = "cur"; st.cs[pos[u]] = "cur"; if (u === h) break; }
+            const len = pos[v] - pos[h] + 1;
+            snap(h === 0 ? `From the root, follow heavy edges down: chain <b>${upPath(v, h).length > 1 ? "1 → … → " + (v + 1) : "1"}</b> takes positions ${pos[h]}..${pos[v]}.`
+              : `Light child <b>${h + 1}</b> starts a new chain (${len} vert${len > 1 ? "ices" : "ex"}), placed right after: position${len > 1 ? "s " + pos[h] + ".." + pos[v] : " " + pos[h]}.`, h === 0 ? LN.d2heavy : LN.d2light,
+              (() => { const pth = (h === 0 ? [] : [G.pos[G.par[h]]]).concat(upPath(v, h).reverse()); return pth.length > 1 ? [{ t: "dot", id: "dot", path: pth }] : []; })(), 1500);
+          }
+        }
+        for (const c of G.ch[v]) if (c !== heavy[v]) rec(c, c);
+      };
+      rec(0, 0); st.ns = {}; st.cs = {};
+    },
+    query(a0, b0) {
+      let a = a0, b = b0, s = 0;
+      const onPath = new Set(); { let x = a, y = b; while (x !== y) { if (G.dep[x] < G.dep[y]) [x, y] = [y, x]; onPath.add(x); x = G.par[x]; } onPath.add(x); }
+      st.ns = {}; st.cs = {}; st.es = {}; onPath.forEach(u => st.ns[u] = "active"); st.ns[a0] = st.ns[b0] = "hi";
+      const sumT = () => ({ t: "text", id: "sum", x: 790, y: 436, anchor: "end", size: 15, label: `path ${a0 + 1} ↔ ${b0 + 1}: sum so far = ${s}`, s: "cur" });
+      snap(`Query: sum on the path <b>${a0 + 1} ↔ ${b0 + 1}</b> (${onPath.size} vertices, amber). Instead of walking it, cut it into chain pieces.`, LN.path, [sumT()]);
+      let pieces = 0;
+      while (head[a] !== head[b]) {
+        let swapped = false;
+        if (G.dep[head[a]] < G.dep[head[b]]) { [a, b] = [b, a]; swapped = true; }
+        let part = 0; for (let i = pos[head[a]]; i <= pos[a]; i++) { part += st.val[st.order[i]]; st.cs[i] = "cur"; }
+        for (let u = a; ; u = G.par[u]) { st.ns[u] = "cur"; if (u === head[a]) break; }
+        s += part; pieces++;
+        const h = head[a], p = G.par[h];
+        if (p >= 0) st.es[h] = "cur";
+        snap(`${swapped ? "Swap so <code>a</code> is the side with the deeper head. " : ""}<code>head[${a + 1}] = ${h + 1}</code> is ${G.dep[h] > G.dep[head[b]] ? "deeper than" : "as deep as"} <code>head[${b + 1}] = ${head[b] + 1}</code>, so the piece ${h + 1}..${a + 1} lies on the path: add range [${pos[h]}, ${pos[a]}] = <b>${part}</b>, then jump over light edge ${h + 1} → ${p + 1}.`,
+          [LN.piece, LN.jump], [sumT(), { t: "dot", id: "dot", path: upPath(a, h).concat([G.pos[p]]) }], 2400);
+        for (let i = pos[h]; i <= pos[a]; i++) st.cs[i] = "done";
+        for (let u = a; ; u = G.par[u]) { st.ns[u] = "done"; if (u === h) break; }
+        st.es[h] = "done";
+        a = p;
+      }
+      if (G.dep[a] > G.dep[b]) [a, b] = [b, a];
+      let part = 0; for (let i = pos[a]; i <= pos[b]; i++) { part += st.val[st.order[i]]; st.cs[i] = "cur"; }
+      for (let u = b; ; u = G.par[u]) { st.ns[u] = "cur"; if (u === a) break; }
+      s += part; pieces++;
+      snap(`Same chain now (head ${head[a] + 1}). <b>${a + 1}</b> is the LCA; add the contiguous range [${pos[a]}, ${pos[b]}] = <b>${part}</b>.`, LN.last, [sumT()], 2000);
+      for (let i = pos[a]; i <= pos[b]; i++) st.cs[i] = "done";
+      for (let u = b; ; u = G.par[u]) { st.ns[u] = "done"; if (u === a) break; }
+      snap(`Answer <b>${s}</b> from ${pieces} range quer${pieces > 1 ? "ies" : "y"} on the array, never walking vertex by vertex.`, LN.last, [sumT()]);
+      return { s, pieces };
+    },
+    update(v, x) {
+      st.ns = { [v]: "cur" }; st.cs = { [pos[v]]: "cur" }; st.es = {};
+      const old = st.val[v]; st.val[v] = x;
+      snap(`Update value of <b>${v + 1}</b>: ${old} → ${x}. One point update at <code>pos[${v + 1}] = ${pos[v]}</code>, O(log n).`, LN.upd,
+        [{ t: "dot", id: "dot", path: [G.pos[v], [cellX(G, pos[v]), G.ay - 20]] }]);
+      st.ns = {}; st.cs = {};
+    },
+    get info() { return { sz, heavy, head, pos }; }
+  };
+}
+
+/* ---------- example ---------- */
+const EX = { val: [5, 3, 2, 7, 1, 4, 6, 2, 8, 3, 5, 1, 9, 4], par: [-1, 0, 0, 1, 1, 2, 3, 3, 4, 5, 5, 6, 7, 9] };
+const G0 = layoutH(EX);
+function decomposed(inp) { const R = Recorder(inp || EX); R.dfs1(false); R.dfs2(false); return R; }
+const D0 = decomposed();
+const I0 = D0.info;
+const treeOnly = (st, more) => draw(G0, Object.assign({ ns: {}, es: {}, cs: {}, val: EX.val }, st), more);
+
+/* scene 1 */
+const s1 = [
+  { say: "A tree with a value on every vertex.", els: treeOnly({}, EX.val.map((x, v) => ({ t: "text", id: "vv" + v, x: G0.pos[v][0] + 22, y: G0.pos[v][1] - 14, size: 12, label: String(x), s: "active", anchor: "start" }))) },
+  { say: "Mixed online operations: <b>sum of values on the path a ↔ b</b>, and <b>set value[v] = x</b>. Both need to be about O(log² n).",
+    els: treeOnly({ ns: (() => { const o = {}; [12, 7, 3, 1, 0, 2, 5, 9, 13].forEach(u => o[u] = "active"); o[12] = o[13] = "hi"; return o; })() },
+      [{ t: "text", id: "q", x: 400, y: 380, size: 20, label: "sum(13 ↔ 14) = ?      set value[4] = 10      sum(12 ↔ 9) = ?", s: "cur", mono: true }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const path = [12, 7, 3, 1, 0, 2, 5, 9, 13]; let sum = 0;
+  path.forEach((u, k) => {
+    sum += EX.val[u]; const ns = {}; path.forEach((w, j) => ns[w] = j < k ? "done" : j === k ? "cur" : "active");
+    if (k % 2 === 0 || k === path.length - 1)
+      s2.push({ say: k === 0 ? "Naive: climb both endpoints to their LCA, adding one vertex at a time." : `Visiting <b>${u + 1}</b>… one step per vertex on the path.`, hold: 900,
+        els: treeOnly({ ns }, [{ t: "counter", id: "c", x: 400, y: 380, size: 26, prefix: "vertices visited: ", value: k + 1, s: "active" }, { t: "dot", id: "dot", path: [G0.pos[path[Math.max(0, k - 1)]], G0.pos[u]] }]) });
+  });
+  s2.push({ say: "On a long path-shaped tree every query is Θ(n): with n = q = 2·10<sup>5</sup> that is 4·10<sup>10</sup> steps.",
+    els: treeOnly({}, [{ t: "counter", id: "c", x: 400, y: 370, size: 26, prefix: "total ≈ ", from: 9, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b", x: 400, y: 420, label: "O(n) per query", s: "bad" }]) });
+  s2.push({ say: "An array has segment trees; a path does not. Goal: renumber the vertices so that every path is a <b>few contiguous ranges</b>.",
+    els: treeOnly({}, [{ t: "badge", id: "b", x: 400, y: 370, label: "path → O(log n) ranges?", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const st = { sz: true, heavy: true, ns: {}, es: {}, cs: {}, val: EX.val };
+  const base = (o, more) => draw(G0, Object.assign({}, st, { sz: I0.sz, heavy: I0.heavy }, o), more);
+  s3.push({ say: "Every vertex picks its <b>heavy child</b>: the child with the largest subtree. Thick purple edges are heavy, the rest are light.", els: base({}) });
+  // climb from 11 to the root
+  const climb = [10, 5, 2, 0];
+  const ns = {}; climb.forEach(u => ns[u] = "cur");
+  s3.push({ say: "Walk up from 11: light edge 11 → 6 (size 1 → 4), heavy 6 → 3, light 3 → 1 (size 5 → 14). Crossing a light edge upward at least <b>doubles</b> the subtree size.",
+    els: base({ ns, es: { 10: "bad", 5: "acc", 2: "bad" } }, [{ t: "dot", id: "dot", path: climb.map(u => G0.pos[u]) },
+      { t: "para", id: "why", x: 470, y: 300, w: 320, h: 90, html: "Light child c of p: its heavy sibling h has sz(h) ≥ sz(c), so <b>sz(c) ≤ sz(p) / 2</b>. At most <b>log₂ n</b> light edges on any root path.", s: "active" }]) });
+  const R = decomposed();
+  const ord = R.st.order, chains = R.st.chains;
+  s3.push({ say: "Number vertices by a DFS that enters the heavy child first. Each heavy chain becomes <b>one contiguous block</b> of the array (boxes).",
+    els: draw(G0, { ...st, sz: I0.sz, heavy: I0.heavy, order: ord, chains }) });
+  const q = decomposed(); q.query(12, 13);
+  const last = q.frames[q.frames.length - 1];
+  s3.push({ say: "So a path = O(log n) chain pieces = O(log n) array ranges, each answered by a segment tree in O(log n).", els: last.els.concat([{ t: "badge", id: "bb", x: 200, y: 436, label: "O(log² n) per query", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EX);
+  R.snap("First DFS: subtree sizes bottom-up, and each vertex remembers its heaviest child.", LN.d1);
+  R.dfs1(true);
+  R.snap("Second DFS: hand out positions 0, 1, 2, … going into the heavy child first.", LN.d2);
+  R.dfs2(true);
+  R.query(12, 13);
+  R.update(3, 10);
+  R.query(11, 8);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Light edges halve.</b> If c is a light child of p, its heavy sibling h has sz(h) ≥ sz(c) and sz(h) + sz(c) ≤ sz(p) − 1, so sz(c) < sz(p) / 2.",
+    "<b>Few chains per path.</b> Going up from v, each light edge more than doubles the subtree size, which never exceeds n: at most log₂ n light edges, so at most log₂ n + 1 chains.",
+    "<b>Chains are contiguous.</b> dfs2 goes into the heavy child immediately, so a chain h → … → v gets positions pos[h], pos[h]+1, …, pos[v].",
+    "<b>Lifting the deeper head is safe.</b> If dep[head[a]] ≥ dep[head[b]] and the heads differ, head[a] is not an ancestor of b (b's chain would start below head[a]), so head[a]..a lies on the path strictly below the LCA."
+  ];
+  const st = { sz: I0.sz, heavy: I0.heavy, ns: {}, es: {}, cs: {}, val: EX.val };
+  const ns1 = { 2: "active", 1: "active", 0: "active" };
+  s5.push({ say: "Claim 1 at the root: children 2 (sz 8) and 3 (sz 5). The light child 3 has 5 < 14 / 2.", extra: H.claims(claims, 0),
+    els: draw(G0, { ...st, ns: { 0: "active", 1: "done", 2: "bad" }, es: { 2: "bad" } }) });
+  const climb = [12, 7, 3, 1, 0]; const ns2 = {}; climb.forEach(u => ns2[u] = "cur");
+  s5.push({ say: "Claim 2 from 13: sizes 1 → 2 (light 8 → 4) → 5 → 8 → 14. Only 1 light edge here, and never more than log₂ 14 ≈ 3.8.", extra: H.claims(claims, 1),
+    els: draw(G0, { ...st, ns: ns2, es: { 7: "bad" } }, [{ t: "dot", id: "dot", path: climb.map(u => G0.pos[u]) }]) });
+  const R = decomposed(); const cs = {}; for (let i = I0.pos[2]; i <= I0.pos[13]; i++) cs[i] = "cur";
+  s5.push({ say: "Claim 3: chain 3 → 6 → 10 → 14 sits at positions " + I0.pos[2] + ".." + I0.pos[13] + ", in depth order.", extra: H.claims(claims, 2),
+    els: draw(G0, { ...st, order: R.st.order, chains: R.st.chains, ns: { 2: "cur", 5: "cur", 9: "cur", 13: "cur" }, cs }) });
+  const q = decomposed(); q.query(12, 13);
+  s5.push({ say: "Claim 4: in query 13 ↔ 14 the first piece 8..13 hangs strictly below the LCA 1, so adding it whole never double counts.", extra: H.claims(claims, 3), els: q.frames[1].els });
+  s5.push({ say: "Pieces are disjoint, they cover the path, and there are O(log n) of them: the sum is exact and fast.", extra: H.claims(claims, 4), els: q.frames[q.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  // measure light edges on root paths of bigger trees by running the same dfs1 logic iteratively
+  function maxLight(par) {
+    const n = par.length, sz = new Array(n).fill(1), heavy = new Array(n).fill(-1), best = new Array(n).fill(0);
+    for (let v = n - 1; v > 0; v--) sz[par[v]] += sz[v];
+    for (let v = 1; v < n; v++) if (sz[v] > best[par[v]]) { best[par[v]] = sz[v]; heavy[par[v]] = v; }
+    const light = new Array(n).fill(0); let mx = 0;
+    for (let v = 1; v < n; v++) { light[v] = light[par[v]] + (heavy[par[v]] === v ? 0 : 1); mx = Math.max(mx, light[v]); }
+    return mx;
+  }
+  const N = 1 << 14;
+  const rnd = (() => { let x = 12345; return () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648; })();
+  const trees = [["random", Array.from({ length: N }, (_, i) => i ? Math.floor(rnd() * i) : -1)],
+    ["complete binary", Array.from({ length: N - 1 }, (_, i) => i ? (i - 1) >> 1 : -1)],
+    ["path", Array.from({ length: N }, (_, i) => i - 1)]];
+  const res = trees.map(([nm, p]) => [nm, maxLight(p)]);
+  const D = decomposed(); const els0 = draw(G0, { sz: I0.sz, heavy: I0.heavy, ns: {}, es: {}, cs: {}, val: EX.val, order: D.st.order, chains: D.st.chains });
+  s6.push({ say: `Measured here on trees with about 16 000 vertices: the most light edges on any root path stays at or below log₂ n = 14.`,
+    els: els0.filter(e => e.t !== "cell" && e.t !== "box" && e.id !== "albl").concat(res.map(([nm, m], i) => ({ t: "counter", id: "m" + i, x: 400, y: 340 + i * 32, size: 17, prefix: nm + ": max light edges = ", from: 0, value: m, s: "active" }))) });
+  s6.push({ say: "Each endpoint climbs ≤ log₂ n light edges, so a query touches ≤ 2 log₂ n + 1 ranges, each a segment-tree query.",
+    els: els0.concat([{ t: "counter", id: "m0", x: 400, y: 436, size: 17, prefix: "ranges ≤ 2·log₂n + 1 = ", from: 0, value: 2 * 18 + 1, suffix: " for n = 2·10⁵", s: "cur" }]) });
+  s6.push({ say: "Totals: two DFS passes build everything in O(n); path query O(log² n); point update O(log n).",
+    els: els0.filter(e => e.t !== "cell" && e.t !== "box" && e.id !== "albl").concat([{ t: "badge", id: "b1", x: 220, y: 360, label: "build O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 360, label: "path query O(log² n)", s: "done" }, { t: "badge", id: "b3", x: 590, y: 360, label: "update O(log n)", s: "done" }, { t: "badge", id: "b4", x: 400, y: 405, label: "subtree of v = [pos v, pos v + sz v − 1]", s: "cur" }]) });
+}
+
+/* scene 7: code synced: a 4-piece query and an update */
+const s7 = [];
+{
+  const R = decomposed();
+  R.snap("Watch <code>pathSum(11, 9)</code>: the path 11 → 6 → 3 → 1 → 2 → 5 → 9 crosses three light edges.", LN.path);
+  R.query(10, 8);
+  R.update(4, 6);
+  R.query(10, 8);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Heavy child first in dfs2.</b> If any light child is numbered before it, chains stop being contiguous and the ranges are wrong.",
+  "<b>Compare dep[head[a]], not dep[a].</b> Lifting the endpoint that is merely deeper can jump past the LCA and add vertices twice.",
+  "<b>Edge weights:</b> store each edge on its lower vertex and query [pos[a] + 1, pos[b]] in the last step (skip the LCA). Deep trees: make the DFS iterative."
+];
+const trig = [
+  "Path queries or path updates with max / min / assign, where root-prefix sums and LCA tricks do not work",
+  "Paths and subtrees in the same problem (both are ranges of the same pos order)",
+  "Changing edge or vertex weights with many path questions, n, q ≈ 2·10<sup>5</sup>"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 190, html: p, s: "bad" })) },
+  { say: "Use heavy-light decomposition when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 190, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>values | parents of 2..n | a b</code>. Up to 16 vertices, depth at most 6, parent of vertex i smaller than i. Optional <code>| v x</code> sets value[v] = x and repeats the query.",
+  value: "4 2 7 1 3 5 2 6 1 8 | 1 1 2 2 3 4 4 6 6 | 7 10",
+  tests: ["5 | | 1 1", "1 2 3 4 5 6 7 | 1 2 3 4 5 6 | 7 1", "3 1 4 1 5 9 2 6 5 3 5 8 9 7 9 3 | 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 | 16 13 | 2 100"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const val = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!val.length || val.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Values must be integers between -999 and 999.");
+    if (val.length > 16) throw new Error("Use at most 16 vertices so the tree and the array fit.");
+    const ps = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ps.length !== val.length - 1) throw new Error(`Give ${val.length - 1} parents (for vertices 2..${val.length}) after the first bar.`);
+    const par = [-1], dep = [0];
+    for (let i = 0; i < ps.length; i++) {
+      if (!Number.isInteger(ps[i]) || ps[i] < 1 || ps[i] > i + 1) throw new Error(`Parent of vertex ${i + 2} must be between 1 and ${i + 1}.`);
+      par.push(ps[i] - 1); dep.push(dep[ps[i] - 1] + 1);
+    }
+    if (Math.max(...dep) > 6) throw new Error("Keep the depth at most 6 so the tree fits.");
+    const ab = (parts[2] || "").split(/\s+/).filter(Boolean).map(Number);
+    if (ab.length !== 2 || ab.some(x => !Number.isInteger(x) || x < 1 || x > val.length)) throw new Error(`The query part must be "a b" with 1 <= a, b <= ${val.length}.`);
+    const R = Recorder({ val, par });
+    R.snap("Your tree. Computing sizes and heavy children…", LN.d1); R.dfs1(val.length <= 10);
+    R.snap("Assigning positions, heavy child first…", LN.d2); R.dfs2(val.length <= 10);
+    R.query(ab[0] - 1, ab[1] - 1);
+    if (parts[3]) {
+      const u = parts[3].split(/\s+/).filter(Boolean).map(Number);
+      if (u.length !== 2 || u.some(x => !Number.isInteger(x)) || u[0] < 1 || u[0] > val.length || Math.abs(u[1]) > 999) throw new Error("The update part must be \"v x\" with a valid vertex and |x| <= 999.");
+      R.update(u[0] - 1, u[1]); R.query(ab[0] - 1, ab[1] - 1);
+    }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Path Queries", url: "https://cses.fi/problemset/task/1138", judge: "CSES", level: "easy", note: "root paths; Euler tour also works" },
+  { name: "Path Queries II", url: "https://cses.fi/problemset/task/2134", judge: "CSES", level: "easy", note: "max on a path: needs HLD" },
+  { name: "QTREE - Query on a tree", url: "https://www.spoj.com/problems/QTREE/", judge: "SPOJ", level: "medium", note: "edge weights, skip the LCA" },
+  { name: "Water Tree (343D)", url: "https://codeforces.com/problemset/problem/343/D", judge: "Codeforces", level: "medium", note: "subtree assign + path assign" },
+  { name: "Tourists (487E)", url: "https://codeforces.com/problemset/problem/487/E", judge: "Codeforces", level: "hard", note: "HLD on the block-cut tree" }
+];
+const s10 = [{ say: "Practice, easy to hard. Path Queries II is the cleanest first HLD.", extra: H.practice(practice), els: draw(G0, { sz: I0.sz, heavy: I0.heavy, ns: {}, es: {}, cs: {}, val: EX.val, order: D0.st.order, chains: D0.st.chains }) }];
+
+const TOPIC = {
+  title: "Heavy-light decomposition",
+  subtitle: "Continue every DFS into the biggest child. Light edges at least halve subtree sizes, so any path is O(log n) heavy chains, and each chain is one contiguous range of a segment tree.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Amortised analysis (potential function) · CP Atlas</title>
+<meta name="description" content="Park prepaid credit Φ on the state; each operation pays its real cost plus the change in Φ, the sum telescopes, so rare expensive steps are already paid for.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;amortised analysis&quot;,&quot;potential method&quot;,&quot;accounting method&quot;,&quot;binary counter&quot;,&quot;monotonic stack&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Amortised analysis (potential function)
+// @blurb Park prepaid credit Φ on the state; each operation pays its real cost plus the change in Φ, the sum telescopes, so rare expensive steps are already paid for.
+// @tags amortised analysis, potential method, accounting method, binary counter, monotonic stack
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Binary counter. bits[0] is the least significant bit.
+// Potential Phi = number of 1 bits ("one coin parked on every 1").
+// Amortised cost of an operation = actual cost + (Phi after - Phi before).
+int main() {
+    string s; long long n;
+    cin >> s >> n;                                   // start value in binary, then n increments
+    vector<int> bits;
+    for (int k = (int)s.size() - 1; k >= 0; k--) bits.push_back(s[k] - '0');
+    long long phi = count(bits.begin(), bits.end(), 1);
+    const long long phi0 = phi;
+    long long total = 0;                             // total actual cost = bit flips
+    for (long long op = 0; op < n; op++) {
+        long long before = phi, actual = 0;
+        size_t i = 0;
+        while (i < bits.size() && bits[i] == 1) {    // carry: each trailing 1 becomes 0
+            bits[i++] = 0; actual++; phi--;          // paid by the coin parked on it
+        }
+        if (i == bits.size()) bits.push_back(0);     // counter grows by one bit
+        bits[i] = 1; actual++; phi++;                // the single 0 -> 1 flip
+        total += actual;
+        assert(actual + (phi - before) == 2);        // amortised cost is exactly 2
+    }
+    assert(total == 2 * n + phi0 - phi);             // telescoping: sum c = sum a - Phi_n + Phi_0
+    cout << total << "\\n";
+    int top = (int)bits.size() - 1;
+    while (top > 0 && bits[top] == 0) top--;         // drop leading zeros for printing
+    for (int k = top; k >= 0; k--) cout << bits[k];
+    cout << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("cin >> s >> n;"), phi0: L("long long phi = count("), loop: L("for (long long op = 0"),
+  carry: L("while (i < bits.size() && bits[i] == 1)"), flip: L("bits[i++] = 0;"), grow: L("bits.push_back(0);     //"),
+  set: L("bits[i] = 1; actual++; phi++;"), amort: L("assert(actual + (phi - before) == 2)"), tele: L("assert(total == 2 * n"), print: L("cout << total")
+};
+
+/* ---------- pure simulation (used for sizing and the static pictures) ---------- */
+function simulate(s, n) {
+  const bits = []; for (let k = s.length - 1; k >= 0; k--) bits.push(+s[k]);
+  const costs = [];
+  for (let op = 0; op < n; op++) {
+    let i = 0; while (i < bits.length && bits[i] === 1) { bits[i++] = 0; }
+    if (i === bits.length) bits.push(0);
+    bits[i] = 1; costs.push(i + 1);
+  }
+  return { bits, costs, K: bits.length };
+}
+const binStr = bits => { let top = bits.length - 1; while (top > 0 && bits[top] === 0) top--; let r = ""; for (let k = top; k >= 0; k--) r += bits[k]; return r || "0"; };
+const valOf = bits => bits.reduce((acc, b, k) => acc + b * Math.pow(2, k), 0);
+
+/* ---------- layout ---------- */
+function layout(K, nOps, maxC) {
+  const G = 8, CW = Math.min(56, (720 - (K - 1) * G) / K), width = K * CW + (K - 1) * G, X0 = 400 - width / 2;
+  const slot = Math.min(44, 700 / Math.max(1, nOps)), bw = Math.max(6, slot * 0.68);
+  const base = 432, unit = Math.min(26, 150 / Math.max(2, maxC));
+  return { K, CW, X0, cx: k => X0 + (K - 1 - k) * (CW + G) + CW / 2, bitY: 120, coinY: 60, slot, bw, base, unit, bx: i => 60 + i * slot + (slot - bw) / 2 };
+}
+
+/* state -> element list */
+function draw(Gm, st) {
+  const els = [];
+  els.push({ t: "text", id: "val", x: 400, y: 20, size: 15, mono: true, s: "plain", label: `value ${valOf(st.bits)} = ${binStr(st.bits)}` + (st.nTotal != null ? `   ·   increment ${st.op} of ${st.nTotal}` : "") });
+  // payment arrows first so the coins and cells sit on top of them
+  (st.pays || []).forEach(k => els.push({ t: "edge", id: "pay" + k, x1: Gm.cx(k), y1: Gm.coinY, x2: Gm.cx(k), y2: Gm.bitY, r1: 15, r2: 23, dir: true, s: "active" }));
+  for (let k = 0; k < Gm.K; k++) {
+    const real = k < st.bits.length;
+    els.push({ t: "cell", id: "b" + k, x: Gm.cx(k), y: Gm.bitY, w: Gm.CW, h: 44, label: real ? String(st.bits[k]) : "", sub: "bit " + k,
+      s: (st.bs && st.bs[k]) || (!real ? "ghost" : st.bits[k] ? "done" : "idle") });
+  }
+  for (let k = 0; k < Gm.K; k++) {
+    const cs = st.cs && st.cs[k];
+    if ((k < st.bits.length && st.bits[k] === 1) || cs) els.push({ t: "node", id: "coin" + k, x: Gm.cx(k), y: Gm.coinY, r: 15, label: "¢", s: cs || "acc" });
+  }
+  if (st.form) els.push({ t: "text", id: "form", x: 400, y: 180, size: 15, mono: true, s: st.formS || "cur", label: st.form });
+  els.push({ t: "counter", id: "phi", x: 120, y: 212, size: 15, prefix: "Φ = coins = ", value: st.phi, s: "acc" });
+  els.push({ t: "counter", id: "tot", x: 320, y: 212, size: 15, prefix: "total flips = ", value: st.total, s: "active" });
+  els.push({ t: "text", id: "tele", x: 590, y: 212, size: 14, mono: true, s: "done", label: `2n + Φ₀ − Φ = 2·${st.op} + ${st.phi0} − ${st.phi} = ${2 * st.op + st.phi0 - st.phi}` });
+  // chart
+  els.push({ t: "text", id: "ct", x: 20, y: 246, size: 12.5, anchor: "start", s: "idle", label: "actual cost of each increment:  green = the one 0→1 flip,  purple = 1→0 flips paid by parked coins" });
+  st.bars.forEach((b, i) => {
+    const x = Gm.bx(i), fr = b.fresh ? Gm.unit : 0;
+    if (b.fresh) els.push({ t: "box", id: "bf" + i, x, y: Gm.base - Gm.unit, w: Gm.bw, h: Gm.unit, s: b.fs || "done" });
+    if (b.bank > 0) els.push({ t: "box", id: "bb" + i, x, y: Gm.base - fr - b.bank * Gm.unit, w: Gm.bw, h: b.bank * Gm.unit, s: b.bs || "acc" });
+    if (Gm.slot >= 20) els.push({ t: "text", id: "bv" + i, x: x + Gm.bw / 2, y: Gm.base - fr - b.bank * Gm.unit - 9, size: 12, s: "plain", label: String(b.bank + (b.fresh ? 1 : 0)) });
+  });
+  const ay = Gm.base - 2 * Gm.unit;
+  els.push({ t: "poly", id: "aline", pts: [[50, ay], [770, ay]], closed: false, dash: true, s: "done" });
+  els.push({ t: "text", id: "alab", x: 785, y: ay - 11, size: 12, anchor: "end", s: "done", label: "amortised 2" });
+  els.push({ t: "poly", id: "axis", pts: [[50, Gm.base], [770, Gm.base]], closed: false, s: "idle" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames by actually running the counter + potential bookkeeping of sol.cpp */
+function Recorder(s, nTotal, opts) {
+  opts = opts || {};
+  const sim = simulate(s, nTotal), maxC = Math.max(2, ...sim.costs, 1);
+  const Gm = layout(Math.max(s.length, sim.K), nTotal, maxC);
+  const st = { bits: [], phi: 0, phi0: 0, total: 0, op: 0, bars: [], nTotal: opts.showOp === false ? null : nTotal };
+  for (let k = s.length - 1; k >= 0; k--) st.bits.push(+s[k]);
+  st.phi = st.bits.filter(b => b === 1).length; st.phi0 = st.phi;
+  const frames = [];
+  const snap = (say, line, more, o) => {
+    o = o || {};
+    frames.push({ say, line, hold: o.hold, els: draw(Gm, { ...st, bits: st.bits.slice(), bars: st.bars.map(b => ({ ...b })), bs: o.bs || {}, cs: o.cs || {}, pays: o.pays || [], form: o.form, formS: o.formS, extra: more || [] }) });
+  };
+  function increment() {
+    const before = st.phi; let actual = 0, i = 0;
+    const opNo = st.op + 1, bar = { fresh: false, bank: 0, bs: "active" };
+    st.bars.push(bar);
+    const flipped = [];
+    while (i < st.bits.length && st.bits[i] === 1) {
+      st.bits[i] = 0; flipped.push(i); i++; actual++; st.phi--; st.total++; bar.bank++;
+      if (opts.fine) {
+        const bs = {}, cs = {}; flipped.forEach(k => { bs[k] = "active"; });
+        cs[i - 1] = "active";
+        snap(`Bit ${i - 1} is 1, so the carry runs on: flip it to 0. The coin parked on it pays this flip, so Φ drops by 1.`, [LN.carry, LN.flip], [], { bs, cs, pays: [i - 1], form: `op ${opNo}: flips so far = ${actual}, Φ = ${st.phi}`, formS: "active" });
+      }
+    }
+    const t = flipped.length;
+    if (!opts.fine && t > 0) {
+      const bs = {}, cs = {}; flipped.forEach(k => { bs[k] = "active"; cs[k] = "active"; });
+      snap(`Increment ${opNo}: the carry flips the <b>${t}</b> trailing 1${t > 1 ? "s" : ""} to 0. That is real work, but each of ${t > 1 ? "those bits" : "them"} carries a coin, so the bank pays: Φ drops by ${t}.`,
+        [LN.carry, LN.flip], [{ t: "dot", id: "dot", path: flipped.map(k => [Gm.cx(k), Gm.bitY]).concat(i < Gm.K ? [[Gm.cx(i), Gm.bitY]] : []), s: "active" }],
+        { bs, cs, pays: flipped, form: `t = ${t} trailing one${t > 1 ? "s" : ""}: ${t} flip${t > 1 ? "s" : ""} paid by ${t} coin${t > 1 ? "s" : ""}`, formS: "active" });
+    }
+    let grew = false;
+    if (i === st.bits.length) { st.bits.push(0); grew = true;
+      if (opts.fine) snap(`Every bit was 1, so the counter grows a new top bit (still 0 for a moment).`, LN.grow, [], { bs: { [i]: "cur" }, form: `op ${opNo}: counter grows to ${st.bits.length} bits`, formS: "active" });
+    }
+    st.bits[i] = 1; actual++; st.phi++; st.total++; bar.fresh = true; bar.fs = "cur"; bar.bs = "acc";
+    st.op++;
+    const a = actual + (st.phi - before);
+    if (a !== 2) throw new Error("internal: amortised cost is not 2");
+    const form = `c = ${t} + 1 = ${actual},  ΔΦ = 1 − ${t} = ${1 - t},  a = c + ΔΦ = ${a}`;
+    const dot = [{ t: "dot", id: "dot", path: [[Gm.cx(i), 166], [Gm.cx(i), Gm.bitY], [Gm.cx(i), Gm.coinY]], s: "cur" }];
+    if (opts.fine) {
+      snap(`Now the single 0→1 flip at bit ${i}. Its cost is paid by the operation itself, plus one more coin that gets parked on the new 1: Φ rises by 1.`, LN.set, dot, { bs: { [i]: "cur" }, cs: { [i]: "cur" }, form: `op ${opNo}: ${form}`, formS: "cur" });
+      snap(`The assert checks the heart of the method: actual ${actual} plus ΔΦ ${1 - t >= 0 ? "+" : ""}${1 - t} is exactly 2, for every increment.`, LN.amort, [], { bs: { [i]: "cur" }, form: `op ${opNo}: ${form}`, formS: "done" });
+    } else {
+      snap((t === 0 ? `Increment ${opNo}: bit 0 is 0, so there is no carry. One flip, ` : `Then the single 0→1 flip at bit ${i}${grew ? " (the counter just grew a bit)" : ""}: one flip, `) + `paid fresh, plus one coin parked on the new 1. Amortised cost <b>${actual} + (${1 - t}) = 2</b>.`,
+        LN.set, dot, { bs: { [i]: "cur" }, cs: { [i]: "cur" }, form, formS: "cur" });
+    }
+    bar.fs = "done";
+  }
+  return { Gm, st, frames, snap, increment, run(n) { for (let q = 0; q < n; q++) increment(); } };
+}
+
+/* ---------- scenes ---------- */
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder("0000", 0);
+  R.snap("A binary counter starts at 0000 and is incremented <b>n</b> times. How many bit flips happen in total?", null,
+    [{ t: "box", id: "chartmask", x: 40, y: 236, w: 740, h: 206, s: "idle", dash: true, label: "cost of each increment will appear here" }]);
+  const R2 = Recorder("0111", 1); R2.run(1);
+  const last = R2.frames[R2.frames.length - 1];
+  s1.push(R.frames[0]);
+  s1.push({ say: "The real question behind it: some operations are expensive (0111 → 1000 flips 4 bits), most are cheap. <b>Amortised analysis</b> bounds the <b>total</b> over any sequence, not each step.", line: LN.loop, els: last.els });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder("0111", 1); R.run(1);
+  R.frames.forEach((f, q) => s2.push({ ...f, say: q === 0 ? "The worst single increment: a run of k ones turns into zeros. With k = log₂ n bits, one operation can cost k + 1 flips." : "So the per-operation worst case is Θ(log n). The lazy bound multiplies it by n." }));
+  const R2 = Recorder("0", 16); R2.run(16);
+  const fin = R2.frames[R2.frames.length - 1].els.filter(e => e.id !== "form" && e.id !== "dot");
+  s2.push({ say: "Sixteen increments from 0, with 5 bits. Worst case per op times n says up to <b>16 · 5 = 80</b> flips...", line: LN.loop, hold: 2200,
+    els: fin.concat([{ t: "counter", id: "naive", x: 230, y: 178, size: 17, prefix: "naive bound n·k = ", from: 0, value: 80, s: "bad" }]) });
+  s2.push({ say: "...but the counter actually made only <b>31</b> flips. The expensive increments are rare; the bound O(n log n) is true but loose, and in harder problems the same lazy bound gives O(n²) for an O(n) loop.", line: LN.tele, hold: 2600,
+    els: fin.concat([{ t: "counter", id: "naive", x: 230, y: 178, size: 17, prefix: "naive bound n·k = ", value: 80, s: "bad" }, { t: "counter", id: "real", x: 560, y: 178, size: 17, prefix: "actual = ", from: 0, value: R2.st.total, s: "done" }]) });
+  s2.push({ say: "We want a proof that the <b>sum</b> is small, even though some terms are big.", line: LN.tele,
+    els: fin.concat([{ t: "badge", id: "bo", x: 230, y: 178, label: "worst op Θ(log n)  ⇒  O(n log n): loose", s: "bad" }, { t: "badge", id: "goal", x: 570, y: 178, label: "goal: O(n) total, O(1) amortised", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder("0111", 1, { showOp: false });
+  R.snap("Bank the cost in advance: <b>park one coin on every 1 bit</b>. The potential Φ is the number of coins, here 3. Coins are prepaid work.", LN.phi0, [], { form: "Φ(state) = number of 1 bits = 3", formS: "acc" });
+  R.run(1);
+  R.frames.forEach(f => s3.push(f));
+  s3[1].say = "Increment 0111: the carry flips three 1s to 0. Each of those flips is paid by the coin already sitting on that bit, so the operation itself pays nothing for them.";
+  s3[2].say = "The one 0→1 flip costs 1, and we park a fresh coin on the new 1. So every increment pays exactly <b>2</b>, however long the carry. That 2 is the <b>amortised cost</b>: <code>a = c + ΔΦ</code>.";
+  const fin = R.frames[R.frames.length - 1].els.filter(e => e.id !== "dot");
+  s3.push({ say: "The general recipe: pick Φ(state) ≥ Φ₀, define <code>a = c + Φ_after − Φ_before</code>, and the sum telescopes. Expensive steps are exactly the steps that <b>drain</b> Φ.", line: LN.tele,
+    els: [
+      { t: "para", id: "m1", x: 30, y: 70, w: 235, h: 190, s: "idle", html: "<b>Aggregate.</b> Count the whole sequence directly: bit j flips once every 2<sup>j</sup> increments, so the total is Σ n/2<sup>j</sup> &lt; 2n. Great when the pattern is regular." },
+      { t: "para", id: "m2", x: 283, y: 70, w: 235, h: 190, s: "acc", html: "<b>Accounting.</b> Charge each op a fixed price (2), store the surplus as coins on parts of the structure, and pay expensive work from those coins. Coins must never go negative." },
+      { t: "para", id: "m3", x: 536, y: 70, w: 235, h: 190, s: "cur", html: "<b>Potential.</b> The same bank as a function Φ(state). Then Σc = Σa − Φ<sub>n</sub> + Φ<sub>0</sub>. Best for proofs: you only check one inequality per operation type." },
+      { t: "text", id: "eq", x: 400, y: 320, size: 18, mono: true, s: "done", label: "Σ c_i  =  Σ (a_i − Φ_i + Φ_{i−1})  =  Σ a_i − Φ_n + Φ_0" },
+      { t: "text", id: "eq2", x: 400, y: 370, size: 16, s: "plain", label: "if Φ_n ≥ Φ_0, the real total is at most the amortised total" }
+    ] });
+  void fin;
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder("0", 12);
+  R.snap("Start at 0, Φ = 0, and increment 12 times. Watch the bar chart: purple parts are always paid by coins parked earlier.", LN.loop);
+  R.run(12);
+  R.snap(`Done: <b>${R.st.total}</b> flips for 12 increments. The identity holds exactly: total = 2n + Φ₀ − Φ = 24 + 0 − ${R.st.phi} = ${R.st.total}. Tall bars only spend coins that short bars saved.`, LN.tele, [], { form: "every increment had amortised cost exactly 2", formS: "done" });
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Telescoping.</b> With a<sub>i</sub> = c<sub>i</sub> + Φ<sub>i</sub> − Φ<sub>i−1</sub>, summing over i cancels every inner Φ: Σc<sub>i</sub> = Σa<sub>i</sub> − Φ<sub>n</sub> + Φ<sub>0</sub>. This is pure algebra and holds for any Φ.",
+    "<b>Each increment has a = 2.</b> With t trailing ones: c = t + 1 flips; Φ loses t (those bits become 0) and gains 1 (the new 1). So a = (t + 1) + (1 − t) = 2, independent of t.",
+    "<b>Φ never goes negative.</b> Φ counts 1 bits, so Φ<sub>n</sub> ≥ 0 and Σc = 2n + Φ<sub>0</sub> − Φ<sub>n</sub> ≤ 2n + Φ<sub>0</sub>. From 0 that is &lt; 2n.",
+    "<b>Φ₀ is prepaid, not free.</b> Starting from all ones, the first increment really costs k + 1. The bound still holds because those k coins were counted in Φ<sub>0</sub>; n small and Φ<sub>0</sub> large means Φ<sub>0</sub> dominates."
+  ];
+  const R = Recorder("0", 12); R.run(12);
+  const fin = R.frames[R.frames.length - 1].els.filter(e => e.id !== "dot" && e.id !== "form");
+  const hl = (id, x, y, w, h, s) => ({ t: "box", id, x, y, w, h, s: s || "cur", dash: true });
+  s5.push({ say: "Claim 1: the potential terms cancel in pairs, so the real total equals the amortised total minus the final bank plus the starting bank.", line: LN.tele, extra: H.claims(claims, 0),
+    els: [hl("hl", 20, 194, 760, 36)].concat(fin) });
+  const R2 = Recorder("0111", 1, { showOp: false }); R2.run(1);
+  const one = R2.frames[R2.frames.length - 1].els.filter(e => e.id !== "dot");
+  s5.push({ say: "Claim 2: a long carry is exactly as long as the number of coins it destroys, so it never costs the operation more than 2.", line: LN.amort, extra: H.claims(claims, 1),
+    els: [hl("hl", 60, 160, 680, 38)].concat(one) });
+  s5.push({ say: "Claim 3: the bank cannot be overdrawn, because Φ counts something that exists. That is the condition every potential must satisfy.", line: LN.tele, extra: H.claims(claims, 2),
+    els: [hl("hl", 20, 194, 200, 36, "acc")].concat(fin) });
+  const R3 = Recorder("11111", 2, { showOp: false }); R3.run(2);
+  const r3 = R3.frames[R3.frames.length - 1].els.filter(e => e.id !== "dot");
+  s5.push({ say: "Claim 4: from 11111 two increments cost 6 + 1 = 7 flips, more than 2n = 4. The identity says 2·2 + 5 − 2 = 7: the extra came from Φ₀.", line: LN.phi0, extra: H.claims(claims, 3),
+    els: [hl("hl", 430, 194, 350, 36)].concat(r3) });
+  s5.push({ say: "All four together: n increments cost at most 2n + Φ₀ flips, so amortised O(1) per increment, whatever the order of cheap and expensive ones.", line: LN.tele, extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity - cumulative cost vs 2n for 32 increments */
+const s6 = [];
+{
+  const N = 32, sim = simulate("0", N), cum = []; let acc = 0;
+  sim.costs.forEach(c => { acc += c; cum.push(acc); });
+  const x0 = 80, step = 21, base = 430, u = 13, top = 330, sc = 270 / 64;
+  const X = i => x0 + i * step, Yc = v => top - v * sc;
+  const frameFor = (m, extra) => {
+    const els = [];
+    els.push({ t: "text", id: "t1", x: 20, y: 40, size: 13, anchor: "start", s: "idle", label: "running total of flips (cyan) vs the line 2n (green)" });
+    els.push({ t: "poly", id: "ax1", pts: [[x0 - 10, top], [X(N) + 10, top]], closed: false, s: "idle" });
+    const linePts = [], curPts = [];
+    for (let i = 0; i <= N; i++) { const j = Math.min(i, m); linePts.push([X(j), Yc(2 * j)]); curPts.push([X(j), Yc(j ? cum[j - 1] : 0)]); }
+    els.push({ t: "poly", id: "two", pts: linePts, closed: false, dash: true, s: "done" });
+    els.push({ t: "poly", id: "cum", pts: curPts, closed: false, s: "cur" });
+    els.push({ t: "text", id: "lab2", x: X(m) + 8, y: Yc(2 * m) - 10, size: 12.5, anchor: m > 24 ? "end" : "start", s: "done", label: "2n = " + 2 * m });
+    els.push({ t: "text", id: "labc", x: X(m) + 8, y: Yc(m ? cum[m - 1] : 0) + 14, size: 12.5, anchor: m > 24 ? "end" : "start", s: "cur", label: "flips = " + (m ? cum[m - 1] : 0) });
+    els.push({ t: "text", id: "t2", x: 20, y: 352, size: 13, anchor: "start", s: "idle", label: "cost of each increment" });
+    for (let i = 0; i < m; i++) els.push({ t: "box", id: "cb" + i, x: X(i) + 3, y: base - sim.costs[i] * u, w: step - 6, h: sim.costs[i] * u, s: sim.costs[i] > 2 ? "acc" : "done" });
+    els.push({ t: "poly", id: "ax2", pts: [[x0 - 10, base], [X(N) + 10, base]], closed: false, s: "idle" });
+    return els.concat(extra || []);
+  };
+  s6.push({ say: "Plot the running total. Every power of two produces a spike in the per-op cost (purple), yet the cyan total never crosses the green 2n line.", line: LN.loop, els: frameFor(8) });
+  s6.push({ say: `After 16 increments: ${cum[15]} flips against 2n = 32. The gap is exactly Φ<sub>n</sub> − Φ<sub>0</sub>: 16 = 10000 holds one coin, so 2n − total = 1.`, line: LN.tele, els: frameFor(16) });
+  s6.push({ say: `After 32: ${cum[31]} flips, 2n = 64. The biggest spike (6 flips) was paid by five coins parked by earlier cheap steps.`, line: LN.tele, els: frameFor(32) });
+  s6.push({ say: "Bounds: amortised O(1) per increment, Θ(n) for n of them, but one single increment can still cost Θ(log n). Amortised says nothing about the worst single step.", line: LN.amort,
+    els: frameFor(32, [
+      { t: "badge", id: "k1", x: 225, y: 80, label: "amortised O(1) per increment", s: "done" },
+      { t: "badge", id: "k2", x: 225, y: 112, label: "n increments: ≤ 2n + Φ₀ flips", s: "done" },
+      { t: "badge", id: "k3", x: 225, y: 144, label: "single increment: Θ(log n) worst", s: "bad" },
+      { t: "badge", id: "k4", x: 225, y: 176, label: "memory: O(log n) bits", s: "cur" }]) });
+}
+
+/* scene 7: code synced, every line */
+const s7 = [];
+{
+  const R = Recorder("1011", 3, { fine: true });
+  R.snap("Read <code>1011</code> (value 11) and <code>n = 3</code>. <code>bits[0]</code> is the lowest bit; Φ starts as its popcount, 3.", [LN.read, LN.phi0], [], { form: "Φ₀ = popcount(1011) = 3", formS: "acc" });
+  R.run(3);
+  R.snap(`After the loop the telescoping assert checks total = 2n + Φ₀ − Φ = 6 + 3 − ${R.st.phi} = ${R.st.total}. The program prints ${R.st.total} and ${binStr(R.st.bits)}.`, [LN.tele, LN.print], [], { form: `output: ${R.st.total} / ${binStr(R.st.bits)}`, formS: "done" });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Amortised is not worst case.</b> One step can still take Θ(log n) (or Θ(n) for a vector resize). If a judge, an interactor or a real-time limit cares about each query, you need a worst-case structure.",
+  "<b>Undo and persistence break it.</b> Alternate +1 and −1 at 0111…1 and every op costs k. The same goes for rollback DSU (path compression is amortised, so use union by size only) and for persistent versions: replaying an old state spends coins twice.",
+  "<b>Check Φ ≥ Φ₀ and count Φ₀.</b> A potential that can go negative proves nothing. If the start is already loaded (pre-filled stack, all-ones counter) the bound is Σa + Φ₀, not Σa."
+];
+const trig = [
+  "A <code>while</code> inside a <code>for</code> where each element is pushed and popped at most once: monotonic stack or deque, two pointers, sliding window.",
+  "An operation that is usually cheap but sometimes rebuilds: carries, doubling a buffer, compaction, sqrt rebuild every √n updates.",
+  "A simulation whose inner loop looks O(n) but always destroys something it never creates again (merging, deleting, values that only shrink)."
+];
+const pots = [
+  "<b>Monotonic stack:</b> Φ = stack size. Push costs 1 + 1; each pop is paid by its own push, so n pushes do ≤ n pops.",
+  "<b>Dynamic array:</b> Φ = 2·size − capacity. When size = capacity = m the bank holds Φ = m, exactly enough to pay the m-item copy, so push_back is O(1) amortised.",
+  "<b>Two pointers:</b> Φ = (n − l) + (n − r). Every step moves a pointer right and lowers Φ, so total moves ≤ 2n.",
+  "<b>Values that shrink:</b> a mod x with x ≤ a at least halves a, so Φ = Σ log a<sub>i</sub> bounds total work (CF 438D)."
+];
+const s8 = [
+  { say: "Three traps that turn an amortised bound into a TLE.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for an amortised argument when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "done" })) },
+  { say: "Potentials worth memorising. The method is always the same: find a non-negative quantity that the expensive step destroys and cheap steps create.", extra: "<ul>" + pots.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pots.map((p, i) => ({ t: "para", id: "q" + i, x: 30 + (i % 2) * 375, y: 40 + Math.floor(i / 2) * 190, w: 360, h: 170, html: p, s: i % 2 ? "acc" : "cur" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>start-bits | n</code>, for example <code>0110 | 10</code>. Up to 10 bits and n ≤ 16 increments; the final value must fit in 10 bits.",
+  value: "1011 | 9",
+  tests: ["0 | 8", "11111 | 3", "0 | 1", "1 | 0", "0000000000 | 16"],
+  run(text) {
+    const parts = text.split(/[|\s,]+/).filter(Boolean);
+    if (parts.length !== 2) throw new Error("Give two parts: the start value in binary and the number of increments, e.g. 0110 | 10.");
+    const s = parts[0], n = Number(parts[1]);
+    if (!/^[01]+$/.test(s)) throw new Error("The start value must be written with 0 and 1 only.");
+    if (s.length > 10) throw new Error("Use at most 10 bits so the counter fits on screen.");
+    if (!Number.isInteger(n) || n < 0 || n > 16) throw new Error("n must be an integer from 0 to 16.");
+    if (parseInt(s, 2) + n >= 1024) throw new Error("The final value must stay below 1024 (10 bits).");
+    const R = Recorder(s, n);
+    R.snap(`Start at ${binStr(R.st.bits)} with Φ₀ = ${R.st.phi0} coins already parked.`, LN.phi0);
+    R.run(n);
+    R.snap(`Total flips ${R.st.total} = 2·${n} + ${R.st.phi0} − ${R.st.phi}, exactly as the telescoping sum predicts.`, LN.tele, [], { form: `total ${R.st.total} ≤ 2n + Φ₀ = ${2 * n + R.st.phi0}`, formS: "done" });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Nearest Smaller Values", url: "https://cses.fi/problemset/task/1645", judge: "CSES", level: "easy", note: "monotonic stack, Φ = stack size" },
+  { name: "Playlist", url: "https://cses.fi/problemset/task/1141", judge: "CSES", level: "easy", note: "two pointers, each pointer only moves right" },
+  { name: "Advertisement", url: "https://cses.fi/problemset/task/1142", judge: "CSES", level: "medium", note: "largest rectangle, every bar popped once" },
+  { name: "Mike and Feet (547B)", url: "https://codeforces.com/problemset/problem/547/B", judge: "Codeforces", level: "medium", note: "stack spans, then a sweep" },
+  { name: "The Child and Sequence (438D)", url: "https://codeforces.com/problemset/problem/438/D", judge: "Codeforces", level: "hard", note: "range mod: Φ = Σ log a_i pays for the recursion" }
+];
+const s10 = [{ say: "Practice, easy to hard. In each one, name the potential before you code: what does the expensive step destroy?", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Amortised analysis: the potential function",
+  subtitle: "Store prepaid work as a potential Φ on the state. Each operation's amortised cost is its real cost plus the change in Φ; the sum telescopes, so the rare expensive steps are paid by coins the cheap steps parked.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "bit 1 / paid fresh / bound"], ["acc", "parked coin (potential)"], ["active", "carry: coins being spent"], ["cur", "the new 0→1 flip"], ["idle", "bit 0"], ["bad", "loose bound / trap"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

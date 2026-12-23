@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSU: union by size + path compression · CP Atlas</title>
+<meta name="description" content="Each set is a tree named by its root; hanging the smaller tree under the bigger keeps every tree log n deep, and find re-points its whole path at the root, so operations cost O(alpha(n)).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dsu&quot;,&quot;union find&quot;,&quot;disjoint set union&quot;,&quot;path compression&quot;,&quot;union by size&quot;,&quot;connectivity&quot;,&quot;kruskal&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title DSU: union by size + path compression
+// @blurb Each set is a tree named by its root; hanging the smaller tree under the bigger keeps every tree log n deep, and find re-points its whole path at the root, so operations cost O(alpha(n)).
+// @tags dsu, union find, disjoint set union, path compression, union by size, connectivity, kruskal
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct DSU {
+    vector<int> par, sz;
+    int comps;
+    DSU(int n) : par(n), sz(n, 1), comps(n) {
+        iota(par.begin(), par.end(), 0);       // every vertex starts as its own root
+    }
+    int find(int v) {
+        if (par[v] == v) return v;             // v is a root: it names the set
+        return par[v] = find(par[v]);          // path compression: point v at the root
+    }
+    bool unite(int a, int b) {
+        a = find(a), b = find(b);
+        if (a == b) return false;              // already in the same set
+        if (sz[a] < sz[b]) swap(a, b);         // union by size: a is the bigger root
+        par[b] = a;                            // hang the smaller tree under it
+        sz[a] += sz[b];
+        comps--;
+        return true;
+    }
+    bool same(int a, int b) { return find(a) == find(b); }
+    int size(int v) { return sz[find(v)]; }    // sz is only valid at roots
+};
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int n, q; cin >> n >> q;
+    DSU d(n);
+    while (q--) {
+        int type; cin >> type;
+        if (type == 0) { int a, b; cin >> a >> b; d.unite(a, b); }
+        else if (type == 1) { int a, b; cin >> a >> b; cout << d.same(a, b) << "\\n"; }
+        else if (type == 2) { int v; cin >> v; cout << d.size(v) << "\\n"; }
+        else cout << d.comps << "\\n";          // type 3: number of sets
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("iota(par.begin()"), fHead: L("int find(int v)"), fRoot: L("// v is a root"), fRec: L("return par[v] = find(par[v])"),
+  uHead: L("bool unite(int a"), uFind: L("a = find(a), b = find(b)"), uSame: L("// already in the same set"), uSwap: L("if (sz[a] < sz[b])"),
+  uHang: L("par[b] = a;"), uSz: L("sz[a] += sz[b]"), uComp: L("comps--"), same: L("bool same("), size: L("int size(int v)")
+};
+
+/* ---------- geometry ---------- */
+const FX0 = 20, FX1 = 555, FY0 = 64, RAD = 18;
+function forestPos(par) {
+  const n = par.length, ch = [...Array(n)].map(() => []), roots = [];
+  for (let v = 0; v < n; v++) (par[v] === v ? roots : ch[par[v]]).push(v);
+  const D = {}; let maxd = 0;
+  const dep = (v, d) => { D[v] = d; maxd = Math.max(maxd, d); ch[v].forEach(c => dep(c, d + 1)); };
+  roots.forEach(r => dep(r, 0));
+  const dy = Math.min(92, 255 / Math.max(1, maxd));
+  let leaf = 0; const X = {};
+  const dfs = v => { if (!ch[v].length) { X[v] = leaf++; return; } ch[v].forEach(dfs); X[v] = (X[ch[v][0]] + X[ch[v][ch[v].length - 1]]) / 2; };
+  roots.forEach(dfs);
+  const slot = (FX1 - FX0) / Math.max(1, leaf), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [FX0 + slot * (X[v] + 0.5), FY0 + D[v] * dy];
+  return pos;
+}
+const opText = o => o.t === "u" ? `unite(${o.a}, ${o.b})` : o.t === "s" ? `same(${o.a}, ${o.b})?` : o.t === "z" ? `size(${o.a})?` : `find(${o.a})`;
+
+/* state -> element list */
+function draw(st, more) {
+  const n = st.par.length, pos = st.pos || forestPos(st.par), els = [];
+  (st.pre || []).forEach(e => els.push(typeof e === "function" ? e(pos) : e));
+  for (let v = 0; v < n; v++) if (st.par[v] !== v) {
+    const p = st.par[v];
+    els.push({ t: "edge", id: "e" + v, x1: pos[v][0], y1: pos[v][1], x2: pos[p][0], y2: pos[p][1], r1: RAD, r2: RAD, dir: true, s: st.es[v] || "idle" });
+  }
+  (st.mid || []).forEach(e => els.push(typeof e === "function" ? e(pos) : e));
+  for (let v = 0; v < n; v++) {
+    const root = st.par[v] === v;
+    els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: RAD, label: String(v), s: st.ns[v] || (st.plainNodes ? "idle" : root ? "done" : "idle"),
+      sub: st.sub && st.sub[v] != null ? st.sub[v] : (root && !st.noSz ? "sz " + st.sz[v] : ""), subPos: "top" });
+  }
+  if (st.log) {
+    els.push({ t: "text", id: "lgh", x: 575, y: 40, anchor: "start", size: 13, label: "operations", s: "plain", bold: true });
+    els.push({ t: "text", id: "cmp", x: 792, y: 40, anchor: "end", size: 13, label: "sets = " + st.comps, s: "acc" });
+    st.log.forEach((o, i) => {
+      els.push({ t: "text", id: "lg" + i, x: 575, y: 66 + i * 24, anchor: "start", size: 13, mono: true, label: opText(o), s: o.s || "idle" });
+      if (o.res != null) els.push({ t: "text", id: "lr" + i, x: 792, y: 66 + i * 24, anchor: "end", size: 13, mono: true, label: o.res, s: o.resS || "done" });
+    });
+  }
+  if (!st.noArr) {
+    const cw = Math.min(46, 520 / n - 4), x0 = 66;
+    els.push({ t: "text", id: "parl", x: 24, y: 406, anchor: "start", size: 13, label: "par", s: "plain", mono: true });
+    for (let v = 0; v < n; v++) els.push({ t: "cell", id: "p" + v, x: x0 + v * (cw + 4) + cw / 2, y: 402, w: cw, h: 32, label: String(st.par[v]), s: st.cs[v] || (st.par[v] === v ? "done" : "idle"), sub: String(v) });
+  }
+  if (st.eq) els.push({ t: "text", id: "eq", x: 288, y: 350, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(typeof e === "function" ? e(pos) : e));
+  return els;
+}
+
+/* runs the real DSU and records frames. detail: 0 silent, 1 interesting steps, 2 every step */
+function Recorder(n, opt = {}) {
+  const st = { par: [...Array(n).keys()], sz: Array(n).fill(1), comps: n, ns: {}, es: {}, cs: {}, sub: null, log: opt.log ? [] : null, eq: null, mid: null,
+    pos: opt.pos || null, noArr: !!opt.noArr, noSz: !!opt.noSz };
+  const frames = [];
+  const copy = () => ({ ...st, par: st.par.slice(), sz: st.sz.slice(), ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, log: st.log && st.log.map(o => ({ ...o })) });
+  const snap = (say, line, more, hold) => frames.push({ say, line, els: draw(copy(), more), hold });
+  const clear = () => { st.ns = {}; st.es = {}; st.cs = {}; st.eq = null; st.mid = null; };
+  const pathOf = v => { const p = [v]; while (st.par[p[p.length - 1]] !== p[p.length - 1]) p.push(st.par[p[p.length - 1]]); return p; };
+  const dotPath = path => pos => ({ t: "dot", id: "dot", path: path.map(v => pos[v]) });
+  const depth = v => pathOf(v).length - 1;
+  function find(v, detail, pre) {
+    const path = pathOf(v), r = path[path.length - 1];
+    if (path.length === 1) {
+      if (detail >= 2) { st.ns[v] = "cur"; snap(`${pre || ""}<code>find(${v})</code>: <code>par[${v}] == ${v}</code>, so ${v} is a root and names its own set.`, LN.fRoot); }
+      return r;
+    }
+    path.forEach((x, i) => { st.ns[x] = i === path.length - 1 ? "cur" : "active"; if (i < path.length - 1) { st.es[x] = "active"; st.cs[x] = "active"; } });
+    if (detail >= 2 || (detail >= 1 && path.length >= 3))
+      snap(`${pre || ""}<code>find(${v})</code> climbs ${path.join(" → ")}: ${path.length - 1} parent hop${path.length > 2 ? "s" : ""} up to root <b>${r}</b>.`, path.length >= 3 ? LN.fRec : [LN.fRec, LN.fRoot], [dotPath(path)]);
+    const changed = opt.noCompress ? [] : path.slice(0, -2);
+    changed.forEach(x => { st.par[x] = r; st.es[x] = "done"; st.cs[x] = "done"; });
+    if (changed.length && detail >= 1)
+      snap(`Path compression: as the recursion returns, <code>par[v] = root</code> for ${changed.join(", ")}. ${changed.length > 1 ? "They now point" : "It now points"} straight at ${r}; the next find from here is one hop.`, LN.fRec);
+    path.forEach(x => { if (st.ns[x] === "active") st.ns[x] = "idle"; });
+    return r;
+  }
+  function unite(a, b, detail) {
+    if (detail >= 2) snap(`<code>unite(${a}, ${b})</code>: link the two sets, but only ever through their roots.`, LN.uHead);
+    let ra = find(a, detail, "First "), rb = find(b, detail, "Then ");
+    clear();
+    if (ra === rb) {
+      st.ns[ra] = "cur"; st.ns[a] = st.ns[b] = "bad"; if (a === ra) st.ns[a] = "cur";
+      if (detail >= 1) snap(`<code>find(${a}) = find(${b}) = ${ra}</code>: already one set. Return false, change nothing.`, LN.uSame);
+      return false;
+    }
+    st.ns[ra] = "cur"; st.ns[rb] = "cur";
+    const swap = !opt.noSize && st.sz[ra] < st.sz[rb];
+    if (detail >= 1 && !opt.noSize) snap(`Roots ${ra} (size ${st.sz[ra]}) and ${rb} (size ${st.sz[rb]}). ${swap ? `${rb}'s tree is bigger, so swap: it becomes the new root.` : st.sz[ra] === st.sz[rb] ? "Equal sizes: either way is fine, keep a." : `${ra}'s tree is bigger: it stays the root.`}`, LN.uSwap);
+    if (swap) [ra, rb] = [rb, ra];
+    const before = opt.noSize ? 0 : st.sz[rb];
+    st.par[rb] = ra; st.sz[ra] += st.sz[rb]; st.comps--;
+    st.es[rb] = "cur"; st.cs[rb] = "cur"; st.ns[ra] = "done"; st.ns[rb] = "acc";
+    if (detail >= 1) snap(opt.noSize ? `Blind link: <code>par[${rb}] = ${ra}</code>, no matter which tree is bigger.` :
+      `<code>par[${rb}] = ${ra}</code>: one pointer write merges the sets. The ${before} node${before > 1 ? "s" : ""} of ${rb}'s tree ${before > 1 ? "go" : "goes"} one level deeper; <code>sz[${ra}] = ${st.sz[ra]}</code>.`, [LN.uHang, LN.uSz], [pos => ({ t: "dot", id: "dot", path: [pos[rb], pos[ra]] })]);
+    return true;
+  }
+  function op(o, detail) {
+    clear();
+    let li = -1;
+    if (st.log) { li = st.log.length; st.log.push({ ...o, s: "cur" }); }
+    let res, resS = "done";
+    if (o.t === "u") { const ok = unite(o.a, o.b, detail); res = ok ? "merged" : "same set"; resS = ok ? "done" : "bad"; }
+    else if (o.t === "s") {
+      const ra = find(o.a, detail), rb = find(o.b, detail); clear();
+      st.ns[o.a] = st.ns[o.b] = ra === rb ? "cur" : "bad"; st.ns[ra] = st.ns[rb] = "acc";
+      if (o.a === ra) st.ns[o.a] = ra === rb ? "cur" : "bad"; if (o.b === rb) st.ns[o.b] = ra === rb ? "cur" : "bad";
+      res = ra === rb ? "yes" : "no"; resS = ra === rb ? "done" : "bad";
+      if (detail >= 1) snap(`<code>same(${o.a}, ${o.b})</code>: roots ${ra} and ${rb} ${ra === rb ? "are equal, so <b>yes</b>" : "differ, so <b>no</b>"}.`, LN.same);
+    } else if (o.t === "z") {
+      const r = find(o.a, detail); clear(); st.ns[r] = "cur"; st.ns[o.a] = "cur"; res = String(st.sz[r]);
+      if (detail >= 1) snap(`<code>size(${o.a})</code> = <code>sz[find(${o.a})] = sz[${r}] = ${st.sz[r]}</code>. Only a root's sz is valid.`, LN.size);
+    } else { const r = find(o.a, Math.max(detail, 1)); clear(); st.ns[r] = "cur"; st.ns[o.a] = "cur"; res = "root " + r;
+      if (detail >= 1) snap(`<code>find(${o.a}) = ${r}</code>${o.a === r ? ": it is a root itself" : ""}.`, LN.fRoot); }
+    if (st.log) { st.log[li].res = res; st.log[li].resS = resS; st.log[li].s = "done"; }
+    return res;
+  }
+  return { st, frames, snap, clear, copy, find, unite, op, depth, pathOf };
+}
+
+/* ---------- example ---------- */
+const N0 = 8;
+const OPS = [
+  { t: "u", a: 0, b: 1 }, { t: "u", a: 2, b: 3 }, { t: "u", a: 1, b: 3 }, { t: "u", a: 4, b: 5 }, { t: "u", a: 6, b: 7 },
+  { t: "u", a: 5, b: 7 }, { t: "s", a: 1, b: 6 }, { t: "u", a: 3, b: 7 }, { t: "s", a: 7, b: 1 }, { t: "z", a: 6 }
+];
+function stateAfter(ops, o) { const R = Recorder(N0, o); ops.forEach(x => R.op(x, 0)); R.clear(); return R; }
+
+/* scene 1: the problem (graph view) */
+const s1 = [];
+{
+  const cp = {}; for (let v = 0; v < 8; v++) { const ang = -Math.PI / 2 + v * Math.PI / 4; cp[v] = [280 + 150 * Math.cos(ang), 215 + 150 * Math.sin(ang)]; }
+  const g = (edges, ns, log) => {
+    const els = [];
+    edges.forEach(([a, b]) => els.push({ t: "edge", id: "g" + a + "-" + b, x1: cp[a][0], y1: cp[a][1], x2: cp[b][0], y2: cp[b][1], r1: 20, r2: 20, s: "done" }));
+    for (let v = 0; v < 8; v++) els.push({ t: "node", id: "n" + v, x: cp[v][0], y: cp[v][1], r: 20, label: String(v), s: ns[v] || "idle" });
+    log.forEach((l, i) => els.push({ t: "text", id: "q" + i, x: 580, y: 90 + i * 30, anchor: "start", size: 15, mono: true, label: l[0], s: l[1] }));
+    return els;
+  };
+  s1.push({ say: "<b>n</b> elements, each in its own set. Think of them as vertices with no edges yet.", els: g([], {}, []) });
+  s1.push({ say: "Online operations: <b>unite(a, b)</b> merges two sets (adds an edge), <b>same(a, b)?</b> asks if they are connected.",
+    els: g([[0, 1], [2, 3]], { 0: "done", 1: "done", 2: "acc", 3: "acc" }, [["unite(0, 1)", "done"], ["unite(2, 3)", "done"], ["same(1, 3)?   no", "bad"]]) });
+  s1.push({ say: "After <code>unite(1, 3)</code> the answer flips. We must answer each question instantly, with n and q up to 2·10<sup>5</sup> or more.",
+    els: g([[0, 1], [2, 3], [1, 3]], { 0: "done", 1: "done", 2: "done", 3: "done" }, [["unite(0, 1)", "done"], ["unite(2, 3)", "done"], ["same(1, 3)?   no", "bad"], ["unite(1, 3)", "done"], ["same(0, 2)?   yes", "cur"]]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const sp = {}; for (let v = 0; v < 8; v++) sp[v] = [60 + v * 64, 392 - v * 47];
+  const R = Recorder(N0, { noSize: true, noCompress: true, pos: sp, noArr: true, noSz: true });
+  R.snap("Store each set as a tree of parent pointers and link roots blindly with <code>par[find(b)] = find(a)</code>, ignoring which tree is bigger.", LN.uHang, [], 1200);
+  for (let i = 0; i < 7; i++) {
+    R.op({ t: "u", a: i + 1, b: i }, 0); R.clear(); R.st.es[i] = "bad"; R.st.ns[i + 1] = "cur";
+    R.snap(i === 0 ? "<code>unite(1, 0)</code>: hang root 0 under 1." : `<code>unite(${i + 1}, ${i})</code>: the whole tree of size ${i + 1} goes under the lone node ${i + 1}.`, LN.uHang,
+      [{ t: "counter", id: "dep", x: 660, y: 120, size: 22, prefix: "depth of 0: ", value: i + 1, s: "bad" }], 650);
+  }
+  R.clear(); const path = R.pathOf(0); path.forEach(v => R.st.ns[v] = "active"); R.st.ns[7] = "cur";
+  R.snap("Without compression, <code>find(0)</code> walks all 7 hops, and nothing gets better: the same long walk on every query.", [LN.fHead, LN.fRoot],
+    [pos => ({ t: "dot", id: "dot", path: path.map(v => pos[v]) }), { t: "counter", id: "dep", x: 660, y: 120, size: 22, prefix: "hops per find: ", from: 0, value: 7, s: "bad" }]);
+  R.snap("A chain of length n, queried q times, costs n·q pointer hops. For n = q = 2·10<sup>5</sup> that is 4·10<sup>10</sup>.", [LN.fHead, LN.fRoot],
+    [{ t: "counter", id: "dep", x: 660, y: 120, size: 22, prefix: "hops ≈ ", from: 7, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 660, y: 170, label: "O(n) per find → O(n·q)", s: "bad" }]);
+  R.snap("The other naive idea, a label per element, answers same() in O(1) but relabels a whole set on unite: O(n·q) again.", LN.uHang,
+    [{ t: "badge", id: "bo", x: 660, y: 170, label: "labels: unite O(n)", s: "bad" }, { t: "badge", id: "b2", x: 660, y: 210, label: "goal: everything ≈ O(1)", s: "cur" }]);
+  R.frames.forEach(f => s2.push(f));
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const ops0 = [{ t: "u", a: 0, b: 1 }, { t: "u", a: 0, b: 2 }, { t: "u", a: 2, b: 3 }, { t: "u", a: 0, b: 4 }, { t: "u", a: 5, b: 6 }];
+  const R = stateAfter(ops0, { noArr: false });
+  R.st.ns = { 0: "cur", 5: "cur", 7: "cur" };
+  R.snap("Each set is a <b>tree</b> of parent pointers; its <b>root</b> names the set. All we store is <code>par[]</code> (and a size at each root).", LN.init);
+  R.clear(); for (const v of [0, 1, 2, 3, 4]) R.st.ns[v] = "acc"; R.st.ns[5] = R.st.ns[6] = "active";
+  R.snap("<code>unite(6, 3)</code>: roots 5 (size 2) and 0 (size 5). Which root goes under which? That choice is the whole game.", LN.uSwap,
+    [{ t: "box", id: "bx1", x: 22, y: 26, w: 344, h: 140, s: "acc", label: "size 5", dash: true }, { t: "box", id: "bx2", x: 376, y: 26, w: 88, h: 140, s: "active", label: "size 2", dash: true }]);
+  R.clear(); R.unite(6, 3, 0); R.clear(); R.st.ns[5] = R.st.ns[6] = "active"; R.st.es[5] = "cur";
+  R.snap("<b>Union by size</b>: hang the smaller tree under the bigger root. Only 5 and 6 got deeper (by one), and their set grew from 2 to 7.", [LN.uSwap, LN.uHang],
+    [pos => ({ t: "dot", id: "dot", path: [pos[5], pos[0]] }), { t: "badge", id: "k1", x: 680, y: 120, label: "depth +1 ⇒ set ×2", s: "cur" }]);
+  R.snap("A node gets deeper only when its set at least doubles. Sizes cannot exceed n, so <b>depth ≤ log₂ n</b>, always.", LN.uSwap,
+    [{ t: "badge", id: "k1", x: 680, y: 120, label: "depth +1 ⇒ set ×2", s: "cur" }, { t: "badge", id: "k2", x: 680, y: 160, label: "depth ≤ log₂ n", s: "done" }]);
+  R.clear(); const p6 = R.pathOf(6); p6.forEach(v => R.st.ns[v] = "active"); R.st.ns[0] = "cur"; p6.slice(0, -1).forEach(v => R.st.es[v] = "active");
+  R.snap("Second trick. <code>find(6)</code> walks 6 → 5 → 0. It already knows the root, so why not remember it?", LN.fRec, [pos => ({ t: "dot", id: "dot", path: p6.map(v => pos[v]) })]);
+  R.clear(); R.find(6, 0); R.st.es[6] = "done"; R.st.cs[6] = "done"; R.st.ns[6] = "cur";
+  R.snap("<b>Path compression</b>: <code>par[v] = find(par[v])</code> re-points every node on the path at the root. The tree flattens wherever finds go.", LN.fRec,
+    [{ t: "badge", id: "k2", x: 680, y: 120, label: "by size: height ≤ log n", s: "done" }, { t: "badge", id: "k3", x: 680, y: 160, label: "compression: paths flatten", s: "done" }, { t: "badge", id: "k4", x: 680, y: 200, label: "together: O(α(n)) amort.", s: "cur" }]);
+  R.frames.forEach(f => s3.push(f));
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = Recorder(N0, { log: true });
+  R.snap("Start: 8 roots (green), every <code>par[v] = v</code>, every size 1. The log on the right fills as operations run.", LN.init);
+  OPS.forEach(o => R.op(o, 1));
+  R.clear(); R.snap("Done. One set of size 8, and the finds on the way left nodes 3, 6 and 7 pointing straight at the root.", LN.same);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Same set ⇔ same root.</b> Pointers only ever go from a node to another node of its own set, so each tree is exactly one set and following par from any node ends at that set's unique root.",
+    "<b>find never changes membership.</b> Compression moves v's pointer from par[v] to the root of the same tree: v stays in the tree, only its path gets shorter.",
+    "<b>unite merges exactly two sets.</b> It links root to root, so the two trees become one and no other tree changes. Linking a non-root would split its old tree's path and break claim 1.",
+    "<b>sz is exact at roots.</b> sz[a] += sz[b] when b is hung under a, and b never becomes a root again, so its stale sz is never read. Always read sz[find(v)].",
+    "<b>Height ≤ log₂ n.</b> v's depth grows only when v's root is hung under another root of a tree at least as big: v's set at least doubles. That happens at most log₂ n times, and compression only lowers depths."
+  ];
+  const A = stateAfter(OPS.slice(0, 6), {});
+  A.st.ns = { 0: "cur", 1: "done", 2: "done", 3: "done", 4: "acc", 5: "acc", 6: "acc", 7: "acc" };
+  s5.push({ say: "Claim 1: each colour is one tree, and each tree has exactly one root (pulsing).", extra: H.claims(claims, 0),
+    els: draw(A.copy(), []).map(e => e.id === "n4" ? { ...e, s: "cur" } : e) });
+  const B = stateAfter(OPS.slice(0, 7), {}); const p = B.pathOf(3); B.clear(); p.forEach(v => B.st.ns[v] = "active"); B.st.ns[0] = "cur";
+  const Bpre = B.copy(); B.find(3, 0); B.clear(); B.st.es[3] = "done"; B.st.ns[3] = "cur"; B.st.ns[0] = "cur";
+  s5.push({ say: "Claim 2: compression moves 3's pointer from 2 to the root 0 of the same tree. Membership is untouched.", extra: H.claims(claims, 1), els: draw(Bpre, [pos => ({ t: "dot", id: "dot", path: p.map(v => pos[v]) })]) });
+  s5.push({ say: "Claim 2: after the jump, 3 is still in the tree of 0, just one hop away.", extra: H.claims(claims, 1), els: draw(B.copy(), []) });
+  const C = stateAfter(OPS.slice(0, 7), {}); C.unite(3, 7, 0); C.clear(); C.st.es[4] = "cur"; C.st.ns[4] = "acc"; C.st.ns[0] = "cur"; C.st.cs[4] = "cur";
+  s5.push({ say: "Claim 3: the only new pointer runs root 4 → root 0. Linking 7 → 3 directly would have left 4, 5, 6 stranded in a different tree.", extra: H.claims(claims, 2),
+    els: draw(C.copy(), [pos => ({ t: "dot", id: "dot", path: [pos[4], pos[0]] })]) });
+  const Cs = C.copy(); Cs.sub = { 0: "sz 8", 4: "sz 4 (stale)" }; Cs.ns = { 0: "done", 4: "bad" };
+  s5.push({ say: "Claim 4: sz[4] still says 4, but 4 is no longer a root, so nobody reads it. size(v) always goes through find.", extra: H.claims(claims, 3), els: draw(Cs, []) });
+  const Cd = C.copy(); Cd.ns = { 6: "cur", 4: "active", 0: "done" }; Cd.es = { 6: "active", 4: "active" };
+  s5.push({ say: "Claim 5: node 6 got deeper twice, each time in a union that at least doubled its set (2 → 4 → 8). So depth 2 ≤ log₂ 8.", extra: H.claims(claims, 4),
+    els: draw(Cd, [{ t: "badge", id: "k1", x: 288, y: 330, label: "depth 2 ≤ log₂ 8 = 3", s: "done" }]) });
+  s5.push({ say: "All five hold: answers are exact, and no path is ever longer than log₂ n.", extra: H.claims(claims, 5), els: draw(Cd, [{ t: "badge", id: "k1", x: 288, y: 330, label: "depth 2 ≤ log₂ 8 = 3", s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(N0, { noCompress: true });
+  const steps = [{ t: "u", a: 6, b: 7 }, { t: "u", a: 4, b: 5 }, { t: "u", a: 4, b: 6 }, { t: "u", a: 0, b: 1 }, { t: "u", a: 2, b: 3 }, { t: "u", a: 0, b: 2 }, { t: "u", a: 0, b: 4 }];
+  let lastD = 0, lastS = 1;
+  R.snap("Worst case for union by size alone: always merge equal sizes. Track node 7.", LN.uSwap,
+    [{ t: "counter", id: "c1", x: 680, y: 110, size: 20, prefix: "depth of 7: ", value: 0, s: "cur" }, { t: "counter", id: "c2", x: 680, y: 150, size: 20, prefix: "size of its set: ", value: 1, s: "acc" }], 1200);
+  steps.forEach(o => {
+    R.op(o, 0); R.clear();
+    const d = R.depth(7), r = R.pathOf(7).pop(), s = R.st.sz[r];
+    R.pathOf(7).forEach(v => R.st.ns[v] = "active"); R.st.ns[7] = "cur";
+    const grew = d > lastD;
+    R.snap(grew ? `<code>unite(${o.a}, ${o.b})</code>: 7's tree went under an equal one. Depth ${lastD} → ${d}, set ${lastS} → ${s}: it doubled.` : `<code>unite(${o.a}, ${o.b})</code> does not touch 7's tree.`, LN.uHang,
+      [{ t: "counter", id: "c1", x: 680, y: 110, size: 20, prefix: "depth of 7: ", from: lastD, value: d, s: "cur" }, { t: "counter", id: "c2", x: 680, y: 150, size: 20, prefix: "size of its set: ", from: lastS, value: s, s: "acc" }], grew ? 1500 : 800);
+    lastD = d; lastS = s;
+  });
+  const fin = [{ t: "counter", id: "c1", x: 680, y: 110, size: 20, prefix: "depth of 7: ", value: 3, s: "cur" }, { t: "counter", id: "c2", x: 680, y: 150, size: 20, prefix: "size of its set: ", value: 8, s: "acc" }];
+  R.snap("Depth 3 for n = 8: the log₂ n bound is tight, so by size alone each find is Θ(log n) worst case.", LN.fRec,
+    fin.concat([{ t: "badge", id: "b1", x: 680, y: 200, label: "by size only: O(log n)", s: "done" }]));
+  R.clear(); { const p7 = R.pathOf(7), r7 = p7[p7.length - 1]; p7.slice(0, -2).forEach(v => { R.st.par[v] = r7; R.st.es[v] = "done"; R.st.cs[v] = "done"; }); } R.st.ns[7] = "cur";
+  R.snap("Add compression and one find(7) flattens the path; the deep spots get paid for once. Why: ranks (sizes) only grow up a path, and each compression jumps a node to a far higher-ranked ancestor, so a node can be re-pointed in a big jump only a few times. Tarjan: m operations cost O(m·α(n)) in total.", LN.fRec,
+    [{ t: "badge", id: "b1", x: 680, y: 110, label: "by size only: O(log n)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 150, label: "compression only: ~O(log n)", s: "done" },
+      { t: "badge", id: "b3", x: 680, y: 190, label: "both: O(α(n)) amortised", s: "cur" }]);
+  R.snap("α(n) is the inverse Ackermann function: α(n) ≤ 4 for any n you will ever store. Memory: two int arrays.", LN.fRec,
+    [{ t: "badge", id: "b1", x: 680, y: 110, label: "both: O(α(n)) amortised", s: "done" }, { t: "badge", id: "b2", x: 680, y: 150, label: "α(n) ≤ 4 in practice", s: "done" },
+      { t: "badge", id: "b3", x: 680, y: 190, label: "memory O(n)", s: "done" }, { t: "counter", id: "c3", x: 680, y: 250, size: 18, prefix: "2·10⁵ ops ≈ ", from: 0, value: 800000, suffix: " steps", s: "cur" }]);
+  R.frames.forEach(f => s6.push(f));
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(N0, { log: true });
+  [{ t: "u", a: 0, b: 1 }, { t: "u", a: 2, b: 3 }, { t: "u", a: 1, b: 3 }, { t: "u", a: 4, b: 5 }].forEach(o => R.op(o, 0));
+  R.clear(); R.snap("State after four unions. Now follow the code line by line.", LN.init);
+  [{ t: "u", a: 3, b: 5 }, { t: "z", a: 5 }, { t: "s", a: 5, b: 1 }].forEach(o => R.op(o, 2));
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Link roots, not elements.</b> <code>par[b] = a</code> without <code>find</code> first cuts b off from its old tree. Always <code>a = find(a), b = find(b)</code>.",
+  "<b>sz is valid only at roots.</b> After a union the old root's sz is stale. Ask <code>sz[find(v)]</code>, and swap before you add.",
+  "<b>Recursion depth.</b> Compression alone can build a 10<sup>6</sup>-long chain before any find flattens it and overflow the stack. Union by size caps depth at log n; or write find iteratively."
+];
+const trig = [
+  "\"Merge groups, then ask: same group? how big? how many groups?\" Kruskal's MST, components of a growing graph, cycle check in undirected graphs.",
+  "Offline deletions: reverse time and turn every deletion into a union. Grid regions, percolation, \"answer after each added edge\".",
+  "Pick a sibling when: you need deletions (DSU with rollback), relations like parity or differences (weighted DSU), or connectivity over arbitrary time ranges (offline dynamic connectivity)."
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "pf" + i, x: 30 + i * 250, y: 100, w: 240, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for a DSU when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "pf" + i, x: 30 + i * 250, y: 100, w: 240, h: 230, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | ops</code> with n ≤ 12 and up to 12 ops separated by commas: <code>u a b</code> unite, <code>s a b</code> same?, <code>z v</code> size, <code>f v</code> find.",
+  value: "8 | u 0 1, u 2 3, u 1 3, u 4 5, u 6 7, u 5 7, u 3 7, f 7, s 7 1",
+  tests: ["2 | u 0 1, s 0 1", "12 | u 0 1, u 2 3, u 4 5, u 6 7, u 8 9, u 10 11, u 1 3, u 5 7, u 9 11, u 3 7, u 7 11, f 0", "5 | z 0, u 0 0, s 1 2", "6 | f 5"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Write it as: n | ops, for example 6 | u 0 1, s 0 1");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 12) throw new Error("n must be an integer from 1 to 12.");
+    const ops = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => {
+      const w = s.split(/\s+/), t = w[0], a = Number(w[1]), b = Number(w[2]);
+      const ok = x => Number.isInteger(x) && x >= 0 && x < n;
+      if ((t === "u" || t === "s") && w.length === 3 && ok(a) && ok(b)) return { t, a, b };
+      if ((t === "z" || t === "f") && w.length === 2 && ok(a)) return { t, a };
+      throw new Error(`Could not read "${s}". Use u a b, s a b, z v or f v with 0 ≤ a, b, v < ${n}.`);
+    });
+    if (!ops.length) throw new Error("Give at least one operation.");
+    if (ops.length > 12) throw new Error("Use at most 12 operations so the log fits.");
+    const R = Recorder(n, { log: true });
+    R.snap(`${n} singletons. Running your ${ops.length} operation${ops.length > 1 ? "s" : ""}.`, LN.init);
+    ops.forEach(o => R.op(o, 1));
+    R.clear(); R.snap(`Finished: ${R.st.comps} set${R.st.comps > 1 ? "s" : ""} left.`, LN.uComp);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Unionfind", url: "https://judge.yosupo.jp/problem/unionfind", judge: "Library Checker", level: "easy", note: "test your template" },
+  { name: "Road Construction", url: "https://cses.fi/problemset/task/1676", judge: "CSES", level: "easy", note: "sets count and largest size after each road" },
+  { name: "Road Reparation", url: "https://cses.fi/problemset/task/1675", judge: "CSES", level: "medium", note: "Kruskal's MST" },
+  { name: "Roads not only in Berland (25D)", url: "https://codeforces.com/problemset/problem/25/D", judge: "Codeforces", level: "medium", note: "find the redundant edges, reuse them as bridges" },
+  { name: "Path Queries (1213G)", url: "https://codeforces.com/problemset/problem/1213/G", judge: "Codeforces", level: "hard", note: "sort edges and queries, count pairs with sz[a]·sz[b]" }
+];
+const FIN = stateAfter(OPS, {});
+const s10 = [{ say: "Practice, easy to hard. The last one is the classic \"process edges by weight, count pairs on merge\" pattern.", extra: H.practice(practice), els: draw(FIN.copy(), []) }];
+
+const TOPIC = {
+  title: "DSU: union by size + path compression",
+  subtitle: "Every set is a tree named by its root. Hang the smaller tree under the bigger one and let find re-point its path at the root: each operation then costs O(α(n)) amortised.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,332 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tree diameter (why double BFS works) · CP Atlas</title>
+<meta name="description" content="Pull the longest path taut: no branch hangs lower than the spine's ends, so the farthest vertex from anywhere is a diameter end, and a second sweep from it measures the diameter.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;tree diameter&quot;,&quot;bfs&quot;,&quot;eccentricity&quot;,&quot;farthest vertex&quot;,&quot;exchange argument&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Tree diameter (why double BFS works)
+// @blurb Pull the longest path taut: no branch hangs lower than the spine's ends, so the farthest vertex from anywhere is a diameter end, and a second sweep from it measures the diameter.
+// @tags tree diameter, bfs, eccentricity, farthest vertex, exchange argument
+// @level core
+const CODE = "#include <bits/stdc++.h>\nusing namespace std;\n\nint n;\nvector<vector<pair<int, long long>>> g;          // g[v] = {neighbour, weight >= 0}\n\n// One sweep from s. Paths in a tree are unique, so the first time we reach u\n// we already have its exact distance (BFS order works for any weights >= 0).\nint farthest(int s, vector<long long>& dist, vector<int>& par) {\n    dist.assign(n + 1, -1); par.assign(n + 1, 0);\n    queue<int> q; q.push(s); dist[s] = 0;\n    int best = s;\n    while (!q.empty()) {\n        int v = q.front(); q.pop();\n        if (dist[v] > dist[best]) best = v;      // farthest vertex seen so far\n        for (auto [u, w] : g[v])\n            if (dist[u] < 0) { dist[u] = dist[v] + w; par[u] = v; q.push(u); }\n    }\n    return best;\n}\n\nint main() {\n    cin >> n;\n    g.assign(n + 1, {});\n    for (int i = 0; i < n - 1; i++) {\n        int a, b; long long w; cin >> a >> b >> w;\n        g[a].push_back({b, w}); g[b].push_back({a, w});\n    }\n    vector<long long> dist; vector<int> par;\n    int a = farthest(1, dist, par);              // sweep 1: from any vertex, a is a diameter end\n    int b = farthest(a, dist, par);              // sweep 2: from a, b is the other end\n    cout << dist[b] << \"\\n\";                     // the diameter length\n    vector<int> path;\n    for (int v = b; v != a; v = par[v]) path.push_back(v);   // walk parents from b back to a\n    path.push_back(a);\n    cout << path.size() << \"\\n\";\n    for (int v : path) cout << v << \" \";\n    cout << \"\\n\";\n}";
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  fHead: L("int farthest(int s"), init: L("queue<int> q; q.push(s)"), pop: L("int v = q.front()"), best: L("if (dist[v] > dist[best])"),
+  push: L("if (dist[u] < 0) { dist[u]"), ret: L("return best;"), s1: L("int a = farthest(1"), s2: L("int b = farthest(a"),
+  out: L("cout << dist[b]"), walk: L("for (int v = b; v != a; v = par[v])")
+};
+
+/* ---------- trees ---------- */
+function mkTree(n, E) {
+  const adj = [...Array(n + 1)].map(() => []);
+  E.forEach(e => { adj[e.a].push([e.b, e.w]); adj[e.b].push([e.a, e.w]); });
+  return { n, E, adj, weighted: E.some(e => e.w !== 1) };
+}
+const ekey = (a, b) => a < b ? a + "-" + b : b + "-" + a;
+function treeLayout(T) {
+  const par = new Array(T.n).fill(-1), hop = new Array(T.n + 1).fill(-1), q = [1]; hop[1] = 0;
+  for (let i = 0; i < q.length; i++) for (const [u] of T.adj[q[i]]) if (hop[u] < 0) { hop[u] = hop[q[i]] + 1; par[u - 1] = q[i] - 1; q.push(u); }
+  const md = Math.max(1, ...hop.slice(1)), dy = Math.min(72, 300 / md);
+  const L = H.tree(par, { x: 50, x1: 750, y: 46, dy }), pos = {};
+  for (let v = 1; v <= T.n; v++) pos[v] = L.pos[v - 1];
+  return pos;
+}
+// the diameter pulled straight along the top, everything else hanging below it
+function spineLayout(T, path) {
+  const on = new Set(path), pos = {}, slot = {}, dep = {}; let s = 0;
+  const hang = (v, p, d) => { dep[v] = d; const ch = T.adj[v].map(x => x[0]).filter(u => u !== p && !on.has(u)); if (!ch.length) { slot[v] = s++; return; } ch.forEach(u => hang(u, v, d + 1)); slot[v] = (slot[ch[0]] + slot[ch[ch.length - 1]]) / 2; };
+  path.forEach(v => hang(v, 0, 0));
+  const md = Math.max(1, ...Object.values(dep)), dy = Math.min(72, 230 / md), W = Math.max(1, s - 1);
+  for (const v in slot) pos[v] = [s === 1 ? 400 : 50 + 700 * slot[v] / W, 96 + dep[v] * dy];
+  return pos;
+}
+// put a vertex's small label below it, else on top, else to its right: wherever no edge leaves
+function subSpot(T, pos, v) {
+  const ang = T.adj[v].map(([u]) => Math.atan2(pos[u][1] - pos[v][1], pos[u][0] - pos[v][0]));
+  const free = a => ang.every(b => Math.abs(Math.atan2(Math.sin(b - a), Math.cos(b - a))) > 0.6);
+  return free(Math.PI / 2) ? "below" : free(-Math.PI / 2) ? "top" : "side";
+}
+function drawT(T, pos, st, more) {
+  const els = [], R = T.n > 12 ? 17 : 19;
+  (st.boxes || []).forEach(b => els.push(b));
+  T.E.forEach(e => { const k = ekey(e.a, e.b); els.push({ t: "edge", id: "e" + k, x1: pos[e.a][0], y1: pos[e.a][1], x2: pos[e.b][0], y2: pos[e.b][1], r1: R, r2: R, s: (st.es && st.es[k]) || "idle", w: st.ew && st.ew[k], label: T.weighted ? String(e.w) : undefined }); });
+  for (let v = 1; v <= T.n; v++) {
+    const sub = st.sub && st.sub[v], where = subSpot(T, pos, v);
+    els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: R, label: String(v), s: (st.ns && st.ns[v]) || "idle", sub: where === "side" ? undefined : sub, subPos: where === "top" ? "top" : undefined });
+    if (sub && where === "side") els.push({ t: "text", id: "ns" + v, x: pos[v][0] + R + 5, y: pos[v][1] + 4, label: sub, size: 12, anchor: "start", s: "plain" });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+const status = (a, b, s) => [{ t: "text", id: "st1", x: 790, y: 410, anchor: "end", size: 15, label: a, s: s || "cur" }].concat(b ? [{ t: "text", id: "st2", x: 790, y: 436, anchor: "end", size: 14, label: b, s: "active" }] : []);
+
+/* one sweep, exactly as the C++ does it; returns BFS order and results */
+function sweep(T, s) {
+  const dist = new Array(T.n + 1).fill(-1), par = new Array(T.n + 1).fill(0), hop = new Array(T.n + 1).fill(-1), order = [], bestAfter = [];
+  const q = [s]; dist[s] = 0; hop[s] = 0; let best = s;
+  for (let i = 0; i < q.length; i++) {
+    const v = q[i]; order.push(v);
+    if (dist[v] > dist[best]) best = v;
+    bestAfter.push(best);
+    for (const [u, w] of T.adj[v]) if (dist[u] < 0) { dist[u] = dist[v] + w; par[u] = v; hop[u] = hop[v] + 1; q.push(u); }
+  }
+  return { dist, par, hop, order, bestAfter, best };
+}
+
+function Recorder(T, pos) {
+  const frames = [];
+  const snap = (say, line, st, more, hold) => frames.push({ say, line, hold, els: drawT(T, pos, st, more) });
+  return {
+    frames, snap,
+    // coarse: one frame per BFS layer
+    sweepLayers(s, tag, keep) {
+      const R = sweep(T, s), mh = Math.max(...R.hop.slice(1));
+      for (let k = 0; k <= mh; k++) {
+        const ns = { ...(keep || {}) }, es = {}, sub = {};
+        let poppedBest = s;
+        R.order.forEach((v, i) => { if (R.hop[v] < k) poppedBest = R.bestAfter[i]; });
+        for (let v = 1; v <= T.n; v++) if (R.hop[v] >= 0 && R.hop[v] <= k) {
+          ns[v] = R.hop[v] === k ? "cur" : "done"; sub[v] = "d=" + R.dist[v];
+          if (v !== s) es[ekey(v, R.par[v])] = R.hop[v] === k ? "cur" : "done";
+        }
+        if (k > 0) ns[poppedBest] = ns[poppedBest] === "cur" ? "cur" : "active";
+        const layer = R.order.filter(v => R.hop[v] === k);
+        snap(k === 0 ? `${tag}: start at <b>${s}</b>, <code>dist[${s}] = 0</code>.` : `Layer ${k}: ${layer.join(", ")} ${layer.length > 1 ? "are discovered from their parents" : "is discovered from its parent"}, <code>dist = dist[parent] + w</code>. Amber = farthest popped so far.`,
+          k === 0 ? LN.init : LN.push, { ns, es, sub }, status(`${tag} from ${s}`, k ? `farthest popped so far: ${poppedBest} (dist ${R.dist[poppedBest]})` : ""), k === 0 ? 1500 : 1300);
+      }
+      const ns = { ...(keep || {}) }, es = {}, sub = {};
+      for (let v = 1; v <= T.n; v++) { ns[v] = ns[v] || "done"; sub[v] = "d=" + R.dist[v]; if (v !== s) es[ekey(v, R.par[v])] = "done"; }
+      ns[R.best] = "hi";
+      snap(`Queue empty. The farthest vertex from ${s} is <b>${R.best}</b> at distance ${R.dist[R.best]}.`, LN.ret, { ns, es, sub }, status(`${tag} from ${s}`, `farthest = ${R.best} (dist ${R.dist[R.best]})`), 1900);
+      return R;
+    },
+    // fine: one frame per pop (for the synced-code scene)
+    sweepPops(s, tag, keep) {
+      const R = sweep(T, s), seen = new Set([s]);
+      snap(`${tag}: <code>farthest(${s})</code>, push ${s} with dist 0.`, LN.init, { ns: { ...(keep || {}), [s]: "cur" }, sub: { [s]: "d=0" } }, status(`${tag} from ${s}`));
+      R.order.forEach((v, i) => {
+        const pushed = T.adj[v].map(x => x[0]).filter(u => !seen.has(u)); pushed.forEach(u => seen.add(u));
+        const ns = { ...(keep || {}) }, es = {}, sub = {};
+        for (const u of seen) { ns[u] = "done"; sub[u] = "d=" + R.dist[u]; if (u !== s) es[ekey(u, R.par[u])] = "done"; }
+        R.order.slice(i + 1).forEach(u => { if (seen.has(u)) ns[u] = "acc"; });
+        pushed.forEach(u => { ns[u] = "cur"; es[ekey(u, v)] = "cur"; });
+        ns[v] = "active";
+        const b = R.bestAfter[i];
+        snap(`${i === 0 ? "Purple = waiting in the queue. " : ""}Pop <b>${v}</b> (dist ${R.dist[v]}). ${b === v && i > 0 && R.bestAfter[i - 1] !== v ? `New farthest: ${v}.` : `Farthest stays ${b}.`} ${pushed.length ? `Push ${pushed.join(", ")} with dist ${pushed.map(u => R.dist[u]).join(", ")}.` : "No new neighbours."}`,
+          [LN.best, LN.push], { ns, es, sub }, status(`${tag} from ${s}`, `best = ${b} (dist ${R.dist[b]})`), 1200);
+      });
+      return R;
+    },
+    path(R2, a) {
+      const path = []; for (let v = R2.best; v !== a; v = R2.par[v]) path.push(v); path.push(a);
+      const ns = {}, es = {}, ew = {};
+      path.forEach((v, i) => { ns[v] = "done"; if (i) { es[ekey(v, path[i - 1])] = "done"; ew[ekey(v, path[i - 1])] = 5; } });
+      snap(`Walk the parent links of sweep 2 from ${R2.best} back to ${a}: that is the diameter, length <b>${R2.dist[R2.best]}</b>.`, LN.walk, { ns, es, ew },
+        [{ t: "dot", id: "pd", path: path.map(v => pos[v]), dur: 1600 }].concat(status(`diameter = ${R2.dist[R2.best]}`, `${path.length} vertices: ${path.join(" ")}`, "done")), 2400);
+      return path;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const EX = mkTree(13, [[1, 2], [1, 3], [1, 4], [2, 5], [2, 6], [3, 7], [4, 8], [4, 9], [6, 10], [8, 11], [11, 12], [10, 13]].map(([a, b]) => ({ a, b, w: 1 })));
+const P0 = treeLayout(EX);
+const S1 = sweep(EX, 1), A0 = S1.best, S2 = sweep(EX, A0), B0 = S2.best, D0 = S2.dist[B0];
+const PATH = (() => { const p = []; for (let v = B0; v !== A0; v = S2.par[v]) p.push(v); p.push(A0); return p; })();
+const PS = spineLayout(EX, PATH);
+const pathSt = (extra = {}) => { const ns = {}, es = {}, ew = {}; PATH.forEach((v, i) => { ns[v] = "done"; if (i) { es[ekey(v, PATH[i - 1])] = "done"; ew[ekey(v, PATH[i - 1])] = 5; } }); return { ns: { ...ns, ...(extra.ns || {}) }, es: { ...es, ...(extra.es || {}) }, ew, sub: extra.sub, boxes: extra.boxes }; };
+const dEx = (s) => sweep(EX, s).dist;
+
+/* scene 1 */
+const s1 = [
+  { say: "A tree with n vertices (edge weights 1 here; any weights &ge; 0 work). Its <b>diameter</b> is the longest path between any two vertices.", els: drawT(EX, P0, {}) },
+  { say: `Here it runs from ${PATH[0]} to ${PATH[PATH.length - 1]}: ${D0} edges, bending through the root. Find its length and its two ends.`, els: drawT(EX, P0, pathSt(), status(`diameter = ${D0}`, PATH.join(" "), "done")) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let work = 0; const starts = [1, 5, 9, 12];
+  starts.forEach((s, t) => {
+    const R = sweep(EX, s); work += EX.n; const ns = {}, sub = {};
+    for (let v = 1; v <= EX.n; v++) { ns[v] = "done"; sub[v] = "d=" + R.dist[v]; } ns[s] = "cur"; ns[R.best] = "hi";
+    s2.push({ say: t === 0 ? "Naive: run a BFS from <b>every</b> vertex, take the largest distance ever seen." : `BFS from ${s}: farthest is ${R.best} at ${R.dist[R.best]}. Another n vertices visited.`, hold: 1100,
+      els: drawT(EX, P0, { ns, sub }, [{ t: "counter", id: "ops", x: 790, y: 425, anchor: "end", size: 20, prefix: "vertex visits: ", value: work, s: "active" }]) });
+  });
+  s2.push({ say: "n sweeps of n vertices: n² = 4·10<sup>10</sup> for n = 2·10<sup>5</sup>.", els: drawT(EX, P0, {}, [{ t: "counter", id: "ops", x: 790, y: 425, anchor: "end", size: 20, prefix: "n² visits: ", from: work, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 395, label: "O(n²)", s: "bad" }]) });
+  s2.push({ say: "The surprise: <b>two</b> sweeps are enough. The first one, from anywhere, already lands on an end of a diameter.", els: drawT(EX, P0, {}, [{ t: "badge", id: "bo", x: 400, y: 395, label: "2 sweeps: O(n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Take the tree and its diameter (green)…", els: drawT(EX, P0, pathSt()) });
+  s3.push({ say: "…and <b>pull the diameter taut</b> along the top. Every other vertex now hangs off one spine vertex, its <b>foot</b>.", els: drawT(EX, PS, pathSt()), hold: 2300 });
+  const foot = 1, k = PATH.indexOf(foot), left = k, right = PATH.length - 1 - k;
+  const bx = [{ t: "box", id: "br", x: PS[foot][0] - 40, y: PS[foot][1] + 24, w: 80, h: PS[7][1] - PS[foot][1], s: "active", dash: true, label: "height 2" }];
+  s3.push({ say: `A branch can never be taller than the spine on either side of its foot: the branch at ${foot} has height 2 &le; min(${left}, ${right}). If it were taller, swap it in for the shorter spine end and get a longer path.`,
+    els: drawT(EX, PS, pathSt({ ns: { 3: "active", 7: "active", [foot]: "cur" }, es: { "1-3": "active", "3-7": "active" }, boxes: bx })), hold: 2600 });
+  const sV = 9, d = dEx(sV), far = d[PATH[0]] >= d[PATH[PATH.length - 1]] ? PATH[0] : PATH[PATH.length - 1];
+  s3.push({ say: `So from any start, say ${sV}, the longest walk climbs to the spine and then runs <b>along the spine to an end</b>: dropping into a branch never beats continuing to the end. The farthest vertex from ${sV} is the spine end ${far}, at distance ${d[far]}.`,
+    els: drawT(EX, PS, pathSt({ ns: { [sV]: "cur" }, sub: Object.fromEntries([[sV, "start"]]) }), [{ t: "dot", id: "wd", path: [9, 4, 1, 2, 6, 10, 13].map(v => PS[v]), dur: 1800 }]), hold: 2600 });
+  s3.push({ say: `Sweep 1 (from anywhere) therefore ends on a diameter end <b>a</b>; sweep 2 from a reaches the far end <b>b</b>. Two BFS, done.`,
+    els: drawT(EX, PS, pathSt({ ns: { [A0]: "hi", [B0]: "cur" }, sub: { [A0]: "a", [B0]: "b" } }), [{ t: "dot", id: "wd", path: PATH.slice().reverse().map(v => PS[v]), dur: 1800 }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EX, P0);
+  R.snap("Run on the example. <code>farthest(1)</code> is a plain BFS that also remembers the farthest vertex popped.", LN.s1, {}, status("sweep 1 from 1"));
+  const r1 = R.sweepLayers(1, "sweep 1");
+  R.snap(`Sweep 1 ended at <b>a = ${r1.best}</b>. Start the second sweep there.`, LN.s2, { ns: { [r1.best]: "hi" }, sub: { [r1.best]: "a" } }, status(`a = ${r1.best}`, "start sweep 2 here"));
+  const r2 = R.sweepLayers(r1.best, "sweep 2", {});
+  const path = R.path(r2, r1.best);
+  const PP = spineLayout(EX, path);
+  const R3 = Recorder(EX, PP); const st = pathSt();
+  R3.snap("Pulled taut: the green path is the longest one, and every branch is at most as tall as the spine on each side.", LN.out, st, status(`diameter = ${r2.dist[r2.best]}`, "", "done"), 2200);
+  R.frames.concat(R3.frames).forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Branches are short.</b> Fix a diameter u&hellip;v. Every vertex x hangs off a foot f on the spine with height h(x) = d(x, f) &le; min(d(f, u), d(f, v)); otherwise x&hellip;f&hellip;(far end) beats D.",
+    "<b>Ends are farthest.</b> For any s, w: d(s, w) &le; max(d(s, u), d(s, v)). Different feet: the last leg f(w)&rarr;w is at most f(w)&rarr;(end beyond it), by claim 1. Same foot: d(s, w) &le; h(s) + h(w) &le; h(s) + min(...).",
+    "<b>Sweep 1 lands on an end.</b> Let c be a's foot, on the v side of s's foot. Being farthest, d(s, a) &ge; d(s, v); both paths share s&rarr;c, so h(a) &ge; d(c, v), and claim 1 gives equality. Then d(a, u) = h(a) + d(c, u) = D. (Same foot as s: the same squeeze gives h(a) = d(c, u) = d(c, v).)",
+    "<b>Sweep 2 measures D.</b> a is an end of a diameter, so ecc(a) = D, and the farthest b from a closes the path; its parent links trace it.",
+    "<b>Only for weights &ge; 0.</b> Claims 1 and 2 add up non-negative pieces. One negative edge breaks the argument: use the tree DP (two deepest child paths) instead."
+  ];
+  const foot = 1;
+  const bx = [{ t: "box", id: "br", x: PS[foot][0] - 40, y: PS[foot][1] + 24, w: 80, h: PS[7][1] - PS[foot][1], s: "active", dash: true, label: "h ≤ min(4, 4)" }];
+  s5.push({ say: "Claim 1: every branch is at most as tall as the spine on its shorter side.", extra: H.claims(claims, 0), els: drawT(EX, PS, pathSt({ ns: { 3: "active", 7: "active" }, es: { "1-3": "active", "3-7": "active" }, boxes: bx })) });
+  s5.push({ say: "Claim 2: from 9, the walk up, along and down into branch 3&ndash;7 (red) is never longer than running on to the end 12 or 13.",
+    els: drawT(EX, PS, pathSt({ ns: { 9: "cur", 7: "bad", 3: "bad" }, es: { "1-3": "bad", "3-7": "bad" } }), [{ t: "dot", id: "wd", path: [9, 4, 1, 3, 7].map(v => PS[v]), dur: 1500 }]), extra: H.claims(claims, 1) });
+  s5.push({ say: `Claim 3: sweep 1 from 1 stopped at ${A0}, which is a spine end, exactly as forced.`, extra: H.claims(claims, 2), els: drawT(EX, PS, pathSt({ ns: { 1: "cur", [A0]: "hi" }, sub: { 1: "s", [A0]: "a" } }), [{ t: "dot", id: "wd", path: [1, 2, 6, 10, 13].map(v => PS[v]) }]) });
+  s5.push({ say: `Claim 4: from a = ${A0}, the farthest vertex is the other end ${B0}, at distance D = ${D0}.`, extra: H.claims(claims, 3), els: drawT(EX, PS, pathSt({ ns: { [A0]: "hi", [B0]: "cur" }, sub: { [A0]: "a", [B0]: "b" } }), [{ t: "dot", id: "wd", path: PATH.slice().reverse().map(v => PS[v]), dur: 1800 }]) });
+  // negative weight counterexample
+  const NT = mkTree(4, [{ a: 1, b: 2, w: 1 }, { a: 2, b: 3, w: -5 }, { a: 3, b: 4, w: 4 }]);
+  const NP = { 1: [200, 200], 2: [340, 200], 3: [480, 200], 4: [620, 200] };
+  s5.push({ say: "Claim 5: with weights 1, &minus;5, 4 the sweep from 1 stops at 2 (dist 1) and the second sweep reports 1, yet the best path is 3&ndash;4 with length 4.", extra: H.claims(claims, 4),
+    els: drawT(NT, NP, { ns: { 1: "cur", 2: "bad", 3: "done", 4: "done" }, es: { "3-4": "done", "2-3": "bad" }, sub: { 1: "start", 2: "a = 2" } }, [{ t: "badge", id: "nb", x: 410, y: 300, label: "negative edge: double sweep fails", s: "bad" }]) });
+  s5.push({ say: "With weights &ge; 0 all five hold: the double sweep returns a true diameter.", extra: H.claims(claims, 5), els: drawT(EX, PS, pathSt()) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const n = EX.n, m = n - 1;
+  s6.push({ say: "Each sweep pops every vertex once and scans every edge from both ends.", els: drawT(EX, P0, pathSt(), [{ t: "counter", id: "c1", x: 790, y: 410, anchor: "end", size: 20, prefix: "one sweep: n + 2(n−1) = ", from: 0, value: n + 2 * m, s: "cur" }]) });
+  s6.push({ say: "Two sweeps plus one walk along the path.", els: drawT(EX, P0, pathSt(), [{ t: "counter", id: "c1", x: 790, y: 410, anchor: "end", size: 20, prefix: "total ≈ ", from: n + 2 * m, value: 2 * (n + 2 * m) + PATH.length, s: "done" }, { t: "counter", id: "c2", x: 790, y: 438, anchor: "end", size: 16, prefix: "naive n² = ", from: 0, value: n * n, s: "bad" }]) });
+  s6.push({ say: "Linear time and memory; no recursion, so a path of 2·10<sup>5</sup> vertices is safe.", els: drawT(EX, P0, pathSt(), [{ t: "badge", id: "b1", x: 230, y: 400, label: "time O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 400, label: "memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 590, y: 400, label: "BFS order, no stack depth", s: "cur" }]) });
+}
+
+/* scene 7: code synced, every pop */
+const s7 = [];
+{
+  const T7 = mkTree(7, [[1, 2, 3], [1, 3, 1], [2, 4, 2], [2, 5, 4], [3, 6, 2], [6, 7, 5]].map(([a, b, w]) => ({ a, b, w })));
+  const P7 = treeLayout(T7);
+  const R = Recorder(T7, P7);
+  R.snap("A weighted tree. Same code, the BFS order still gives exact distances because every vertex is reached through its unique parent.", LN.fHead, {}, status("weights on the edges"));
+  const r1 = R.sweepPops(1, "sweep 1");
+  R.snap(`<code>farthest(1)</code> returns <b>a = ${r1.best}</b> (dist ${r1.dist[r1.best]}).`, [LN.ret, LN.s1], { ns: { [r1.best]: "hi" }, sub: { [r1.best]: "a" } }, status(`a = ${r1.best}`));
+  const r2 = R.sweepPops(r1.best, "sweep 2", {});
+  R.snap(`<code>farthest(a)</code> returns <b>b = ${r2.best}</b>; <code>dist[b] = ${r2.dist[r2.best]}</code> is the diameter.`, [LN.s2, LN.out], { ns: { [r1.best]: "hi", [r2.best]: "cur" }, sub: { [r1.best]: "a", [r2.best]: "b" } }, status(`D = ${r2.dist[r2.best]}`, "", "done"));
+  R.path(r2, r1.best);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Negative weights.</b> The double sweep silently returns a wrong answer. Use the DP: for each vertex keep the two deepest child paths; the diameter is the best sum.",
+  "<b>Wrong second start.</b> Sweep 2 must start at a, and the path must come from sweep 2's parents (the arrays are overwritten). Distances need <code>long long</code> once weights reach 10<sup>9</sup>.",
+  "<b>Recursive DFS.</b> A path of 2·10<sup>5</sup> vertices blows the stack. The queue-based sweep here has no depth at all."
+];
+const trig = [
+  "\"Longest path in a tree\" or \"two farthest vertices\": two sweeps.",
+  "Farthest vertex from <b>every</b> vertex: it is max(d(x, a), d(x, b)) by claim 2, so three sweeps answer all n queries.",
+  "Centre / minimise the maximum distance: the middle of the diameter; radius = &lceil;D / 2&rceil;.",
+  "Joining two trees with one edge: the new diameter is max(D<sub>1</sub>, D<sub>2</sub>, &lceil;D<sub>1</sub>/2&rceil; + &lceil;D<sub>2</sub>/2&rceil; + 1)."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for it when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "q" + i, x: 30 + (i % 2) * 380, y: 40 + Math.floor(i / 2) * 200, w: 360, h: 180, html: p, s: i % 2 ? "acc" : "cur" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Edges <code>u-v</code> or <code>u-v:w</code> (w from 0 to 99) on vertices 1..n, n &le; 16. The sweeps start at vertex 1, as in the code.",
+  value: "1-2 1-3 1-4 2-5 2-6 3-7 4-8 4-9 6-10 8-11 11-12 10-13",
+  tests: ["1-2", "1-2:5 2-3:0 3-4:7", "1-2 1-3 1-4 1-5 1-6", "2-1 3-2 4-3 5-4 6-5 7-6 8-7 9-8 10-9 11-10 12-11 13-12 14-13 15-14 16-15", "1-2:9 1-3:1 3-4:1 3-5:1 5-6:1 6-7:1"],
+  run(text) {
+    const toks = text.trim().split(/[\s,]+/).filter(Boolean);
+    if (!toks.length) throw new Error("Type edges like 1-2 2-3.");
+    const E = toks.map(t => {
+      const m = t.match(/^(\d+)-(\d+)(?::(\d+))?$/);
+      if (!m) throw new Error(`"${t}" is not of the form u-v or u-v:w.`);
+      const w = m[3] == null ? 1 : +m[3];
+      if (w > 99) throw new Error("Keep weights between 0 and 99.");
+      return { a: +m[1], b: +m[2], w };
+    });
+    const n = E.length + 1;
+    if (n > 16) throw new Error("Use at most 15 edges (16 vertices) so the tree fits.");
+    if (E.some(e => e.a < 1 || e.b < 1 || e.a > n || e.b > n || e.a === e.b)) throw new Error(`With ${E.length} edges the vertices must be 1..${n}, and no self-loops.`);
+    const T = mkTree(n, E), seen = new Set([1]), q = [1];
+    for (let i = 0; i < q.length; i++) for (const [u] of T.adj[q[i]]) if (!seen.has(u)) { seen.add(u); q.push(u); }
+    if (seen.size !== n) throw new Error("Those edges do not connect all vertices: a tree on n vertices needs n − 1 edges and no cycle.");
+    const P = treeLayout(T), R = Recorder(T, P);
+    const r1 = R.sweepLayers(1, "sweep 1");
+    const r2 = R.sweepLayers(r1.best, "sweep 2", {});
+    const path = R.path(r2, r1.best);
+    const R3 = Recorder(T, spineLayout(T, path)); const ns = {}, es = {}, ew = {};
+    path.forEach((v, i) => { ns[v] = "done"; if (i) { es[ekey(v, path[i - 1])] = "done"; ew[ekey(v, path[i - 1])] = 5; } });
+    R3.snap("Your tree with the diameter pulled taut along the top.", LN.out, { ns, es, ew }, status(`diameter = ${r2.dist[r2.best]}`, "", "done"));
+    return R.frames.concat(R3.frames);
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Tree Diameter", url: "https://cses.fi/problemset/task/1131", judge: "CSES", level: "easy" },
+  { name: "Tree Distances I", url: "https://cses.fi/problemset/task/1132", judge: "CSES", level: "easy", note: "claim 2: answer is max(d(x, a), d(x, b))" },
+  { name: "Three Paths on a Tree (1294F)", url: "https://codeforces.com/problemset/problem/1294/F", judge: "Codeforces", level: "medium", note: "diameter plus the farthest vertex from it" },
+  { name: "Tree Tag (1405D)", url: "https://codeforces.com/problemset/problem/1405/D", judge: "Codeforces", level: "medium", note: "compare the diameter with 2·da" },
+  { name: "Expected diameter of a tree (804D)", url: "https://codeforces.com/problemset/problem/804/D", judge: "Codeforces", level: "hard", note: "eccentricities from the two ends" }
+];
+const s10 = [{ say: "Practice, easy to hard. Tree Distances I is claim 2 in disguise.", extra: H.practice(practice), els: drawT(EX, PS, pathSt()) }];
+
+const TOPIC = {
+  title: "Tree diameter: why two sweeps work",
+  subtitle: "From any vertex, the farthest vertex is an end of some diameter; a second sweep from there measures the diameter. The proof is one picture: pull the longest path taut and nothing hangs lower than its ends.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

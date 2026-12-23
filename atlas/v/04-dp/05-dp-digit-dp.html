@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Digit DP (the tight flag) · CP Atlas</title>
+<meta name="description" content="A prefix of x is either still equal to N's prefix (one tight state) or already smaller (free: any digits follow), so all numbers up to N collapse into a few counters per position.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;digit dp&quot;,&quot;tight flag&quot;,&quot;counting&quot;,&quot;dp&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Digit DP (the tight flag)
+// @blurb A prefix of x is either still equal to N's prefix (one tight state) or already smaller (free: any digits follow), so all numbers up to N collapse into a few counters per position.
+// @tags digit dp, tight flag, counting, dp
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1'000'000'007;
+
+// Count x in [0, N] whose digit sum is divisible by D.  N may have 10^4 digits.
+int main() {
+    string N; int D;
+    cin >> N >> D;
+    vector<long long> f(D, 0);   // f[r] = # free prefixes (already < N's prefix), digit sum = r mod D
+    int tight = 0;               // digit sum mod D of the one tight prefix (equal to N's prefix)
+    for (char ch : N) {
+        int c = ch - '0';
+        vector<long long> g(D, 0);
+        for (int r = 0; r < D; r++)              // free -> free: any digit 0..9
+            if (f[r])
+                for (int d = 0; d <= 9; d++) g[(r + d) % D] = (g[(r + d) % D] + f[r]) % MOD;
+        for (int d = 0; d < c; d++)              // tight -> free: a digit below N's digit
+            g[(tight + d) % D] = (g[(tight + d) % D] + 1) % MOD;
+        tight = (tight + c) % D;                 // tight -> tight: copy N's digit
+        f = g;
+    }
+    long long ans = (f[0] + (tight == 0 ? 1 : 0)) % MOD;   // + N itself if it qualifies
+    cout << ans << "\\n";
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  init: L_("vector<long long> f(D, 0);"), tight0: L_("int tight = 0;"), loop: L_("for (char ch : N)"),
+  ff: L_("// free -> free"), ffAdd: L_("g[(r + d) % D] = (g[(r + d) % D] + f[r])"),
+  tf: L_("// tight -> free"), tfAdd: L_("g[(tight + d) % D] = (g[(tight + d) % D] + 1)"),
+  tt: L_("// tight -> tight"), ans: L_("// + N itself")
+};
+
+/* ---------- geometry: column j = state after j digits ---------- */
+function layout(L, D) {
+  const SP = Math.min(170, 640 / L), X0 = 430 - SP * L / 2;
+  const cx = j => X0 + j * SP;
+  const ROW = Math.min(46, 205 / D), CH = Math.min(36, ROW - 6), CW = Math.min(70, SP - 22);
+  return { L, D, SP, X0, cx, digY: 52, tY: 132, fY: r => 212 + r * ROW, CH, CW };
+}
+const fmt = v => v == null ? "" : String(v);
+
+/* state -> element list */
+function draw(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "lblT", x: 8, y: G.tY + 5, label: "tight", size: 13, anchor: "start", s: "cur" });
+  for (let r = 0; r < G.D; r++) els.push({ t: "text", id: "lblF" + r, x: 8, y: G.fY(r) + 5, label: "free ≡" + r, size: 13, anchor: "start", s: "plain" });
+  (st.edges || []).forEach(e => els.push(e));
+  st.N.forEach((c, i) => els.push({ t: "cell", id: "dg" + i, x: (G.cx(i) + G.cx(i + 1)) / 2, y: G.digY, w: 38, h: 36, label: String(c), s: (st.ds && st.ds[i]) || "idle", sub: i === 0 ? "digits of N" : "", subPos: "top" }));
+  for (let j = 0; j <= G.L; j++) {
+    if (st.t[j] != null) els.push({ t: "node", id: "t" + j, x: G.cx(j), y: G.tY, r: 19, label: String(st.t[j]), s: (st.ts && st.ts[j]) || "done", sub: st.pre ? (j ? st.N.slice(0, j).join("") : "empty") : "", subPos: "top" });
+    else els.push({ t: "node", id: "t" + j, x: G.cx(j), y: G.tY, r: 19, label: "", s: "ghost" });
+    for (let r = 0; r < G.D; r++) {
+      const v = st.f[j] ? st.f[j][r] : null;
+      els.push({ t: "cell", id: "f" + j + "_" + r, x: G.cx(j), y: G.fY(r), w: G.CW, h: G.CH, label: fmt(v), s: (st.fs && st.fs[j + "_" + r]) || (v == null ? "ghost" : v ? "done" : "idle") });
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+/* edge helpers (cells are boxes, so trim by half their width) */
+function eTF(G, j, r, label, s) { if (label && G.SP - G.CW < String(label).length * 7 + 12) label = ""; return { t: "edge", id: "etf" + j + "_" + r, x1: G.cx(j), y1: G.tY, x2: G.cx(j + 1), y2: G.fY(r), r1: 20, r2: G.CW / 2 + 3, dir: true, s, label }; }
+function eFF(G, j, r, r2, s) { return { t: "edge", id: "eff" + j + "_" + r + "_" + r2, x1: G.cx(j), y1: G.fY(r), x2: G.cx(j + 1), y2: G.fY(r2), r1: G.CW / 2 + 2, r2: G.CW / 2 + 3, dir: true, s, w: 1.6 }; }
+function eTT(G, j, label, s) { return { t: "edge", id: "ett" + j, x1: G.cx(j), y1: G.tY, x2: G.cx(j + 1), y2: G.tY, r1: 20, r2: 20, dir: true, s, label }; }
+function digitList(ds) {
+  if (!ds.length) return "";
+  let s = ds.join(","); if (s.length <= 7) return s;
+  const contiguous = ds.every((d, i) => i === 0 || d === ds[i - 1] + 1);
+  return contiguous ? ds[0] + ".." + ds[ds.length - 1] : "×" + ds.length;
+}
+
+/* Runs the real algorithm and records a frame at each transition */
+function Recorder(Nstr, D, opt) {
+  opt = opt || {};
+  const N = Nstr.split("").map(Number), L = N.length, G = layout(L, D);
+  const st = { N, D, t: [0], f: [Array(D).fill(0)], ds: {}, ts: {}, fs: {}, edges: [], extra: [], pre: !!opt.pre };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, ds: { ...st.ds }, ts: { ...st.ts }, fs: { ...st.fs }, t: st.t.slice(), f: st.f.map(a => a && a.slice()), extra: (st.extra || []).concat(more || []) }) });
+  const ansText = (txt, s) => [{ t: "text", id: "ans", x: 790, y: 440, anchor: "end", size: 15, label: txt, s: s || "cur" }];
+  let tight = 0, f = st.f[0];
+  if (opt.intro) snap(opt.intro, LN.init);
+  for (let j = 0; j < L; j++) {
+    const c = N[j]; st.ds = {}; for (let i = 0; i < j; i++) st.ds[i] = "done"; st.ds[j] = "cur";
+    st.ts = {}; st.ts[j] = "cur";
+    const g = Array(D).fill(0); st.f[j + 1] = g;
+    const freeTotal = f.reduce((a, b) => a + b, 0);
+    /* free -> free */
+    if (freeTotal > 0) {
+      const pairs = {};
+      for (let r = 0; r < D; r++) if (f[r]) for (let d = 0; d <= 9; d++) { g[(r + d) % D] += f[r]; pairs[r + "_" + (r + d) % D] = 1; }
+      st.edges = Object.keys(pairs).map(k => { const [a, b] = k.split("_").map(Number); return eFF(G, j, a, b, "active"); });
+      st.fs = {}; for (let r = 0; r < D; r++) { st.fs[j + "_" + r] = f[r] ? "cur" : "idle"; st.fs[(j + 1) + "_" + r] = "active"; }
+      const r0 = f.findIndex(v => v > 0), d0 = 0;
+      snap(`Digit ${j + 1} of N is <b>${c}</b>. First the <b>free</b> prefixes (${freeTotal} of them): they are already below N, so each takes <b>any</b> digit 0–9 and residue r moves to (r + d) mod ${D}.`, [LN.ff, LN.ffAdd],
+        [{ t: "dot", id: "dot", path: [[G.cx(j) + G.CW / 2, G.fY(r0)], [G.cx(j + 1) - G.CW / 2, G.fY((r0 + d0) % D)]] }]);
+    }
+    /* tight -> free */
+    const ds = []; for (let d = 0; d < c; d++) ds.push(d);
+    const byR = {}; ds.forEach(d => { const r = (tight + d) % D; (byR[r] = byR[r] || []).push(d); g[r] += 1; });
+    st.edges = Object.keys(byR).map(r => eTF(G, j, +r, digitList(byR[r]), "active"));
+    st.fs = {}; for (let r = 0; r < D; r++) st.fs[(j + 1) + "_" + r] = byR[r] ? "active" : (g[r] ? "done" : "idle");
+    const head = freeTotal > 0 ? "" : `Digit ${j + 1} of N is <b>${c}</b>. No free prefixes exist yet. `;
+    if (c > 0) {
+      const r1 = +Object.keys(byR)[0];
+      snap(head + `The <b>tight</b> prefix (sum ≡ ${tight}) may drop below N here with any digit <b>&lt; ${c}</b>: ${c} new prefix${c > 1 ? "es" : ""} leave the tight path and become free forever.`, [LN.tf, LN.tfAdd],
+        [{ t: "dot", id: "dot", path: [[G.cx(j), G.tY], [G.cx(j + 1), G.fY(r1)]] }]);
+    } else {
+      snap(head + `N's digit is <b>0</b>, so the tight prefix has no smaller digit to branch off with: nothing new becomes free.`, LN.tf);
+    }
+    /* tight -> tight */
+    const nt = (tight + c) % D;
+    st.t[j + 1] = nt; st.edges = [eTT(G, j, String(c), "done")];
+    st.ts = {}; st.ts[j + 1] = "cur"; st.fs = {};
+    snap(`Staying tight means copying N's digit <b>${c}</b>: the single tight prefix now has sum ≡ (${tight} + ${c}) mod ${D} = <b>${nt}</b>.`, LN.tt,
+      [{ t: "dot", id: "dot", path: [[G.cx(j), G.tY], [G.cx(j + 1), G.tY]] }]);
+    tight = nt; f = g;
+  }
+  st.ds = {}; for (let i = 0; i < L; i++) st.ds[i] = "done";
+  st.edges = []; st.fs = {}; st.fs[L + "_0"] = "cur"; st.ts = {}; st.ts[L] = tight === 0 ? "cur" : "bad";
+  const ans = f[0] + (tight === 0 ? 1 : 0);
+  snap(`End: free prefixes with sum ≡ 0 give <b>${f[0]}</b> numbers; N itself (the tight path) has sum ≡ ${tight}, so it ${tight === 0 ? "adds <b>1</b>" : "adds nothing"}. Answer <b>${ans}</b>.`, LN.ans,
+    ansText(`answer = ${f[0]} + ${tight === 0 ? 1 : 0} = ${ans}`, "done"));
+  return { G, st, frames, ans };
+}
+function brute(Nstr, D) { let c = 0; const n = +Nstr; for (let x = 0; x <= n; x++) { let s = 0; for (const ch of String(x)) s += +ch; if (s % D === 0) c++; } return c; }
+
+/* ---------- scenes ---------- */
+const NX = "253", DX = 3;
+const RF = Recorder(NX, DX); const GX = RF.G;
+const finalEls = (fs, ts, extra, pre) => draw(GX, { N: [2, 5, 3], D: DX, t: RF.st.t.slice(), f: RF.st.f.map(a => a.slice()), ds: { 0: "done", 1: "done", 2: "done" }, ts: ts || {}, fs: fs || {}, edges: [], extra: extra || [], pre: !!pre });
+
+/* scene 1 */
+const sampleRow = (vals, y, okf) => vals.map((x, i) => ({ t: "cell", id: "sm" + i, x: 160 + i * 96, y, w: 74, h: 40, label: String(x), s: okf(x) ? "done" : "bad", sub: "sum " + String(x).split("").reduce((a, b) => a + +b, 0) }));
+const samples = [12, 47, 99, 101, 150, 202, 252];
+const ok3 = x => String(x).split("").reduce((a, b) => a + +b, 0) % 3 === 0;
+const s1 = [
+  { say: "Count the integers <b>x</b> in <code>[0, N]</code> whose <b>digit sum is divisible by D</b>. Here N = 253, D = 3; in contests N has up to 10<sup>4</sup> digits.",
+    els: [{ t: "text", id: "q", x: 400, y: 120, size: 24, label: "#{ x ≤ 253 : digitsum(x) ≡ 0 (mod 3) } = ?", s: "cur", mono: true }] },
+  { say: "Green ones count, red ones do not. The property is checked <b>digit by digit</b> with a tiny state (the running sum mod D): that is the signature of digit DP.",
+    els: [{ t: "text", id: "q", x: 400, y: 120, size: 24, label: "#{ x ≤ 253 : digitsum(x) ≡ 0 (mod 3) } = ?", s: "cur", mono: true }].concat(sampleRow(samples, 250, ok3)) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  let cnt = 0;
+  for (let x = 0; x <= 5; x++) {
+    const good = ok3(x); if (good) cnt++;
+    s2.push({ say: x === 0 ? "The direct way: loop over every x and add up its digits." : `x = ${x}: digit sum ${x}, ${good ? "counts" : "skip"}.`, hold: 800,
+      els: [{ t: "cell", id: "x", x: 400, y: 140, w: 120, h: 56, label: String(x), s: good ? "done" : "bad", sub: "x" },
+            { t: "counter", id: "chk", x: 400, y: 240, size: 22, prefix: "checked: ", value: x + 1, s: "active" },
+            { t: "counter", id: "cnt", x: 400, y: 280, size: 22, prefix: "found: ", value: cnt, s: "done" }] });
+  }
+  s2.push({ say: "That is O(N · digits). With N = 10<sup>18</sup> it is already hopeless, and AtCoder's version has N &lt; 10<sup>10000</sup>.",
+    els: [{ t: "cell", id: "x", x: 400, y: 140, w: 120, h: 56, label: "10^18", s: "bad", sub: "x" },
+          { t: "counter", id: "chk", x: 400, y: 240, size: 22, prefix: "checked: ", from: 6, value: 1e18, dur: 1500, s: "bad" },
+          { t: "badge", id: "bo", x: 400, y: 330, label: "O(N · log N) — but we only need counts, not the numbers", s: "bad" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const NR = [2, 5, 3], XR = [2, 4, 7];
+  const rowEls = (states) => {
+    const e = [{ t: "text", id: "nl", x: 250, y: 165, label: "N", size: 18, anchor: "end", bold: true }, { t: "text", id: "xl", x: 250, y: 255, label: "x", size: 18, anchor: "end", bold: true }];
+    NR.forEach((d, i) => e.push({ t: "cell", id: "nr" + i, x: 320 + i * 80, y: 160, w: 56, h: 48, label: String(d), s: states.n[i] }));
+    XR.forEach((d, i) => e.push({ t: "cell", id: "xr" + i, x: 320 + i * 80, y: 250, w: 56, h: 48, label: String(d), s: states.x[i], sub: states.sub[i] }));
+    return e;
+  };
+  s3.push({ say: "Pad x with leading zeros to N's length. Then <b>x ≤ N</b> exactly when x = N, or at the <b>first</b> position where they differ, x's digit is smaller.",
+    els: rowEls({ n: ["done", "cur", "idle"], x: ["done", "active", "cur"], sub: ["equal", "first smaller", "anything"] }).concat([
+      { t: "dot", id: "dot", path: [[320, 205], [400, 205], [480, 205]] },
+      { t: "text", id: "c1", x: 400, y: 345, label: "247 ≤ 253 although 7 > 3: after the first smaller digit, the rest is free", size: 15, s: "cur" }]) });
+  /* automaton picture: prefix counts per mode */
+  const tightPre = [["empty", 1], ["2", 1], ["25", 1], ["253", 1]];
+  const freeCnt = [0, 2, 25, 253];
+  const boxes = [], autom = [];
+  for (let j = 0; j <= 3; j++) {
+    autom.push({ t: "node", id: "t" + j, x: GX.cx(j), y: GX.tY, r: 19, label: "1", s: "cur", sub: tightPre[j][0], subPos: "top" });
+    autom.push({ t: "box", id: "fb" + j, x: GX.cx(j) - 52, y: GX.fY(0) - 26, w: 104, h: GX.fY(DX - 1) - GX.fY(0) + 52, s: j ? "done" : "idle", label: "" });
+    autom.push({ t: "counter", id: "fc" + j, x: GX.cx(j), y: (GX.fY(0) + GX.fY(DX - 1)) / 2 + 6, value: freeCnt[j], size: 22, s: j ? "done" : "plain" });
+    if (j < 3) {
+      autom.push({ t: "edge", id: "ett" + j, x1: GX.cx(j), y1: GX.tY, x2: GX.cx(j + 1), y2: GX.tY, r1: 20, r2: 20, dir: true, s: "done", label: String(NR[j]) });
+      autom.push({ t: "edge", id: "etb" + j, x1: GX.cx(j), y1: GX.tY, x2: GX.cx(j + 1) - 40, y2: GX.fY(0) - 26, r1: 20, r2: 2, dir: true, s: "active", label: NR[j] > 1 ? "0.." + (NR[j] - 1) : "0" });
+      if (j > 0) autom.push({ t: "edge", id: "ebb" + j, x1: GX.cx(j) + 52, y1: GX.fY(1), x2: GX.cx(j + 1) - 52, y2: GX.fY(1), r1: 0, r2: 2, dir: true, s: "done", label: "0..9" });
+    }
+  }
+  autom.push({ t: "text", id: "lblT", x: 8, y: GX.tY + 5, label: "tight", size: 13, anchor: "start", s: "cur" });
+  autom.push({ t: "text", id: "lblFree", x: 8, y: GX.fY(1) + 5, label: "free", size: 13, anchor: "start" });
+  s3.push({ say: "So every prefix is in one of two modes. <b>Tight</b>: equal to N's prefix (exactly one such prefix per length). <b>Free</b>: already smaller, the next digit is anything 0–9.",
+    els: autom.concat([{ t: "text", id: "c1", x: 430, y: 420, label: "free: 2 → 2·10 + 5 → 25·10 + 3 = 253;  253 + 1 tight = all 254 of 0..253", size: 14, s: "cur" }]) });
+  s3.push({ say: "We do not need the free prefixes themselves, only what decides their future: the <b>digit sum mod D</b>. Split each free box into D counters. State = (position, tight?, sum mod D).",
+    els: finalEls({}, {}, [0, 1, 2, 3].map(j => ({ t: "box", id: "fb" + j, x: GX.cx(j) - 52, y: GX.fY(0) - 26, w: 104, h: GX.fY(DX - 1) - GX.fY(0) + 52, s: "done", label: "" }))
+      .concat([{ t: "badge", id: "bs", x: 430, y: 420, label: "states per position: 1 tight + D free counters", s: "cur" }]), true) });
+}
+
+/* scene 4: run */
+const s4 = Recorder(NX, DX, { pre: true, intro: "Start: before any digit there is one tight prefix (the empty one, sum 0) and no free prefixes. The columns are positions; amber = being written." }).frames;
+s4[s4.length - 1].say += " Sanity check: digit sum ≡ x (mod 3), so this is ⌊253/3⌋ + 1 = 85.";
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Unique split point.</b> For x ≤ N padded to length L, either x = N or there is exactly one first index i with x<sub>0..i−1</sub> = N<sub>0..i−1</sub> and x<sub>i</sub> &lt; N<sub>i</sub>.",
+    "<b>Born once.</b> x &lt; N becomes free on exactly one tight → free edge (index i, digit x<sub>i</sub>) and is then free at every later column, so it is counted once.",
+    "<b>Merging is lossless.</b> After going free, every suffix keeps x &lt; N, and whether x counts depends only on (sum so far mod D) + suffix sum. So prefixes with equal residue have identical futures.",
+    "<b>The two ends.</b> N itself never leaves the tight path, hence the final <code>+[tight == 0]</code>. Zero (and every number with leading zeros) is a padded prefix of zeros: counted once, sum unchanged."
+  ];
+  const NR = [2, 5, 3], XR = [2, 4, 7];
+  const pic1 = [];
+  NR.forEach((d, i) => pic1.push({ t: "cell", id: "nr" + i, x: 320 + i * 80, y: 160, w: 56, h: 48, label: String(d), s: i === 0 ? "done" : i === 1 ? "cur" : "idle" }));
+  XR.forEach((d, i) => pic1.push({ t: "cell", id: "xr" + i, x: 320 + i * 80, y: 250, w: 56, h: 48, label: String(d), s: i === 0 ? "done" : i === 1 ? "active" : "cur", sub: i === 1 ? "i = 1" : "" }));
+  pic1.push({ t: "box", id: "split", x: 352 + 0, y: 120, w: 96, h: 170, s: "active", dash: true, label: "split point" });
+  s5.push({ say: "Claim 1: comparing equal-length digit strings lexicographically is comparing the numbers.", extra: H.claims(claims, 0), els: pic1 });
+  const tfEdges = [];
+  for (let j = 0; j < 3; j++) { const c = NR[j]; let t = [0, 2, 7][j]; const seen = {}; for (let d = 0; d < c; d++) { const r = (t + d) % 3; if (!seen[r]) { seen[r] = 1; tfEdges.push(eTF(GX, j, r, "", "cur")); } } }
+  s5.push({ say: "Claim 2: these cyan edges are the only places where a number is created, one edge per (index, smaller digit).", extra: H.claims(claims, 1), els: finalEls({}, {}, tfEdges.concat([])) });
+  const fsAll = {}; for (let j = 1; j <= 3; j++) for (let r = 0; r < 3; r++) fsAll[j + "_" + r] = "cur";
+  s5.push({ say: "Claim 3: a counter is a bag of prefixes that behave the same from here on; we add bags, never look inside.", extra: H.claims(claims, 2), els: finalEls(fsAll) });
+  s5.push({ say: "Claim 4: the answer is the green bag at the end plus the tight node if its residue is 0.", extra: H.claims(claims, 3), els: finalEls({ "3_0": "cur" }, { 3: "bad" }, [{ t: "text", id: "ans", x: 790, y: 440, anchor: "end", size: 15, label: "253 has sum 10 ≡ 1, so +0", s: "cur" }]) });
+  s5.push({ say: "So every x in [0, N] is counted exactly once, in the counter of its true residue.", extra: H.claims(claims, 4), els: finalEls({ "3_0": "done" }) });
+}
+
+/* scene 6: complexity */
+const s6 = [
+  { say: "Per digit we touch D free counters × 10 digits, plus at most 9 tight branches.",
+    els: finalEls({}, {}, [{ t: "counter", id: "c1", x: 430, y: 400, size: 20, prefix: "work for N = 253, D = 3: ", from: 0, value: 3 * 3 * 10 + 10, s: "cur", suffix: " steps" }]) },
+  { say: "For AtCoder's limits (L = 10<sup>4</sup> digits, D = 100) that is about 10<sup>7</sup> steps, against 10<sup>10000</sup> for brute force.",
+    els: finalEls({}, {}, [{ t: "counter", id: "c1", x: 430, y: 400, size: 20, prefix: "L·D·10 = ", from: 100, value: 10000000, s: "done" }]) },
+  { say: "Memory is two rows of D counters (current and next column).",
+    els: finalEls({}, {}, [{ t: "badge", id: "b1", x: 330, y: 400, label: "time O(L · D · 10)", s: "done" }, { t: "badge", id: "b2", x: 540, y: 400, label: "memory O(D)", s: "cur" }]) }
+];
+
+/* scene 7: code synced on another example */
+const s7 = Recorder("47", 4, { intro: "Now <code>N = 47, D = 4</code> with the code on the right. <code>f</code> is the column of free counters, <code>tight</code> the residue of the tight prefix." }).frames;
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Off-by-one ends.</b> Do not forget N itself (the tight path's end), and remember 0 is counted. AtCoder DP S asks for 1..K: subtract 1.",
+  "<b>Ranges [A, B].</b> Answer count(B) − count(A − 1). With A as a huge string, use count(B) − count(A) + [A qualifies] instead of decrementing a string.",
+  "<b>Leading zeros that matter.</b> For properties like \"no two equal adjacent digits\", 007 is the number 7: add a <i>started</i> flag so padded zeros do not count as digits."
+];
+const trig = [
+  "\"How many numbers in [L, R] …\" with R up to 10<sup>18</sup> or given as a string",
+  "The property is decided digit by digit with a small state: sum mod D, last digit, count of nonzero digits, a remainder mod m",
+  "Answer modulo 10<sup>9</sup>+7 over an astronomically large range"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for digit DP when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>N D</code> with N up to 7 digits and 1 ≤ D ≤ 6. Counts x in [0, N] with digit sum divisible by D.",
+  value: "3141 4",
+  tests: ["0 1", "9 2", "1000000 6", "9999999 5", "70 1"],
+  run(text) {
+    const p = text.trim().split(/[\s,]+/).filter(Boolean);
+    if (p.length !== 2 || !/^\d+$/.test(p[0]) || !/^\d+$/.test(p[1])) throw new Error("Type two non-negative integers: N D.");
+    const Ns = String(BigInt(p[0])), D = +p[1];
+    if (Ns.length > 7) throw new Error("Keep N at most 7 digits so the columns fit.");
+    if (D < 1 || D > 6) throw new Error("Use 1 ≤ D ≤ 6 so the rows fit.");
+    return Recorder(Ns, D, { intro: `Your input: N = ${Ns}, D = ${D}. One tight prefix (empty, sum 0), no free ones yet.` }).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Digit Sum (DP contest S)", url: "https://atcoder.jp/contests/dp/tasks/dp_s", judge: "AtCoder", level: "easy", note: "exactly this, K < 10^10000, subtract the zero" },
+  { name: "Almost Everywhere Zero (ABC 154 E)", url: "https://atcoder.jp/contests/abc154/tasks/abc154_e", judge: "AtCoder", level: "easy", note: "state = number of nonzero digits" },
+  { name: "Classy Numbers (1036C)", url: "https://codeforces.com/problemset/problem/1036/C", judge: "Codeforces", level: "medium", note: "range [L, R], at most 3 nonzero digits" },
+  { name: "Counting Numbers", url: "https://cses.fi/problemset/task/2220", judge: "CSES", level: "medium", note: "no two adjacent equal digits: needs the started flag" },
+  { name: "Magic Numbers (628D)", url: "https://codeforces.com/problemset/problem/628/D", judge: "Codeforces", level: "hard", note: "position pattern + remainder mod m, string bounds" }
+];
+const s10 = [{ say: "Practice, easy to hard. Each one is the same two-mode automaton with a different small state.", extra: H.practice(practice), els: finalEls() }];
+
+const TOPIC = {
+  title: "Digit DP: the tight flag",
+  subtitle: "A prefix of x is either still equal to N's prefix (tight, only one of those) or already smaller (free, any digits follow). Count free prefixes by the small state the property needs.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

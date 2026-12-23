@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mo's algorithm (block ordering, pointer travel bound) · CP Atlas</title>
+<meta name="description" content="Answer offline range queries by sliding one window; sorting queries by block of l, then by r, caps total pointer travel at O(n sqrt q).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;mo's algorithm&quot;,&quot;offline queries&quot;,&quot;sqrt decomposition&quot;,&quot;two pointers&quot;,&quot;distinct values&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Mo's algorithm (block ordering, pointer travel bound)
+// @blurb Answer offline range queries by sliding one window; sorting queries by block of l, then by r, caps total pointer travel at O(n sqrt q).
+// @tags mo's algorithm, offline queries, sqrt decomposition, two pointers, distinct values
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<int> a(n);
+    for (auto& x : a) cin >> x;
+    vector<int> vals(a.begin(), a.end());         // compress values to 0..n-1
+    sort(vals.begin(), vals.end());
+    vals.erase(unique(vals.begin(), vals.end()), vals.end());
+    for (auto& x : a) x = lower_bound(vals.begin(), vals.end(), x) - vals.begin();
+
+    vector<int> L(q), R(q), ord(q);
+    for (int i = 0; i < q; i++) cin >> L[i] >> R[i];
+    int B = max(1, (int)(n / sqrt(q)));           // block size n / sqrt(q)
+    iota(ord.begin(), ord.end(), 0);
+    sort(ord.begin(), ord.end(), [&](int x, int y) {
+        if (L[x] / B != L[y] / B) return L[x] / B < L[y] / B;   // by block of l
+        return (L[x] / B & 1) ? R[x] > R[y] : R[x] < R[y];      // then r, snaking
+    });
+
+    vector<int> cnt(n, 0), ans(q);
+    int distinct = 0;
+    auto add = [&](int i) { if (cnt[a[i]]++ == 0) distinct++; };
+    auto remove = [&](int i) { if (--cnt[a[i]] == 0) distinct--; };
+    int curL = 0, curR = -1;                      // current window [curL, curR], empty
+    for (int id : ord) {
+        while (curL > L[id]) add(--curL);         // grow left
+        while (curR < R[id]) add(++curR);         // grow right
+        while (curL < L[id]) remove(curL++);      // shrink left
+        while (curR > R[id]) remove(curR--);      // shrink right
+        ans[id] = distinct;                       // window is exactly [l, r]
+    }
+    for (int i = 0; i < q; i++) cout << ans[i] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  B: L("int B = max(1, (int)(n / sqrt(q)));"), sortBlk: L("// by block of l"), sortR: L("// then r, snaking"),
+  add: L("auto add = [&]"), rem: L("auto remove = [&]"), init: L("int curL = 0, curR = -1;"),
+  gL: L("// grow left"), gR: L("// grow right"), sL: L("// shrink left"), sR: L("// shrink right"), ans: L("ans[id] = distinct;"), loop: L("for (int id : ord)"), out: L("for (int i = 0; i < q; i++) cout")
+};
+
+/* the exact order the C++ sort produces (ties only reorder queries with equal block and r) */
+function moOrder(n, Ls, Rs) {
+  const q = Ls.length, B = Math.max(1, Math.floor(n / Math.sqrt(q)));
+  const ord = [...Array(q).keys()].sort((x, y) => {
+    const bx = Math.floor(Ls[x] / B), by = Math.floor(Ls[y] / B);
+    if (bx !== by) return bx - by;
+    return (bx & 1) ? Rs[y] - Rs[x] : Rs[x] - Rs[y];
+  });
+  return { B, ord };
+}
+function travel(Ls, Rs, ord) {
+  let cl = 0, cr = -1, mL = 0, mR = 0;
+  for (const id of ord) { mL += Math.abs(cl - Ls[id]); mR += Math.abs(cr - Rs[id]); cl = Ls[id]; cr = Rs[id]; }
+  return { mL, mR, tot: mL + mR };
+}
+
+/* ---------- geometry ---------- */
+function layout(n, q) {
+  const B = Math.max(1, Math.floor(n / Math.sqrt(q)));
+  const w = Math.min(48, Math.floor(660 / n) - 4), gap = 4, X0 = 400 - (n * (w + gap) - gap) / 2 + 20;
+  const cx = i => X0 + i * (w + gap) + w / 2;
+  return { n, q, B, w, X0, cx, arrY: 112, ptrY: 160, cntY: 232, statY: 300, chipY: 382 };
+}
+
+function draw(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "lab_a", x: 12, y: G.arrY + 5, anchor: "start", size: 13, label: "a", s: "plain" });
+  for (let b = 0; b * G.B < G.n; b++) {
+    const i0 = b * G.B, i1 = Math.min(G.n, (b + 1) * G.B) - 1;
+    els.push({ t: "box", id: "blk" + b, x: G.cx(i0) - G.w / 2 - 4, y: G.arrY - 26, w: G.cx(i1) - G.cx(i0) + G.w + 8, h: 52, s: "idle", dash: true, label: "block " + b });
+  }
+  if (st.L <= st.R) els.push({ t: "box", id: "win", x: G.cx(st.L) - G.w / 2 - 2, y: G.arrY - 22, w: G.cx(st.R) - G.cx(st.L) + G.w + 4, h: 44, s: "cur" });
+  for (let i = 0; i < G.n; i++) els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.w, h: 36, label: String(st.a[i]), s: st.cs[i] || (i >= st.L && i <= st.R ? "done" : "idle"), sub: String(i) });
+  els.push({ t: "text", id: "pL", x: G.cx(Math.max(0, Math.min(G.n - 1, st.L))) - 7, y: G.ptrY, size: 15, bold: true, label: "L", s: "acc" });
+  els.push({ t: "text", id: "pR", x: st.R < 0 ? G.cx(0) - G.w / 2 - 12 : G.cx(st.R) + 7, y: G.ptrY, size: 15, bold: true, label: "R", s: "hi" });
+  // counts per distinct value
+  els.push({ t: "text", id: "lab_c", x: 12, y: G.cntY + 5, anchor: "start", size: 13, label: "cnt", s: "plain" });
+  const vw = Math.min(46, Math.floor(520 / st.vals.length) - 6);
+  st.vals.forEach((v, k) => els.push({ t: "cell", id: "c" + v, x: 80 + k * (vw + 6) + vw / 2, y: G.cntY, w: vw, h: 36, label: String(st.cnt[v] || 0), s: st.ccs[v] || ((st.cnt[v] || 0) > 0 ? "done" : "idle"), sub: "v=" + v }));
+  els.push({ t: "text", id: "dist", x: 790, y: G.cntY + 5, anchor: "end", size: 18, bold: true, label: `distinct = ${st.distinct}`, s: "cur" });
+  els.push({ t: "counter", id: "moves", x: 790, y: G.statY, anchor: "end", size: 15, prefix: "pointer moves = ", value: st.moves, s: "active" });
+  els.push({ t: "text", id: "lab_q", x: 12, y: G.chipY - 36, anchor: "start", size: 13, label: `queries in Mo order (B = ${G.B})`, s: "plain" });
+  const cw = Math.min(104, Math.floor(770 / st.chips.length) - 8);
+  st.chips.forEach((c, k) => els.push({ t: "cell", id: "q" + c.id, x: 16 + k * (cw + 8) + cw / 2, y: G.chipY, w: cw, h: 30, size: 13, label: `[${c.l}, ${c.r}]`, s: c.s, sub: c.ans == null ? "#" + c.id : "ans " + c.ans }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames by running the real Mo loop */
+function Recorder(a, qs, detail) {
+  const n = a.length, Ls = qs.map(x => x[0]), Rs = qs.map(x => x[1]);
+  const G = layout(n, qs.length), { ord } = moOrder(n, Ls, Rs);
+  const vals = [...new Set(a)].sort((x, y) => x - y);
+  const st = { a, vals, cnt: {}, distinct: 0, L: 0, R: -1, cs: {}, ccs: {}, moves: 0, chips: ord.map(id => ({ id, l: Ls[id], r: Rs[id], s: "idle", ans: null })), extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, cnt: { ...st.cnt }, cs: { ...st.cs }, ccs: { ...st.ccs }, chips: st.chips.map(c => ({ ...c })), extra: st.extra.concat(more || []) }) });
+  const ptrDot = (from, to) => ({ t: "dot", id: "dot", path: [[G.cx(from), G.ptrY - 4], [G.cx(to), G.ptrY - 4]] });
+  const add = i => { st.moves++; if ((st.cnt[a[i]] = (st.cnt[a[i]] || 0) + 1) === 1) { st.distinct++; return true; } return false; };
+  const rem = i => { st.moves++; st.cnt[a[i]]--; if (st.cnt[a[i]] === 0) { st.distinct--; return true; } return false; };
+  return {
+    G, st, frames, snap, ord,
+    run() {
+      ord.forEach((id, k) => {
+        const l = Ls[id], r = Rs[id], verbose = k < detail;
+        st.chips[k].s = "cur";
+        snap(`Query #${id} = <code>[${l}, ${r}]</code>${k ? "" : ", the first in sorted order"}. The window is <code>[${st.L}, ${st.R}]</code>${st.L > st.R ? " (empty)" : ""}.`, LN.loop);
+        const phase = (cond, step, line, verb, sideL) => {
+          const from = sideL ? st.L : st.R; if (!cond()) return;
+          const touched = [];
+          st.cs = {}; st.ccs = {};
+          while (cond()) {
+            const i = step(); touched.push(i);
+            if (verbose) {
+              const v = a[i], isAdd = verb === "add";
+              const flip = isAdd ? add(i) : rem(i);
+              st.cs = { [i]: isAdd ? "cur" : "bad" }; st.ccs = { [v]: flip ? (isAdd ? "cur" : "bad") : "active" };
+              snap(`${isAdd ? "add" : "remove"}(${i}): <code>cnt[${v}]</code> ${isAdd ? "goes up" : "goes down"} to ${st.cnt[v]}${flip ? (isAdd ? ", from 0, so <b>distinct++</b>" : ", hits 0, so <b>distinct−−</b>") : ", distinct unchanged"}.`, isAdd ? [line, LN.add] : [line, LN.rem], [ptrDot(sideL ? (isAdd ? i + 1 : i) : (isAdd ? i - 1 : i), sideL ? (isAdd ? i : i + 1) : (isAdd ? i : i - 1))]);
+            } else (verb === "add" ? add : rem)(i);
+          }
+          if (!verbose) {
+            st.cs = {}; st.ccs = {};
+            touched.forEach(i => { st.cs[i] = verb === "add" ? "cur" : "bad"; st.ccs[a[i]] = verb === "add" ? "cur" : "bad"; });
+            const to = sideL ? st.L : st.R;
+            snap(`${{ gL: "Grow left", gR: "Grow right", sL: "Shrink left", sR: "Shrink right" }[line === LN.gL ? "gL" : line === LN.gR ? "gR" : line === LN.sL ? "sL" : "sR"]}: ${verb} ${touched.length} cell${touched.length > 1 ? "s" : ""} (${touched.join(", ")}). ${sideL ? "L" : "R"} moves ${from} → ${to}.`, line, [ptrDot(from, to)]);
+          }
+          st.cs = {}; st.ccs = {};
+        };
+        phase(() => st.L > l, () => --st.L, LN.gL, "add", true);
+        phase(() => st.R < r, () => ++st.R, LN.gR, "add", false);
+        phase(() => st.L < l, () => st.L++, LN.sL, "remove", true);
+        phase(() => st.R > r, () => st.R--, LN.sR, "remove", false);
+        st.chips[k].s = "done"; st.chips[k].ans = st.distinct;
+        snap(`Window is exactly <code>[${l}, ${r}]</code>: answer <b>${st.distinct}</b> distinct values. Total pointer moves so far: ${st.moves}.`, LN.ans);
+      });
+      return ord.map(id => st.chips.find(c => c.id === id));
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const A = [1, 2, 1, 3, 2, 4, 3, 1, 5, 2, 4, 1];
+const QS = [[0, 9], [5, 6], [1, 11], [2, 4], [7, 10], [3, 8]];
+const G0 = layout(A.length, QS.length);
+const MO = moOrder(A.length, QS.map(x => x[0]), QS.map(x => x[1]));
+const inputOrd = QS.map((_, i) => i);
+const TIN = travel(QS.map(x => x[0]), QS.map(x => x[1]), inputOrd), TMO = travel(QS.map(x => x[0]), QS.map(x => x[1]), MO.ord);
+
+/* a bigger random instance, deterministic */
+const BIG = (() => {
+  let s = 12345; const rnd = m => { s = (s * 1103515245 + 12345) % 2147483648; return s % m; };
+  const n = 20000, q = 20000, Ls = [], Rs = [];
+  for (let i = 0; i < q; i++) { const x = rnd(n), y = rnd(n); Ls.push(Math.min(x, y)); Rs.push(Math.max(x, y)); }
+  const mo = moOrder(n, Ls, Rs);
+  return { n, q, B: mo.B, inp: travel(Ls, Rs, Ls.map((_, i) => i)), mo: travel(Ls, Rs, mo.ord) };
+})();
+
+const arrOnly = els => els.filter(e => /^(a\d|blk|lab_a)/.test(e.id));
+function baseState() { const R = Recorder(A, QS, 0); return R.st; }
+
+/* scene 1 */
+const s1 = [
+  { say: "An array and q queries, all known <b>in advance</b> (offline).", els: arrOnly(draw(G0, baseState())) },
+  { say: "Each query asks: how many <b>distinct values</b> are in <code>a[l..r]</code>? There is no nice merge of two halves, so trees do not help directly.",
+    els: arrOnly(draw(G0, { ...baseState(), cs: { 2: "cur", 3: "cur", 4: "cur" } })).concat([{ t: "text", id: "q", x: 400, y: 220, size: 18, mono: true, label: "[0, 9]  [5, 6]  [1, 11]  [2, 4]  [7, 10]  [3, 8]", s: "cur" }, { t: "text", id: "q2", x: 400, y: 260, size: 15, label: "distinct in [2, 4] = 3  (values 1, 3, 2)", s: "plain" }]) }
+];
+
+/* scene 2: naive = slide in input order */
+const s2 = [];
+{
+  let cl = 0, cr = -1, moves = 0;
+  s2.push({ say: "Recounting each query from scratch is O(n) per query. A smarter start: keep one window and slide it, since add/remove one cell is O(1).", els: arrOnly(draw(G0, baseState())) });
+  QS.forEach(([l, r], k) => {
+    const d = Math.abs(cl - l) + Math.abs(cr - r); moves += d;
+    const st = { ...baseState(), L: l, R: r, moves };
+    s2.push({ say: `Input order, query #${k} <code>[${l}, ${r}]</code>: the window travels ${d} steps.`, hold: 1100,
+      els: arrOnly(draw(G0, st)).concat(draw(G0, st).filter(e => e.id === "win" || e.id === "pL" || e.id === "pR"))
+        .concat([{ t: "counter", id: "mv", x: 400, y: 260, size: 26, prefix: "pointer moves: ", from: moves - d, value: moves, s: "active" }, { t: "dot", id: "dot", path: [[G0.cx(Math.max(0, cl)), G0.ptrY + 20], [G0.cx(l), G0.ptrY + 20], [G0.cx(r), G0.ptrY + 20]] }]) });
+    cl = l; cr = r;
+  });
+  s2.push({ say: `In input order the window can swing across the array on every query: Θ(n) per query, <b>Θ(n·q)</b> total. On random n = q = 20 000 that is ${(BIG.inp.tot / 1e6).toFixed(0)} million moves.`,
+    els: arrOnly(draw(G0, baseState())).concat([{ t: "counter", id: "mv", x: 400, y: 260, size: 26, prefix: "random 20 000 queries: ", from: moves, value: BIG.inp.tot, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 310, label: "sliding in input order: O(n·q)", s: "bad" }]) });
+}
+
+/* scene 3: key idea, queries as points (l, r) */
+const s3 = [];
+{
+  const PX = l => 130 + l * 30, PY = r => 395 - r * 27;
+  const axes = [
+    { t: "edge", id: "ax", x1: PX(-0.5), y1: PY(-1.2), x2: PX(12), y2: PY(-1.2), r1: 0, r2: 0, s: "idle", dir: true },
+    { t: "edge", id: "ay", x1: PX(-0.5), y1: PY(-1.2), x2: PX(-0.5), y2: PY(12.8), r1: 0, r2: 0, s: "idle", dir: true },
+    { t: "text", id: "lx", x: PX(12) + 10, y: PY(-1.2) + 4, anchor: "start", size: 13, label: "l", s: "plain" },
+    { t: "text", id: "ly", x: PX(-0.5) - 10, y: PY(12.8) + 4, anchor: "end", size: 13, label: "r", s: "plain" }
+  ];
+  const pts = QS.map(([l, r], i) => ({ t: "node", id: "pt" + i, x: PX(l), y: PY(r), r: 11, label: String(i), s: "idle" }));
+  const manhattan = ord => { const p = [[PX(0), PY(-1)]]; ord.forEach(id => { const [l, r] = QS[id], last = p[p.length - 1]; p.push([PX(l), last[1]]); p.push([PX(l), PY(r)]); }); return p; };
+  const stripes = []; for (let b = 0; b * MO.B < A.length; b++) stripes.push({ t: "box", id: "st" + b, x: PX(b * MO.B) - 14, y: PY(12.2), w: PX(Math.min(A.length, (b + 1) * MO.B) - 1) - PX(b * MO.B) + 28, h: PY(-0.8) - PY(12.2), s: b % 2 ? "acc" : "active", dash: true, label: `block ${b}${b % 2 ? ": r down" : ": r up"}` });
+  const start = { t: "node", id: "start", x: PX(0), y: PY(-1), r: 6, label: "", s: "cur" };
+  const side = (k, v, s, id, y) => ({ t: "counter", id, x: 790, y, anchor: "end", size: 17, prefix: k, value: v, s });
+  s3.push({ say: "Draw each query as a point <b>(l, r)</b>. Moving the window from one query to the next costs <b>|Δl| + |Δr|</b>: the Manhattan length of the path between the points.",
+    els: axes.concat(pts, [start, { t: "poly", id: "path", pts: manhattan(inputOrd), closed: false, s: "bad" }, { t: "dot", id: "dot", path: manhattan(inputOrd), dur: 2600 }, side("input order: ", TIN.tot, "bad", "c1", 120)]) });
+  s3.push({ say: `Cut the l-axis into blocks of <b>B = ${MO.B}</b> (stripes). Sort queries by stripe, and inside a stripe by r: upward in even stripes, downward in odd ones (the snake).`,
+    els: axes.concat(stripes, pts.map(p => ({ ...p, s: "cur" })), [start, side("input order: ", TIN.tot, "bad", "c1", 120)]) });
+  const ranked = pts.map(p => ({ ...p, s: "done", sub: "step " + (MO.ord.indexOf(+p.id.slice(2)) + 1), subPos: "top" }));
+  s3.push({ say: "Now the path (steps 1 to 6, node = query id) crawls up one stripe and down the next. Inside a stripe, l only jiggles by less than B, and r only goes one way.",
+    els: axes.concat(stripes, ranked, [start, { t: "poly", id: "path", pts: manhattan(MO.ord), closed: false, s: "done" }, { t: "dot", id: "dot", path: manhattan(MO.ord), dur: 2600 }, side("input order: ", TIN.tot, "bad", "c1", 120), side("Mo order: ", TMO.tot, "done", "c2", 155)]) });
+  s3.push({ say: `On 6 queries the gain is small. On random n = q = 20 000: <b>${(BIG.inp.tot / 1e6).toFixed(0)} million</b> moves in input order vs <b>${(BIG.mo.tot / 1e6).toFixed(1)} million</b> in Mo order.`,
+    els: axes.concat(stripes, ranked, [start, { t: "poly", id: "path", pts: manhattan(MO.ord), closed: false, s: "done" }, side("input order: ", BIG.inp.tot, "bad", "c1", 120), side("Mo order: ", BIG.mo.tot, "done", "c2", 155),
+      { t: "text", id: "big", x: 790, y: 190, anchor: "end", size: 13, label: "random n = q = 20 000", s: "plain" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A, QS, 1);
+  R.snap(`Sort the queries: <code>B = ⌊12 / √6⌋ = ${MO.B}</code>, then by block of l and by r. Start with the empty window <code>[0, −1]</code>.`, [LN.sortBlk, LN.sortR]);
+  R.run();
+  R.snap(`All ${QS.length} answers are ready. Print them back in input order. ${R.st.moves} pointer moves in total.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness and the travel bound */
+const s5 = [];
+{
+  const claims = [
+    "<b>Window invariant.</b> After every add/remove, cnt[v] = occurrences of v in [curL, curR] and distinct = #{v : cnt[v] &gt; 0}. Growing first, then shrinking, keeps curL ≤ l ≤ r ≤ curR during the shrink, so remove only ever touches cells inside the window and no count goes negative.",
+    "<b>L travel.</b> Between two queries in the same block, |Δl| &lt; B. Moving to the next block costs at most 2B. Total: O(q·B + n).",
+    "<b>R travel.</b> Inside one block r is monotone (up, or down after the snake), so it moves at most n per block. There are n/B blocks: O(n²/B).",
+    "<b>Balance.</b> q·B + n²/B is smallest at B = n/√q, giving O(n√q) moves, each O(1)."
+  ];
+  const R = Recorder(A, QS, 0); R.run();
+  const last = R.frames[R.frames.length - 1].els;
+  const shrink = R.frames.find(f => f.line === LN.sL) || R.frames[3];
+  s5.push({ say: "Claim 1: the window only grows past cells it will count and only shrinks over cells it already counted.", extra: H.claims(claims, 0), els: shrink.els });
+  const big = [
+    { t: "counter", id: "bL", x: 400, y: 190, size: 20, prefix: "L moves (random 20 000): ", value: BIG.mo.mL, s: "acc" },
+    { t: "text", id: "bLb", x: 400, y: 222, size: 14, label: `bound q·B + 2n = ${(BIG.q * BIG.B + 2 * BIG.n).toLocaleString("en-US")}  (B = ${BIG.B})`, s: "plain" },
+    { t: "counter", id: "bR", x: 400, y: 280, size: 20, prefix: "R moves (random 20 000): ", value: BIG.mo.mR, s: "hi" },
+    { t: "text", id: "bRb", x: 400, y: 312, size: 14, label: `bound 2n·(n/B + 1) = ${(2 * BIG.n * (Math.ceil(BIG.n / BIG.B) + 1)).toLocaleString("en-US")}`, s: "plain" }
+  ];
+  s5.push({ say: "Claim 2: measured on the random instance, the left pointer stays far under q·B + 2n.", extra: H.claims(claims, 1), els: big.slice(0, 2) });
+  s5.push({ say: "Claim 3: the right pointer sweeps the array at most about once per block (twice with the jump back).", extra: H.claims(claims, 2), els: big });
+  s5.push({ say: `Claim 4: both terms are on the n√q scale (${(BIG.n * Math.sqrt(BIG.q) / 1e6).toFixed(1)} million here), against ${(BIG.inp.tot / 1e6).toFixed(0)} million moves for input order.`, extra: H.claims(claims, 3),
+    els: big.concat([{ t: "badge", id: "bb", x: 400, y: 370, label: `n√q = ${Math.round(BIG.n * Math.sqrt(BIG.q)).toLocaleString("en-US")}`, s: "done" }]) });
+  s5.push({ say: "Correct answers (claim 1) within O(n√q) total work (claims 2-4).", extra: H.claims(claims, 4), els: last });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const n = 2e5, q = 2e5, B = Math.floor(n / Math.sqrt(q));
+  s6.push({ say: `For n = q = 2·10<sup>5</sup>: <code>B = n/√q ≈ ${B}</code>. L moves ≤ q·B ≈ ${(q * B / 1e6).toFixed(0)} million.`,
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "L: q·B ≈ ", from: 0, value: q * B, s: "acc" }] });
+  s6.push({ say: `R moves ≤ n·(n/B) ≈ ${(n * n / B / 1e6).toFixed(0)} million. Both terms match because B balances them.`,
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "L: q·B ≈ ", value: q * B, s: "acc" }, { t: "counter", id: "c2", x: 400, y: 200, size: 24, prefix: "R: n²/B ≈ ", from: 0, value: n * n / B, s: "hi" }] });
+  s6.push({ say: "Plus the sort. Every move is one O(1) add or remove, so about 2·10<sup>8</sup> cheap steps: fine in C++ within 1-2 s. The snake ordering roughly halves R travel in practice.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "L: q·B ≈ ", value: q * B, s: "acc" }, { t: "counter", id: "c2", x: 400, y: 200, size: 24, prefix: "R: n²/B ≈ ", value: n * n / B, s: "hi" },
+      { t: "badge", id: "b1", x: 400, y: 270, label: "time O((n + q)·√q · cost of add/remove + q log q)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 310, label: "memory O(n + q)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 350, label: "offline only: all queries must be known", s: "active" }] });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const a7 = [3, 3, 1, 2, 3, 1, 2, 2], q7 = [[4, 6], [0, 2], [1, 5]];
+  const R = Recorder(a7, q7, 2);
+  R.snap(`n = 8, q = 3: <code>B = ⌊8 / √3⌋ = ${R.G.B}</code>. Sorted order: ${R.ord.map(id => `#${id} [${q7[id][0]}, ${q7[id][1]}]`).join(", ")}.`, LN.B);
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Loop order.</b> Grow both ends before shrinking. Shrinking first can make curL &gt; curR + 1 and remove cells never added: negative counts.",
+  "<b>Block size.</b> Use B = n/√q, not √n, when q and n differ a lot. Add the odd/even snake on r: often 1.5-2× faster.",
+  "<b>add/remove must be O(1).</b> A set or map inside makes it O(n√q log n). Compress values to 0..n−1 and use arrays."
+];
+const trig = [
+  "Offline range queries with no easy merge: distinct count, count of pairs with equal value, sum of cnt² (powerful array)",
+  "\"Answer q queries on subarrays\", n, q ≤ 2·10<sup>5</sup>, and moving an endpoint by one is cheap",
+  "Subtree or path queries on a tree after an Euler tour flattening"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Use Mo's algorithm when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Point updates between queries?</b> Mo's with updates: a third pointer for time, O(n<sup>5/3</sup>).","<b>Remove is expensive (max of v·cnt, mex)?</b> Rollback Mo: add only, snapshot and undo.","<b>Online, or the answer merges from halves?</b> A segment tree. Distinct count also has an offline Fenwick sweep in O((n + q) log n)."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r | l r …</code> with 1 to 14 numbers (0..99) and 1 to 6 queries, 0-indexed. Counts distinct values per query.",
+  value: "4 1 4 2 3 1 2 4 5 1 | 0 4 | 6 9 | 2 7 | 1 3 | 5 9",
+  tests: ["7 | 0 0", "1 1 2 | 0 2 | 1 2 | 0 0", "5 4 3 2 1 1 2 3 4 5 9 9 8 8 | 0 13 | 4 5 | 10 13 | 2 11 | 0 0 | 7 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 0 || x > 99)) throw new Error("Numbers must be integers between 0 and 99.");
+    if (a.length > 14) throw new Error("Use at most 14 numbers so the array fits on screen.");
+    const qs = parts.slice(1).filter(Boolean).map(p => p.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Add at least one query, like \"| 0 3\".");
+    if (qs.length > 6) throw new Error("Use at most 6 queries.");
+    for (const q of qs) if (q.length !== 2 || q.some(x => !Number.isInteger(x)) || q[0] < 0 || q[1] >= a.length || q[0] > q[1]) throw new Error(`Each query is "l r" with 0 <= l <= r <= ${a.length - 1}.`);
+    if (new Set(a).size > 12) throw new Error("Use at most 12 different values so the counts fit.");
+    const R = Recorder(a, qs, 0);
+    R.snap(`n = ${a.length}, q = ${qs.length}: <code>B = ${R.G.B}</code>. Sorted order: ${R.ord.map(id => "#" + id).join(", ")}.`, [LN.sortBlk, LN.sortR]);
+    R.run();
+    R.snap(`Done: ${R.st.moves} pointer moves. Answers in input order: ${qs.map((_, id) => R.st.chips.find(c => c.id === id).ans).join(", ")}.`, LN.out,
+      [{ t: "text", id: "fin", x: 400, y: 440, size: 14, label: "answers in input order: " + qs.map((_, id) => R.st.chips.find(c => c.id === id).ans).join("  "), s: "done" }]);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "D-query (DQUERY)", url: "https://www.spoj.com/problems/DQUERY/", judge: "SPOJ", level: "easy", note: "exactly this demo" },
+  { name: "Distinct Values Queries", url: "https://cses.fi/problemset/task/1734", judge: "CSES", level: "easy", note: "Mo passes; also try the offline BIT solution" },
+  { name: "Powerful array (86D)", url: "https://codeforces.com/problemset/problem/86/D", judge: "Codeforces", level: "medium", note: "maintain Σ cnt²·v" },
+  { name: "XOR and Favorite Number (617E)", url: "https://codeforces.com/problemset/problem/617/E", judge: "Codeforces", level: "medium", note: "Mo over prefix xors" },
+  { name: "Tree and Queries (375D)", url: "https://codeforces.com/problemset/problem/375/D", judge: "Codeforces", level: "hard", note: "Euler tour, then Mo on subtrees" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: arrOnly(draw(G0, baseState())) }];
+
+const TOPIC = {
+  title: "Mo's algorithm: block ordering and pointer travel",
+  subtitle: "Answer offline range queries by sliding one window [L, R]. Sort queries by block of l, then by r, so the right pointer sweeps once per block and the left one jiggles by less than B: O(n√q) moves in total.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

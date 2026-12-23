@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convex hull (Andrew's monotone chain) · CP Atlas</title>
+<meta name="description" content="Sort by x and keep a stack whose chain only turns left: a non-left turn proves the middle point lies inside, so it is popped for good.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;convex hull&quot;,&quot;monotone chain&quot;,&quot;cross product&quot;,&quot;stack&quot;,&quot;geometry&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Convex hull (Andrew's monotone chain)
+// @blurb Sort by x and keep a stack whose chain only turns left: a non-left turn proves the middle point lies inside, so it is popped for good.
+// @tags convex hull, monotone chain, cross product, stack, geometry
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+struct Pt { ll x, y; bool operator<(const Pt& o) const { return x != o.x ? x < o.x : y < o.y; }
+                     bool operator==(const Pt& o) const { return x == o.x && y == o.y; } };
+// > 0 if o -> a -> b turns left (counter-clockwise), 0 if collinear, < 0 if right
+ll cross(const Pt& o, const Pt& a, const Pt& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
+
+vector<Pt> hull(vector<Pt> p) {
+    sort(p.begin(), p.end());
+    p.erase(unique(p.begin(), p.end()), p.end());
+    int n = p.size();
+    if (n <= 1) return p;
+    vector<Pt> h(2 * n);
+    int k = 0;
+    for (int i = 0; i < n; i++) {                       // lower hull, left to right
+        while (k >= 2 && cross(h[k - 2], h[k - 1], p[i]) <= 0) k--;   // pop non-left turn
+        h[k++] = p[i];
+    }
+    for (int i = n - 2, t = k + 1; i >= 0; i--) {       // upper hull, right to left
+        while (k >= t && cross(h[k - 2], h[k - 1], p[i]) <= 0) k--;   // pop non-left turn
+        h[k++] = p[i];
+    }
+    h.resize(k - 1);                                    // last point repeats the first
+    return h;
+}
+
+int main() {
+    int n; cin >> n;
+    vector<Pt> p(n);
+    for (auto& q : p) cin >> q.x >> q.y;
+    vector<Pt> h = hull(p);                             // counter-clockwise, no collinear points
+    cout << h.size() << "\\n";
+    for (auto& q : h) cout << q.x << " " << q.y << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  cross: L("ll cross(const Pt& o"), sort: L("sort(p.begin(), p.end());"), uniq: L("p.erase(unique"), small: L("if (n <= 1) return p;"),
+  lowLoop: L("// lower hull, left to right"), lowPop: L("// lower hull, left to right") + 1, lowPush: L("// lower hull, left to right") + 2,
+  upLoop: L("for (int i = n - 2"), upPop: L("for (int i = n - 2") + 1, upPush: L("for (int i = n - 2") + 2, resize: L("h.resize(k - 1)")
+};
+const crs = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+
+/* ---------- geometry: plot on the left (x <= 600), stack on the right ---------- */
+function geo(pts) {
+  let x0 = Math.min(...pts.map(p => p[0])), x1 = Math.max(...pts.map(p => p[0])), y0 = Math.min(...pts.map(p => p[1])), y1 = Math.max(...pts.map(p => p[1]));
+  if (x1 === x0) { x0 -= 1; x1 += 1; } if (y1 === y0) { y0 -= 1; y1 += 1; }
+  const sx = 510 / (x1 - x0), sy = 330 / (y1 - y0), s = Math.min(sx, sy);
+  const ox = 70 + (510 - s * (x1 - x0)) / 2, oy = 410 - (330 - s * (y1 - y0)) / 2;
+  return { X: p => ox + (p[0] - x0) * s, Y: p => oy - (p[1] - y0) * s };
+}
+/* st: { pts(sorted unique), G, ps:{i:state}, stack:[i...], lowerLen, cand:[a,b], tri:[a,b,c], triS, dot, panel:[...], final } */
+function draw(st) {
+  const { pts, G } = st, els = [], P = i => [G.X(pts[i]), G.Y(pts[i])];
+  if (st.final) els.push({ t: "poly", id: "hullPoly", pts: st.stack.slice(0, -1).map(P), s: "done", filled: true });
+  if (st.sweep != null) els.push({ t: "edge", id: "sweep", x1: G.X(pts[st.sweep]), y1: 40, x2: G.X(pts[st.sweep]), y2: 430, s: "acc", w: 1.2 });
+  if (st.tri) els.push({ t: "poly", id: "tri", pts: st.tri.map(P), s: st.triS || "cur", filled: true });
+  for (let q = 1; q < st.stack.length; q++) {
+    const a = P(st.stack[q - 1]), b = P(st.stack[q]);
+    els.push({ t: "edge", id: "se" + q, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 12, r2: 12, s: st.final ? "done" : (st.lowerLen != null && q < st.lowerLen ? "done" : "active"), w: 2.6 });
+  }
+  if (st.cand) { const a = P(st.cand[0]), b = P(st.cand[1]); els.push({ t: "edge", id: "cand", x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 12, r2: 12, s: "cur", dir: true }); }
+  pts.forEach((p, i) => els.push({ t: "node", id: "p" + i, x: G.X(p), y: G.Y(p), r: 12, label: String(i), s: (st.ps && st.ps[i]) || "idle", size: 12 }));
+  // stack column
+  const sh = Math.min(30, 330 / Math.max(1, pts.length + 1));
+  els.push({ t: "text", id: "skT", x: 700, y: 440, label: "stack h[0..k)", s: "idle", size: 13 });
+  st.stack.forEach((v, q) => els.push({ t: "cell", id: "sk" + q, x: 700, y: 412 - q * (sh + 3), w: 70, h: sh, label: "p" + v, s: st.final ? "done" : q === st.stack.length - 1 && st.topCur ? "cur" : (st.lowerLen != null && q < st.lowerLen ? "done" : "active"), size: 13 }));
+  (st.panel || []).forEach((t, q) => els.push({ t: "text", id: "pn" + q, x: 790, y: 30 + q * 24, label: t[0], s: t[1] || "plain", size: 14, anchor: "end" }));
+  if (st.dot) els.push({ t: "dot", id: "dot", path: st.dot.map(P), s: st.dotS || "cur", dur: 1200 });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Recorder: runs hull() from sol.cpp step by step ---------- */
+function Recorder(raw, opts) {
+  opts = opts || {};
+  const sorted = raw.map(p => p.slice()).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const pts = sorted.filter((p, i) => i === 0 || p[0] !== sorted[i - 1][0] || p[1] !== sorted[i - 1][1]);
+  const G = geo(pts), n = pts.length, frames = [];
+  const nm = i => `p${i}(${pts[i][0]},${pts[i][1]})`;
+  const h = []; let lowerLen = null;
+  const ps = {};
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(Object.assign({ pts, G, ps: { ...ps }, stack: h.slice(), lowerLen }, more || {})) });
+  snap(`Sort by x, then y${raw.length !== n ? `, and drop ${raw.length - n} duplicate point${raw.length - n > 1 ? "s" : ""}` : ""}: labels 0..${n - 1} are the sorted order.`, [LN.sort, LN.uniq]);
+  if (n <= 1) { snap("At most one distinct point: it is its own hull.", LN.small); return { frames, hull: pts.slice(), pts }; }
+  const pass = (order, isUpper, t) => {
+    for (const i of order) {
+      ps[i] = "cur";
+      while (h.length >= t) {
+        const a = h[h.length - 2], b = h[h.length - 1], v = crs(pts[a], pts[b], pts[i]);
+        const pop = v <= 0;
+        snap(`${isUpper ? "Upper" : "Lower"} chain: test the turn <code>p${a} → p${b} → p${i}</code>. cross = <b>${v}</b> ${pop ? (v === 0 ? "= 0: collinear, p" + b + " is not a corner. Pop it." : "&lt; 0: a right turn, so p" + b + " lies inside. Pop it.") : "&gt; 0: a left turn. Keep p" + b + "."}`,
+          isUpper ? LN.upPop : LN.lowPop, { tri: [a, b, i], triS: pop ? "bad" : "done", dot: [a, b, i], dotS: pop ? "bad" : "done", sweep: i, cand: [b, i], topCur: true,
+            panel: [["cross(p" + a + ", p" + b + ", p" + i + ") = " + v, pop ? "bad" : "done"], [pop ? "≤ 0  →  pop p" + b : "> 0  →  stop popping", pop ? "bad" : "done"]] });
+        if (!pop) break;
+        h.pop(); ps[b] = "bad";
+      }
+      h.push(i); ps[i] = "done";
+      Object.keys(ps).forEach(q => { if (ps[q] === "bad") ps[q] = "idle"; });
+      h.forEach(q => ps[q] = "done");
+      snap(`Push <code>${nm(i)}</code>. The stack is a chain that turns left at every inner point.`, isUpper ? LN.upPush : LN.lowPush, { sweep: i, panel: [["k = " + h.length, "plain"]] });
+    }
+  };
+  pass([...Array(n).keys()], false, 2);
+  lowerLen = h.length;
+  snap(`Lower hull done: <code>${h.map(q => "p" + q).join(" → ")}</code>. Now walk back right to left for the upper hull; the bottom ${lowerLen} entries are frozen (t = k + 1).`, LN.upLoop);
+  const ord = []; for (let i = n - 2; i >= 0; i--) ord.push(i);
+  pass(ord, true, lowerLen + 1);
+  h.pop();
+  const hullIdx = h.slice();
+  h.push(hullIdx[0]);
+  frames.push({ say: `The last push repeats p0, so <code>resize(k − 1)</code>. Hull, counter-clockwise: <b>${hullIdx.map(q => "p" + q).join(", ")}</b> (${hullIdx.length} corners).`, line: LN.resize,
+    els: draw({ pts, G, ps: Object.fromEntries(pts.map((p, i) => [i, hullIdx.includes(i) ? "done" : "idle"])), stack: h.slice(), final: true, panel: [["h = " + hullIdx.length + " corners", "done"]] }) });
+  return { frames, hull: hullIdx.map(q => pts[q]), pts, G };
+}
+
+/* ---------- main example ---------- */
+const PTS = [[1, 3], [2, 6], [3, 1], [4, 4], [5, 7], [6, 2], [7, 5], [8, 1], [9, 4]];
+const R0 = Recorder(PTS), G0 = R0.G;
+const P0 = R0.pts;
+const finalEls = R0.frames[R0.frames.length - 1].els;
+const plain = (ps, more) => draw(Object.assign({ pts: P0, G: G0, ps: ps || {}, stack: [] }, more || {})).filter(e => !/^sk/.test(e.id) || (more && more.stack && more.stack.length));
+
+/* scene 1 */
+const s1 = [
+  { say: "Given n points in the plane, find the smallest convex polygon containing them all.", els: plain({}) },
+  { say: "Its corners are the <b>hull</b>: here 6 of the 9 points, listed counter-clockwise. Collinear points on an edge are not corners.", els: finalEls.filter(e => !/^sk|^pn|^skT/.test(e.id)) }
+];
+
+/* scene 2: naive O(n^3) edge test (real orientation tests on the example) */
+const s2 = [];
+{
+  const pairs = [[0, 1], [0, 2], [2, 7], [4, 1]]; let tests = 0;
+  pairs.forEach(([a, b], t) => {
+    const ps = { [a]: "cur", [b]: "cur" }; let ok = true;
+    P0.forEach((p, c) => { if (c === a || c === b) return; tests++; const v = crs(P0[a], P0[b], p); ps[c] = v > 0 ? "done" : "bad"; if (v <= 0) ok = false; });
+    s2.push({ say: t === 0 ? "Brute force: a directed pair a → b is a hull edge iff every other point lies to its left. Test all n(n−1) pairs against all n − 2 points." : `Pair p${a} → p${b}: ${ok ? "every point is on the left (green): a hull edge" : "some points are on the right (red): not an edge"}.`, hold: 1200,
+      els: plain(ps, { cand: [a, b] }).concat([{ t: "counter", id: "cnt", x: 700, y: 120, size: 20, prefix: "tests ", value: tests, from: t ? tests - 7 : 0, s: "active" }]) });
+  });
+  s2.push({ say: "That is n(n−1)(n−2) orientation tests: 336 for 9 points, about 10<sup>15</sup> for n = 10<sup>5</sup>.",
+    els: plain({}).concat([{ t: "counter", id: "cnt", x: 700, y: 120, size: 20, prefix: "tests ", value: 336, from: 28, s: "bad" }, { t: "badge", id: "b1", x: 700, y: 175, label: "brute: O(n³)", s: "bad" }, { t: "badge", id: "b2", x: 700, y: 215, label: "goal: O(n log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea (uses real crosses on the example) */
+const s3 = [];
+{
+  const all = Object.fromEntries(P0.map((p, i) => [i, "idle"]));
+  s3.push({ say: "Sort by x. Walking left to right along the <b>lower hull</b>, you only ever turn <b>left</b> (counter-clockwise).",
+    els: plain(all, { stack: [0, 2, 7, 8], lowerLen: 9, dot: [0, 2, 7, 8], dotS: "done" }).concat([{ t: "text", id: "lbl", x: 330, y: 440, label: "lower hull: p0 → p2 → p7 → p8", s: "done", size: 15 }]) });
+  s3.push({ say: "So if the last two chain points and the new point make a <b>right turn</b>, the middle point sits above the segment joining its neighbours: it cannot be on the lower hull. Here p1 is dented in by p2.",
+    els: plain({ 0: "done", 1: "bad", 2: "cur" }, { stack: [0, 1], tri: [0, 1, 2], triS: "bad", dot: [0, 1, 2], dotS: "bad", cand: [1, 2], panel: [["cross(p0, p1, p2) = " + crs(P0[0], P0[1], P0[2]), "bad"], ["right turn → pop p1", "bad"]] }) });
+  s3.push({ say: "Pop it and test again: p0 → p2 is fine. A collinear middle point (cross = 0) is popped too, since it is not a corner.",
+    els: plain({ 0: "done", 1: "idle", 2: "done" }, { stack: [0, 2], panel: [["p1 popped forever", "plain"]] }) });
+  s3.push({ say: "<b>Invariant:</b> the stack is always the lower hull of the points seen so far. Each point is pushed once and popped at most once per pass. Do it again right to left for the upper hull.",
+    els: finalEls.filter(e => !/^pn/.test(e.id)).concat([{ t: "text", id: "lbl", x: 330, y: 440, label: "lower pass + upper pass = whole hull", s: "done", size: 15 }]) });
+}
+
+/* scene 4: run */
+const s4 = R0.frames;
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Pops are safe.</b> If cross(a, b, c) ≤ 0 with x<sub>a</sub> ≤ x<sub>b</sub> ≤ x<sub>c</sub>, then b is on or above segment ac, so b is inside the triangle-like region over ac and is not a vertex of the lower hull of any superset.",
+    "<b>Invariant.</b> After processing p<sub>0..i</sub>, the stack equals the lower hull of p<sub>0..i</sub>: popping removes exactly the points the new rightmost point exposes, and the remaining chain turns left everywhere.",
+    "<b>Two chains make the hull.</b> The leftmost and rightmost points are on the hull; the lower chain is the hull's part below segment p<sub>0</sub>p<sub>n−1</sub> and the upper pass mirrors it. Freezing the lower part (t = k + 1) keeps them separate.",
+    "<b>Degenerate input.</b> Duplicates are removed first; all-collinear input gives lower = [p<sub>0</sub>, p<sub>n−1</sub>], upper adds p<sub>0</sub> back, and resize(k − 1) leaves the two endpoints."
+  ];
+  const popFrame = R0.frames.find(f => /cross = <b>-16<\/b>/.test(f.say)) || R0.frames[3];
+  s5.push({ say: "Claim 1: a non-left turn certifies the middle point is not a lower-hull corner.", extra: H.claims(claims, 0), els: popFrame.els });
+  const lowerDone = R0.frames.find(f => /Lower hull done/.test(f.say));
+  s5.push({ say: "Claim 2: the stack is the lower hull of the prefix, at every step.", extra: H.claims(claims, 1), els: lowerDone.els });
+  s5.push({ say: "Claim 3: lower chain (green) plus upper chain close the polygon from p0 back to p0.", extra: H.claims(claims, 2), els: finalEls });
+  const col = Recorder([[0, 0], [2, 1], [4, 2], [6, 3], [2, 1]]);
+  s5.push({ say: "Claim 4: four collinear points (one duplicated) collapse to the two endpoints.", extra: H.claims(claims, 3), els: col.frames[col.frames.length - 1].els });
+  s5.push({ say: "So the output is exactly the strict convex hull, counter-clockwise from the smallest point.", extra: H.claims(claims, 4), els: finalEls });
+}
+
+/* scene 6: complexity (counts real pushes and pops from the run) */
+const s6 = [];
+{
+  const pushes = R0.frames.filter(f => /^Push/.test(f.say)).length, pops = R0.frames.filter(f => /Pop it/.test(f.say)).length;
+  s6.push({ say: `Count stack operations in our run: ${pushes} pushes and ${pops} pops.`, els: finalEls.concat([{ t: "counter", id: "cnt", x: 330, y: 440, size: 18, prefix: "pushes + pops = ", from: 0, value: pushes + pops, s: "cur" }]) });
+  s6.push({ say: "Each pass pushes every point once, and a point can be popped only after being pushed: at most 2n operations per pass, 4n in total. The while loop is amortised O(1).", els: finalEls.concat([{ t: "counter", id: "cnt", x: 330, y: 440, size: 18, prefix: "≤ 4n = ", from: pushes + pops, value: 4 * P0.length, s: "done" }]) });
+  s6.push({ say: "The sort dominates. If the points arrive already sorted (or are sorted by another key you need anyway), the hull itself is linear.", els: finalEls.concat([{ t: "badge", id: "b1", x: 330, y: 425, label: "sort O(n log n)  +  scan O(n)", s: "done" }]) });
+}
+
+/* scene 7: code synced on a small input */
+const s7 = (() => {
+  const R = Recorder([[0, 0], [4, 0], [2, 1], [2, 3], [1, 1], [3, 1]]);
+  return [{ say: "<code>cross(o, a, b)</code> is the z-component of (a − o) × (b − o): positive for a counter-clockwise turn. With |coordinates| ≤ 10<sup>9</sup> it fits in <code>long long</code>.", line: LN.cross, els: R.frames[0].els }].concat(R.frames);
+})();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>&lt;= vs &lt;.</b> Popping on cross ≤ 0 drops collinear points. If the problem wants every boundary point, pop only on cross &lt; 0 and handle the all-collinear case separately.",
+  "<b>Overflow.</b> cross multiplies two differences: coordinates up to 10<sup>9</sup> are safe in long long, beyond that use __int128. Never use doubles for the turn test.",
+  "<b>Duplicates and tiny inputs.</b> Remove duplicates after sorting; n ≤ 1 returns early, and the closing point must be dropped with resize(k − 1)."
+];
+const trig = [
+  "Smallest enclosing polygon, perimeter or area of the convex hull, farthest pair (then rotating calipers)",
+  "Lower / upper envelope of points: convex hull trick for DP, best slope queries",
+  "\"Make the sequence convex\" or \"minimise a weighted average\": hull of prefix-sum points"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Reach for a convex hull when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Points as <code>x y</code> pairs separated by commas or spaces, integers in −50..50, at most 12 points.",
+  value: "0 0, 5 1, 9 0, 7 4, 4 8, 1 5, 3 3, 6 3, 2 2",
+  tests: ["3 3", "1 1, 1 1", "0 0, 1 1, 2 2, 3 3", "0 0, 4 0, 4 4, 0 4, 2 0, 2 2", "-50 -50, 50 50, -50 50, 50 -50, 0 0, 10 -3, -7 22, 33 1, 0 49, -49 0, 12 12, 5 -40"],
+  run(text) {
+    const nums = text.split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (!nums.length || nums.length % 2 || nums.some(v => !Number.isInteger(v) || Math.abs(v) > 50)) throw new Error("Give integer pairs x y with |x|, |y| ≤ 50.");
+    if (nums.length / 2 > 12) throw new Error("Use at most 12 points so the picture stays readable.");
+    const pts = []; for (let i = 0; i < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+    return Recorder(pts).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Convex Hull", url: "https://cses.fi/problemset/task/2195", judge: "CSES", level: "easy", note: "keeps collinear boundary points: pop on < 0" },
+  { name: "Polygons (166B)", url: "https://codeforces.com/problemset/problem/166/B", judge: "Codeforces", level: "medium", note: "hull of A ∪ B must equal A" },
+  { name: "Water Balance (1299C)", url: "https://codeforces.com/problemset/problem/1299/C", judge: "Codeforces", level: "medium", note: "lower hull of prefix-sum points" },
+  { name: "U2 (1142C)", url: "https://codeforces.com/problemset/problem/1142/C", judge: "Codeforces", level: "hard", note: "map to (x, y − x²), count upper-hull edges" }
+];
+const s10 = [{ say: "Practice, easy to hard. Note CSES wants collinear boundary points too: flip one comparison.", extra: H.practice(practice), els: finalEls }];
+
+const TOPIC = {
+  title: "Convex hull: monotone chain",
+  subtitle: "Sort the points, sweep left to right keeping a stack that only turns left, then sweep back. Every non-left turn proves the middle point is inside, so each point is pushed and popped at most once per pass.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "frozen chain / hull"], ["active", "chain in progress"], ["cur", "current point / test"], ["bad", "popped (not a corner)"], ["idle", "not on the chain"], ["acc", "sweep line"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

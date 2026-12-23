@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Miller–Rabin primality test · CP Atlas</title>
+<meta name="description" content="Square a^d up to a^(n−1): modulo a prime the only square roots of 1 are ±1, so a chain that reaches 1 without passing −1 proves n composite; 12 fixed bases make it exact for 64-bit n.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;miller-rabin&quot;,&quot;primality&quot;,&quot;fermat&quot;,&quot;strong pseudoprime&quot;,&quot;modular exponentiation&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Miller–Rabin primality test
+// @blurb Square a^d up to a^(n−1): modulo a prime the only square roots of 1 are ±1, so a chain that reaches 1 without passing −1 proves n composite; 12 fixed bases make it exact for 64-bit n.
+// @tags miller-rabin, primality, fermat, strong pseudoprime, modular exponentiation
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef unsigned long long u64;
+typedef __uint128_t u128;
+
+u64 mulmod(u64 a, u64 b, u64 n) { return (u128)a * b % n; }   // 128-bit product: no overflow
+
+u64 power(u64 a, u64 e, u64 n) {                // a^e mod n by repeated squaring
+    u64 r = 1;
+    a %= n;
+    while (e) {
+        if (e & 1) r = mulmod(r, a, n);
+        a = mulmod(a, a, n);
+        e >>= 1;
+    }
+    return r;
+}
+
+// deterministic for every n < 2^64: these 12 bases leave no strong liar below 3.1e23
+bool isPrime(u64 n) {
+    if (n < 2) return false;
+    if (n % 2 == 0) return n == 2;
+    u64 d = n - 1;
+    int s = 0;
+    while (d % 2 == 0) { d /= 2; s++; }         // n - 1 = 2^s * d with d odd
+    for (u64 a : {2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37}) {
+        if (a % n == 0) return true;            // n is one of the bases, so prime
+        u64 x = power(a, d, n);                 // x_0 = a^d
+        if (x == 1 || x == n - 1) continue;     // chain is 1,1,1... or reaches -1: a says "prime"
+        bool witness = true;
+        for (int r = 1; r < s; r++) {
+            x = mulmod(x, x, n);                // x_r = x_(r-1)^2 = a^(2^r * d)
+            if (x == n - 1) { witness = false; break; }   // hit -1: the next square is 1, fine
+        }
+        if (witness) return false;              // never hit -1: a proves n composite
+    }
+    return true;                                // no base found a witness
+}
+
+int main() {
+    int q;
+    cin >> q;
+    while (q--) {
+        u64 n;
+        cin >> n;
+        cout << (isPrime(n) ? "prime" : "composite") << "\\n";
+    }
+}
+`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  small: L("if (n < 2) return false;"), even: L("if (n % 2 == 0) return n == 2;"),
+  dLoop: L("while (d % 2 == 0)"), forA: L("for (u64 a : {2, 3"), aEq: L("if (a % n == 0)"),
+  x0: L("u64 x = power(a, d, n);"), pass0: L("if (x == 1 || x == n - 1) continue;"),
+  sq: L("x = mulmod(x, x, n);"), hit: L("if (x == n - 1) { witness = false"), wit: L("if (witness) return false;"),
+  retT: L("// no base found a witness"), pow: L("u64 power(u64 a, u64 e, u64 n)"), mul: L("u64 mulmod(u64 a")
+};
+const BASES = [2n, 3n, 5n, 7n, 11n, 13n, 17n, 19n, 23n, 29n, 31n, 37n];
+let MULS = 0;
+const mrPow = (a, e, n) => { let r = 1n; a %= n; while (e > 0n) { if (e & 1n) { r = r * a % n; MULS++; } a = a * a % n; MULS++; e >>= 1n; } return r; };
+const mrGcd = (a, b) => b ? mrGcd(b, a % b) : a;
+
+/* ---------- layout: top band = n - 1 in binary, below = one row per base ---------- */
+function mrGeo(n, rows) {
+  const bits = (n - 1n).toString(2);
+  let s = 0; while (s < bits.length - 1 && bits[bits.length - 1 - s] === "0") s++;
+  if (n - 1n === 0n) s = 0;
+  const bw = Math.min(28, 530 / bits.length), bx = i => 110 + i * bw + bw / 2;
+  const cols = Math.max(1, s), cw = Math.min(84, 560 / cols), cx = r => 96 + r * cw + cw / 2;
+  const pitch = Math.min(28, 290 / Math.max(1, rows)), ry = i => 150 + i * pitch;
+  return { bits, s, bw, bx, cw, cx, pitch, ry, ch: Math.max(16, pitch - 5) };
+}
+function mrLabel(v, n, w) {
+  let lab = v === n - 1n && n > 2n ? "−1" : String(v);
+  let size = Math.min(14, (w - 6) / (0.62 * lab.length));
+  if (size < 9) { lab = "•"; size = 14; }
+  return { lab, size };
+}
+/* st: {n, decStep, dShown, sShown, rows:[{a, xs:[{v,s}], verdict, vs}], status, statusS, hiBits} */
+function mrDraw(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "nt", x: 20, y: 26, anchor: "start", size: 17, bold: true, label: `n = ${st.n}`, s: "plain" });
+  if (st.status) els.push({ t: "text", id: "st", x: 780, y: 26, anchor: "end", size: 15, label: st.status, s: st.statusS || "cur" });
+  if (st.showBits !== false && st.n > 2n) {
+    const B = G.bits, k = st.sShown == null ? -1 : st.sShown;
+    els.push({ t: "text", id: "bl", x: 100, y: 71, anchor: "end", size: 14, label: "n − 1 =", s: "plain" });
+    if (k >= 0) {
+      const z0 = B.length - k;
+      if (k > 0) els.push({ t: "box", id: "bzs", x: 110 + z0 * G.bw - 2, y: 52, w: k * G.bw + 4, h: 38, s: "acc", label: `2^${k}` });
+      els.push({ t: "box", id: "bzd", x: 108, y: 52, w: z0 * G.bw, h: 38, s: "done", label: `d = ${st.dShown}` });
+    }
+    for (let i = 0; i < B.length; i++) {
+      const fromEnd = B.length - 1 - i;
+      const s = k >= 0 && fromEnd < k ? "acc" : (st.hiBit === fromEnd ? "cur" : "idle");
+      els.push({ t: "cell", id: "bit" + i, x: G.bx(i), y: 71, w: Math.max(4, G.bw - 2), h: 28, label: G.bw >= 9 ? B[i] : "", s, size: G.bw < 14 ? 11 : 14 });
+    }
+    if (st.sShown != null) {
+      els.push({ t: "text", id: "rs", x: 662, y: 64, anchor: "start", size: 14, label: `s = ${st.sShown}`, s: "acc" });
+      els.push({ t: "text", id: "rd", x: 662, y: 84, anchor: "start", size: 14, label: String(st.dShown).length <= 12 ? `d = ${st.dShown}` : `d: ${String(st.dShown).length} digits`, s: "done" });
+    }
+  }
+  if (st.rows && st.rows.length) {
+    for (let r = 0; r < Math.max(1, G.s); r++)
+      els.push({ t: "text", id: "hd" + r, x: G.cx(r), y: 124, size: 12, label: G.cw >= 44 || r === 0 ? (r === 0 ? "a^d" : `a^(${2 ** r}d)`) : "", s: "plain" });
+    els.push({ t: "text", id: "hv", x: 715, y: 124, size: 12, label: "verdict", s: "plain" });
+    st.rows.forEach((row, i) => {
+      const y = G.ry(i);
+      els.push({ t: "text", id: "ra" + i, x: 50, y: y + 1, size: 13, label: `a = ${row.a}`, s: row.vs === "bad" ? "bad" : "plain" });
+      row.xs.forEach((c, r) => {
+        const { lab, size } = mrLabel(c.v, st.n, G.cw - 4);
+        els.push({ t: "cell", id: `x${i}_${r}`, x: G.cx(r), y, w: G.cw - 4, h: G.ch, label: lab, size, s: row.vs === "bad" ? "bad" : c.s });
+      });
+      if (row.verdict) els.push({ t: "text", id: "rv" + i, x: 715, y: y + 1, size: 13, label: row.verdict, s: row.vs || "plain" });
+    });
+  }
+  return els.concat(st.extra || []);
+}
+
+/* ---------- recorder: runs isPrime exactly like the C++ ---------- */
+function MRRec(n, opt) {
+  opt = opt || {};
+  const nRows = BASES.length;
+  const G = mrGeo(n, nRows);
+  const st = { n, rows: [], sShown: null, dShown: null, extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => {
+    const f = { say, line, els: mrDraw(G, { ...st, rows: st.rows.map(r => ({ ...r, xs: r.xs.map(c => ({ ...c })) })), extra: (st.extra || []).concat(more || []) }) };
+    if (hold) f.hold = hold; frames.push(f);
+  };
+  const nm1 = n - 1n, show = v => v === nm1 ? "−1" : String(v);
+  function run() {
+    if (n < 2n) { st.status = "not prime"; st.statusS = "bad"; snap(`<code>n = ${n}</code> is below 2: not prime by definition.`, LN.small); return false; }
+    if (n % 2n === 0n) {
+      const p = n === 2n; st.status = p ? "prime" : "composite (even)"; st.statusS = p ? "done" : "bad";
+      snap(p ? "<code>n = 2</code> is the only even prime." : `<code>n = ${n}</code> is even and not 2: composite, no test needed.`, LN.even); return p;
+    }
+    // decompose n - 1
+    let d = nm1, s = 0;
+    st.status = "write n − 1 = 2^s · d"; st.statusS = "cur";
+    if (opt.verboseDec) {
+      st.sShown = 0; st.dShown = d;
+      snap(`Write <code>n − 1 = ${nm1}</code> in binary. Its trailing zeros are the factors of 2 we can peel off.`, LN.dLoop);
+      while (d % 2n === 0n) { d /= 2n; s++; st.sShown = s; st.dShown = d; snap(`Halve: <code>d = ${d}</code>, <code>s = ${s}</code>. In binary this just drops one trailing zero.`, LN.dLoop, null, 900); }
+    } else { while (d % 2n === 0n) { d /= 2n; s++; } st.sShown = s; st.dShown = d; }
+    snap(`<code>n − 1 = 2<sup>${s}</sup> · ${d}</code>: <b>s = ${s}</b> trailing zero${s === 1 ? "" : "s"}, odd part <b>d = ${d}</b>. Each base computes x₀ = a<sup>d</sup>${s > 1 ? `, then squares it up to ${s - 1} time${s - 1 === 1 ? "" : "s"} looking for −1` : " and needs it to be ±1 (no squarings, since s = 1)"}.`, LN.dLoop);
+    const bases = opt.bases || BASES;
+    for (let bi = 0; bi < bases.length; bi++) {
+      const a = bases[bi], verbose = opt.verboseAll || bi < (opt.verboseFirst || 0);
+      if (a % n === 0n) {
+        st.status = "prime"; st.statusS = "done";
+        snap(`Base <code>${a}</code> is a multiple of n, so n = ${a} is one of the prime bases: <b>prime</b>.`, LN.aEq); return true;
+      }
+      const row = { a, xs: [], verdict: "", vs: "" }; st.rows.push(row);
+      let x = mrPow(a, d, n);
+      row.xs.push({ v: x, s: x === 1n || x === nm1 ? "done" : "cur" });
+      st.status = `base ${a}`; st.statusS = "cur";
+      if (x === 1n || x === nm1) {
+        row.verdict = "passes"; row.vs = "done";
+        snap(`Base ${a}: <code>x₀ = ${a}<sup>${d}</sup> mod n = ${show(x)}</code>. ${x === 1n ? "The chain is 1, 1, 1, …" : "Already −1, so every later square is 1."} Base ${a} sees nothing wrong.`, LN.pass0 , null, verbose ? 1700 : 1100);
+        continue;
+      }
+      if (verbose) snap(`Base ${a}: <code>x₀ = ${a}<sup>${d}</sup> mod n = ${x}</code> by fast power. Not ±1, so keep squaring and watch for −1.`, LN.x0);
+      let witness = true;
+      for (let r = 1; r < s; r++) {
+        x = x * x % n; MULS++;
+        const prev = row.xs[row.xs.length - 1]; if (prev.s === "cur") prev.s = "idle";
+        row.xs.push({ v: x, s: x === nm1 ? "done" : "cur" });
+        if (x === nm1) {
+          witness = false;
+          if (verbose) snap(`Square: <code>x${r} = ${row.xs[r - 1].v}² mod n = −1</code>. The next square is 1 and it came from −1, exactly what a prime allows.`, LN.hit, [{ t: "dot", id: "dot", path: [[G.cx(r - 1), G.ry(st.rows.length - 1)], [G.cx(r), G.ry(st.rows.length - 1)]] }]);
+          break;
+        }
+        if (verbose) snap(x === 1n ? `Square: <code>x${r} = 1</code>. A 1 has appeared, but its predecessor ${row.xs[r - 1].v} is not −1. Every later square stays 1, so −1 can no longer appear.` : `Square: <code>x${r} = ${x}</code>. Still not −1.`, LN.sq, [{ t: "dot", id: "dot", path: [[G.cx(r - 1), G.ry(st.rows.length - 1)], [G.cx(r), G.ry(st.rows.length - 1)]] }], 1100);
+      }
+      row.xs.forEach(c => { if (c.s === "cur") c.s = "idle"; });
+      if (witness) {
+        row.verdict = "witness"; row.vs = "bad"; st.status = "composite"; st.statusS = "bad";
+        snap(`Base ${a} never reached −1 in ${s} term${s === 1 ? "" : "s"}. If n were prime, the term before the first 1 would have to be −1, so <b>${a} is a witness: n is composite</b>.`, LN.wit, null, 2200);
+        return false;
+      }
+      row.verdict = "passes"; row.vs = "done";
+      if (!verbose) snap(`Base ${a}: chain ${row.xs.map(c => show(c.v)).join(", ")} reaches −1. Passes.`, LN.hit, null, 1000);
+    }
+    st.status = "prime"; st.statusS = "done";
+    snap(`No base found a witness. For n &lt; 2<sup>64</sup> these 12 bases are known to catch every composite, so <b>n is prime</b>.`, LN.retT, null, 2200);
+    return true;
+  }
+  return { G, st, frames, snap, run };
+}
+
+/* ---------- full-chain picture (scene 3 and 5) ---------- */
+function chainEls(pre, n, a, y, opt) {
+  opt = opt || {};
+  let d = n - 1n, s = 0; while (d % 2n === 0n) { d /= 2n; s++; }
+  const xs = [mrPow(a, d, n)]; for (let r = 1; r <= s; r++) xs.push(xs[r - 1] * xs[r - 1] % n);
+  const W = 74, gap = Math.min(44, (700 - xs.length * W) / Math.max(1, xs.length - 1)), X = i => 80 + i * (W + gap) + W / 2;
+  const els = [{ t: "text", id: pre + "t", x: 20, y: y - 44, anchor: "start", size: 15, bold: true, label: opt.title || `n = ${n}, a = ${a}:  n − 1 = 2^${s} · ${d}`, s: "plain" }];
+  xs.forEach((v, i) => {
+    const lab = v === n - 1n ? "−1" : String(v);
+    const s0 = (opt.states && opt.states[i]) || (v === 1n ? "done" : v === n - 1n ? "done" : "idle");
+    els.push({ t: "cell", id: pre + i, x: X(i), y, w: W, h: 42, label: lab, s: s0, sub: i === 0 ? `${a}^${d}` : `${a}^${d * 2n ** BigInt(i)}`.slice(0, 12) });
+    if (i) els.push({ t: "edge", id: pre + "e" + i, x1: X(i - 1), y1: y, x2: X(i), y2: y, r1: W / 2, r2: W / 2 + 2, dir: true, label: "²", s: (opt.edgeS && opt.edgeS[i]) || "idle" });
+  });
+  return { els, xs, X, s, d };
+}
+
+/* ---------- scene 1 ---------- */
+const S1N = ["97", "561", "2047", "2305843009213693951", "18446744073709551557"];
+const S1P = [true, false, false, true, true];
+const s1cells = st => S1N.map((v, i) => ({ t: "cell", id: "q" + i, x: 400, y: 70 + i * 66, w: 300, h: 44, label: v, size: 15, s: st ? (S1P[i] ? "done" : "bad") : "idle", sub: st ? (S1P[i] ? "prime" : (v === "561" ? "3 · 11 · 17" : "23 · 89")) : "" }));
+const s1 = [
+  { say: "Given a number <b>n &lt; 2<sup>64</sup></b> (up to 1.8·10<sup>19</sup>), decide whether it is prime. Often 10<sup>5</sup> times, or inside Pollard's rho.", els: s1cells(false).concat([{ t: "text", id: "qq", x: 640, y: 210, size: 40, label: "?", s: "cur" }]) },
+  { say: "We want an exact answer in microseconds, with no list of primes and no factoring.", els: s1cells(true) }
+];
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const big = { t: "cell", id: "big", x: 400, y: 70, w: 320, h: 44, label: "18446744073709551557", size: 15, s: "cur", sub: "n" };
+  const tried = [3, 5, 7, 9, 11, 13];
+  tried.forEach((dv, i) => s2.push({ say: i === 0 ? "Trial division tries every odd d up to √n." : `d = ${dv}: no. Keep going…`, hold: 650,
+    els: [big, { t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "divisions tried: ", value: i + 1, s: "active" }, { t: "text", id: "dd", x: 400, y: 215, size: 18, mono: true, label: `n mod ${dv} = ${(18446744073709551557n % BigInt(dv))}`, s: "plain" }] }));
+  s2.push({ say: "For a 64-bit prime that is √n / 2 ≈ <b>2.1·10<sup>9</sup></b> divisions for a single number. Far too slow, and hopeless for 10<sup>5</sup> queries.",
+    els: [big, { t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "divisions tried: ", from: 6, value: 2147483648, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 230, label: "trial division: O(√n) per number", s: "bad" }] });
+  // Fermat test fooled by 561
+  const fa = [2, 4, 5, 7, 8, 10, 13, 14];
+  const fe = fa.map((a, i) => ({ t: "cell", id: "f" + i, x: 120 + i * 80, y: 300, w: 66, h: 40, label: String(mrPow(BigInt(a), 560n, 561n)), s: "done", sub: `${a}^560` }));
+  s2.push({ say: "The fast alternative is <b>Fermat</b>: a prime p has a<sup>p−1</sup> ≡ 1. But 561 = 3·11·17 gives <code>a<sup>560</sup> ≡ 1</code> for <b>every</b> a coprime to it.",
+    els: [big, { t: "badge", id: "b1", x: 400, y: 160, label: "trial division: O(√n) per number", s: "bad" }, { t: "text", id: "ft", x: 400, y: 245, size: 16, label: "Fermat test on n = 561: a^560 mod 561", s: "plain" }].concat(fe) });
+  s2.push({ say: "Such <b>Carmichael numbers</b> are infinite, so Fermat alone can never be exact. We need a test that sees more than the last power.",
+    els: [{ t: "text", id: "ft", x: 400, y: 245, size: 16, label: "Fermat test on n = 561: a^560 mod 561", s: "plain" }].concat(fe).concat([{ t: "badge", id: "b2", x: 400, y: 370, label: "561 = 3 · 11 · 17 passes every coprime base", s: "bad" }]) });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const A = chainEls("A", 97n, 5n, 120, { title: "prime n = 97, base 5:  96 = 2^5 · 3" });
+  const B = chainEls("B", 561n, 2n, 262, { title: "composite n = 561, base 2:  560 = 2^4 · 35" });
+  const pc = (id, html, s, y) => ({ t: "para", id, x: 40, y: y || 330, w: 720, h: 110, html, s });
+  const dotA = [{ t: "dot", id: "dA", path: A.xs.map((_, i) => [A.X(i), 120]), dur: 2200 }];
+  s3.push({ say: "Do not look only at a<sup>n−1</sup>. Write n − 1 = 2<sup>s</sup>·d with d odd and walk the <b>chain</b> a<sup>d</sup> → a<sup>2d</sup> → … → a<sup>n−1</sup>, squaring each time.", els: A.els.concat(dotA), hold: 2600 });
+  const As = A.xs.map(() => "idle"); As[4] = "cur"; As[5] = "done";
+  const Ae = []; Ae[5] = "cur";
+  s3.push({ say: "For a prime the chain ends in 1 (Fermat). Look at the term just before the first 1: it is <b>−1</b>. That is forced.",
+    els: chainEls("A", 97n, 5n, 120, { title: "prime n = 97, base 5:  96 = 2^5 · 3", states: As, edgeS: Ae }).els.concat([pc("pa", "<b>Why −1 is forced:</b> if x² ≡ 1 (mod p) then p divides (x − 1)(x + 1). A prime dividing a product divides a factor, so <b>x ≡ 1 or x ≡ −1</b>. The first 1 in the chain is the square of something that is not 1, so that something is −1.", "cur")]) });
+  const Bs = B.xs.map(() => "idle"); Bs[2] = "bad"; Bs[3] = "done";
+  const Be = []; Be[3] = "bad";
+  s3.push({ say: "Now 561 with base 2. The chain reaches 1 (Fermat is fooled) but the term before the first 1 is <b>67</b>, not −1.",
+    els: A.els.concat(chainEls("B", 561n, 2n, 262, { title: "composite n = 561, base 2:  560 = 2^4 · 35", states: Bs, edgeS: Be }).els).concat([pc("pa", "67² = 4489 = 8·561 + 1, yet 67 ≢ ±1. A square root of 1 other than ±1 cannot exist modulo a prime, so <b>561 is composite</b>. Bonus: gcd(67 − 1, 561) = " + mrGcd(66n, 561n) + " is a real factor.", "bad", 330)]) });
+  s3.push({ say: "<b>The strong test for base a:</b> n passes if <code>a<sup>d</sup> ≡ 1</code> or some <code>a<sup>2<sup>r</sup>d</sup> ≡ −1</code> with r &lt; s. Primes always pass; an odd composite fails for at least 3/4 of all bases.",
+    els: A.els.concat(chainEls("B", 561n, 2n, 262, { title: "composite n = 561, base 2:  560 = 2^4 · 35", states: Bs, edgeS: Be }).els).concat([pc("pa", "Fermat checks only the last cell. Miller–Rabin checks <b>how</b> the chain reaches 1. That extra look turns Carmichael numbers like 561 from liars into easy catches.", "done", 330)]) });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{
+  const R = MRRec(2047n, { verboseDec: false, verboseAll: true });
+  R.snap("First <code>n = 2047 = 23 · 89</code>. It is odd, so go straight to the decomposition.", LN.even);
+  R.run(); R.frames.forEach(f => s4.push(f));
+  s4[s4.length - 1].say += " Note base 2 was fooled: 2047 is a <b>strong pseudoprime to base 2</b>. That is why we use several bases.";
+  const P = MRRec(97n, { verboseDec: true, verboseFirst: 1 });
+  P.run(); P.frames.forEach(f => s4.push(f));
+}
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Fermat.</b> For prime p and p ∤ a: a<sup>p−1</sup> ≡ 1. So the full chain a<sup>d</sup>, …, a<sup>2<sup>s</sup>d</sup> = a<sup>n−1</sup> ends in 1.",
+    "<b>Only ±1 square to 1 mod p.</b> x² ≡ 1 ⇒ p | (x−1)(x+1) ⇒ x ≡ ±1. So a prime's chain is all 1s, or has −1 right before its first 1. Primes are never rejected.",
+    "<b>Checking for −1 among x<sub>0</sub>..x<sub>s−1</sub> is enough.</b> If none is −1 and x<sub>0</sub> ≠ 1, then either a<sup>n−1</sup> ≠ 1 (Fermat fails) or the first 1 has a non-±1 predecessor. Either way n is composite.",
+    "<b>Few liars.</b> For odd composite n, at most φ(n)/4 bases pass (Rabin–Monier). k random bases err with probability ≤ 4<sup>−k</sup>.",
+    "<b>Exact for 64-bit.</b> A computer search (Sorenson and Webster, 2015) showed that the first 12 primes as bases catch every odd composite below ψ<sub>12</sub> ≈ 3.18·10<sup>23</sup>, far above 2<sup>64</sup>. The first 11 primes only suffice below ψ<sub>11</sub> ≈ 3.83·10<sup>18</sup> &lt; 2<sup>64</sup>, which is why the 12th base matters."
+  ];
+  const A = chainEls("A", 97n, 5n, 150, { title: "prime n = 97, base 5" });
+  const st0 = A.xs.map(() => "idle"); st0[5] = "cur";
+  s5.push({ say: "Claim 1: the last cell is a<sup>96</sup> = 1 for every base, by Fermat.", extra: H.claims(claims, 0), els: chainEls("A", 97n, 5n, 150, { title: "prime n = 97, base 5", states: st0 }).els });
+  const st1 = A.xs.map(() => "idle"); st1[4] = "cur"; st1[5] = "done"; const e1 = []; e1[5] = "cur";
+  s5.push({ say: "Claim 2: walking back from the end, the first 1 must be preceded by −1.", extra: H.claims(claims, 1), els: chainEls("A", 97n, 5n, 150, { title: "prime n = 97, base 5", states: st1, edgeS: e1 }).els });
+  const B = chainEls("B", 561n, 2n, 150, { title: "composite n = 561, base 2" });
+  const st2 = B.xs.map((v, i) => i < 4 ? (i === 2 ? "bad" : "idle") : "ghost");
+  s5.push({ say: "Claim 3: the code only computes x<sub>0</sub>..x<sub>s−1</sub> (solid). If −1 never shows up there, the dashed last cell cannot rescue n.", extra: H.claims(claims, 2), els: chainEls("B", 561n, 2n, 150, { title: "composite n = 561, base 2 (code stops before the dashed cell)", states: st2 }).els });
+  // liars of 91
+  const n91 = 91n; const liars = []; for (let a = 1n; a < n91; a++) { const R = MRRec(n91, { bases: [a] }); if (R.run()) liars.push(Number(a)); }
+  const grid = []; for (let a = 1; a < 91; a++) { const i = a - 1, r = Math.floor(i / 15), c = i % 15; grid.push({ t: "cell", id: "g" + a, x: 120 + c * 40, y: 80 + r * 44, w: 36, h: 36, label: String(a), s: liars.includes(a) ? "done" : "bad" }); }
+  s5.push({ say: `Claim 4, live: every base 1..90 for n = 91 = 7·13. Green bases are strong liars: only ${liars.length} of 90.`, extra: H.claims(claims, 3),
+    els: grid.concat([{ t: "counter", id: "cl", x: 400, y: 380, size: 20, prefix: "strong liars: ", value: liars.length, from: 0, suffix: " of 90  (bound: φ(91)/4 = 18)", s: "done" }]) });
+  const N = 3825123056546413051n; const R5 = MRRec(N, { verboseAll: false }); R5.run();
+  const last = R5.frames[R5.frames.length - 1].els;
+  s5.push({ say: "Claim 5: n = 3825123056546413051 fools all of 2, 3, …, 31. Base 37 catches it. No 64-bit composite fools all twelve.", extra: H.claims(claims, 4), els: last });
+  s5.push({ say: "So: primes always pass, composites always meet a witness among the 12 bases. The answer is exact.", extra: H.claims(claims, 5), els: last });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  MULS = 0; const R = MRRec(2305843009213693951n, {}); R.run(); const m = MULS;
+  const bar = (id, w, y, s, label) => ({ t: "box", id, x: 60, y, w, h: 34, s, label });
+  s6.push({ say: "One base costs one fast power (about log₂ d squarings and multiplies) plus at most s − 1 squarings: <b>O(log n)</b> multiplications mod n.",
+    els: [{ t: "text", id: "t1", x: 400, y: 70, size: 17, label: "n = 2^61 − 1 (a prime, so all 12 bases run fully)", s: "plain" }, { t: "counter", id: "c1", x: 400, y: 150, size: 26, prefix: "mulmods per base ≈ ", value: Math.round(m / 12), from: 0, s: "active" }] });
+  s6.push({ say: `Twelve bases, counted on the real run: <b>${m}</b> multiplications modulo n in total.`,
+    els: [{ t: "text", id: "t1", x: 400, y: 70, size: 17, label: "n = 2^61 − 1 (a prime, so all 12 bases run fully)", s: "plain" }, { t: "counter", id: "c1", x: 400, y: 150, size: 26, prefix: "total mulmods = ", value: m, from: Math.round(m / 12), s: "done" }] });
+  s6.push({ say: "Compare on a log scale with trial division: about √n / 2 ≈ 7.6·10<sup>8</sup> odd divisors for this n. Each mulmod is one 128-bit multiply and remainder, a few nanoseconds.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 22, prefix: "Miller–Rabin: ", value: m, s: "done" },
+      bar("b1", 680 * Math.log10(m) / 9.4, 180, "done", ""), { t: "counter", id: "c2", x: 400, y: 270, size: 22, prefix: "trial division: ", value: 759250125, from: m, s: "bad" }, bar("b2", 680 * 8.88 / 9.4, 300, "bad", "")] });
+  s6.push({ say: "Final bound: <b>O(k · log n)</b> mulmods with k = 12 fixed bases, so O(log n) per number. Montgomery multiplication makes each mulmod even cheaper.",
+    els: [{ t: "badge", id: "k1", x: 400, y: 150, label: "time O(k log n), k = 12", s: "done" }, { t: "badge", id: "k2", x: 400, y: 200, label: "memory O(1)", s: "done" }, { t: "badge", id: "k3", x: 400, y: 250, label: "10^5 queries in well under a second", s: "cur" }] });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{
+  const R = MRRec(561n, { verboseDec: true, verboseAll: true });
+  R.snap("<code>isPrime(561)</code>: n ≥ 2 and odd, so skip the early returns.", LN.small);
+  R.run(); R.frames.forEach(f => s7.push(f));
+  s7.splice(1, 0, { say: "<code>mulmod</code> widens to 128 bits before <code>%</code>, so products of two 64-bit residues never overflow. <code>power</code> uses it for square-and-multiply.", line: [LN.mul, LN.pow], els: s7[0].els });
+}
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Overflow.</b> a·b with a, b &lt; 2<sup>64</sup> needs 128 bits. Use <code>__int128</code> (or Montgomery), never plain <code>a * b % n</code>.",
+  "<b>Wrong loop bound.</b> Look for −1 among x<sub>0</sub>..x<sub>s−1</sub>; seeing a 1 is not a pass. Handle n &lt; 2, even n and n equal to a base.",
+  "<b>Too few or random bases.</b> Base 2 alone is fooled by 2047; random bases with a fixed seed can be hacked. Use the 12 primes (or the 7-base set) for exact 64-bit."
+];
+const trig = [
+  "Primality of numbers up to 10<sup>18</sup>, too big to sieve, possibly many queries",
+  "Inside Pollard's rho: stop splitting once a part is prime",
+  "Not this: n ≤ 10<sup>7</sup> with many queries (sieve) or a single n ≤ 10<sup>12</sup> (trial division is simpler)"
+];
+const s8 = [
+  { say: "Three traps that turn this into a wrong answer.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for Miller–Rabin when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Type one integer <code>0 ≤ n &lt; 2<sup>64</sup></code>. Try 561, 2047, 65537, 3825123056546413051 or 18446744073709551557. Long values show as dots; colours still tell the story.",
+  value: "252601",
+  tests: ["2047", "1", "2", "18446744073709551557", "3825123056546413051", "65537", "1000000007", "100"],
+  run(text) {
+    const t = text.trim();
+    if (!/^\d+$/.test(t)) throw new Error("Enter one non-negative integer, digits only.");
+    const n = BigInt(t);
+    if (n >= 18446744073709551616n) throw new Error("Keep n below 2^64 = 18446744073709551616.");
+    const R = MRRec(n, { verboseDec: n < 1n << 20n, verboseFirst: 1 });
+    R.run();
+    return R.frames;
+  }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Primality Test", url: "https://judge.yosupo.jp/problem/primality_test", judge: "Library Checker", level: "easy", note: "exactly this: 10^5 queries, n ≤ 10^18" },
+  { name: "PON - Prime or Not", url: "https://www.spoj.com/problems/PON/", judge: "SPOJ", level: "easy" },
+  { name: "Divisors (1033D)", url: "https://codeforces.com/problemset/problem/1033/D", judge: "Codeforces", level: "medium", note: "decide p, p², p³, p⁴ or p·q shapes, then gcds" },
+  { name: "Factorize", url: "https://judge.yosupo.jp/problem/factorize", judge: "Library Checker", level: "hard", note: "pair it with Pollard's rho" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is the natural next step: Pollard's rho.", extra: H.practice(practice), els: chainEls("A", 97n, 5n, 200, { title: "prime n = 97, base 5" }).els }];
+
+const TOPIC = {
+  title: "Miller–Rabin primality test",
+  subtitle: "Write n − 1 = 2^s·d and square a^d up to a^(n−1). Modulo a prime the only square roots of 1 are ±1, so a chain that reaches 1 without passing −1 proves n composite. Twelve fixed bases make the test exact for every 64-bit n.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

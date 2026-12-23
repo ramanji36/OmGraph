@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Garner's algorithm (CRT without big numbers) · CP Atlas</title>
+<meta name="description" content="Write x in mixed radix, x = d0 + d1·m0 + d2·m0·m1 + …: modulo m_i every later term vanishes, so the congruences form a triangular system solved one digit at a time with word-size arithmetic.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;garner&quot;,&quot;crt&quot;,&quot;mixed radix&quot;,&quot;ntt&quot;,&quot;arbitrary modulus&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Garner's algorithm (CRT without big numbers)
+// @blurb Write x in mixed radix, x = d0 + d1·m0 + d2·m0·m1 + …: modulo m_i every later term vanishes, so the congruences form a triangular system solved one digit at a time with word-size arithmetic.
+// @tags garner, crt, mixed radix, ntt, arbitrary modulus
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+// inverse of a modulo m when gcd(a, m) = 1 (m need not be prime)
+ll inverse(ll a, ll m) {
+    ll r0 = a % m, r1 = m, s0 = 1, s1 = 0;      // invariant: r = s*a (mod m)
+    while (r1 != 0) {
+        ll q = r0 / r1;
+        ll t = r0 - q * r1; r0 = r1; r1 = t;
+        t = s0 - q * s1; s0 = s1; s1 = t;
+    }
+    return (s0 % m + m) % m;                    // here r0 = gcd = 1
+}
+
+// mixed-radix digits: x = d[0] + d[1]*m[0] + d[2]*m[0]*m[1] + ...
+// moduli pairwise coprime, each below 2^31, so every product fits in 62 bits
+vector<ll> garner(const vector<ll>& r, const vector<ll>& m) {
+    int k = m.size();
+    vector<ll> d(k);
+    for (int i = 0; i < k; i++) {
+        ll val = 0, prod = 1;                   // known part of x, and m[0]*..*m[i-1], both mod m[i]
+        for (int j = 0; j < i; j++) {
+            val = (val + d[j] * prod) % m[i];   // add digit j times its place value
+            prod = prod * (m[j] % m[i]) % m[i]; // next place value
+        }
+        ll diff = ((r[i] - val) % m[i] + m[i]) % m[i];
+        d[i] = diff * inverse(prod, m[i]) % m[i];   // the one new digit
+    }
+    return d;
+}
+
+int main() {
+    int k;
+    cin >> k;
+    vector<ll> r(k), m(k);
+    for (int i = 0; i < k; i++) {
+        cin >> r[i] >> m[i];                    // x = r[i] (mod m[i])
+        r[i] = (r[i] % m[i] + m[i]) % m[i];
+    }
+    ll P;
+    cin >> P;                                   // also report x mod P
+    vector<ll> d = garner(r, m);
+    ll ans = 0, place = 1 % P;                  // place = m[0]*..*m[j-1] mod P
+    for (int j = 0; j < k; j++) {
+        ans = (ans + d[j] % P * place) % P;
+        place = place * (m[j] % P) % P;
+    }
+    for (int j = 0; j < k; j++) cout << d[j] << (j + 1 < k ? " " : "\\n");
+    cout << ans << "\\n";                        // x mod P, x = the unique solution below the product
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  invHead: L("ll inverse(ll a, ll m)"), gHead: L("vector<ll> garner("),
+  init: L("ll val = 0, prod = 1;"), loopJ: L("for (int j = 0; j < i; j++)"), val: L("// add digit j times its place value"), prod: L("// next place value"),
+  diff: L("ll diff = ((r[i] - val)"), digit: L("// the one new digit"), pInit: L("ll ans = 0, place = 1 % P;"), pAdd: L("ans = (ans + d[j] % P * place) % P;"),
+  pPlace: L("place = place * (m[j] % P) % P;"), out: L("// x mod P, x = the unique")
+};
+const md = (a, m) => ((a % m) + m) % m;
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+function inverse(a, m) { let r0 = a % m, r1 = m, s0 = 1, s1 = 0; while (r1 !== 0) { const q = Math.floor(r0 / r1); [r0, r1] = [r1, r0 - q * r1]; [s0, s1] = [s1, s0 - q * s1]; } return md(s0, m); }
+const cong = (r, m) => `x ≡ ${r} (mod ${m})`;
+
+/* ---------- triangle table: state -> elements ---------- */
+function geo(k) {
+  const CW = Math.min(100, 470 / k), RH = Math.min(50, 200 / k);
+  return { k, CW, RH, X: j => 230 + j * CW + CW / 2, Y: i => 124 + i * RH, YP: 124 + k * RH + 4, subs: RH >= 44, ch: Math.min(30, RH - 10) };
+}
+function drawTable(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "form", x: 400, y: 22, size: 14, mono: true, label: st.formula, s: "plain" });
+  (st.boxes || []).forEach(b => els.push(b));
+  for (let j = 0; j < G.k; j++) els.push({ t: "cell", id: "dg" + j, x: G.X(j), y: 74, w: G.CW - 10, h: 36, size: 16, label: st.d[j] == null ? "?" : String(st.d[j]), s: st.d[j] == null ? "ghost" : (st.ds[j] || "done"), sub: G.CW >= 90 ? `d${j}  base ${st.m[j]}` : `d${j}`, subPos: "top" });
+  for (let i = 0; i < G.k; i++) {
+    els.push({ t: "text", id: "rl" + i, x: 16, y: G.Y(i), anchor: "start", size: 13, mono: true, label: cong(st.r[i], st.m[i]), s: st.rs[i] || "plain" });
+    for (let j = 0; j < G.k; j++) {
+      const c = st.c[i + "_" + j];
+      if (j > i) els.push({ t: "cell", id: `t${i}_${j}`, x: G.X(j), y: G.Y(i), w: G.CW - 14, h: G.ch, label: "0", s: (c && c.s) || "ghost" });
+      else els.push({ t: "cell", id: `t${i}_${j}`, x: G.X(j), y: G.Y(i), w: G.CW - 14, h: G.ch, label: c ? c.label : "", s: c ? c.s : "idle", sub: G.subs && c && c.sub ? c.sub : "" });
+    }
+    if (st.res[i]) els.push({ t: "text", id: "rr" + i, x: G.X(G.k - 1) + G.CW / 2 + 8, y: G.Y(i), anchor: "start", size: 13, mono: true, label: st.res[i], s: "done" });
+  }
+  if (st.pOn) {
+    els.push({ t: "text", id: "rlP", x: 16, y: G.YP, anchor: "start", size: 13, mono: true, label: `x mod ${st.P}`, s: "acc" });
+    for (let j = 0; j < G.k; j++) { const c = st.c["P_" + j]; els.push({ t: "cell", id: "tP_" + j, x: G.X(j), y: G.YP, w: G.CW - 14, h: G.ch, label: c ? c.label : "", s: c ? c.s : "idle", sub: G.subs && c && c.sub ? c.sub : "" }); }
+    if (st.res.P) els.push({ t: "text", id: "rrP", x: G.X(G.k - 1) + G.CW / 2 + 8, y: G.YP, anchor: "start", size: 13, mono: true, label: st.res.P, s: "acc" });
+  }
+  (st.math || []).forEach((ln, i) => els.push({ t: "text", id: "mt" + i, x: 16, y: 382 + i * 28, anchor: "start", size: ln[0].length > 78 ? 12 : 14, mono: true, label: ln[0], s: ln[1] || "plain" }));
+  return els.concat(st.extra || []);
+}
+function formulaOf(m) {
+  const terms = ["d0"]; let p = 1, ok = true;
+  for (let j = 1; j < m.length; j++) { p *= m[j - 1]; if (p > 1e12) ok = false; terms.push(`d${j}·${p}`); }
+  const s = "x = " + terms.join(" + ");
+  return ok && s.length <= 74 ? s : "x = d0 + d1·m0 + d2·m0·m1 + …   (0 ≤ d_i < m_i)";
+}
+
+/* ---------- recorder: runs the real Garner loops ---------- */
+function Recorder(cs, P) {
+  const k = cs.length, G = geo(k);
+  const r = cs.map(([a, m]) => md(a, m)), m = cs.map(c => c[1]);
+  const st = { r, m, P, d: [], ds: {}, rs: {}, c: {}, res: {}, math: [], extra: [], formula: formulaOf(m), pOn: false };
+  const frames = [];
+  const R = { G, st, frames, quiet: false };
+  R.snap = (say, line, more, hold) => { if (!R.quiet) frames.push({ say, line, els: drawTable(G, H.clone(st)).concat(more || []), hold }); };
+  const dotRow = (i, j, y) => { const path = [[184, y]]; for (let t = 0; t <= j; t++) path.push([G.X(t) - G.CW / 2 + 12, y]); return path.length >= 2 ? [{ t: "dot", id: "dot", path, dur: 500 + 250 * j }] : []; };
+  R.run = (intro) => {
+    if (intro) R.snap(intro, LN.gHead);
+    for (let i = 0; i < k; i++) {
+      st.rs = {}; st.rs[i] = "cur";
+      let val = 0, prod = 1;
+      st.math = [[`row ${i}: everything mod ${m[i]}`, "cur"]];
+      R.snap(i === 0 ? `Row 0 reads x mod ${m[0]}. Every other place value is a multiple of ${m[0]}, so only <code>d0</code> survives: <code>d0 = ${r[0]}</code> directly.`
+        : `Row ${i} reads x mod ${m[i]}. ` + (i + 1 < k ? `Places from <code>m0···m${i}</code> on contain the factor ${m[i]}, so column${i + 2 < k ? "s " + (i + 1) + "…" + (k - 1) + " are" : " " + (i + 1) + " is"} 0 here (dashed). ` : `This is the last row, so no column vanishes. `) + (i === 1 ? `Digit <code>d0</code> is known; only <code>d1</code> is not.` : `Digits <code>d0…d${i - 1}</code> are known; only <code>d${i}</code> is not.`), [LN.init]);
+      for (let j = 0; j < i; j++) {
+        const contrib = st.d[j] * prod % m[i];
+        st.c[i + "_" + j] = { label: String(prod), s: "done", sub: "+" + contrib };
+        const nv = (val + st.d[j] * prod) % m[i];
+        st.math = [[`row ${i}: everything mod ${m[i]}`, "plain"], [`val = ${val} + d${j}·${prod} = ${val} + ${st.d[j]}·${prod} ≡ ${nv}      place of d${j} ≡ ${prod}`, "cur"]];
+        R.snap(`Column ${j}: its place value is <code>${prod}</code> mod ${m[i]}. Add <code>d${j}·${prod} = ${st.d[j]}·${prod}</code>: the known part of x is now <code>${nv}</code> mod ${m[i]}. Then multiply the place by <code>m${j} = ${m[j]}</code> for the next column.`,
+          [LN.val, LN.prod], dotRow(i, j, G.Y(i)));
+        val = nv; prod = prod * (m[j] % m[i]) % m[i];
+      }
+      const diff = md(r[i] - val, m[i]), iv = inverse(prod, m[i]), di = diff * iv % m[i];
+      st.c[i + "_" + i] = { label: String(prod), s: "active", sub: "·d" + i };
+      st.math = [[`row ${i}:  ${val} + d${i}·${prod} ≡ ${r[i]}   (mod ${m[i]})`, "plain"], [`d${i} = (${r[i]} − ${val})·inv(${prod}) = ${diff}·${iv} mod ${m[i]} = ${di}`, "cur"]];
+      R.snap(i === 0 ? `With nothing known yet, <code>val = 0</code> and the place is <code>1</code>: <code>d0 = r0 = ${di}</code>.`
+        : `Diagonal: the place of <code>d${i}</code> is <code>${i === 1 ? "m0" : "m0···m" + (i - 1)} ≡ ${prod}</code>, coprime to ${m[i]} because the moduli are pairwise coprime, so it has an inverse <code>${iv}</code>. <code>d${i} = (${r[i]} − ${val})·${iv} mod ${m[i]} = ${di}</code>.`,
+        [LN.diff, LN.digit], [{ t: "dot", id: "dot", path: [[G.X(i), G.Y(i) - G.ch / 2], [G.X(i), 92]], dur: 700 }]);
+      st.d[i] = di; st.ds[i] = "cur"; st.c[i + "_" + i].s = "done"; st.res[i] = `d${i} = ${di}`;
+      Object.keys(st.ds).forEach(j => { if (+j !== i) st.ds[j] = "done"; });
+    }
+    st.ds = {}; st.rs = {};
+    // x mod P: one more row, nothing vanishes
+    st.pOn = true; let ans = 0, place = 1 % P;
+    st.math = [[`x mod ${P}:  no inverse needed, just add every term`, "acc"]];
+    R.snap(`All digits known, so x itself is pinned down: <code>x = Σ d_j·(m0···m_{j−1})</code> exactly. To get x mod <b>${P}</b> (which need not be coprime to anything), reduce each place mod ${P} and add. Nothing vanishes in this row.`, LN.pInit);
+    for (let j = 0; j < k; j++) {
+      const nv = (ans + (st.d[j] % P) * place) % P;
+      st.c["P_" + j] = { label: String(place), s: "acc", sub: "+" + ((st.d[j] % P) * place % P) };
+      st.math = [[`x mod ${P}:  no inverse needed, just add every term`, "plain"], [`ans = ${ans} + ${st.d[j]}·${place} ≡ ${nv}   (mod ${P})`, "cur"]];
+      R.snap(`Column ${j}: place <code>≡ ${place}</code> mod ${P}, add <code>${st.d[j]}·${place}</code>: running answer <code>${nv}</code>.`, [LN.pAdd, LN.pPlace], dotRow("P", j, G.YP));
+      ans = nv; place = place * (m[j] % P) % P;
+    }
+    let X = 0n, pl = 1n; for (let j = 0; j < k; j++) { X += BigInt(st.d[j]) * pl; pl *= BigInt(m[j]); }
+    st.res.P = `= ${ans}`;
+    const xs = X.toString();
+    st.math = [[`x = ${xs.length > 30 ? xs.slice(0, 12) + "…" + xs.slice(-6) + " (" + xs.length + " digits)" : xs}      x mod ${P} = ${ans}`, "done"],
+      [cs.length <= 4 && xs.length <= 12 ? cs.map(([, mm], i) => `${xs} mod ${mm} = ${Number(X % BigInt(mm))}`).join(",  ") : "every intermediate value stayed below max(m_i, P)²", "plain"]];
+    R.snap(`Done: digits <code>(${st.d.join(", ")})</code>, so <code>x = ${xs.length > 30 ? "a " + xs.length + "-digit number" : xs}</code> and <b>x mod ${P} = ${ans}</b>, computed without ever holding x.`, LN.out);
+    R.ans = ans; R.X = X;
+    return R;
+  };
+  return R;
+}
+
+/* ================= scenes ================= */
+const EX = [[1, 3], [0, 5], [6, 7], [10, 11]], EXP = 97;
+
+/* scene 1 */
+const NTT = [998244353, 167772161, 469762049];
+const s1 = [
+  { say: "Given <b>x ≡ r<sub>i</sub> (mod m<sub>i</sub>)</b> for pairwise coprime m<sub>i</sub>, recover x, or just <b>x mod P</b> for some other P, when the product of the moduli is far beyond 64 bits.",
+    els: NTT.map((p, i) => ({ t: "cell", id: "ch" + i, x: 400 + (i - 1) * 240, y: 110, w: 220, h: 38, size: 14, label: `x ≡ r${i} (mod ${p})`, s: "cur" })).concat([
+      { t: "text", id: "q", x: 400, y: 200, size: 22, mono: true, label: "x mod 1000000007 = ?", s: "active" },
+      { t: "text", id: "q2", x: 400, y: 250, size: 15, label: "x < 998244353 · 167772161 · 469762049 ≈ 7.9·10^25", s: "plain" }]) },
+  { say: "This is the last step of <b>convolution modulo 10<sup>9</sup>+7</b>: run NTT under three friendly primes, and each true coefficient c is known only by its three residues.",
+    els: NTT.map((p, i) => ({ t: "cell", id: "ch" + i, x: 400 + (i - 1) * 240, y: 110, w: 220, h: 38, size: 14, label: `c ≡ r${i} (mod ${p})`, s: "done" })).concat([
+      { t: "text", id: "q", x: 400, y: 200, size: 22, mono: true, label: "c mod 1000000007 = ?", s: "active" },
+      { t: "text", id: "q2", x: 400, y: 250, size: 15, label: "true c ≤ n·(10^9+6)² ≈ 10^23 < product of the three primes", s: "plain" }]) }
+];
+
+/* scene 2: naive CRT merging overflows */
+const s2 = [];
+{
+  const bits = [0, Math.log2(NTT[0]), Math.log2(NTT[0]) + Math.log2(NTT[1]), Math.log2(NTT[0]) + Math.log2(NTT[1]) + Math.log2(NTT[2])];
+  const S = 6.2, X0 = 120;
+  const frame = (t, say, s) => ({ say, hold: 1500,
+    els: [{ t: "box", id: "lim", x: X0 + 63 * S, y: 90, w: 2, h: 150, s: "bad", label: "" },
+      { t: "text", id: "liml", x: X0 + 63 * S, y: 262, size: 13, label: "signed 64-bit limit: 63 bits", s: "bad" },
+      { t: "box", id: "bar", x: X0, y: 140, w: Math.max(2, bits[t] * S), h: 50, s: bits[t] > 63 ? "bad" : s, label: "" },
+      { t: "counter", id: "cb", x: X0, y: 116, anchor: "start", size: 17, prefix: "lcm after " + t + " merge" + (t === 1 ? "" : "s") + ": ", suffix: " bits", value: Math.round(bits[t]), from: Math.round(bits[Math.max(0, t - 1)]), s: bits[t] > 63 ? "bad" : "active" }].concat(t === 3 ? [
+      { t: "badge", id: "b1", x: 400, y: 320, label: "CRT merging needs the lcm itself: 86 bits", s: "bad" },
+      { t: "badge", id: "b2", x: 400, y: 360, label: "big integers: slow, and painful in C++", s: "bad" },
+      { t: "badge", id: "b3", x: 400, y: 400, label: "goal: only numbers below max(m_i, P)²", s: "cur" }] : []) });
+  s2.push(frame(1, "The CRT merge from the previous topic keeps <code>x ≡ r (mod lcm)</code>. After the first prime the running modulus is 30 bits.", "active"));
+  s2.push(frame(2, "After the second it is 57 bits: still fits, barely.", "active"));
+  s2.push(frame(3, "After the third it needs <b>86 bits</b>. The merged value and modulus no longer fit in a long long, so the merge itself overflows, even though we only want the answer mod 10<sup>9</sup>+7.", "bad"));
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const termRow = (terms, foc, mod) => terms.map((tm, j) => {
+    const dead = mod != null && j > foc, live = mod != null && j <= foc;
+    return { t: "cell", id: "tm" + j, x: 160 + j * 160, y: 150, w: 140, h: 44, size: 15, label: tm.l, s: dead ? "ghost" : live ? (j === foc ? "cur" : "done") : "idle", sub: dead ? `≡ 0 (mod ${mod})` : live ? `≡ ${tm.c(mod)} (mod ${mod})` : tm.sub };
+  });
+  const plus = n => { const out = []; for (let j = 0; j + 1 < n; j++) out.push({ t: "text", id: "pl" + j, x: 240 + j * 160, y: 150, size: 20, label: "+", s: "plain" }); return out; };
+  const dec = [{ l: "1·1", sub: "ones", c: () => 1 }, { l: "2·10", sub: "tens", c: () => 0 }, { l: "7·100", sub: "hundreds", c: () => 0 }, { l: "4·1000", sub: "thousands", c: () => 0 }];
+  s3.push({ say: "Warm-up: <code>4721 = 1·1 + 2·10 + 7·100 + 4·1000</code>. Reading it mod 10 kills every term except the first, because every later place value is a multiple of 10.",
+    els: [{ t: "text", id: "hd", x: 400, y: 80, size: 18, mono: true, label: "4721 mod 10 = 1", s: "cur" }].concat(termRow(dec, 0, 10).map(e => ({ ...e, sub: e.s === "ghost" ? "multiple of 10" : "survives" })), plus(4)) });
+  const ms = [3, 5, 7, 11], d = [1, 3, 3, 9], pl = [1, 3, 15, 105];
+  const terms = (known) => d.map((v, j) => ({ l: (j < known ? v : "d" + j) + "·" + pl[j], sub: "place " + pl[j], c: mm => pl[j] % mm }));
+  s3.push({ say: "Now let every digit have its <b>own base</b>: bases 3, 5, 7, 11 give place values 1, 3, 3·5 = 15, 3·5·7 = 105. Every 0 ≤ x &lt; 1155 has exactly one such <b>mixed-radix</b> form, like an odometer whose wheels have 3, 5, 7, 11 positions.",
+    els: [{ t: "text", id: "hd", x: 400, y: 80, size: 18, mono: true, label: "x = d0 + d1·3 + d2·15 + d3·105", s: "plain" }].concat(termRow(terms(0), 0, null), plus(4)) });
+  const eqs = ["x ≡ 1 (mod 3):   d0 ≡ 1                       →  d0 = 1", "x ≡ 0 (mod 5):   1 + 3·d1 ≡ 0                 →  d1 = 3",
+    "x ≡ 6 (mod 7):   1 + 3·3 + 1·d2 ≡ 6           →  d2 = 3", "x ≡ 10 (mod 11): 1 + 3·3 + 4·3 + 6·d3 ≡ 10    →  d3 = 9"];
+  for (let i = 0; i < 4; i++) {
+    s3.push({ say: [
+      "Read x mod 3: places 3, 15, 105 are multiples of 3 and vanish. Only <code>d0</code> is left, so <b>d0 = 1</b>.",
+      "Read x mod 5: places 15 and 105 contain the factor 5 and vanish. <code>d0</code> is known, so one unknown remains: <code>3·d1 ≡ −1</code>, multiply by the inverse of 3: <b>d1 = 3</b>.",
+      "Read x mod 7: only 105 vanishes. Places reduce to 1, 3, 1, and <code>d2 ≡ 6 − 10 ≡ 3</code>: <b>d2 = 3</b>.",
+      "Read x mod 11: nothing vanishes, but only <code>d3</code> is unknown. Its place 105 ≡ 6 is invertible mod 11 since 105 = 3·5·7 shares no factor with 11: <b>d3 = 9</b>, x = 1 + 9 + 45 + 945 = 1000."][i],
+      els: [{ t: "text", id: "hd", x: 400, y: 80, size: 18, mono: true, label: "x = d0 + d1·3 + d2·15 + d3·105", s: "plain" }].concat(termRow(terms(i + 1), i, ms[i]), plus(4),
+        eqs.slice(0, i + 1).map((e, t) => ({ t: "text", id: "eq" + t, x: 60, y: 245 + t * 36, anchor: "start", size: 15, mono: true, label: e, s: t === i ? "cur" : "done" }))), hold: 2600 });
+  }
+  const F = Recorder(EX, EXP); F.quiet = true; F.run();
+  const st = H.clone(F.st); st.pOn = false; st.res = {}; st.math = [["each row: known digits, one new digit on the diagonal, zeros above it", "cur"]];
+  const diag = []; for (let i = 0; i < 4; i++) diag.push([F.G.X(i), F.G.Y(i)]);
+  s3.push({ say: "Stack the four readings as rows: column j holds the place of d<sub>j</sub> reduced mod that row's modulus. Everything above the diagonal is 0, so it is a <b>lower-triangular system</b>: solve top to bottom, one modular inverse per row, all numbers below m<sub>i</sub>. That is Garner.",
+    els: drawTable(F.G, st).concat([{ t: "dot", id: "ddot", path: diag, dur: 1600 }]), hold: 3000 });
+}
+
+/* scene 4: run */
+const s4 = Recorder(EX, EXP).run("Moduli 3, 5, 7, 11 and residues 1, 0, 6, 10; we want x mod 97. Rows are congruences, columns are digits; dashed zeros are the vanishing places.").frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Mixed radix is a bijection.</b> Every 0 ≤ x &lt; M = Π m<sub>i</sub> is d0 + m0·x′ with d0 = x mod m0 and x′ &lt; M/m0; induct on x′. So the digits exist and are unique, and by CRT so is x.",
+    "<b>Row i only sees d0..d<sub>i</sub>.</b> For j &gt; i the place m0···m<sub>j−1</sub> contains m<sub>i</sub>, so it is 0 mod m<sub>i</sub>. The inner loop keeps val = Σ<sub>j&lt;i</sub> d<sub>j</sub>·place<sub>j</sub> and prod = place<sub>j</sub>, both mod m<sub>i</sub>.",
+    "<b>The diagonal is invertible.</b> place<sub>i</sub> = m0···m<sub>i−1</sub> is coprime to m<sub>i</sub> (pairwise coprime moduli), so d<sub>i</sub> = (r<sub>i</sub> − val)·place<sub>i</sub><sup>−1</sup> mod m<sub>i</sub> is the unique digit in [0, m<sub>i</sub>).",
+    "<b>Any other modulus is free.</b> x = Σ d<sub>j</sub>·place<sub>j</sub> holds over the integers, so x mod P = Σ d<sub>j</sub>·(place<sub>j</sub> mod P) mod P. No inverse mod P, so P may be anything, even 2<sup>k</sup>.",
+    "<b>No overflow.</b> Every product has both factors below some modulus or P: d<sub>j</sub> &lt; m<sub>j</sub> times a place already reduced below m<sub>i</sub>, or (&lt; P)·(&lt; P). With all moduli and P below 2<sup>31</sup> it stays below 2<sup>62</sup>."
+  ];
+  const F = Recorder(EX, EXP); F.quiet = true; F.run();
+  const G = F.G;
+  const withSt = (f) => { const st = H.clone(F.st); f(st); return drawTable(G, st); };
+  const box = (id, x, y, w, h, s) => ({ t: "box", id, x, y, w, h, s, label: "", dash: true });
+  s5.push({ say: "Claim 1: the digit row (1, 3, 3, 9) is the odometer reading of x = 1000 with wheels 3, 5, 7, 11.", extra: H.claims(claims, 0), els: withSt(st => { st.boxes = [box("bx0", G.X(0) - G.CW / 2, 50, G.CW * 4, 48, "cur")]; }) });
+  s5.push({ say: "Claim 2: the dashed upper triangle is exactly the places that contain the row's modulus.", extra: H.claims(claims, 1),
+    els: withSt(st => { for (let i = 0; i < 4; i++) for (let j = i + 1; j < 4; j++) st.c[i + "_" + j] = { s: "bad" }; }) });
+  s5.push({ say: "Claim 3: the diagonal entries 1, 3, 1, 6 are coprime to 3, 5, 7, 11 respectively, so each row has exactly one solution digit.", extra: H.claims(claims, 2),
+    els: withSt(st => { for (let i = 0; i < 4; i++) st.c[i + "_" + i].s = "cur"; }) });
+  s5.push({ say: "Claim 4: the purple row uses the same digits with places reduced mod 97. It is a plain sum, no division.", extra: H.claims(claims, 3),
+    els: withSt(st => { st.boxes = [box("bxP", G.X(0) - G.CW / 2, G.YP - 22, G.CW * 4, 44, "acc")]; }) });
+  s5.push({ say: "Claim 5: every reduced place in the table is below its row's modulus and every digit d<sub>j</sub> is below m<sub>j</sub>, so a product of two never needs more than 62 bits.", extra: H.claims(claims, 4), els: withSt(() => { }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const k = 6, G = geo(k), ms = [7, 11, 13, 17, 19, 23];
+  const st = { r: ms.map(() => 0), m: ms, P: 0, d: ms.map(() => null), ds: {}, rs: {}, c: {}, res: {}, math: [], formula: "x = d0 + d1·m0 + d2·m0·m1 + …", pOn: false };
+  const show = (upto, say, extra) => { const s = H.clone(st); let cnt = 0;
+    for (let i = 0; i < k; i++) for (let j = 0; j <= i; j++) { if (i < upto) { s.c[i + "_" + j] = { label: j === i ? "inv" : "×", s: j === i ? "active" : "done" }; if (j < i) cnt++; } }
+    return { say, els: drawTable(G, s).filter(e => !/^dg/.test(e.id)).concat([{ t: "counter", id: "c6", x: 760, y: 100, anchor: "end", size: 17, prefix: "multiply-adds: ", value: cnt, from: 0, s: "active" }], extra || []) }; };
+  s6.push(show(2, "Row i does i multiply-add steps (columns left of the diagonal) and one inverse on the diagonal."));
+  s6.push(show(4, "The work fills the lower triangle…"));
+  s6.push(show(6, "…so k moduli cost k(k−1)/2 multiply-adds plus k inverses of O(log m) each: <b>O(k² + k log m)</b> per number. For three NTT primes that is 3 steps and 3 inverses.",
+    [{ t: "badge", id: "b1", x: 240, y: 410, label: "time O(k² + k log m)", s: "done" }, { t: "badge", id: "b2", x: 470, y: 410, label: "memory O(k)", s: "done" }, { t: "badge", id: "b3", x: 660, y: 410, label: "x mod P: O(k) more", s: "cur" }]));
+  s6.push({ say: "When the moduli are fixed (always the same three primes) the diagonal inverses do not depend on r: precompute them once and each of the 10<sup>6</sup> convolution coefficients costs only O(k²) word operations.",
+    els: [{ t: "badge", id: "b1", x: 400, y: 160, label: "precompute the k diagonal inverses once", s: "cur" }, { t: "badge", id: "b2", x: 400, y: 210, label: "per coefficient: k(k+1)/2 = 6 multiplications for k = 3", s: "done" },
+      { t: "counter", id: "c6", x: 400, y: 280, size: 20, prefix: "10^6 coefficients × 6 = ", value: 6000000, from: 0, dur: 1400, s: "active" }] });
+}
+
+/* scene 7: code synced */
+const s7 = Recorder([[2, 5], [5, 7], [6, 9]], 1000000007).run("New system: x ≡ 2 (mod 5), 5 (mod 7), 6 (mod 9), answer mod 10<sup>9</sup>+7. Note 9 is not prime: the inverse comes from extended Euclid, not Fermat.").frames;
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Pairwise coprime only.</b> If two moduli share a factor the diagonal has no inverse. First split every modulus into prime powers, check that equal primes agree, keep the largest power of each, then run Garner.",
+  "<b>Overflow.</b> Keep every modulus and P below 2<sup>31</sup> so products stay under 2<sup>62</sup>, and reduce d<sub>j</sub> mod P before multiplying. Moduli near 2<sup>62</sup> need __int128.",
+  "<b>x must be below the product.</b> Garner returns the unique x &lt; Π m<sub>i</sub>. A convolution coefficient can reach n·(P−1)²; check that this bound is below p1·p2·p3, or add a fourth prime."
+];
+const trig = [
+  "Convolution modulo a prime that is not NTT-friendly (10<sup>9</sup>+7): three NTTs, then Garner per coefficient.",
+  "An exact count that overflows 64 bits but is known modulo several primes, and the task asks for it modulo something else.",
+  "A huge CRT answer that the statement wants modulo 10<sup>9</sup>+7."
+];
+const sib = [
+  "<b>CRT merging</b>: moduli share factors and the lcm fits in 64 bits. Simpler, and it detects contradictions.",
+  "<b>Two primes</b>: one merge in __int128 is often shorter than Garner.",
+  "<b>Big integers</b>: only when you truly need x in full, digit by digit (rare in contests)."
+];
+const card = (arr, s) => arr.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s }));
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(pit, "bad") },
+  { say: "Reach for Garner when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(trig, "done") },
+  { say: "Close relatives, and when they are the better pick.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(sib, "acc") }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Congruences <code>r m</code> separated by <code>;</code>, then <code>| P</code>. Up to 6 pairwise coprime moduli between 1 and 1000; 1 ≤ P ≤ 1000000007.",
+  value: "1 3; 0 5; 6 7; 10 11 | 97",
+  tests: ["2 5; 5 7; 6 9 | 1000000007", "4 7 | 10", "0 1; 3 4 | 5", "1 2; 2 3; 3 5; 4 7; 5 11; 6 13 | 1000", "998 999; 0 1000 | 1", "-1 8; 2 9 | 7"],
+  run(text) {
+    const [lhs, rhs] = text.split("|");
+    if (rhs === undefined) throw new Error("Add \"| P\" at the end, e.g. \"1 3; 0 5 | 97\".");
+    const P = Number(rhs.trim());
+    if (!Number.isInteger(P) || P < 1 || P > 1000000007) throw new Error("P must be an integer between 1 and 1000000007.");
+    const parts = lhs.split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+    if (!parts.length) throw new Error("Give at least one congruence \"r m\".");
+    if (parts.length > 6) throw new Error("Use at most 6 congruences so the table fits.");
+    const cs = parts.map(p => {
+      const v = p.split(/[\s,]+/).filter(Boolean).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isInteger(x))) throw new Error(`"${p}" should be two integers: r m.`);
+      if (v[1] < 1 || v[1] > 1000) throw new Error("Each modulus must be between 1 and 1000.");
+      if (Math.abs(v[0]) > 99999) throw new Error("Keep |r| ≤ 99999.");
+      return [md(v[0], v[1]), v[1]];
+    });
+    for (let i = 0; i < cs.length; i++) for (let j = 0; j < i; j++) if (gcd(cs[i][1], cs[j][1]) !== 1) throw new Error(`Moduli ${cs[j][1]} and ${cs[i][1]} share a factor; Garner needs pairwise coprime moduli (use CRT merging instead).`);
+    return Recorder(cs, P).run("Your system. Rows are congruences, columns are mixed-radix digits.").frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Convolution (mod 998244353)", url: "https://judge.yosupo.jp/problem/convolution_mod", judge: "Library Checker", level: "easy", note: "the NTT you will run three times" },
+  { name: "Nikita and Order Statistics (993E)", url: "https://codeforces.com/problemset/problem/993/E", judge: "Codeforces", level: "medium", note: "counts exceed one NTT prime: two primes + Garner" },
+  { name: "Convolution (mod 1,000,000,007)", url: "https://judge.yosupo.jp/problem/convolution_mod_1000000007", judge: "Library Checker", level: "medium", note: "three NTT primes, Garner per coefficient" },
+  { name: "No.187 中華風 (Hard)", url: "https://yukicoder.me/problems/no/187", judge: "yukicoder", level: "hard", note: "make moduli coprime first, then Garner mod 1e9+7" }
+];
+const PF = Recorder(EX, EXP).run().frames;
+const s10 = [{ say: "Practice, easy to hard. The middle two are the classic use: exact convolution coefficients rebuilt from several NTT primes.", extra: H.practice(practice), els: PF[PF.length - 1].els }];
+
+const TOPIC = {
+  title: "Garner's algorithm: CRT in mixed radix",
+  subtitle: "Write x = d0 + d1·m0 + d2·m0·m1 + …. Modulo m_i all later terms vanish, so each congruence reveals one new digit with one modular inverse, and x mod any P is a plain weighted sum. No number ever exceeds max(m_i, P)².",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current"], ["active", "diagonal / being solved"], ["done", "known"], ["acc", "the extra modulus P"], ["ghost", "vanishes (0)"], ["bad", "highlighted zero"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

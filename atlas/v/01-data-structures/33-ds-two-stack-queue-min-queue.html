@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two-stack queue / min-queue · CP Atlas</title>
+<meta name="description" content="A stack can carry its running minimum because it only loses its top; glue two stacks back to back, refill the front one only when it is empty, and every queue operation including min is amortised O(1).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;min queue&quot;,&quot;two stacks&quot;,&quot;queue&quot;,&quot;amortised&quot;,&quot;sliding window&quot;,&quot;swag&quot;,&quot;aggregation&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Two-stack queue / min-queue
+// @blurb A stack can carry its running minimum because it only loses its top; glue two stacks back to back, refill the front one only when it is empty, and every queue operation including min is amortised O(1).
+// @tags min queue, two stacks, queue, amortised, sliding window, swag, aggregation
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// a stack that also knows the minimum of everything inside it
+struct MinStack {
+    vector<pair<long long, long long>> s;      // (value, min of this and all below)
+    void push(long long x) {
+        long long m = s.empty() ? x : min(x, s.back().second);
+        s.push_back({x, m});
+    }
+    void pop() { s.pop_back(); }
+    long long top() { return s.back().first; }
+    long long mn() { return s.back().second; }
+    bool empty() { return s.empty(); }
+};
+
+struct MinQueue {
+    MinStack in, out;                          // queue = reversed(out) ... then in
+    void push(long long x) { in.push(x); }     // new items enter at the back
+    long long pop() {                          // remove and return the front
+        if (out.empty())                       // refill only when out runs dry
+            while (!in.empty()) { out.push(in.top()); in.pop(); }  // reverse in into out
+        long long x = out.top();
+        out.pop();
+        return x;
+    }
+    long long mn() {                           // min over the whole queue
+        if (in.empty()) return out.mn();
+        if (out.empty()) return in.mn();
+        return min(in.mn(), out.mn());
+    }
+    bool empty() { return in.empty() && out.empty(); }
+};
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int q; cin >> q;
+    MinQueue mq;
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) { long long x; cin >> x; mq.push(x); }
+        else if (mq.empty()) cout << "empty\\n";
+        else if (type == 2) cout << mq.pop() << "\\n";   // pop the front
+        else cout << mq.mn() << "\\n";                   // type 3: current minimum
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  sMin: L("long long m = s.empty()"), sPush: L("s.push_back({x, m})"), qPush: L("in.push(x); }"), popHead: L("long long pop() {"),
+  refill: L("if (out.empty())"), move: L("out.push(in.top()); in.pop();"), take: L("long long x = out.top();"), outPop: L("out.pop();"),
+  mnHead: L("// min over the whole queue"), mnIn: L("if (in.empty()) return out.mn();"), mnOut: L("if (out.empty()) return in.mn();"), mnBoth: L("return min(in.mn(), out.mn());")
+};
+
+/* ---------- geometry ---------- */
+const OVX = 130, OMX = 182, IVX = 360, IMX = 412, BOT = 388, STEP = 38, CAP = 7, QX = 40, QY = 72;
+const sy = i => BOT - i * STEP;
+const opText = o => o.t === "push" ? `push(${o.x})` : o.t === "pop" ? "pop()" : "min()";
+
+function draw(st, more) {
+  const els = [];
+  els.push({ t: "box", id: "bxo", x: 98, y: 136, w: 116, h: 276, s: st.outS.length ? "acc" : "idle", dash: true, label: "out: front on top" });
+  els.push({ t: "box", id: "bxi", x: 328, y: 136, w: 116, h: 276, s: st.inS.length ? "active" : "idle", dash: true, label: "in: back on top" });
+  (st.pre || []).forEach(e => els.push(e));
+  /* queue view: out top..bottom, then in bottom..top */
+  const order = st.moving ? st.inS.concat(st.outS.slice().reverse()) : st.outS.slice().reverse().concat(st.inS);   // mid-refill, the unmoved part of in is the front
+  if (!st.noRow) {
+    els.push({ t: "text", id: "qh", x: QX, y: 38, anchor: "start", size: 13, label: "queue, front → back", s: "plain", bold: true });
+    order.forEach((e, j) => els.push({ t: "cell", id: "q" + e.k, x: QX + j * 44 + 20, y: QY, w: 40, h: 34, label: String(e.x), s: st.qhi[e.k] || "idle" }));
+  }
+  const col = (S, vx, mx) => S.forEach((e, i) => {
+    els.push({ t: "cell", id: "v" + e.k, x: vx, y: sy(i), w: 46, h: 32, label: String(e.x), s: st.ns[e.k] || "idle" });
+    els.push({ t: "cell", id: "m" + e.k, x: mx, y: sy(i), w: 40, h: 32, label: String(e.m), s: st.mhi[e.k] || "acc" });
+  });
+  col(st.outS, OVX, OMX); col(st.inS, IVX, IMX);
+  if (st.log) {
+    els.push({ t: "text", id: "lgh", x: 590, y: 38, anchor: "start", size: 13, label: "operations", s: "plain", bold: true });
+    st.log.forEach((o, i) => {
+      els.push({ t: "text", id: "lg" + i, x: 590, y: 64 + i * 22, anchor: "start", size: 13, mono: true, label: opText(o), s: o.s || "idle" });
+      if (o.res != null) els.push({ t: "text", id: "lr" + i, x: 792, y: 64 + i * 22, anchor: "end", size: 13, mono: true, label: o.res, s: o.resS || "done" });
+    });
+  }
+  if (st.eq) els.push({ t: "text", id: "eq", x: 271, y: 440, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real two-stack queue and records frames. detail: 0 silent, 1 normal, 2 every line */
+function Recorder(opt = {}) {
+  const st = { inS: [], outS: [], ns: {}, mhi: {}, qhi: {}, log: opt.log ? [] : null, eq: null, eqS: null, noRow: !!opt.noRow };
+  let K = 0, work = 0;
+  const frames = [];
+  const copy = () => ({ ...st, inS: st.inS.map(e => ({ ...e })), outS: st.outS.map(e => ({ ...e })), ns: { ...st.ns }, mhi: { ...st.mhi }, qhi: { ...st.qhi }, log: st.log && st.log.map(o => ({ ...o })) });
+  const snap = (say, line, more, hold) => frames.push({ say, line, els: draw(copy(), more), hold });
+  const clear = () => { st.ns = {}; st.mhi = {}; st.qhi = {}; st.eq = null; st.eqS = null; };
+  const msPush = (S, x, k) => { const m = S.length ? Math.min(x, S[S.length - 1].m) : x; S.push({ k, x, m }); return m; };
+  function push(x, detail) {
+    const k = K++, below = st.inS.length ? st.inS[st.inS.length - 1].m : null;
+    const m = msPush(st.inS, x, k); work++;
+    st.ns[k] = "cur"; st.mhi[k] = "cur"; st.qhi[k] = "cur";
+    if (detail >= 1) snap(below == null ? `<code>push(${x})</code>: in is empty, so it enters as <code>(${x}, ${x})</code>.` :
+      `<code>push(${x})</code> onto in: it stores <code>min(${x}, ${below}) = ${m}</code>, the minimum of itself and everything below it.`, [LN.qPush, LN.sMin, LN.sPush]);
+  }
+  function pop(detail) {
+    if (!st.inS.length && !st.outS.length) { if (detail >= 1) snap("Queue is empty: nothing to pop.", LN.popHead); return null; }
+    if (!st.outS.length) {
+      if (detail >= 1) { st.ns = {}; st.inS.forEach(e => st.ns[e.k] = "active"); snap(`<code>pop()</code>: out is empty, so pour all ${st.inS.length} element${st.inS.length > 1 ? "s" : ""} of in into out. The oldest ends up on top.`, [LN.popHead, LN.refill]); }
+      st.moving = true;
+      while (st.inS.length) {
+        const e = st.inS.pop(), from = [IVX, sy(st.inS.length)];
+        const below = st.outS.length ? st.outS[st.outS.length - 1].m : null;
+        msPush(st.outS, e.x, e.k); work += 2;
+        const to = [OVX, sy(st.outS.length - 1)];
+        st.ns[e.k] = "active"; st.mhi[e.k] = "cur";
+        if (detail >= 1) snap(`Move ${e.x} from in's top to out's top. ${below == null ? `out was empty, so it starts as <code>(${e.x}, ${e.x})</code>.` : `Its min is recomputed against out: <code>min(${e.x}, ${below}) = ${st.outS[st.outS.length - 1].m}</code>.`}`, [LN.move, LN.sMin], [{ t: "dot", id: "dot", path: [from, [245, Math.min(from[1], to[1]) - 40], to] }], 1100);
+        st.mhi[e.k] = "acc";
+      }
+      st.moving = false;
+    }
+    const e = st.outS[st.outS.length - 1];
+    st.ns = { [e.k]: "bad" }; st.qhi = { [e.k]: "bad" };
+    if (detail >= 1) snap(`The front of the queue is out's top: <b>${e.x}</b>. Pop it.`, [LN.take, LN.outPop]);
+    st.outS.pop(); work++; st.ns = {}; st.qhi = {};
+    return e.x;
+  }
+  function min(detail) {
+    if (!st.inS.length && !st.outS.length) { if (detail >= 1) snap("Queue is empty: no minimum.", LN.mnHead); return null; }
+    const a = st.outS.length ? st.outS[st.outS.length - 1] : null, b = st.inS.length ? st.inS[st.inS.length - 1] : null;
+    const res = Math.min(a ? a.m : Infinity, b ? b.m : Infinity);
+    if (a) st.mhi[a.k] = "cur"; if (b) st.mhi[b.k] = "cur";
+    st.outS.concat(st.inS).forEach(e => { if (e.x === res) st.qhi[e.k] = "done"; });
+    st.eq = a && b ? `min = min(${a.m}, ${b.m}) = ${res}` : `min = ${res}`; st.eqS = "done";
+    if (detail >= 1) snap(a && b ? `<code>min()</code> reads only the two tops: out says ${a.m}, in says ${b.m}. Answer <b>${res}</b>, no scan.` :
+      `<code>min()</code>: only ${a ? "out" : "in"} is non-empty, so its top's min <b>${res}</b> is the answer.`, a && b ? LN.mnBoth : a ? LN.mnIn : LN.mnOut);
+    return res;
+  }
+  function op(o, detail) {
+    clear(); let li = -1;
+    if (st.log) { li = st.log.length; st.log.push({ ...o, s: "cur" }); }
+    let res = null;
+    if (o.t === "push") push(o.x, detail);
+    else if (o.t === "pop") res = pop(detail);
+    else res = min(detail);
+    if (st.log) { st.log[li].s = "done"; if (o.t !== "push") { st.log[li].res = res == null ? "empty" : String(res); st.log[li].resS = res == null ? "bad" : o.t === "min" ? "done" : "acc"; } }
+    return res;
+  }
+  return { st, frames, snap, clear, copy, push, pop, min, op, work: () => work };
+}
+
+/* ---------- example ---------- */
+const OPS = [{ t: "push", x: 4 }, { t: "push", x: 2 }, { t: "push", x: 6 }, { t: "min" }, { t: "pop" }, { t: "push", x: 1 }, { t: "push", x: 5 },
+  { t: "min" }, { t: "pop" }, { t: "pop" }, { t: "min" }, { t: "pop" }, { t: "min" }];
+
+/* scene 1: problem */
+const s1 = [];
+{
+  const row = (vals, hi, extra) => vals.map((v, j) => ({ t: "cell", id: "q" + j, x: 240 + j * 52, y: 200, w: 46, h: 40, label: String(v), s: (hi && hi[j]) || "idle" })).concat(extra || []);
+  s1.push({ say: "Keep a <b>queue</b>: push at the back, pop at the front.", els: row([4, 2, 6, 1, 5], {}, [{ t: "text", id: "fr", x: 240, y: 160, size: 13, label: "front", s: "acc" }, { t: "text", id: "bk", x: 448, y: 160, size: 13, label: "back", s: "active" }]) });
+  s1.push({ say: "At any moment answer <b>min()</b> of everything inside, in O(1). This is the engine behind every sliding-window minimum and every two-pointer window check.",
+    els: row([4, 2, 6, 1, 5], { 3: "done" }, [{ t: "text", id: "fr", x: 240, y: 160, size: 13, label: "front", s: "acc" }, { t: "text", id: "bk", x: 448, y: 160, size: 13, label: "back", s: "active" },
+      { t: "text", id: "ops", x: 400, y: 300, size: 18, mono: true, label: "push(x)    pop()    min() = 1", s: "cur" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const vals = [4, 2, 6, 1, 5, 3, 7];
+  const row = (hi, extra, n) => vals.slice(0, n || vals.length).map((v, j) => ({ t: "cell", id: "q" + j, x: 220 + j * 52, y: 180, w: 46, h: 40, label: String(v), s: (hi && hi[j]) || "idle" })).concat(extra || []);
+  for (let j = 0; j < vals.length; j++) {
+    const hi = {}; for (let i = 0; i < j; i++) hi[i] = "done"; hi[j] = "cur";
+    s2.push({ say: j === 0 ? "Direct way: scan the whole queue on every <code>min()</code>." : `Scanning <code>${vals[j]}</code>... every query reads all n elements.`, hold: 650,
+      els: row(hi, [{ t: "counter", id: "ops", x: 400, y: 290, size: 24, prefix: "reads: ", value: j + 1, s: "active" }]) });
+  }
+  s2.push({ say: "Keep a single running min instead? Here min = 1. Pop 4, 2, 6: still 1, fine.", els: row({ 0: "bad", 1: "bad", 2: "bad", 3: "done" }, [{ t: "text", id: "rm", x: 400, y: 290, size: 18, mono: true, label: "running min = 1", s: "done" }]) });
+  s2.push({ say: "Now pop the 1. What is the new min? The single number forgot everything behind it: we must rescan, O(n) again. Removal is from the <b>wrong end</b> for a running value.",
+    els: row({ 0: "bad", 1: "bad", 2: "bad", 3: "bad" }, [{ t: "text", id: "rm", x: 400, y: 290, size: 18, mono: true, label: "running min = ?", s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 340, label: "rescan: O(n) per min → O(n·q)", s: "bad" }]) });
+  s2.push({ say: "A multiset or heap with lazy deletion works in O(log n). We want O(1), with two plain arrays.",
+    els: row({}, [{ t: "badge", id: "bo", x: 400, y: 300, label: "multiset: O(log n) per op", s: "active" }, { t: "badge", id: "b2", x: 400, y: 340, label: "goal: O(1) amortised", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder({ noRow: true });
+  [5, 2, 7, 3].forEach(x => R.push(x, 0)); R.clear();
+  R.st.inS.forEach(e => R.st.mhi[e.k] = "cur");
+  R.snap("A <b>stack</b> can carry its minimum: each cell stores <code>(value, min of itself and all below)</code>. The top's second number is the stack's min.", [LN.sMin, LN.sPush]);
+  R.clear(); R.st.ns[3] = "bad";
+  R.snap("A stack only ever loses its <b>top</b>, so the pairs below never go stale. Pop 3 and the new top already knows min = 2.", LN.sPush);
+  R.clear();
+  R.snap("A queue loses its <b>bottom</b> (the oldest). Fix: keep the old part in a second stack, flipped, so the oldest element is on <b>top</b> there.", LN.refill);
+  R.pop(0); R.clear(); R.st.outS.forEach(e => R.st.ns[e.k] = "active");
+  R.snap("Pour in into out: 3, 7, 2, 5 cross one by one, so the oldest (5) lands on top. Their mins are rebuilt from out's bottom. 5 was then popped as the front.", [LN.move, LN.take]);
+  R.push(1, 0); R.push(6, 0); R.clear();
+  R.st.mhi[R.st.outS[R.st.outS.length - 1].k] = "cur"; R.st.mhi[R.st.inS[R.st.inS.length - 1].k] = "cur";
+  R.st.eq = "min = min(2, 1) = 1"; R.st.eqS = "done";
+  R.snap("New pushes go to in. The queue is out (top → bottom) followed by in (bottom → top), so <b>min = min(out.top.min, in.top.min)</b>.", LN.mnBoth);
+  R.st.eq = "each element: 1 push, 1 move, 1 pop"; R.st.eqS = "cur";
+  R.snap("Refill only when out is empty. Every element crosses from in to out <b>at most once</b> in its life, so the moves cost O(1) each, amortised.", LN.refill,
+    [{ t: "badge", id: "k1", x: 680, y: 120, label: "two stacks = one queue", s: "done" }, { t: "badge", id: "k2", x: 680, y: 160, label: "min = two tops", s: "done" }, { t: "badge", id: "k3", x: 680, y: 200, label: "each element moves once", s: "cur" }]);
+  R.frames.forEach(f => s3.push(f));
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = Recorder({ log: true });
+  R.snap("Both stacks empty. The top row shows the queue as the user sees it; below are the two stacks that hold it.", LN.qPush);
+  OPS.forEach(o => R.op(o, 1));
+  R.clear(); R.snap("Done: every answer read two tops, and each element crossed between the stacks at most once.", LN.mnHead);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Order.</b> The queue, front to back, is out from top to bottom followed by in from bottom to top. push appends to in's top = the back. A refill reverses in, so the oldest element becomes out's top = the front.",
+    "<b>Pop takes the front.</b> If out is non-empty its top is older than everything in in (anything in in arrived after the last refill). If out is empty, the refill makes the oldest element out's top.",
+    "<b>Stack mins stay true.</b> In each stack, a cell's min covers itself and the cells below it. Pushes compute it from the cell below; pops remove only the top and never touch cells below. A refill re-pushes, so mins are rebuilt against out's bottom.",
+    "<b>min is exact.</b> The two stacks partition the queue, and each top's min covers its whole stack, so min of the two tops is the min of the queue."
+  ];
+  const R = Recorder({ log: false }); [4, 2, 6].forEach(x => R.push(x, 0)); R.pop(0); R.push(1, 0); R.push(5, 0); R.clear();
+  const ord = R.st.outS.slice().reverse().concat(R.st.inS);
+  ord.forEach((e, j) => R.st.qhi[e.k] = j < R.st.outS.length ? "acc" : "active");
+  R.st.outS.forEach(e => R.st.ns[e.k] = "acc"); R.st.inS.forEach(e => R.st.ns[e.k] = "active");
+  s5.push({ say: "Claim 1: purple part of the queue = out read top-down; amber part = in read bottom-up.", extra: H.claims(claims, 0), els: draw(R.copy()) });
+  R.clear(); const top = R.st.outS[R.st.outS.length - 1]; R.st.ns[top.k] = "cur"; R.st.qhi[top.k] = "cur"; R.st.inS.forEach(e => R.st.ns[e.k] = "idle");
+  s5.push({ say: "Claim 2: 1 and 5 were pushed after the refill, so out's top (2) is older than both: it is the front.", extra: H.claims(claims, 1), els: draw(R.copy()) });
+  R.clear(); R.st.outS.concat(R.st.inS).forEach(e => R.st.mhi[e.k] = "cur");
+  s5.push({ say: "Claim 3: read each purple min column from the bottom: every entry is the min of its own cell and those under it, in its own stack.", extra: H.claims(claims, 2), els: draw(R.copy()) });
+  R.clear(); R.min(0);
+  s5.push({ say: "Claim 4: out covers {2, 6}, in covers {1, 5}; together they are the whole queue, so min(2, 1) = 1 is exact.", extra: H.claims(claims, 3), els: draw(R.copy()) });
+  s5.push({ say: "All four hold: pop returns the true front and min the true minimum, after any sequence of operations.", extra: H.claims(claims, 4), els: draw(R.copy()) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder({ log: false });
+  let pushes = 0, lastW = 0, lastB = 0;
+  const ctr = (w, b) => [{ t: "counter", id: "cw", x: 690, y: 330, size: 18, prefix: "stack ops: ", from: lastW, value: w, s: w > b ? "bad" : "cur" },
+    { t: "counter", id: "cb", x: 690, y: 365, size: 18, prefix: "budget 4·pushes: ", from: lastB, value: b, s: "done" }];
+  R.snap("Count raw stack operations. Charge each push 4 coins: its own push, the later in.pop and out.push of the move, and its final out.pop.", LN.qPush, ctr(0, 0));
+  const seq = [6, 3, 8, 1, 7, 4].map(x => ({ t: "push", x })).concat([{ t: "pop" }, { t: "pop" }, { t: "min" }, { t: "pop" }, { t: "pop" }, { t: "pop" }, { t: "pop" }]);
+  seq.forEach((o, i) => {
+    R.op(o, 0); if (o.t === "push") pushes++;
+    const w = R.work(), b = 4 * pushes; R.clear();
+    const say = o.t === "push" ? `push: 1 op. ${b - w} coins saved up for later.` : o.t === "min" ? "min: two reads, no stack op at all." :
+      w - lastW > 1 ? `This pop cost ${w - lastW} ops (${(w - lastW - 1) / 2} moves × 2 + 1), the worst single op. It is paid from saved coins: total ops so far ${w} ≤ ${b} coins handed out.` : "pop: out is non-empty, 1 op.";
+    R.snap(say, o.t === "push" ? LN.qPush : o.t === "min" ? LN.mnHead : w - lastW > 1 ? LN.move : LN.outPop, ctr(w, b), o.t === "pop" && w - lastW > 1 ? 2400 : 900);
+    lastW = w; lastB = b;
+  });
+  R.snap("Total work never exceeds 4 per pushed element, so any m operations cost O(m): O(1) amortised each, though one pop can cost O(n).", LN.move,
+    [{ t: "badge", id: "b1", x: 680, y: 120, label: "push O(1)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 160, label: "pop O(1) amortised", s: "active" },
+      { t: "badge", id: "b3", x: 680, y: 200, label: "min O(1) worst case", s: "done" }, { t: "badge", id: "b4", x: 680, y: 240, label: "memory 2 values / element", s: "done" }].concat(ctr(R.work(), 4 * pushes)));
+  R.frames.forEach(f => s6.push(f));
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder({ log: true });
+  [{ t: "push", x: 3 }, { t: "push", x: 8 }].forEach(o => R.op(o, 0)); R.clear();
+  R.snap("State: in holds 3 and 8. Follow the code line by line.", LN.qPush);
+  [{ t: "push", x: 2 }, { t: "min" }, { t: "pop" }, { t: "push", x: 5 }, { t: "min" }, { t: "pop" }].forEach(o => R.op(o, 1));
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Recompute mins on the move.</b> Push the value into out with <code>out.push(x)</code>; copying in's stored min is wrong, because it was measured from in's bottom, which is now out's top.",
+  "<b>Amortised, not worst case.</b> One pop can move n elements. With rollback, persistence or an adversary who can repeat that pop, the bound breaks.",
+  "<b>Order matters for non-commutative ops.</b> For composition or matrices keep out's aggregate as x ∘ (below) and in's as (below) ∘ x, then answer out ∘ in."
+];
+const trig = [
+  "Window aggregate under push back / pop front: min, max, gcd, sum mod, and anything associative.",
+  "Ops with <b>no inverse</b> and no overlap trick: function composition, matrix product, \"add item, drop oldest item\" knapsack. This is the classic \"SWAG\".",
+  "For plain min or max a <b>monotonic deque</b> is shorter and worst-case O(1); use two stacks when the operation is not a simple comparison."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "pf" + i, x: 30 + i * 250, y: 100, w: 240, h: 230, html: p, s: "bad" })) },
+  { say: "Use two stacks when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "pf" + i, x: 30 + i * 250, y: 100, w: 240, h: 230, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Operations separated by spaces: a number pushes it, <code>p</code> pops the front, <code>m</code> asks the min. At most 15 operations and 7 elements in the queue, values between -99 and 99.",
+  value: "4 2 6 m p 1 5 m p p m p m",
+  tests: ["p m", "1 2 3 4 5 6 7 m p m p m", "-5 9 -5 m p m p m", "3 p 4 p 5 m"],
+  run(text) {
+    const toks = text.trim().split(/[\s,]+/).filter(Boolean);
+    if (!toks.length) throw new Error("Type some operations, for example: 4 2 6 m p m");
+    if (toks.length > 15) throw new Error("Use at most 15 operations so the log fits.");
+    let size = 0;
+    const ops = toks.map(t => {
+      if (t === "p" || t === "P") { size = Math.max(0, size - 1); return { t: "pop" }; }
+      if (t === "m" || t === "M") return { t: "min" };
+      const x = Number(t);
+      if (!Number.isInteger(x) || Math.abs(x) > 99) throw new Error(`"${t}" is not an operation. Use an integer from -99 to 99, p or m.`);
+      if (++size > CAP) throw new Error("The queue would hold more than 7 elements; pop some first so the stacks fit.");
+      return { t: "push", x };
+    });
+    const R = Recorder({ log: true });
+    R.snap("Both stacks start empty. Running your operations.", LN.qPush);
+    ops.forEach(o => R.op(o, 1));
+    R.clear(); R.snap("Finished. Total raw stack operations: " + R.work() + ", at most 4 per push.", LN.mnHead);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Cashback (940E)", url: "https://codeforces.com/problemset/problem/940/E", judge: "Codeforces", level: "easy", note: "window minimum inside a DP" },
+  { name: "Integers Have Friends (1548B)", url: "https://codeforces.com/problemset/problem/1548/B", judge: "Codeforces", level: "medium", note: "two pointers with a gcd queue" },
+  { name: "Queue Operate All Composite", url: "https://judge.yosupo.jp/problem/queue_operate_all_composite", judge: "Library Checker", level: "medium", note: "non-commutative: mind the order" },
+  { name: "Deque Operate All Composite", url: "https://judge.yosupo.jp/problem/deque_operate_all_composite", judge: "Library Checker", level: "hard", note: "split the stack in half when one side empties" }
+];
+const FIN = (() => { const R = Recorder({}); [3, 1, 4, 1, 5].forEach(x => R.push(x, 0)); R.pop(0); R.push(9, 0); R.clear(); return R; })();
+const s10 = [{ say: "Practice, easy to hard. The Library Checker pair is the general SWAG: same two stacks, any associative operation.", extra: H.practice(practice), els: draw(FIN.copy()) }];
+
+const TOPIC = {
+  title: "Two-stack queue and min-queue",
+  subtitle: "A stack keeps its running min for free because it only loses its top. Two stacks back to back make a queue whose min is the smaller of the two tops, with every element crossing over once.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

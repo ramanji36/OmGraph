@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DSU on tree (sack) · CP Atlas</title>
+<meta name="description" content="Answer every subtree from one shared count array: keep the heavy child's counts, re-add only light subtrees, so each vertex is added at most 1 + log₂ n times.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dsu on tree&quot;,&quot;sack&quot;,&quot;small to large&quot;,&quot;heavy child&quot;,&quot;subtree queries&quot;,&quot;offline&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title DSU on tree (sack)
+// @blurb Answer every subtree from one shared count array: keep the heavy child's counts, re-add only light subtrees, so each vertex is added at most 1 + log₂ n times.
+// @tags dsu on tree, sack, small to large, heavy child, subtree queries, offline
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+// For every vertex v print the number of distinct colours in v's subtree.
+int n, timer_ = 0, distinct_ = 0;
+vector<vector<int>> g;
+vector<int> col, sz, big, tin, tout, ver, cnt, ans;
+
+void dfs0(int v, int p) {                    // sizes, heavy child, Euler order
+    sz[v] = 1; big[v] = -1; tin[v] = timer_; ver[timer_++] = v;
+    for (int c : g[v]) if (c != p) {
+        dfs0(c, v); sz[v] += sz[c];
+        if (big[v] == -1 || sz[c] > sz[big[v]]) big[v] = c;
+    }
+    tout[v] = timer_ - 1;                    // subtree = ver[tin..tout]
+}
+void add(int v)    { if (cnt[col[v]]++ == 0) distinct_++; }
+void remove_(int v){ if (--cnt[col[v]] == 0) distinct_--; }
+
+void dfs(int v, int p, bool keep) {
+    for (int c : g[v]) if (c != p && c != big[v])
+        dfs(c, v, false);                    // light children: solve, then wipe
+    if (big[v] != -1) dfs(big[v], v, true);  // heavy child: solve and KEEP
+    for (int c : g[v]) if (c != p && c != big[v])
+        for (int t = tin[c]; t <= tout[c]; t++) add(ver[t]);  // re-add light subtrees
+    add(v);
+    ans[v] = distinct_;                      // cnt now holds exactly v's subtree
+    if (!keep)
+        for (int t = tin[v]; t <= tout[v]; t++) remove_(ver[t]); // wipe v's subtree
+}
+
+int main() {
+    cin >> n;
+    g.assign(n + 1, {}); col.assign(n + 1, 0); sz.assign(n + 1, 0); big.assign(n + 1, -1);
+    tin.assign(n + 1, 0); tout.assign(n + 1, 0); ver.assign(n, 0); ans.assign(n + 1, 0);
+    for (int v = 1; v <= n; v++) cin >> col[v];
+    vector<int> vals(col.begin() + 1, col.end());          // compress colours
+    sort(vals.begin(), vals.end()); vals.erase(unique(vals.begin(), vals.end()), vals.end());
+    for (int v = 1; v <= n; v++) col[v] = lower_bound(vals.begin(), vals.end(), col[v]) - vals.begin();
+    cnt.assign(vals.size(), 0);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    dfs0(1, 0);
+    dfs(1, 0, true);
+    for (int v = 1; v <= n; v++) cout << ans[v] << " \\n"[v == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void dfs(int v, int p, bool keep)"), light: L("// light children: solve, then wipe"), heavy: L("// heavy child: solve and KEEP"),
+  readd: L("// re-add light subtrees"), addv: L("    add(v);"), ans: L("// cnt now holds exactly v's subtree"), wipe: L("// wipe v's subtree"),
+  pre: L("void dfs0(int v, int p)")
+};
+const COLS = "ABCDEF";
+
+/* ---------- geometry ---------- */
+function subTops(n, par, ch, pos) {   // where a vertex's small label goes: below, on top, or beside when edges run straight up and down
+  const top = [];
+  for (let v = 0; v < n; v++) {
+    const below = ch[v].some(c => Math.abs(pos[c][0] - pos[v][0]) < 2), above = v > 0 && par[v] >= 0 && Math.abs(pos[par[v]][0] - pos[v][0]) < 2;
+    top[v] = !below ? "" : above ? "side" : "top";
+  }
+  return top;
+}
+function layoutS(inp) {
+  const n = inp.col.length, K = Math.max(...inp.col) + 1;
+  const T = H.tree(inp.par, { x: 40, x1: 740, y: 46 });
+  const dep = [0]; let maxd = 0;
+  for (let v = 1; v < n; v++) { dep[v] = dep[inp.par[v]] + 1; maxd = Math.max(maxd, dep[v]); }
+  const dy = Math.min(62, 195 / Math.max(1, maxd)), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [T.pos[v][0], 46 + dep[v] * dy];
+  const aw = Math.min(46, Math.floor(690 / n) - 6);
+  // sizes, heavy child, Euler order exactly as dfs0 in the C++
+  const sz = [], big = [], tin = [], tout = [], ver = [];
+  (function dfs0(v) {
+    sz[v] = 1; big[v] = -1; tin[v] = ver.length; ver.push(v);
+    for (const c of T.ch[v]) { dfs0(c); sz[v] += sz[c]; if (big[v] === -1 || sz[c] > sz[big[v]]) big[v] = c; }
+    tout[v] = ver.length - 1;
+  })(0);
+  return { n, K, col: inp.col, par: inp.par, ch: T.ch, pos, dep, sz, big, tin, tout, ver, aw, r: n > 13 ? 15 : 17, top: subTops(n, inp.par, T.ch, pos) };
+}
+
+
+function nodeEl(G, v, label, s, sub) {   // node plus its small label, placed by G.top[v]
+  const side = G.top[v] === "side";
+  const out = [{ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label, s, sub: side ? "" : sub, subPos: G.top[v] === "top" ? "top" : undefined }];
+  if (side && sub) out.push({ t: "text", id: "ns" + v, x: G.pos[v][0] + G.r + 5, y: G.pos[v][1] + 4, label: sub, size: 12, anchor: "start", s: "plain" });
+  return out;
+}
+function draw(G, st, more) {
+  const els = [];
+  for (let v = 1; v < G.n; v++) {
+    const p = G.par[v], hv = G.big[p] === v;
+    els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, w: hv ? 5 : 2, s: (st.es && st.es[v]) || (hv ? "acc" : "idle") });
+  }
+  for (let v = 0; v < G.n; v++)
+    els.push(...nodeEl(G, v, String(v + 1), (st.ns && st.ns[v]) || "idle", COLS[G.col[v]] + (st.showAdds && st.adds ? " ×" + st.adds[v] : "")));
+  if (st.cnt) {
+    els.push({ t: "text", id: "lcnt", x: 20, y: 314, label: "cnt", size: 14, mono: true, anchor: "start", s: "plain" });
+    st.cnt.forEach((x, k) => els.push({ t: "cell", id: "c" + k, x: 90 + k * 52, y: 309, w: 46, h: 38, label: String(x), sub: COLS[k], s: (st.cc && st.cc[k]) || (x > 0 ? "done" : "idle") }));
+    els.push({ t: "text", id: "dist", x: 790, y: 303, anchor: "end", size: 16, label: `distinct = ${st.distinct}`, s: "cur" });
+    els.push({ t: "text", id: "tadd", x: 790, y: 328, anchor: "end", size: 14, label: `total adds = ${st.total}`, s: "active" });
+  }
+  if (st.ans) {
+    els.push({ t: "text", id: "lans", x: 20, y: 393, label: "ans", size: 14, mono: true, anchor: "start", s: "plain" });
+    for (let v = 0; v < G.n; v++)
+      els.push({ t: "cell", id: "s" + v, x: 90 + v * (G.aw + 6), y: 388, w: G.aw, h: 36, label: st.ans[v] == null ? "" : String(st.ans[v]), sub: "v" + (v + 1), s: st.ans[v] == null ? "idle" : (st.ansCur === v ? "cur" : "done") });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real sack and records frames */
+function Recorder(inp, opt = {}) {
+  const G = layoutS(inp), n = G.n;
+  const st = { cnt: new Array(G.K).fill(0), distinct: 0, total: 0, ans: new Array(n).fill(null), adds: new Array(n).fill(0), inCnt: new Array(n).fill(false), showAdds: !!opt.showAdds };
+  const frames = [];
+  const paint = (v, marks) => {
+    const ns = {};
+    for (let u = 0; u < n; u++) if (st.inCnt[u]) ns[u] = "done";
+    for (const k in (marks || {})) ns[k] = marks[k];
+    if (v != null) ns[v] = "active";
+    return ns;
+  };
+  const snap = (say, line, ns, more, extra = {}) => frames.push({ say, line, hold: extra.hold,
+    els: draw(G, { ...st, cnt: st.cnt.slice(), ans: st.ans.slice(), adds: st.adds.slice(), ns, es: extra.es || {}, cc: extra.cc, ansCur: extra.ansCur }, more) });
+  const add = u => { if (st.cnt[G.col[u]]++ === 0) st.distinct++; st.inCnt[u] = true; st.adds[u]++; st.total++; };
+  const remove = u => { if (--st.cnt[G.col[u]] === 0) st.distinct--; st.inCnt[u] = false; };
+  const subtree = v => G.ver.slice(G.tin[v], G.tout[v] + 1);
+  const show = opt.show || (() => true);
+  function dfs(v, keep) {
+    const light = G.ch[v].filter(c => c !== G.big[v]);
+    if (opt.fine && show(v) && G.ch[v].length) snap(light.length ? `Enter <b>${v + 1}</b> (cnt is empty). First solve its light child${light.length > 1 ? "ren" : ""} ${light.map(c => c + 1).join(", ")}, ${light.length > 1 ? "each followed by a wipe" : "then wipe it"}.` : `Enter <b>${v + 1}</b> (cnt is empty). It has no light children, so it goes straight to its heavy child ${G.big[v] + 1}.`, light.length ? LN.light : LN.heavy, paint(v));
+    for (const c of light) dfs(c, false);
+    if (G.big[v] !== -1) {
+      dfs(G.big[v], true);
+      if (show(v)) {
+        const m = {}; subtree(G.big[v]).forEach(u => m[u] = "done");
+        snap(`Back at <b>${v + 1}</b>: heavy child ${G.big[v] + 1} was solved last and <b>kept</b>, so cnt already holds its ${G.sz[G.big[v]]} vert${G.sz[G.big[v]] > 1 ? "ices" : "ex"} for free.`, LN.heavy, paint(v, m), [], { es: { [G.big[v]]: "done" } });
+      }
+    }
+    const cc = {}, m = {}; let readd = 0;
+    for (const c of light) for (const u of subtree(c)) { add(u); readd++; cc[G.col[u]] = "cur"; m[u] = "cur"; }
+    add(v); cc[G.col[v]] = "cur";
+    st.ans[v] = st.distinct;
+    if (show(v)) {
+      const es = {}; light.forEach(c => es[c] = "cur");
+      snap(G.ch[v].length === 0 ? `Leaf <b>${v + 1}</b>: add its colour ${COLS[G.col[v]]}, so <code>ans[${v + 1}] = ${st.ans[v]}</code>.${keep ? "" : " It is a light child: wiped next."}`
+        : `${readd ? `Re-add the light subtree${light.length > 1 ? "s" : ""} of ${light.map(c => c + 1).join(", ")} (${readd} add${readd > 1 ? "s" : ""}, cyan), then` : "No light children;"} add ${v + 1} itself. cnt is exactly subtree(${v + 1}): <code>ans[${v + 1}] = ${st.ans[v]}</code>.`,
+        readd ? [LN.readd, LN.ans] : [LN.addv, LN.ans], paint(v, m), [], { cc, es, ansCur: v, hold: 2200 });
+    }
+    if (!keep) {
+      const sub = subtree(v), cw = {}, mw = {};
+      sub.forEach(u => { remove(u); cw[G.col[u]] = "bad"; mw[u] = "bad"; });
+      if (show(v) && G.ch[v].length) snap(`<b>${v + 1}</b> is a light child (keep = false): remove its ${sub.length} vertices so its parent starts the next child from an empty cnt.`, LN.wipe, paint(null, mw), [], { cc: cw });
+    }
+  }
+  return {
+    G, st, frames, snap, paint,
+    run() { dfs(0, true); return { ans: st.ans.slice(), total: st.total, adds: st.adds.slice() }; }
+  };
+}
+
+/* ---------- example ---------- */
+const EX = { col: [0, 1, 0, 2, 1, 3, 2, 0, 0, 3, 1, 0], par: [-1, 0, 0, 0, 1, 1, 2, 3, 3, 4, 6, 6] };
+const G0 = layoutS(EX);
+const RUN = (() => { const R = Recorder(EX, { show: () => false }); return R.run(); })();
+const treeEls = (ns, es, more, adds) => draw(G0, { ns: ns || {}, es: es || {}, adds, showAdds: !!adds }, more);
+
+/* scene 1 */
+const s1 = [
+  { say: "Every vertex has a colour (letter under it). Root is 1; thick purple edges go to heavy children, we will need them soon.", els: treeEls() },
+  { say: `For <b>every</b> vertex v, how many distinct colours are in v's subtree? Subtree of 3 = {3, 7, 11, 12} has colours A, C, B: answer ${RUN.ans[2]}.`,
+    els: treeEls({ 2: "cur", 6: "cur", 10: "cur", 11: "cur" }, { 6: "cur", 10: "cur", 11: "cur" }, [{ t: "text", id: "q", x: 400, y: 330, size: 20, label: `answers: ${RUN.ans.join(" ")}`, s: "cur", mono: true }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let work = 0;
+  for (let v = 0; v < 4; v++) {
+    work += G0.sz[v]; const ns = {}; for (let t = G0.tin[v]; t <= G0.tout[v]; t++) ns[G0.ver[t]] = "cur"; ns[v] = "active";
+    s2.push({ say: v === 0 ? "Naive: for each vertex, walk its whole subtree with a fresh counter." : `Vertex ${v + 1}: walk all ${G0.sz[v]} vertices again, from scratch.`, hold: 1000,
+      els: treeEls(ns, {}, [{ t: "counter", id: "w", x: 400, y: 340, size: 24, prefix: "vertices visited: ", value: work, s: "active" }]) });
+  }
+  const tot = G0.sz.reduce((a, b) => a + b, 0);
+  s2.push({ say: `All vertices: Σ sz(v) = ${tot} here. On a path that is n(n+1)/2: about 2·10<sup>10</sup> for n = 2·10<sup>5</sup>.`,
+    els: treeEls({}, {}, [{ t: "counter", id: "w", x: 400, y: 340, size: 24, prefix: "Σ sz(v) = ", from: work, value: tot, s: "bad" }, { t: "badge", id: "b", x: 400, y: 395, label: "O(n²) on a path", s: "bad" }]) });
+  s2.push({ say: "Wasteful: the parent recounts everything the child just counted. Can the parent <b>inherit</b> one child's counter instead of rebuilding it?",
+    els: treeEls({}, {}, [{ t: "badge", id: "b", x: 400, y: 340, label: "reuse one child's counts", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const ns = {}, es = {};
+  for (let t = G0.tin[1]; t <= G0.tout[1]; t++) ns[G0.ver[t]] = "done";
+  [2, 3].forEach(c => { for (let t = G0.tin[c]; t <= G0.tout[c]; t++) ns[G0.ver[t]] = "cur"; es[c] = "cur"; });
+  ns[0] = "active";
+  s3.push({ say: "At vertex 1: the heavy child 2's counts are <b>inherited</b> (green, no work). Only the light subtrees of 3 and 4 (cyan) are added again, one vertex at a time.",
+    els: treeEls(ns, es) });
+  const path = [11, 6, 2, 0];
+  s3.push({ say: `Who pays? Take vertex 12. It is re-added once for every <b>light edge</b> above it: 12 → 7 and 3 → 1. Plus its own add: ${RUN.adds[11]} times in total.`,
+    els: treeEls({ 11: "cur", 6: "active", 2: "active", 0: "active" }, { 11: "bad", 6: "acc", 2: "bad" }, [{ t: "dot", id: "dot", path: path.map(u => G0.pos[u]) },
+      { t: "para", id: "why", x: 470, y: 290, w: 320, h: 95, html: "Light child c of p has sz(c) ≤ sz(p) / 2, so a root path has <b>≤ log₂ n light edges</b>: every vertex is added ≤ 1 + log₂ n times.", s: "active" }]) });
+  s3.push({ say: `Measured on the example: per-vertex add counts (×k). Total ${RUN.total} adds for n = ${G0.n}, never more than n·(1 + log₂ n).`,
+    els: treeEls({}, {}, [{ t: "badge", id: "bb", x: 400, y: 340, label: `total adds = ${RUN.total}  ·  O(n log n)`, s: "done" }], RUN.adds) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EX);
+  R.snap("Post-order DFS with one global <code>cnt</code>. Light children first (then wiped), heavy child last (kept).", LN.head, {});
+  R.run();
+  R.snap(`All answers in one pass: <code>${R.st.ans.join(" ")}</code> using ${R.st.total} adds in total.`, LN.ans, R.paint(null));
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Empty on entry.</b> Every call dfs(v, ·) starts with cnt empty: light siblings before it wiped themselves, and the heavy child is called only after all of them.",
+    "<b>Exact after the merge.</b> After the heavy child returns with keep = true, cnt = subtree(big); re-adding the light subtrees and v gives exactly subtree(v), so ans[v] is right.",
+    "<b>Wipe restores empty.</b> With keep = false, removing the Euler range [tin v, tout v] undoes exactly what is in cnt, so the caller sees an empty cnt again.",
+    "<b>Cost.</b> u is added once by itself and once per light edge above it (≤ log₂ n), and removed at most that often: O(n log n) operations."
+  ];
+  const R = Recorder(EX); R.run(); const fr = R.frames;
+  const pick = re => fr.find(f => re.test(f.say)) || fr[0];
+  s5.push({ say: "Claim 1: at the root, light children 3 and 4 go first; 4 has just wiped itself, so cnt is empty again before the heavy child 2 is entered.", extra: H.claims(claims, 0), els: pick(/<b>4<\/b> is a light child/).els });
+  s5.push({ say: "Claim 2: at vertex 7, heavy child 11 is kept; adding light subtree 12 and 7 itself gives exactly subtree(7).", extra: H.claims(claims, 1), els: pick(/subtree\(7\)/).els });
+  s5.push({ say: "Claim 3: 3 is a light child of 1, so its 4 vertices are removed and cnt is all zeros again.", extra: H.claims(claims, 2), els: pick(/<b>3<\/b> is a light child/).els });
+  s5.push({ say: "Claim 4: add counts per vertex: 1 + number of light edges above it.", extra: H.claims(claims, 3), els: treeEls({}, (() => { const o = {}; for (let v = 1; v < G0.n; v++) if (G0.big[G0.par[v]] !== v) o[v] = "bad"; return o; })(), [], RUN.adds) });
+  s5.push({ say: "All answers are exact, and the total work is O(n log n).", extra: H.claims(claims, 4), els: fr[fr.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  function totals(par) {   // adds per vertex = 1 + light edges above, the same rule the C++ follows
+    const n = par.length, sz = new Array(n).fill(1), big = new Array(n).fill(-1);
+    for (let v = n - 1; v > 0; v--) sz[par[v]] += sz[v];
+    for (let v = 1; v < n; v++) { const p = par[v]; if (big[p] === -1 || sz[v] > sz[big[p]]) big[p] = v; }
+    const lt = new Array(n).fill(0); let tot = n, mx = 1;
+    for (let v = 1; v < n; v++) { lt[v] = lt[par[v]] + (big[par[v]] === v ? 0 : 1); tot += lt[v]; mx = Math.max(mx, 1 + lt[v]); }
+    return [tot, mx];
+  }
+  const N = 1 << 14;
+  const rnd = (() => { let x = 777; return () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648; })();
+  const rows = [["random", Array.from({ length: N }, (_, i) => i ? Math.floor(rnd() * i) : -1)],
+    ["complete binary", Array.from({ length: N - 1 }, (_, i) => i ? (i - 1) >> 1 : -1)],
+    ["path", Array.from({ length: N }, (_, i) => i - 1)]].map(([nm, p]) => [nm, ...totals(p)]);
+  const base = treeEls({}, {}, [], RUN.adds);
+  s6.push({ say: `Example: ${RUN.total} adds for ${G0.n} vertices, about ${(RUN.total / G0.n).toFixed(2)} per vertex.`, els: base.concat([{ t: "counter", id: "k0", x: 400, y: 330, size: 22, prefix: "total adds = ", from: 0, value: RUN.total, s: "cur" }]) });
+  s6.push({ say: "Measured here on trees with about 16 000 vertices: adds per vertex never exceed 1 + log₂ n = 15.",
+    els: base.concat(rows.map(([nm, tot, mx], i) => ({ t: "counter", id: "k" + i, x: 400, y: 320 + i * 32, size: 16, prefix: `${nm}: total ${tot}, max per vertex `, from: 0, value: mx, s: "active" }))) });
+  s6.push({ say: "Each add / remove is O(1) with an array (O(log) with a map), so the whole thing is O(n log n), with one counter array of size #colours.",
+    els: base.concat([{ t: "badge", id: "b1", x: 260, y: 340, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 540, y: 340, label: "memory O(n + colours)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 390, label: "offline: all subtree answers at once", s: "cur" }]) });
+}
+
+/* scene 7: code synced, small tree with every step */
+const s7 = [];
+{
+  const SM = { col: [0, 1, 0, 2, 1, 0, 2], par: [-1, 0, 0, 1, 1, 2, 3] };
+  const R = Recorder(SM, { fine: true });
+  R.snap("A 7-vertex tree, every step shown. Follow the highlighted line.", LN.head, {});
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Heavy child last.</b> Recurse into all light children before the heavy one; otherwise a light call starts with the heavy counts still in cnt.",
+  "<b>Wipe only the subtree.</b> Resetting the whole cnt array costs O(colours) per light child and breaks the bound; undo the Euler range instead.",
+  "<b>Pair queries: ask before you add.</b> For paths through v (like 741D), query each light subtree against cnt first, then add it, or you pair a subtree with itself."
+];
+const trig = [
+  "\"For every vertex, answer something about its subtree\" with counts per colour, depth or value",
+  "Offline subtree queries, no updates, n up to 2·10<sup>5</sup>",
+  "A small-to-large merge of maps/sets is too slow or too memory-hungry"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Use DSU on tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>colours | parents of 2..n</code>. Colours are letters A-F, up to 14 vertices, depth at most 5, parent of vertex i smaller than i.",
+  value: "A B A C B D A C | 1 1 2 2 3 3 5",
+  tests: ["C", "A B C D E F | 1 2 3 4 5", "A A B B C C D D E E F F A B | 1 1 1 2 2 3 3 4 4 5 6 7 8"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const toks = parts[0].split(/[\s,]+/).filter(Boolean).map(s => s.toUpperCase());
+    if (!toks.length || toks.some(t => t.length !== 1 || COLS.indexOf(t) < 0)) throw new Error("Colours must be single letters A to F.");
+    if (toks.length > 14) throw new Error("Use at most 14 vertices so everything fits.");
+    const col = toks.map(t => COLS.indexOf(t));
+    const ps = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (ps.length !== col.length - 1) throw new Error(`Give ${col.length - 1} parents (for vertices 2..${col.length}) after the bar.`);
+    const par = [-1], dep = [0];
+    for (let i = 0; i < ps.length; i++) {
+      if (!Number.isInteger(ps[i]) || ps[i] < 1 || ps[i] > i + 1) throw new Error(`Parent of vertex ${i + 2} must be between 1 and ${i + 1}.`);
+      par.push(ps[i] - 1); dep.push(dep[ps[i] - 1] + 1);
+    }
+    if (Math.max(...dep) > 5) throw new Error("Keep the depth at most 5 so the tree fits.");
+    const R = Recorder({ col, par }, { showAdds: true });
+    R.snap("Your tree (×k = times each vertex has been added so far). Running the sack…", LN.head, {});
+    R.run();
+    R.snap(`Answers: <code>${R.st.ans.join(" ")}</code>. Total adds ${R.st.total} for n = ${col.length}.`, LN.ans, R.paint(null));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Distinct Colors", url: "https://cses.fi/problemset/task/1139", judge: "CSES", level: "easy", note: "exactly this code" },
+  { name: "Lomsat gelral (600E)", url: "https://codeforces.com/problemset/problem/600/E", judge: "Codeforces", level: "medium", note: "track the max count and its colour sum" },
+  { name: "Tree Requests (570D)", url: "https://codeforces.com/problemset/problem/570/D", judge: "Codeforces", level: "medium", note: "count by (depth, letter)" },
+  { name: "Blood Cousins (208E)", url: "https://codeforces.com/problemset/problem/208/E", judge: "Codeforces", level: "medium", note: "answer queries stored at the k-th ancestor" },
+  { name: "Arpa's letter-marked tree… (741D)", url: "https://codeforces.com/problemset/problem/741/D", judge: "Codeforces", level: "hard", note: "query each light subtree before adding it" }
+];
+const s10 = [{ say: "Practice, easy to hard. 741D is the classic sack problem.", extra: H.practice(practice), els: treeEls({}, {}, [], RUN.adds) }];
+
+const TOPIC = {
+  title: "DSU on tree (sack)",
+  subtitle: "One global counter for the whole tree. Solve light children and wipe them, solve the heavy child and keep it, then re-add only the light subtrees. Each vertex is added once per light edge above it: O(n log n).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

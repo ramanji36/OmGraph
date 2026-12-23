@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ternary search (minimum of a convex function) · CP Atlas</title>
+<meta name="description" content="Probe two points at the thirds: the side with the larger value cannot hold the minimum of a convex function, so a third of the range dies each step.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;ternary search&quot;,&quot;convex function&quot;,&quot;unimodal&quot;,&quot;optimisation&quot;,&quot;search&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Ternary search (minimum of a convex function)
+// @blurb Probe two points at the thirds: the side with the larger value cannot hold the minimum of a convex function, so a third of the range dies each step.
+// @tags ternary search, convex function, unimodal, optimisation, search
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+int n;
+vector<ll> p, c;
+
+// f(x) = worst cost when everyone walks to x: person i pays c[i] per unit distance.
+// Each term c[i]*|x - p[i]| is a convex V, and a max of convex functions is convex.
+ll f(ll x) {
+    ll worst = 0;
+    for (int i = 0; i < n; i++) worst = max(worst, c[i] * llabs(x - p[i]));
+    return worst;
+}
+
+int main() {
+    cin >> n;
+    p.resize(n); c.resize(n);
+    for (int i = 0; i < n; i++) cin >> p[i] >> c[i];
+    ll lo = *min_element(p.begin(), p.end());     // a minimiser lies in [lo, hi]
+    ll hi = *max_element(p.begin(), p.end());
+    while (hi - lo > 2) {                         // keep at least 3 candidates
+        ll m1 = lo + (hi - lo) / 3, m2 = hi - (hi - lo) / 3;
+        if (f(m1) < f(m2)) hi = m2 - 1;           // f rises by m2: drop [m2, hi]
+        else lo = m1 + 1;                         // f falls by m1 (or ties): drop [lo, m1]
+    }
+    ll best = LLONG_MAX;
+    for (ll x = lo; x <= hi; x++) best = min(best, f(x));   // finish by brute force
+    cout << best << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  f: L("ll f(ll x)"), fmax: L("worst = max(worst"), lo: L("ll lo = *min_element"), hi: L("ll hi = *max_element"), loop: L("while (hi - lo > 2)"),
+  m: L("ll m1 = lo + (hi - lo) / 3"), cmp: L("if (f(m1) < f(m2))"), goL: L("// f rises by m2"), goR: L("// f falls by m1"), scan: L("// finish by brute force"), out: L("cout << best")
+};
+
+/* ---------- the real function and search (same as the C++) ---------- */
+const mkF = (p, c) => x => { let w = 0; for (let i = 0; i < p.length; i++) w = Math.max(w, c[i] * Math.abs(x - p[i])); return w; };
+
+/* ---------- geometry ---------- */
+const PX0 = 80, PX1 = 720, PY0 = 380, PH = 270;
+function view(p, c) {
+  const f = mkF(p, c), L0 = Math.min(...p), R0 = Math.max(...p), VR = R0 > L0 ? R0 : L0 + 1;
+  let maxF = 1; for (let x = L0; x <= VR; x++) maxF = Math.max(maxF, f(x));
+  const X = x => PX0 + (x - L0) / (VR - L0) * (PX1 - PX0), Y = v => PY0 - v / maxF * PH;
+  const hs = Math.min(20, (PX1 - PX0) / (VR - L0) / 2);
+  return { p, c, f, L0, R0, VR, maxF, X, Y, hs };
+}
+function draw(V, st) {
+  const els = [], { X, Y, hs, L0, VR, f } = V;
+  // bands first (behind)
+  els.push({ t: "box", id: "dl", x: X(L0) - hs, y: 80, w: Math.max(0, X(st.lo) - X(L0)), h: PY0 - 70, s: "bad" });
+  els.push({ t: "box", id: "dr", x: X(st.hi) + hs, y: 80, w: Math.max(0, X(VR) - X(st.hi)), h: PY0 - 70, s: "bad" });
+  els.push({ t: "box", id: "alive", x: X(st.lo) - hs, y: 80, w: X(st.hi) - X(st.lo) + 2 * hs, h: PY0 - 70, s: st.aliveS || "cur", dash: true, label: `alive: ${st.lo} .. ${st.hi}` });
+  els.push({ t: "edge", id: "xax", x1: PX0 - 20, y1: PY0 + 10, x2: PX1 + 20, y2: PY0 + 10, s: "idle", w: 1.2 });
+  const step = Math.max(1, Math.ceil((VR - L0) / 8));
+  for (let x = L0; x <= VR; x += step) els.push({ t: "text", id: "tk" + (x - L0), x: X(x), y: PY0 + 28, size: 12, label: String(x), s: "idle" });
+  (st.under || []).forEach(e => els.push(e));
+  const pts = []; for (let x = L0; x <= VR; x++) pts.push([X(x), Y(f(x))]);
+  els.push({ t: "poly", id: "curve", pts, closed: false, s: st.curveS || "acc" });
+  const live = []; for (let x = st.lo; x <= st.hi; x++) live.push([X(x), Y(f(x))]);
+  if (live.length >= 2) els.push({ t: "poly", id: "live", pts: live, closed: false, s: "cur" });
+  [["m1", st.m1], ["m2", st.m2]].forEach(([nm, m]) => {
+    if (m == null) return;
+    els.push({ t: "edge", id: "g" + nm, x1: X(m), y1: PY0 + 10, x2: X(m), y2: Y(f(m)) + 12, s: st[nm + "S"] || "active", w: 1.4 });
+    els.push({ t: "node", id: nm, x: X(m), y: Y(f(m)), r: 12, label: String(f(m)), s: st[nm + "S"] || "active", sub: nm + "=" + m, subPos: "top" });
+  });
+  els.push({ t: "text", id: "lol", x: X(st.lo), y: PY0 + 52, size: 13, label: "lo", s: "cur", bold: true });
+  els.push({ t: "text", id: "hil", x: X(st.hi), y: PY0 + 52, size: 13, label: "hi", s: "cur", bold: true });
+  if (st.evals != null) els.push({ t: "counter", id: "ev", x: 30, y: 36, anchor: "start", size: 15, prefix: "f evaluations: ", value: st.evals, s: "acc" });
+  els.push({ t: "counter", id: "cand", x: 770, y: 36, anchor: "end", size: 15, prefix: "candidates left: ", value: st.hi - st.lo + 1, s: "cur" });
+  if (st.msg) els.push({ t: "text", id: "msg", x: 400, y: 36, size: 15, label: st.msg, s: st.msgS || "plain" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(p, c) {
+  const V = view(p, c), f = V.f;
+  const st = { lo: V.L0, hi: V.R0, evals: 0 };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(V, { ...st, extra: more || [] }) });
+  return {
+    V, frames, snap, st,
+    run() {
+      snap(`Every minimiser lies between the leftmost and rightmost person: outside, moving inward lowers every term. So <code>lo = ${st.lo}</code>, <code>hi = ${st.hi}</code>.`, [LN.lo, LN.hi]);
+      while (st.hi - st.lo > 2) {
+        const lo = st.lo, hi = st.hi, m1 = lo + Math.floor((hi - lo) / 3), m2 = hi - Math.floor((hi - lo) / 3);
+        const a = f(m1), b = f(m2); st.evals += 2;
+        Object.assign(st, { m1, m2, m1S: "active", m2S: "active", msg: `f(${m1}) = ${a}   vs   f(${m2}) = ${b}`, msgS: "plain" });
+        snap(`Probe the thirds: <code>m1 = ${m1}</code>, <code>m2 = ${m2}</code>. <code>f(m1) = ${a}</code>, <code>f(m2) = ${b}</code>.`, LN.m,
+          [{ t: "dot", id: "dot", path: [[V.X(m1), PY0 + 10], [V.X(m1), V.Y(a)], [V.X(m2), V.Y(b)], [V.X(m2), PY0 + 10]], dur: 1300 }]);
+        if (a < b) {
+          st.m1S = "done"; st.m2S = "bad"; st.hi = m2 - 1; st.msg = `f(m1) < f(m2): drop [${m2}, ${hi}]`; st.msgS = "bad";
+          snap(`${a} &lt; ${b}: the curve is already climbing at m2, and a convex curve never comes back down. Nothing in <code>[${m2}, ${hi}]</code> can beat <code>f(m1)</code>, so <code>hi = ${m2 - 1}</code>.`, [LN.cmp, LN.goL]);
+        } else {
+          st.m1S = "bad"; st.m2S = "done"; st.lo = m1 + 1; st.msg = `f(m1) ${a === b ? "=" : ">"} f(m2): drop [${lo}, ${m1}]`; st.msgS = "bad";
+          snap(a === b
+            ? `A tie, ${a} = ${b}. Convexity keeps f ≤ ${a} on the whole of <code>[${m1}, ${m2}]</code>, so a minimiser sits in <code>(${m1}, ${m2}]</code>: dropping <code>[${lo}, ${m1}]</code> is safe. <code>lo = ${m1 + 1}</code>.`
+            : `${a} &gt; ${b}: the curve is still falling at m1, so everything left of m1 is even higher. Drop <code>[${lo}, ${m1}]</code>, <code>lo = ${m1 + 1}</code>.`, [LN.cmp, LN.goR]);
+        }
+        st.m1 = st.m2 = null;
+      }
+      let best = Infinity, bx = st.lo;
+      for (let x = st.lo; x <= st.hi; x++) {
+        st.evals++; const v = f(x); if (v < best) { best = v; bx = x; }
+        st.msg = `scan x = ${x}: f = ${v}, best = ${best}`; st.msgS = "cur";
+        snap(x === st.lo ? `At most 3 candidates remain, too few for two distinct interior probes. Scan them: <code>f(${x}) = ${v}</code>.` : `Next candidate: <code>f(${x}) = ${v}</code>, best so far ${best}.`, LN.scan,
+          [{ t: "node", id: "sc", x: V.X(x), y: V.Y(v), r: 10, label: "", s: "cur" }]);
+      }
+      st.aliveS = "done"; st.msg = `minimum = ${best} at x = ${bx}`; st.msgS = "done";
+      snap(`Done after <b>${st.evals}</b> evaluations of f: the minimum worst cost is <b>${best}</b> (at x = ${bx}).`, LN.out,
+        [{ t: "node", id: "sc", x: V.X(bx), y: V.Y(best), r: 12, label: String(best), s: "done", sub: "min", subPos: "top" }]);
+      return best;
+    }
+  };
+}
+
+/* ---------- examples ---------- */
+const E1 = { p: [0, 5, 14, 24], c: [2, 1, 3, 1] };      // strict first step, used in scenes 3 and 7
+const E2 = { p: [0, 8, 15, 24], c: [1, 2, 1, 1] };      // tie on the first step, used in scene 4
+const people = (V, s) => V.p.map((x, i) => ({ t: "node", id: "pp" + i, x: V.X(x), y: PY0 + 10, r: 9, label: String(V.c[i]), s: s || "acc" }));
+
+/* scene 1 */
+const s1 = [];
+{
+  const V = view(E2.p, E2.c);
+  const base = { lo: V.L0, hi: V.R0 };
+  s1.push({ say: "People stand on a line at integer positions; person i pays <b>c<sub>i</sub></b> per unit walked (the number on each dot). Pick a meeting point x.",
+    els: people(V).concat([{ t: "edge", id: "xax", x1: PX0 - 20, y1: PY0 + 10, x2: PX1 + 20, y2: PY0 + 10, s: "idle", w: 1.2 }],
+      E2.p.map((x, i) => ({ t: "text", id: "pl" + i, x: V.X(x), y: PY0 + 38, size: 13, label: "p=" + x, s: "idle" }))) });
+  s1.push({ say: "Minimise the <b>worst</b> cost <code>f(x) = max<sub>i</sub> c<sub>i</sub>·|x − p<sub>i</sub>|</code>. Here is f over the whole range: one valley, no medians or formulas to lean on.",
+    els: draw(V, base).filter(e => e.id !== "alive" && e.id !== "dl" && e.id !== "dr" && e.id !== "live" && e.id !== "lol" && e.id !== "hil" && e.id !== "cand").concat(people(V)) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const V = view(E2.p, E2.c);
+  const xs = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  xs.forEach((x, j) => s2.push({ say: j === 0 ? "The direct way evaluates f at every integer x and keeps the smallest." : `f(${x}) = ${V.f(x)}. Each evaluation is O(n).`, hold: 650,
+    els: draw(V, { lo: V.L0, hi: V.R0 }).filter(e => !["alive", "dl", "dr", "live", "lol", "hil", "cand"].includes(e.id)).concat([
+      { t: "node", id: "sc", x: V.X(x), y: V.Y(V.f(x)), r: 9, label: "", s: "cur" },
+      { t: "counter", id: "cnt", x: 770, y: 36, anchor: "end", size: 16, prefix: "evaluations: ", value: j + 1, s: "active" }]) }));
+  s2.push({ say: "That is R + 1 evaluations for a coordinate range R. With R = 2·10<sup>9</sup> and n = 10<sup>5</sup> people it is 2·10<sup>14</sup> operations.",
+    els: [{ t: "counter", id: "cnt", x: 400, y: 200, size: 26, prefix: "evaluations ≈ ", from: 13, value: 2000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 260, label: "O(n · R) by scanning every x", s: "bad" }] });
+}
+
+/* scene 3: key idea (E1, strict case) */
+const s3 = [];
+{
+  const V = view(E1.p, E1.c), f = V.f, lo = V.L0, hi = V.R0;
+  const m1 = lo + Math.floor((hi - lo) / 3), m2 = hi - Math.floor((hi - lo) / 3);
+  s3.push({ say: "f is <b>convex</b>: one valley, slopes only increase from left to right. We do not know where the bottom is.", els: draw(V, { lo, hi }) });
+  s3.push({ say: `Evaluate at the two thirds: <code>f(${m1}) = ${f(m1)}</code> and <code>f(${m2}) = ${f(m2)}</code>.`,
+    els: draw(V, { lo, hi, m1, m2, evals: 2, extra: [{ t: "dot", id: "dot", path: [[V.X(m1), PY0 + 10], [V.X(m1), V.Y(f(m1))], [V.X(m2), V.Y(f(m2))], [V.X(m2), PY0 + 10]], dur: 1300 }] }) });
+  const x3 = 21;
+  s3.push({ say: `Take any x &gt; m2, say ${x3}. On the chord from m1 to x the curve stays <b>below</b> the chord, and m2 lies between them, so <code>f(m2) ≤ max(f(m1), f(x))</code>. Since f(m2) &gt; f(m1), that forces <code>f(x) ≥ f(m2)</code>.`,
+    els: draw(V, { lo, hi, m1, m2, evals: 2, m1S: "done", m2S: "bad", extra: [
+      { t: "edge", id: "chord", x1: V.X(m1), y1: V.Y(f(m1)), x2: V.X(x3), y2: V.Y(f(x3)), s: "hi", w: 2 },
+      { t: "node", id: "xx", x: V.X(x3), y: V.Y(f(x3)), r: 10, label: "", s: "hi", sub: "x", subPos: "top" }] }) });
+  s3.push({ say: `So the whole right third <code>[${m2}, ${hi}]</code> is beaten by m1 and can be thrown away. Mirror image: if f(m1) &gt; f(m2), throw away the left third.`,
+    els: draw(V, { lo, hi: m2 - 1, evals: 2, m1, m2, m1S: "done", m2S: "bad", msg: "drop the side of the larger probe", msgS: "bad" }) });
+  s3.push({ say: "Each step keeps about two thirds of the range: after k steps (2/3)<sup>k</sup>·R remain, so O(log R) steps, 2 evaluations each.",
+    els: (() => { const R = Recorder(E1.p, E1.c); R.run(); return R.frames[R.frames.length - 1].els; })() });
+}
+
+/* scene 4 (E2), scene 7 (E1) */
+const s4 = (() => { const R = Recorder(E2.p, E2.c); R.run(); return R.frames; })();
+const s7 = (() => { const R = Recorder(E1.p, E1.c); R.snap("Watch the code on the other example. Every loop pass = two calls of f and one comparison.", LN.f); R.run(); return R.frames; })();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>f is convex.</b> Each c<sub>i</sub>|x − p<sub>i</sub>| is a V; the maximum of convex functions is convex (its epigraph is an intersection of convex sets).",
+    "<b>Strict case.</b> If f(m1) &lt; f(m2), then for x &gt; m2 convexity gives f(m2) ≤ max(f(m1), f(x)), so f(x) ≥ f(m2) &gt; f(m1): all of [m2, hi] is worse than m1. Symmetric for f(m1) &gt; f(m2).",
+    "<b>Tie case.</b> If f(m1) = f(m2), f ≤ f(m1) on [m1, m2]. If m1 were the only minimiser in range, f(m2) would exceed f(m1). So a minimiser lies in (m1, m2] and dropping [lo, m1] is safe.",
+    "<b>Progress and finish.</b> With hi − lo ≥ 3, (hi − lo)/3 ≥ 1, so lo &lt; m1 &lt; m2 &lt; hi and each pass removes at least one, about a third, of the candidates. The last ≤ 3 are scanned."
+  ];
+  const V = view(E2.p, E2.c);
+  const vs = E2.p.map((pi, i) => {
+    const ci = E2.c[i], h = V.maxF / ci, a = Math.max(V.L0, pi - h), b = Math.min(V.VR, pi + h);
+    return { t: "poly", id: "v" + i, pts: [[V.X(a), V.Y(ci * (pi - a))], [V.X(pi), V.Y(0)], [V.X(b), V.Y(ci * (b - pi))]], closed: false, s: "idle", dash: true };
+  });
+  s5.push({ say: "Claim 1: the dashed V's are the individual costs; f is their upper envelope, and an upper envelope of V's is convex.", extra: H.claims(claims, 0),
+    els: draw(view(E2.p, E2.c), { lo: V.L0, hi: V.R0, under: vs, curveS: "active" }).filter(e => e.id !== "live") });
+  const V1 = view(E1.p, E1.c), m1 = 8, m2 = 16;
+  s5.push({ say: "Claim 2: on example 1, f(8) = 18 &lt; f(16) = 32; every point right of 16 is at least 32.", extra: H.claims(claims, 1),
+    els: draw(V1, { lo: 0, hi: 15, m1, m2, m1S: "done", m2S: "bad", extra: [{ t: "box", id: "hl", x: V1.X(16) - V1.hs, y: V1.Y(32) - 4, w: V1.X(24) - V1.X(16) + 2 * V1.hs, h: 8, s: "bad" }] }) });
+  s5.push({ say: "Claim 3: example 2 opens with a tie f(8) = f(16) = 16. The curve between them dips to 12, so the bottom is strictly right of 8.", extra: H.claims(claims, 2),
+    els: draw(V, { lo: 9, hi: 24, m1: 8, m2: 16, m1S: "bad", m2S: "done", extra: [{ t: "edge", id: "tie", x1: V.X(8), y1: V.Y(16), x2: V.X(16), y2: V.Y(16), s: "hi", w: 2 }] }) });
+  s5.push({ say: "Claim 4: the alive band only shrinks, by a third each time, and the last few points are checked exactly.", extra: H.claims(claims, 3), els: s4[s4.length - 1].els });
+  s5.push({ say: "All four hold, so the answer is the exact integer minimum, not an approximation.", extra: H.claims(claims, 4), els: s4[s4.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  let lo = 0, hi = 2000000000, k = 0; const sizes = [hi - lo + 1];
+  const f = x => Math.abs(x - 1234567890);   // any convex f: we only count steps
+  while (hi - lo > 2) { const m1 = lo + Math.floor((hi - lo) / 3), m2 = hi - Math.floor((hi - lo) / 3); if (f(m1) < f(m2)) hi = m2 - 1; else lo = m1 + 1; k++; sizes.push(hi - lo + 1); }
+  const show = [0, 1, 2, 3, 5, 10, 20, 30, 40, k];
+  show.forEach((j, t) => s6.push({ say: t === 0 ? "Range R = 2·10<sup>9</sup>. Each pass keeps about 2/3 of it." : `After ${j} pass${j === 1 ? "" : "es"}: ${sizes[j].toLocaleString("en-US")} candidates.`, hold: 900,
+    els: [{ t: "box", id: "bar", x: 70, y: 180, w: Math.max(3, 660 * Math.log(sizes[j]) / Math.log(sizes[0])), h: 40, s: j === k ? "done" : "active", label: "alive range (log scale)" },
+      { t: "counter", id: "c1", x: 400, y: 290, size: 22, prefix: "candidates = ", value: sizes[j], s: "cur" }, { t: "counter", id: "c2", x: 400, y: 330, size: 18, prefix: "passes = ", value: j, s: "acc" }] }));
+  s6.push({ say: `log<sub>3/2</sub>(2·10<sup>9</sup>) ≈ ${k} passes × 2 evaluations ≈ ${2 * k + 3} calls to f, each O(n). Binary search on the slope f(x+1) − f(x) needs about log<sub>2</sub> R × 2 ≈ 62: a bit cheaper.`,
+    els: [{ t: "badge", id: "b1", x: 400, y: 200, label: `≈ ${2 * k + 3} evaluations of f`, s: "done" }, { t: "badge", id: "b2", x: 400, y: 245, label: "time O(n log R)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 290, label: "memory O(n)", s: "cur" }] });
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Plateaus kill it.</b> A unimodal f that is flat away from the minimum gives f(m1) = f(m2) with the valley on either side. Ternary search needs convex or <i>strictly</i> unimodal f. Check this before coding.",
+  "<b>Integer endings.</b> Stop at hi − lo ≤ 2 and scan, else m1 = m2 and the loop stalls. Cleaner alternative: binary search the first x with f(x+1) − f(x) ≥ 0.",
+  "<b>Reals.</b> Run a fixed 100-200 passes, not <code>while (hi - lo &gt; eps)</code>. Near a flat minimum, rounding noise makes the comparison random but harmless: the value is still accurate."
+];
+const trig = [
+  "Minimise or maximise a function of <b>one</b> parameter that is a max / sum of convex pieces (meeting point, height to level to, time two movers are closest)",
+  "Cost(k) over an integer k that is convex: \"buy k items, then ...\". Sum of convex is convex, max of convex is convex",
+  "Two parameters, jointly convex: nest ternary inside ternary. If instead a yes/no check is monotone, use binary search on the answer"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for it when you see ...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 250, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: pairs <code>p c</code> separated by commas: position 0..60 and cost per unit 1..9, up to 6 people. Runs the integer ternary search on f(x) = max c·|x − p|.",
+  value: "3 1, 10 4, 22 2, 40 1",
+  tests: ["5 3", "0 1, 60 1", "7 2, 7 5", "0 9, 1 1, 2 9, 60 1, 30 3, 45 2"],
+  run(text) {
+    const prs = text.split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!prs.length || prs.some(q => q.length !== 2 || q.some(v => !Number.isInteger(v)))) throw new Error("Give pairs like \"3 1, 10 4\": a position and a cost.");
+    if (prs.length > 6) throw new Error("Use at most 6 people.");
+    if (prs.some(([a, b]) => a < 0 || a > 60 || b < 1 || b > 9)) throw new Error("Positions must be 0..60 and costs 1..9.");
+    const R = Recorder(prs.map(q => q[0]), prs.map(q => q[1])); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "The Meeting Place Cannot Be Changed (782B)", url: "https://codeforces.com/problemset/problem/782/B", judge: "Codeforces", level: "easy", note: "real-valued version of this example" },
+  { name: "Restorer Distance (1355E)", url: "https://codeforces.com/problemset/problem/1355/E", judge: "Codeforces", level: "medium", note: "ternary over the final height" },
+  { name: "Maximize! (939E)", url: "https://codeforces.com/problemset/problem/939/E", judge: "Codeforces", level: "medium", note: "ternary over how many small items" },
+  { name: "Weakness and Poorness (578C)", url: "https://codeforces.com/problemset/problem/578/C", judge: "Codeforces", level: "hard", note: "f(x) = max |subarray sum| is convex in x" }
+];
+const s10 = [{ say: "Practice, easy to hard. For each one, first argue why the function is convex.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Ternary search",
+  subtitle: "For a convex (or strictly unimodal) f, compare f at the two thirds of the range and drop the third beside the larger value. Convexity guarantees the minimum is never in the dropped part.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "f(x)"], ["cur", "alive candidates"], ["bad", "dropped"], ["active", "probe"], ["done", "kept probe / answer"], ["hi", "proof aid"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

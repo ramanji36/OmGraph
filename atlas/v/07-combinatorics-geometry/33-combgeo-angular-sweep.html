@@ -1,0 +1,419 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Angular sweep (most points in a circle of radius r) · CP Atlas</title>
+<meta name="description" content="Pin one point to the rim: every other point then allows an arc of centre angles, and the best circle through that pin is the deepest overlap of arcs, found by sorting arc endpoints and sweeping.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;angular sweep&quot;,&quot;events&quot;,&quot;circle&quot;,&quot;max points covered&quot;,&quot;sweep line&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Angular sweep (most points in a circle of radius r)
+// @blurb Pin one point to the rim: every other point then allows an arc of centre angles, and the best circle through that pin is the deepest overlap of arcs, found by sorting arc endpoints and sweeping.
+// @tags geometry, angular sweep, events, circle, max points covered, sweep line
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const double PI = acos(-1.0), EPS = 1e-9;
+
+// Max number of points inside one closed disk of radius r.
+int main() {
+    int n; double r;
+    cin >> n >> r;
+    vector<double> x(n), y(n);
+    for (int i = 0; i < n; i++) cin >> x[i] >> y[i];
+    int best = 0;
+    for (int i = 0; i < n; i++) {                 // pivot: point i sits on the boundary
+        int same = 0, cnt = 0;                    // cnt = arcs covering the current angle
+        vector<pair<double, int>> ev;             // (angle, +1 enter / -1 leave)
+        for (int j = 0; j < n; j++) {
+            if (j == i) continue;
+            double dx = x[j] - x[i], dy = y[j] - y[i], d = hypot(dx, dy);
+            if (d < EPS) { same++; continue; }            // same spot: always covered
+            if (d > 2 * r + EPS) continue;                // too far: never covered
+            double a = atan2(dy, dx);                     // direction pivot -> j
+            double b = acos(min(1.0, d / (2 * r)));       // half-width of the arc
+            double s = a - b - EPS, e = a + b + EPS;      // centre angles in [s, e] cover j
+            while (s < 0) s += 2 * PI, e += 2 * PI;       // normalise s into [0, 2pi)
+            if (e >= 2 * PI) { cnt++; e -= 2 * PI; }      // wraps: already active at angle 0
+            ev.push_back({s, +1});
+            ev.push_back({e, -1});
+        }
+        sort(ev.begin(), ev.end(), [](const pair<double, int>& p, const pair<double, int>& q) {
+            return p.first != q.first ? p.first < q.first : p.second > q.second;  // enter before leave
+        });
+        int mx = cnt;                             // angle 0 itself
+        for (auto& [ang, t] : ev) { cnt += t; mx = max(mx, cnt); }   // sweep the circle of centres
+        best = max(best, 1 + same + mx);
+    }
+    cout << best << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  piv: L("// pivot: point i sits"), same: L("// same spot"), far: L("// too far"), dir: L("// direction pivot"),
+  half: L("// half-width"), arc: L("// centre angles in"), norm: L("// normalise s"), wrap: L("// wraps: already active"),
+  sort: L("sort(ev.begin()"), tie: L("// enter before leave"), init: L("int mx = cnt;"), sweep: L("// sweep the circle"),
+  best: L("best = max(best, 1 + same + mx)"), out: L("cout << best")
+};
+
+/* ---------- the algorithm, line for line as in the C++ ---------- */
+const PI2 = 2 * Math.PI, EPS = 1e-9;
+function pivotData(P, i, r) {
+  let same = 0, cnt = 0; const arcs = [], ev = [];
+  for (let j = 0; j < P.length; j++) {
+    if (j === i) continue;
+    const dx = P[j][0] - P[i][0], dy = P[j][1] - P[i][1], d = Math.hypot(dx, dy);
+    if (d < EPS) { same++; arcs.push({ j, kind: "same", d }); continue; }
+    if (d > 2 * r + EPS) { arcs.push({ j, kind: "far", d }); continue; }
+    const a = Math.atan2(dy, dx), b = Math.acos(Math.min(1, d / (2 * r)));
+    let s = a - b - EPS, e = a + b + EPS;
+    while (s < 0) { s += PI2; e += PI2; }
+    const eFull = e; let wrap = false;
+    if (e >= PI2) { cnt++; e -= PI2; wrap = true; }
+    arcs.push({ j, kind: "arc", d, a, b, s, e, eFull, wrap });
+    ev.push({ ang: s, t: +1, j }); ev.push({ ang: e, t: -1, j });
+  }
+  ev.sort((p, q) => p.ang !== q.ang ? p.ang - q.ang : q.t - p.t);
+  return { same, cnt0: cnt, arcs, ev };
+}
+function sweep(D) {           // returns best count over angles, with the angle where it happens
+  const act = new Set(D.arcs.filter(a => a.wrap).map(a => a.j));
+  let cnt = D.cnt0, mx = cnt, at = 0, atSet = new Set(act);
+  for (const e of D.ev) { cnt += e.t; if (e.t > 0) act.add(e.j); else act.delete(e.j); if (cnt > mx) { mx = cnt; at = e.ang; atSet = new Set(act); } }
+  return { mx, at, atSet };
+}
+function solve(P, r) {
+  let best = 0, bi = 0, per = [];
+  for (let i = 0; i < P.length; i++) { const D = pivotData(P, i, r), S = sweep(D), v = 1 + D.same + S.mx; per.push({ D, S, v }); if (v > best) { best = v; bi = i; } }
+  return { best, bi, per };
+}
+
+/* ---------- drawing ---------- */
+function fit(P, r, box = [20, 30, 500, 425]) {
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]), m = r * 1.4;
+  const x0 = Math.min(...xs) - m, x1 = Math.max(...xs) + m, y0 = Math.min(...ys) - m, y1 = Math.max(...ys) + m;
+  const S = Math.min(70, (box[2] - box[0]) / (x1 - x0), (box[3] - box[1]) / (y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - S * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, P: p => [cx + p[0] * S, cy - p[1] * S] };
+}
+const ring = (c, R, K = 48) => Array.from({ length: K }, (_, k) => [c[0] + R * Math.cos(PI2 * k / K), c[1] - R * Math.sin(PI2 * k / K)]);
+const arcPts = (c, R, a0, a1, K = 20) => Array.from({ length: K + 1 }, (_, k) => { const t = a0 + (a1 - a0) * k / K; return [c[0] + R * Math.cos(t), c[1] - R * Math.sin(t)]; });
+const deg = x => Math.round(x * 180 / Math.PI);
+const PX0 = 548, PX1 = 784, ROW0 = 172, ROWH = 18;
+const TX = a => PX0 + (PX1 - PX0) * a / PI2;
+
+/* st: {piv, arcsShown:[arc...], rows:{j:k}, barS:{j:s}, ptS:{k:s}, theta, disk, info:[[text,s]], qc, extra} */
+function drawState(G, P, r, st) {
+  const els = [], R = r * G.S;
+  if (st.piv != null) {
+    const c = G.P(P[st.piv]);
+    els.push({ t: "poly", id: "locus", pts: ring(c, R), s: "acc", dash: true });
+    (st.arcsShown || []).forEach(A => {
+      const k = st.rows[A.j];
+      els.push({ t: "poly", id: "arc" + A.j, pts: arcPts(c, R + 7 + 4.5 * k, A.s, A.eFull), closed: false, s: (st.barS && st.barS[A.j]) || "active" });
+    });
+    if (st.theta != null && st.disk !== false) {
+      const C = [P[st.piv][0] + r * Math.cos(st.theta), P[st.piv][1] + r * Math.sin(st.theta)], cs = G.P(C);
+      els.push({ t: "poly", id: "disk", pts: ring(cs, R), s: "cur", filled: true });
+      els.push({ t: "edge", id: "rad", x1: c[0], y1: c[1], x2: cs[0], y2: cs[1], s: "acc", w: 1.6 });
+      els.push({ t: "node", id: "ctr", x: cs[0], y: cs[1], r: 4, label: "", s: "cur" });
+    }
+  } else if (st.free) {           // a disk not tied to a pivot
+    const cs = G.P(st.free);
+    els.push({ t: "poly", id: "disk", pts: ring(cs, R), s: "cur", filled: true });
+    els.push({ t: "node", id: "ctr", x: cs[0], y: cs[1], r: 4, label: "", s: "cur" });
+  }
+  (st.pre || []).forEach(e => els.push(e));
+  P.forEach((p, k) => { const [x, y] = G.P(p); els.push({ t: "node", id: "p" + k, x, y, r: k === st.piv ? 8 : 6, label: "", s: (st.ptS && st.ptS[k]) || (k === st.piv ? "cur" : "idle"), sub: "p" + k, subPos: "top" }); });
+  if (st.panel) {
+    (st.arcsShown || []).forEach(A => {
+      const k = st.rows[A.j], y = ROW0 + k * ROWH, s = (st.barS && st.barS[A.j]) || "active";
+      els.push({ t: "text", id: "rl" + A.j, x: PX0 - 8, y: y + 1, label: "p" + A.j, size: 12, anchor: "end", s: "plain" });
+      if (!A.wrap) els.push({ t: "box", id: "bar" + A.j, x: TX(A.s), y: y - 6, w: Math.max(2, TX(A.e) - TX(A.s)), h: 12, s });
+      else { els.push({ t: "box", id: "bar" + A.j, x: TX(A.s), y: y - 6, w: Math.max(2, PX1 - TX(A.s)), h: 12, s }); els.push({ t: "box", id: "barw" + A.j, x: PX0, y: y - 6, w: Math.max(2, TX(A.e) - PX0), h: 12, s }); }
+    });
+    const yA = ROW0 + Math.max(1, Object.keys(st.rows || {}).length) * ROWH + 6;
+    els.push({ t: "edge", id: "axis", x1: PX0, y1: yA, x2: PX1, y2: yA, s: "idle", w: 1.6 });
+    els.push({ t: "text", id: "t0", x: PX0, y: yA + 17, label: "0", size: 12, s: "plain" });
+    els.push({ t: "text", id: "t1", x: (PX0 + PX1) / 2, y: yA + 17, label: "π", size: 12, s: "plain" });
+    els.push({ t: "text", id: "t2", x: PX1, y: yA + 17, label: "2π", size: 12, s: "plain" });
+    els.push({ t: "text", id: "tl", x: (PX0 + PX1) / 2, y: ROW0 - 22, label: "centre angle θ around the pivot", size: 12, s: "plain" });
+    if (st.theta != null) els.push({ t: "edge", id: "cursor", x1: TX(st.theta), y1: ROW0 - 12, x2: TX(st.theta), y2: yA + 4, s: "cur", w: 2 });
+  }
+  (st.info || []).forEach((l, i) => els.push({ t: "text", id: "i" + i, x: 520, y: 40 + i * 26, label: l[0], s: l[1] || "plain", size: 14, anchor: "start" }));
+  return els.concat(st.extra || []);
+}
+
+function Recorder(P, r) {
+  const G = fit(P, r), frames = [], sol = solve(P, r);
+  const snap = (say, line, st, more) => frames.push({ say, line, els: drawState(G, P, r, { ...st, extra: (st.extra || []).concat(more || []) }) });
+  const covered = (C) => P.map(q => Math.hypot(q[0] - C[0], q[1] - C[1]) <= r + 1e-7);
+  function pivot(i, verbose, bestSoFar) {
+    const D = pivotData(P, i, r), arcsAll = D.arcs.filter(a => a.kind === "arc"), rows = {};
+    arcsAll.forEach((a, k) => rows[a.j] = k);
+    const base = { piv: i, rows, panel: true, arcsShown: [], barS: {}, ptS: {} };
+    const info = (extra) => [["pivot p" + i, "cur"]].concat(extra || [], [["best so far = " + bestSoFar, "done"]]);
+    if (!verbose) {
+      const S = sweep(D), ptS = {}; P.forEach((_, k) => { if (k !== i) ptS[k] = S.atSet.has(k) ? "done" : "idle"; });
+      D.arcs.forEach(a => { if (a.kind === "same") ptS[a.j] = "done"; });
+      const barS = {}; arcsAll.forEach(a => barS[a.j] = S.atSet.has(a.j) ? "done" : "idle");
+      const v = 1 + D.same + S.mx;
+      snap(`Pivot p${i}: ${arcsAll.length} arcs. The deepest overlap is ${S.mx} arc${S.mx === 1 ? "" : "s"}, so a disk with p${i} on its rim covers <b>${v}</b>.`, LN.best,
+        { ...base, arcsShown: arcsAll, barS, ptS, theta: S.at, info: info([["covers 1 + " + (D.same ? D.same + " + " : "") + S.mx + " = " + v, "active"]]) });
+      return v;
+    }
+    snap(`Pivot <b>p${i}</b> lies on the rim. Then the centre is exactly r from it: every candidate centre sits on the dashed circle around p${i}.`, LN.piv, { ...base, info: info() });
+    for (const A of D.arcs) {
+      const ptS = {}; ptS[A.j] = A.kind === "far" ? "bad" : "active";
+      if (A.kind === "same") { snap(`p${A.j} sits on the pivot itself: it is covered whatever the angle. Count it once, no arc.`, LN.same, { ...base, ptS: { ...base.ptS, ...ptS }, info: info() }); base.ptS[A.j] = "done"; continue; }
+      if (A.kind === "far") { snap(`p${A.j} is ${A.d.toFixed(2)} away, more than 2r = ${2 * r}: no disk through p${i} reaches it. Skip.`, LN.far, { ...base, ptS: { ...base.ptS, ...ptS }, info: info() }); continue; }
+      const c = G.P(P[i]), q = G.P(P[A.j]), R = r * G.S;
+      const x1 = [P[i][0] + r * Math.cos(A.a - A.b), P[i][1] + r * Math.sin(A.a - A.b)], x2 = [P[i][0] + r * Math.cos(A.a + A.b), P[i][1] + r * Math.sin(A.a + A.b)];
+      const X1 = G.P(x1), X2 = G.P(x2);
+      base.arcsShown.push(A); base.barS[A.j] = "active";
+      snap(`p${A.j} is d = ${A.d.toFixed(2)} away in direction ${deg(A.a)}°. Centres within r of it are those within <b>±${deg(A.b)}°</b> of that direction, since cos β = d / 2r. The arc ends are where both circles cross.`,
+        [LN.dir, LN.half, LN.arc, LN.norm], { ...base, ptS: { ...base.ptS, [A.j]: "active" }, info: info([[`arc p${A.j}: ${deg(A.a)}° ± ${deg(A.b)}°`, "active"]]) },
+        [{ t: "poly", id: "qc", pts: ring(q, R), s: "hi", dash: true },
+         { t: "edge", id: "tr1", x1: c[0], y1: c[1], x2: X1[0], y2: X1[1], s: "hi", w: 1.4 }, { t: "edge", id: "tr2", x1: X1[0], y1: X1[1], x2: q[0], y2: q[1], s: "hi", w: 1.4 },
+         { t: "node", id: "x1", x: X1[0], y: X1[1], r: 4, label: "", s: "hi" }, { t: "node", id: "x2", x: X2[0], y: X2[1], r: 4, label: "", s: "hi" }]);
+      base.barS[A.j] = "idle";
+      if (A.wrap) snap(`This arc runs past angle 2π, so it is split: it is already active at θ = 0 (start the counter at 1 more) and closes at ${deg(A.e)}°.`, LN.wrap, { ...base, info: info([["wraps: cnt starts higher", "active"]]) });
+    }
+    if (!arcsAll.length) { const v = 1 + D.same; snap(`No arcs at all: a disk with p${i} on its rim covers just ${v}.`, LN.best, { ...base, info: info() }); return v; }
+    const act = new Set(arcsAll.filter(a => a.wrap).map(a => a.j)); let cnt = D.cnt0, mx = cnt, prev = 0;
+    const view = (theta) => { const barS = {}, ptS = { ...base.ptS }; arcsAll.forEach(a => { barS[a.j] = act.has(a.j) ? "done" : "idle"; ptS[a.j] = act.has(a.j) ? "done" : "idle"; }); return { ...base, barS, ptS, theta }; };
+    snap(`Sort the ${D.ev.length} endpoints by angle (on a tie, enter before leave). Start at θ = 0 with ${cnt} active arc${cnt === 1 ? "" : "s"}.`, [LN.sort, LN.tie, LN.init], { ...view(0), info: info([["count = " + cnt, "active"]]) });
+    for (const e of D.ev) {
+      cnt += e.t; if (e.t > 0) act.add(e.j); else act.delete(e.j);
+      const nb = cnt > mx; mx = Math.max(mx, cnt);
+      const shown = e.t > 0 ? e.ang : e.ang + 0.05;            // after a leave, show the disk just past the rim contact
+      const path = arcPts(G.P(P[i]), r * G.S, prev, shown, 12);
+      snap(e.t > 0 ? `θ = ${deg(e.ang)}°: p${e.j}'s arc opens, p${e.j} enters the disk. Count ${cnt}${nb ? ", a new maximum" : ""}.` : `θ = ${deg(e.ang)}°: p${e.j}'s arc closes, p${e.j} leaves the disk. Count ${cnt}.`,
+        LN.sweep, { ...view(shown), info: info([["count = " + cnt + "   max = " + mx, nb ? "done" : "active"]]) }, [{ t: "dot", id: "dot", path, dur: 900 }]);
+      prev = shown;
+    }
+    const v = 1 + D.same + mx;
+    snap(`Pivot p${i} done: best = 1 (itself) ${D.same ? "+ " + D.same + " (same spot) " : ""}+ ${mx} (deepest overlap) = <b>${v}</b>.`, LN.best, { ...view(prev), info: info([["covers " + v, "done"]]) });
+    return v;
+  }
+  return { G, frames, snap, sol, covered, pivot, base: st => drawState(G, P, r, st) };
+}
+function runAll(R, P, verboseIdx) {
+  let best = 0;
+  for (let i = 0; i < P.length; i++) { const v = R.pivot(i, i === verboseIdx, best); best = Math.max(best, v); }
+  const b = R.sol.bi, S = R.sol.per[b].S, ptS = {};
+  R.snap(`Answer: the best pivot is p${b}, and its disk covers <b>${best}</b> points. Every point was tried as the pivot, so nothing is missed.`, LN.out,
+    (() => { const D = R.sol.per[b].D; const arcsAll = D.arcs.filter(a => a.kind === "arc"), rows = {}; arcsAll.forEach((a, k) => rows[a.j] = k);
+      P.forEach((_, k) => { if (k !== b) ptS[k] = S.atSet.has(k) || D.arcs.some(a => a.kind === "same" && a.j === k) ? "done" : "idle"; });
+      const barS = {}; arcsAll.forEach(a => barS[a.j] = S.atSet.has(a.j) ? "done" : "idle");
+      return { piv: b, rows, panel: true, arcsShown: arcsAll, barS, ptS, theta: S.at, info: [["answer = " + best, "done"]] }; })());
+  return best;
+}
+
+/* ---------- example ---------- */
+const PTS = [[1, 2], [2, 5], [3, 3], [4, 6], [5, 2], [6, 4], [8, 5], [9, 2], [7, 7], [2, 8]];
+const RAD = 2.5;
+const SOL = solve(PTS, RAD), BI = SOL.bi, BS = SOL.per[BI].S;
+const G0 = fit(PTS, RAD);
+const bestCentre = [PTS[BI][0] + RAD * Math.cos(BS.at), PTS[BI][1] + RAD * Math.sin(BS.at)];
+const coverOf = C => PTS.map(q => Math.hypot(q[0] - C[0], q[1] - C[1]) <= RAD + 1e-7);
+const ptStates = C => { const c = coverOf(C), o = {}; c.forEach((v, k) => o[k] = v ? "done" : "idle"); return o; };
+
+/* scene 1 */
+const s1 = [
+  { say: `Given <b>n</b> points and a radius <b>r</b> (here r = ${RAD}).`, els: drawState(G0, PTS, RAD, {}) },
+  { say: `Place one closed disk of radius r to cover as many points as possible. Here the best disk covers <b>${SOL.best}</b>. Target: O(n² log n) for n up to a few thousand.`,
+    els: drawState(G0, PTS, RAD, { free: bestCentre, ptS: ptStates(bestCentre), info: [["covered = " + SOL.best, "done"], ["r = " + RAD, "plain"]] }) }
+];
+
+/* scene 2: naive O(n^3) */
+const s2 = [];
+{
+  const cand = [];
+  for (let a = 0; a < PTS.length; a++) for (let b = a + 1; b < PTS.length; b++) {
+    const [p, q] = [PTS[a], PTS[b]], d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d > 2 * RAD || d < 1e-9) continue;
+    const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], h = Math.sqrt(RAD * RAD - d * d / 4), u = [-(q[1] - p[1]) / d, (q[0] - p[0]) / d];
+    cand.push([a, b, [m[0] + h * u[0], m[1] + h * u[1]]], [a, b, [m[0] - h * u[0], m[1] - h * u[1]]]);
+  }
+  let checks = 0;
+  [0, 3, 7, 12, 18].filter(k => k < cand.length).forEach((k, t) => {
+    const [a, b, C] = cand[k]; checks += PTS.length * (k - (t ? [0, 3, 7, 12, 18][t - 1] : -1));
+    const ptS = ptStates(C); ptS[a] = "active"; ptS[b] = "active";
+    s2.push({ say: t === 0 ? "Brute force: an optimal disk can always be pushed until two points sit on its rim. So try the two disks through every close pair, and count the points inside each." : `Pair (p${a}, p${b}): this disk covers ${coverOf(C).filter(Boolean).length}.`, hold: 900,
+      els: drawState(G0, PTS, RAD, { free: C, ptS }).concat([{ t: "counter", id: "ops", x: 650, y: 120, size: 22, prefix: "point checks: ", value: checks, s: "active" }]) });
+  });
+  s2.push({ say: "That is O(n²) candidate centres times O(n) points each. With n = 2000: about 8·10<sup>9</sup> distance checks, far too slow.",
+    els: drawState(G0, PTS, RAD, { free: bestCentre, ptS: ptStates(bestCentre) }).concat([
+      { t: "counter", id: "ops", x: 650, y: 120, size: 22, prefix: "checks ≈ ", from: checks, value: 8000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 650, y: 170, label: "O(n³)", s: "bad" }, { t: "badge", id: "b2", x: 650, y: 210, label: "goal: O(n² log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const P0 = PTS[BI], dir = [(bestCentre[0] - P0[0]) / RAD, (bestCentre[1] - P0[1]) / RAD], cov = coverOf(bestCentre);
+  let ghost = null;
+  for (let t = 0.5; t >= 0.05; t -= 0.05) { const C = [bestCentre[0] - t * RAD * dir[0], bestCentre[1] - t * RAD * dir[1]], c2 = coverOf(C); if (cov.every((v, k) => !v || c2[k])) { ghost = C; break; } }
+  if (ghost) s3.push({ say: "Take any optimal disk. Slide it in some direction: the covered points stay inside until the first of them reaches the rim.", els: drawState(G0, PTS, RAD, { free: ghost, ptS: ptStates(ghost) }) });
+  const ptS = ptStates(bestCentre); ptS[BI] = "cur";
+  s3.push({ say: `Stop there. That point, p${BI}, is the <b>pivot</b>: some optimal disk has a given point on its rim. We will try every point as the pivot.`,
+    els: drawState(G0, PTS, RAD, { free: bestCentre, ptS }) });
+  const roll = [BS.at + 1.3, BS.at + 2.6];
+  roll.forEach((th, k) => { const C = [P0[0] + RAD * Math.cos(th), P0[1] + RAD * Math.sin(th)], s = ptStates(C); s[BI] = "cur";
+    s3.push({ say: k === 0 ? `With p${BI} pinned to the rim, the centre is exactly r away from p${BI}: the disk can only <b>roll around the pivot</b>, one degree of freedom, the angle θ.` : "As θ turns, points enter and leave the disk. We want the θ that holds the most.",
+      els: drawState(G0, PTS, RAD, { piv: BI, theta: th, ptS: s }).concat([{ t: "dot", id: "dot", path: arcPts(G0.P(P0), RAD * G0.S, k ? roll[0] : BS.at, th, 14), dur: 1200 }]) }); });
+  const D = SOL.per[BI].D, A = D.arcs.filter(a => a.kind === "arc").sort((x, y) => y.b - x.b)[0];
+  const c = G0.P(P0), q = G0.P(PTS[A.j]), R = RAD * G0.S, X1 = G0.P([P0[0] + RAD * Math.cos(A.a - A.b), P0[1] + RAD * Math.sin(A.a - A.b)]), X2 = G0.P([P0[0] + RAD * Math.cos(A.a + A.b), P0[1] + RAD * Math.sin(A.a + A.b)]);
+  const rows1 = { [A.j]: 0 };
+  s3.push({ say: `Fix one other point, p${A.j}, at distance d. A centre C on the circle covers it iff |C − p${A.j}| ≤ r. The triangle pivot, C, p${A.j} has sides r, r, d, so this holds exactly when the angle between C and p${A.j} (seen from the pivot) is at most <b>β = acos(d / 2r)</b>: an arc.`,
+    els: drawState(G0, PTS, RAD, { piv: BI, rows: rows1, arcsShown: [A], barS: { [A.j]: "active" }, ptS: { [A.j]: "active" } }).concat([
+      { t: "poly", id: "qc", pts: ring(q, R), s: "hi", dash: true },
+      { t: "edge", id: "tr1", x1: c[0], y1: c[1], x2: X1[0], y2: X1[1], s: "hi", w: 1.4, label: "r" }, { t: "edge", id: "tr2", x1: X1[0], y1: X1[1], x2: q[0], y2: q[1], s: "hi", w: 1.4, label: "r" },
+      { t: "edge", id: "tr3", x1: c[0], y1: c[1], x2: q[0], y2: q[1], s: "hi", w: 1.4, label: "d" },
+      { t: "node", id: "x1", x: X1[0], y: X1[1], r: 4, label: "", s: "hi" }, { t: "node", id: "x2", x: X2[0], y: X2[1], r: 4, label: "", s: "hi" }]) });
+  const arcsAll = D.arcs.filter(a => a.kind === "arc"), rows = {}; arcsAll.forEach((a, k) => rows[a.j] = k);
+  const barS = {}; arcsAll.forEach(a => barS[a.j] = BS.atSet.has(a.j) ? "done" : "idle");
+  const pS = {}; PTS.forEach((_, k) => { if (k !== BI) pS[k] = BS.atSet.has(k) ? "done" : "idle"; });
+  s3.push({ say: `Every other point gives one arc. The best disk through the pivot sits at the angle covered by the <b>most arcs</b>. Unroll the circle into [0, 2π): it is "max overlap of intervals", solved by sorting 2(n−1) endpoints and sweeping with a counter.`,
+    els: drawState(G0, PTS, RAD, { piv: BI, rows, panel: true, arcsShown: arcsAll, barS, ptS: pS, theta: BS.at, info: [["max overlap = " + BS.mx, "done"], ["covers 1 + " + BS.mx + " = " + (1 + BS.mx), "done"]] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(PTS, RAD);
+  R.snap(`Run it: for each pivot, build the arcs and sweep. The pivot p${BI} is shown step by step, the others in one frame each.`, LN.piv, {});
+  runAll(R, PTS, BI);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Some optimal disk has a point on its rim.</b> Translate an optimal disk in any fixed direction: far away it covers nothing, so some covered point is the first to reach the rim; at that moment all covered points are still inside.",
+    "<b>Then its centre lies on the circle of radius r around that pivot,</b> so it is P + r(cos θ, sin θ) for one angle θ. Trying every point as the pivot and every θ covers all optimal disks.",
+    "<b>Point q is covered iff θ is within β of q's direction α.</b> By the law of cosines |C − q|² = r² + d² − 2rd·cos(θ − α) ≤ r² ⟺ cos(θ − α) ≥ d / 2r. So q gives the arc [α − β, α + β] with β = acos(d / 2r); none if d > 2r; always if d = 0.",
+    "<b>The sweep finds the deepest point of the arcs.</b> The count at an angle is the number of arcs containing it; it only changes at endpoints, so checking right after every event (enters first, for closed arcs) and at θ = 0 (wrapping arcs pre-counted) sees every value."
+  ];
+  const P0 = PTS[BI], cov = ptStates(bestCentre); cov[BI] = "cur";
+  s5.push({ say: "Claim 1: sliding stops when a covered point hits the rim.", extra: H.claims(claims, 0), els: drawState(G0, PTS, RAD, { free: bestCentre, ptS: cov }) });
+  s5.push({ say: "Claim 2: the centre must sit on the dashed circle around the pivot.", extra: H.claims(claims, 1),
+    els: drawState(G0, PTS, RAD, { piv: BI, theta: BS.at + 0.9, ptS: (() => { const C = [P0[0] + RAD * Math.cos(BS.at + 0.9), P0[1] + RAD * Math.sin(BS.at + 0.9)], s = ptStates(C); s[BI] = "cur"; return s; })() }).concat([{ t: "dot", id: "dot", path: ring(G0.P(P0), RAD * G0.S, 36).concat([ring(G0.P(P0), RAD * G0.S, 36)[0]]), dur: 2200 }]) });
+  const D = SOL.per[BI].D, arcsAll = D.arcs.filter(a => a.kind === "arc"), rows = {}; arcsAll.forEach((a, k) => rows[a.j] = k);
+  const A = arcsAll[0], q = G0.P(PTS[A.j]), c = G0.P(P0);
+  s5.push({ say: `Claim 3: for p${A.j}, the covering centres form one arc of half-width β = ${deg(A.b)}°.`, extra: H.claims(claims, 2),
+    els: drawState(G0, PTS, RAD, { piv: BI, rows: { [A.j]: 0 }, arcsShown: [A], barS: { [A.j]: "active" }, ptS: { [A.j]: "active" } }).concat([{ t: "poly", id: "qc", pts: ring(q, RAD * G0.S), s: "hi", dash: true }, { t: "edge", id: "tr3", x1: c[0], y1: c[1], x2: q[0], y2: q[1], s: "hi", w: 1.4, label: "d" }]) });
+  const barS = {}; arcsAll.forEach(a => barS[a.j] = BS.atSet.has(a.j) ? "done" : "idle");
+  const pS = {}; PTS.forEach((_, k) => { if (k !== BI) pS[k] = BS.atSet.has(k) ? "done" : "idle"; });
+  s5.push({ say: "Claim 4: the counter equals the number of arcs over the cursor at every event, so its maximum is the deepest overlap.", extra: H.claims(claims, 3),
+    els: drawState(G0, PTS, RAD, { piv: BI, rows, panel: true, arcsShown: arcsAll, barS, ptS: pS, theta: BS.at }) });
+  s5.push({ say: `So max over pivots of 1 + (same spot) + (deepest overlap) is the optimum: <b>${SOL.best}</b>.`, extra: H.claims(claims, 4),
+    els: drawState(G0, PTS, RAD, { free: bestCentre, ptS: ptStates(bestCentre), info: [["answer = " + SOL.best, "done"]] }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const n = PTS.length; let evs = 0; SOL.per.forEach(p => evs += p.D.ev.length);
+  const D = SOL.per[BI].D, arcsAll = D.arcs.filter(a => a.kind === "arc"), rows = {}; arcsAll.forEach((a, k) => rows[a.j] = k);
+  const base = drawState(G0, PTS, RAD, { piv: BI, rows, panel: true, arcsShown: arcsAll, barS: {}, ptS: {} }).filter(e => !/^i\d/.test(e.id));
+  s6.push({ say: "Per pivot: n − 1 arcs, so at most 2(n − 1) events. Sorting them is O(n log n); the sweep itself is linear.",
+    els: base.concat([{ t: "counter", id: "c1", x: 640, y: 50, size: 20, prefix: "events for p" + BI + ": ", from: 0, value: D.ev.length, s: "cur" }]) });
+  s6.push({ say: `All n pivots: here ${evs} events in total, at most 2n(n − 1). For n = 2000 that is 8·10<sup>6</sup> events and about 1.7·10<sup>8</sup> comparisons in the sorts, fine in a second.`,
+    els: base.concat([{ t: "counter", id: "c1", x: 640, y: 50, size: 20, prefix: "events, all pivots: ", from: D.ev.length, value: evs, s: "active" }]) });
+  s6.push({ say: "Total O(n² log n) time, O(n) extra memory (one event list, reused per pivot).",
+    els: base.concat([{ t: "badge", id: "b1", x: 640, y: 40, label: "time O(n² log n)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 75, label: "memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 110, label: "vs brute O(n³)", s: "bad" }]) });
+}
+
+/* scene 7: code synced on a small set */
+const s7 = [];
+{
+  const SP = [[0, 0], [2, 1], [1, 2], [3, 3], [0, 0], [5, 0]], r = 1.5;
+  const R = Recorder(SP, r);
+  R.snap("Five spots, one of them twice (p0 and p4), radius 1.5. Follow the highlighted lines for pivot p0.", LN.piv, {});
+  R.pivot(0, true, 0);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Duplicates and d = 0.</b> atan2(0, 0) returns 0 and acos(0) = 90°, a fake half-circle arc. Count coincident points separately; they are always covered.",
+  "<b>The wrap at 2π.</b> An arc that crosses the cut must already be active at θ = 0. Normalise s into [0, 2π), split if e ≥ 2π and start the counter at the number of wrapping arcs.",
+  "<b>Ties and rounding.</b> Closed disk: enter before leave on equal angles, and widen arcs by a tiny ε. Clamp acos's argument to 1: d / 2r can be 1.0000000000000002 and give NaN."
+];
+const trig = [
+  "\"Fixed radius r, cover the most points\" (darts, radar, antenna, sprinkler). Also the decision step inside a binary search on r.",
+  "Anything that rotates around a fixed point and counts what it hits: sort events by angle, sweep with a counter (sibling: polar angle sort).",
+  "Not this: smallest circle covering all points (use Welzl, expected O(n)); squares or axis-aligned windows (sweep line with a segment tree)."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for an angular sweep when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>r | x y, x y, ...</code>. Radius between 0.5 and 10, up to 12 points with integer coordinates between -20 and 20. The best pivot is shown step by step.",
+  value: "2 | 0 0, 1 3, 2 1, 3 2, 4 4, 6 1, 5 3, 0 4, 2 3, 3 4",
+  tests: ["1 | 0 0", "1 | 0 0, 2 0, 4 0", "3 | 1 1, 1 1, 1 1, 5 5", "0.5 | -20 -20, 20 20, 0 0, 1 0", "10 | 3 -4, -5 6, 7 7, -8 -2, 0 9, 9 0, -9 -9, 4 4, 2 -7, -3 3, 6 -6, -1 -1"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Use the format: r | x y, x y, ...");
+    const r = Number(parts[0].trim());
+    if (!Number.isFinite(r) || r < 0.5 || r > 10) throw new Error("The radius must be a number between 0.5 and 10.");
+    const P = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => {
+      const v = s.split(/\s+/).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 20)) throw new Error(`"${s}" must be two integers between -20 and 20.`);
+      return v;
+    });
+    if (!P.length) throw new Error("Give at least one point.");
+    if (P.length > 12) throw new Error("Use at most 12 points so the arcs stay readable.");
+    const R = Recorder(P, r);
+    R.snap(`${P.length} points, r = ${r}. Every point takes a turn as the pivot.`, LN.piv, {});
+    runAll(R, P, R.sol.bi);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Maximum Number of Darts Inside of a Circular Dartboard (1453)", url: "https://leetcode.com/problems/maximum-number-of-darts-inside-of-a-circular-dartboard/", judge: "LeetCode", level: "easy", note: "exactly this problem, n ≤ 100" },
+  { name: "Circle and Points (POJ 1981)", url: "http://poj.org/problem?id=1981", judge: "POJ", level: "medium", note: "unit circle, n ≤ 300, tight time limit: needs the sweep" },
+  { name: "Catching Fish (HDU 1077)", url: "https://acm.hdu.edu.cn/showproblem.php?pid=1077", judge: "HDU", level: "medium", note: "same task, unit circle" }
+];
+const s10 = [{ say: "Practice. The first can be done by brute force, the others need the O(n² log n) sweep.", extra: H.practice(practice),
+  els: drawState(G0, PTS, RAD, { free: bestCentre, ptS: ptStates(bestCentre) }) }];
+
+const TOPIC = {
+  title: "Angular sweep: most points in a circle of radius r",
+  subtitle: "Pin each point to the rim in turn. Every other point then allows one arc of centre angles, and the deepest overlap of arcs, found by sorting endpoints and sweeping, is the best disk through that pin.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "pivot / current disk"], ["active", "arc being built"], ["done", "covered / active arc"], ["hi", "arc construction"], ["acc", "circle of centres"], ["bad", "too far"], ["idle", "not covered"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

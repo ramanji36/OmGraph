@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hamiltonian paths via bitmask DP · CP Atlas</title>
+<meta name="description" content="A partial path only matters through (set of visited vertices, last vertex), so n! orders collapse into 2^n · n states, each filled from its last edge.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;hamiltonian path&quot;,&quot;bitmask dp&quot;,&quot;tsp&quot;,&quot;counting paths&quot;,&quot;subsets&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Hamiltonian paths via bitmask DP
+// @blurb A partial path only matters through (set of visited vertices, last vertex), so n! orders collapse into 2^n · n states, each filled from its last edge.
+// @tags hamiltonian path, bitmask dp, tsp, counting paths, subsets
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const int MOD = 1'000'000'007;
+
+int main() {
+    int n, m; cin >> n >> m;                          // directed, vertices 1..n, multi-edges allowed
+    vector<vector<int>> in(n);                        // in[v] = tails of the edges into v
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b;
+        in[b - 1].push_back(a - 1);
+    }
+    int full = (1 << n) - 1;
+    // dp[mask][v] = number of paths from 0 that visit exactly mask and end at v
+    vector<vector<int>> dp(1 << n, vector<int>(n, 0));
+    dp[1][0] = 1;                                     // the one-vertex path "0"
+    for (int mask = 3; mask <= full; mask += 2) {     // odd masks: every path contains 0
+        if ((mask >> (n - 1) & 1) && mask != full) continue;   // n-1 can only be last
+        for (int v = 1; v < n; v++) {
+            if (!(mask >> v & 1)) continue;
+            int prev = mask ^ (1 << v);               // the path before its last step
+            long long s = 0;
+            for (int u : in[v])                       // last edge u -> v
+                if (prev >> u & 1) s += dp[prev][u];
+            dp[mask][v] = s % MOD;
+        }
+    }
+    cout << dp[full][n - 1] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  base: L('dp[1][0] = 1;'), loop: L("for (int mask = 3; mask <= full; mask += 2)"), skip: L("// n-1 can only be last"),
+  prev: L("// the path before its last step"), edge: L("// last edge u -> v"), add: L("if (prev >> u & 1) s += dp[prev][u];"), store: L("dp[mask][v] = s % MOD;"), out: L("cout << dp[full][n - 1]")
+};
+const bits = x => { const r = []; for (let v = 0; x >> v; v++) if (x >> v & 1) r.push(v); return r; };
+const ss = x => "{" + bits(x).join(",") + "}";
+
+/* ---------- example ---------- */
+const EX = {
+  n: 5,
+  pos: [[70, 230], [200, 95], [200, 365], [330, 230], [425, 230]],
+  edges: [[0, 1], [0, 2], [1, 2], [2, 1], [1, 3], [3, 2], [2, 3], [1, 4], [2, 4], [3, 4]]
+};
+
+/* ---------- geometry ---------- */
+function geo(n) {
+  const rows = 1 << (n - 1), rh = Math.min(34, Math.floor(372 / rows));
+  const cw = Math.min(44, Math.floor(230 / n) - 3);
+  return { rh, ch: Math.max(14, rh - 4), cw, cx: v => 560 + v * (cw + 3) + cw / 2, ry: mask => 62 + ((mask - 1) >> 1) * rh };
+}
+function edgeEls(P, st) {
+  const has = {}; P.edges.forEach(([a, b]) => has[a + "_" + b] = (has[a + "_" + b] || 0) + 1);
+  const seen = {};
+  return P.edges.map(([a, b], i) => {
+    const k = a + "_" + b, j = seen[k] = (seen[k] || 0) + 1;
+    let bend = 0; if (has[b + "_" + a] || has[k] > 1) bend = 16 * (has[k] > 1 ? j : 1);
+    const s = (st.es && st.es[i]) || "idle";
+    return { t: "edge", id: "e" + i, x1: P.pos[a][0], y1: P.pos[a][1], x2: P.pos[b][0], y2: P.pos[b][1], r1: 20, r2: 20, dir: true, bend, s, w: s === "idle" ? 2 : 3.4 };
+  });
+}
+/* st: {dp, done:{key:1}, cs, vs, es, mask, extra, noTable} */
+function draw(P, G, st) {
+  const els = edgeEls(P, st), n = P.n, full = (1 << n) - 1;
+  for (let v = 0; v < n; v++) {
+    const inM = st.mask != null && (st.mask >> v & 1);
+    els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s: (st.vs && st.vs[v]) || (inM ? "done" : "idle"), sub: v === 0 ? "start" : v === n - 1 ? "end" : "" });
+  }
+  if (!st.noTable) {
+    if (st.mask != null && st.mask & 1) els.push({ t: "box", id: "rowbox", x: 470, y: G.ry(st.mask) - G.rh / 2 + 1, w: 325, h: G.rh - 2, s: "active", dash: true });
+    for (let v = 0; v < n; v++) els.push({ t: "text", id: "h" + v, x: G.cx(v), y: 40, label: "v=" + v, size: 12, s: "idle" });
+    for (let mask = 1; mask <= full; mask += 2) {
+      const dead = (mask >> (n - 1) & 1) && mask !== full;
+      els.push({ t: "text", id: "r" + mask, x: 550, y: G.ry(mask) + 4, label: ss(mask), anchor: "end", size: 12, mono: true, s: dead ? "idle" : "plain" });
+      for (let v = 0; v < n; v++) {
+        const key = mask + "_" + v, inM = mask >> v & 1, val = st.dp[mask][v], comp = st.done && st.done[key];
+        if (!inM) continue;                         // v outside mask: no such state
+        const s = (st.cs && st.cs[key]) || (dead ? "idle" : comp ? (val ? "done" : "idle") : "idle");
+        els.push({ t: "cell", id: "c" + key, x: G.cx(v), y: G.ry(mask), w: G.cw, h: G.ch, label: dead ? "–" : comp ? String(val) : "", s, size: 12 });
+      }
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real DP; verbose: one frame per non-zero cell */
+function Recorder(P, opts) {
+  opts = opts || {};
+  const n = P.n, full = (1 << n) - 1, G = geo(n), MOD = 1000000007;
+  const inE = [...Array(n)].map(() => []); P.edges.forEach(([a, b], i) => inE[b].push([a, i]));
+  const dp = [...Array(1 << n)].map(() => Array(n).fill(0)), done = {}, frames = [];
+  const snap = (say, line, st) => { if (opts.quiet) return; frames.push({ say, line, els: draw(P, G, { dp: dp.map(r => r.slice()), done: { ...done }, ...st }) }); };
+  const onePath = (mask, v) => {                    // one concrete path realising dp[mask][v] > 0
+    const path = [v], es = []; let m = mask;
+    while (m !== 1 || v !== 0) {
+      const pv = m ^ (1 << v); let got = null;
+      for (const [u, i] of inE[v]) if ((pv >> u & 1) && dp[pv][u]) { got = [u, i]; break; }
+      if (!got) break;
+      es.push(got[1]); v = got[0]; m = pv; path.push(v);
+    }
+    return { path: path.reverse(), es };
+  };
+  dp[1][0] = 1; done["1_0"] = 1;
+  snap("Base: the path that is just vertex 0. <code>dp[{0}][0] = 1</code>. Every path starts at 0, so only odd masks (bit 0 set) are ever useful.", LN.base, { mask: 1, cs: { "1_0": "cur" }, vs: { 0: "cur" } });
+  let saidSkip = false;
+  for (let mask = 3; mask <= full; mask += 2) {
+    if ((mask >> (n - 1) & 1) && mask !== full) {
+      if (!saidSkip && !opts.terse) { saidSkip = true; const cs = {}; for (let v = 0; v < n; v++) cs[mask + "_" + v] = "ghost";
+        snap(`Mask <code>${ss(mask)}</code> contains the end vertex ${n - 1} but not everything: a path may only reach ${n - 1} last, so this row and every row like it (marked –) stay 0 and are skipped.`, LN.skip, { mask, cs }); }
+      continue;
+    }
+    const nz = []; done[mask + "_0"] = 1;           // a path from 0 never ends back at 0
+    for (let v = 1; v < n; v++) {
+      if (!(mask >> v & 1)) continue;
+      const prev = mask ^ (1 << v); let s = 0; const used = [];
+      for (const [u, i] of inE[v]) if ((prev >> u & 1) && dp[prev][u]) { s += dp[prev][u]; used.push([u, i]); }
+      dp[mask][v] = s % MOD; done[mask + "_" + v] = 1;
+      if (s) nz.push([v, used, prev]);
+    }
+    if (opts.terse) continue;
+    if (!nz.length) { snap(`Mask <code>${ss(mask)}</code>: no vertex of it can be the end of such a path (no usable last edge), so the whole row is 0.`, LN.store, { mask }); continue; }
+    for (const [v, used, prev] of nz) {
+      const cs = { [mask + "_" + v]: "cur" }, es = {}, vs = { [v]: "cur" }, mult = {};
+      used.forEach(([u, i]) => { cs[prev + "_" + u] = "acc"; es[i] = "cur"; vs[u] = "acc"; mult[u] = (mult[u] || 0) + 1; });
+      const us = Object.keys(mult).map(Number);
+      const ex = onePath(prev, used[0][0]); ex.es.forEach(i => { if (!es[i]) es[i] = "done"; });
+      const dots = us.map((u, j) => ({ t: "dot", id: "dot" + j, path: [P.pos[u], P.pos[v]] }));
+      const term = u => (mult[u] > 1 ? `${mult[u]} × ` : "") + `dp[${ss(prev)}][${u}]`;
+      snap(`<code>dp[${ss(mask)}][${v}]</code>: the last step enters ${v} from ${us.map(u => u + (mult[u] > 1 ? ` (${mult[u]} parallel edges)` : "")).join(" or ")}, after a path over <code>${ss(prev)}</code>. Sum <code>${us.map(term).join(" + ")}</code> = ${us.map(u => (mult[u] > 1 ? mult[u] + "·" : "") + dp[prev][u]).join(" + ")} → <b>${dp[mask][v]}</b>.`,
+        used.length > 1 ? [LN.edge, LN.add] : LN.add, { mask, cs, es, vs, extra: dots });
+    }
+  }
+  const ans = dp[full][n - 1];
+  if (!opts.quiet) {
+    const cs = { [full + "_" + (n - 1)]: "cur" }; let es = {}, vs = {};
+    if (ans) { const ex = onePath(full, n - 1); ex.es.forEach(i => es[i] = "done"); ex.path.forEach(v => vs[v] = "done"); }
+    snap(ans ? `Answer: <code>dp[all][${n - 1}] = ${ans}</code> Hamiltonian paths from 0 to ${n - 1}. Green: one of them, rebuilt by walking back through non-zero cells.`
+      : `Answer: <code>dp[all][${n - 1}] = 0</code>: no path from 0 to ${n - 1} visits every vertex.`, LN.out, { mask: full, cs, es, vs, extra: [{ t: "badge", id: "ans", x: 250, y: 438, label: `answer = ${ans}`, s: ans ? "done" : "bad" }] });
+  }
+  return { frames, dp, ans, G, onePath };
+}
+
+/* ---------- scenes ---------- */
+const G0 = geo(EX.n);
+const FIN = Recorder(EX, { quiet: true });
+const gOnly = st => draw(EX, G0, { noTable: true, dp: FIN.dp, ...st });
+const pathEs = p => { const es = {}; for (let i = 0; i + 1 < p.length; i++) EX.edges.forEach(([a, b], j) => { if (a === p[i] && b === p[i + 1]) es[j] = "done"; }); return es; };
+const pathVs = p => Object.fromEntries(p.map(v => [v, "done"]));
+const HAM = [[0, 1, 2, 3, 4], [0, 1, 3, 2, 4], [0, 2, 1, 3, 4]];
+
+const s1 = [
+  { say: "A directed graph (multi-edges allowed), n ≤ 20. Start at vertex 0, end at vertex n − 1.", els: gOnly({}) },
+  { say: "Count the paths from 0 to n − 1 that visit <b>every vertex exactly once</b> (Hamiltonian paths), modulo 10<sup>9</sup>+7. Here there are 3; this is one.",
+    els: gOnly({ es: pathEs(HAM[0]), vs: pathVs(HAM[0]), extra: [{ t: "dot", id: "dot0", path: HAM[0].map(v => EX.pos[v]), dur: 2200 }, { t: "badge", id: "b1", x: 640, y: 200, label: "0 → 1 → 2 → 3 → 4", s: "done" }] }) }
+];
+
+const s2 = [];
+{
+  const perms = [[0, 1, 2, 3, 4], [0, 1, 3, 2, 4], [0, 2, 1, 3, 4], [0, 2, 3, 1, 4], [0, 3, 1, 2, 4], [0, 3, 2, 1, 4]];
+  perms.forEach((p, i) => {
+    let ok = true; const es = {}, vs = {};
+    for (let j = 0; j + 1 < p.length; j++) { const k = EX.edges.findIndex(([a, b]) => a === p[j] && b === p[j + 1]); if (k < 0) { ok = false; vs[p[j]] = "bad"; vs[p[j + 1]] = "bad"; break; } es[k] = "done"; vs[p[j]] = vs[p[j + 1]] = "done"; }
+    s2.push({ say: i === 0 ? "Naive: try every order of the middle vertices and check the edges." : `Order ${p.join(" → ")}: ${ok ? "valid" : "missing edge, rejected"}.`, hold: 900,
+      els: gOnly({ es, vs }).concat([{ t: "counter", id: "cnt", x: 640, y: 200, size: 24, prefix: "orders tried: ", from: i, value: i + 1, s: "active" }]) });
+  });
+  s2.push({ say: "(n − 2)! orders. For n = 20 that is 18! ≈ 6.4·10<sup>15</sup>, each with up to 19 edge checks. Backtracking DFS prunes dead ends but is still factorial on dense graphs.",
+    els: gOnly({}).concat([{ t: "counter", id: "cnt", x: 640, y: 200, size: 22, prefix: "orders = ", from: 6, value: 6402373705728000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 640, y: 250, label: "O(n! · n)", s: "bad" }]) });
+}
+
+/* scene 3 */
+const s3 = [];
+{
+  const pA = [0, 1, 2, 3], pB = [0, 2, 1, 3];
+  s3.push({ say: "Two different partial paths: 0 → 1 → 2 → 3 and 0 → 2 → 1 → 3. Both have visited <b>{0, 1, 2, 3}</b> and both stand at <b>3</b>.",
+    els: gOnly({ es: pathEs(pA), vs: pathVs(pA), extra: [{ t: "dot", id: "dot0", path: pA.map(v => EX.pos[v]), dur: 1800 }, { t: "badge", id: "b1", x: 640, y: 180, label: "path A: 0 → 1 → 2 → 3", s: "done" }] }) });
+  s3.push({ say: "Whatever comes next only needs to know <b>which vertices are used</b> and <b>where we stand</b>, not the order. So both continue identically: merge them into one state.",
+    els: gOnly({ es: pathEs(pB), vs: pathVs(pB), extra: [{ t: "dot", id: "dot0", path: pB.map(v => EX.pos[v]), dur: 1800 }, { t: "badge", id: "b1", x: 640, y: 180, label: "path A: 0 → 1 → 2 → 3", s: "done" }, { t: "badge", id: "b2", x: 640, y: 220, label: "path B: 0 → 2 → 1 → 3", s: "acc" }] }) });
+  const cs = { "15_3": "cur" };
+  s3.push({ say: "State <code>dp[mask][v]</code> = number of paths from 0 that visit exactly <code>mask</code> and end at <code>v</code>. Paths A and B are both counted in <code>dp[{0,1,2,3}][3] = 2</code>.",
+    els: draw(EX, G0, { dp: FIN.dp, done: Object.fromEntries(Object.keys(FIN.dp).flatMap(m => FIN.dp[m].map((_, v) => [m + "_" + v, 1]))), cs, mask: 15, vs: { 3: "cur" } }) });
+  const es = {}; EX.edges.forEach(([a, b], i) => { if (b === 3 && (a === 1 || a === 2)) es[i] = "cur"; });
+  s3.push({ say: "Fill it from the <b>last edge</b>: <code>dp[mask][v] = Σ dp[mask ∖ v][u]</code> over edges u → v. Masks only grow, so increasing numeric order works. 2<sup>n</sup>·n states instead of n! orders.",
+    els: draw(EX, G0, { dp: FIN.dp, done: Object.fromEntries(Object.keys(FIN.dp).flatMap(m => FIN.dp[m].map((_, v) => [m + "_" + v, 1]))), cs: { "15_3": "cur", "7_1": "acc", "7_2": "acc" }, mask: 15, vs: { 3: "cur", 1: "acc", 2: "acc" }, es,
+      extra: [{ t: "dot", id: "dot0", path: [EX.pos[1], EX.pos[3]] }, { t: "dot", id: "dot1", path: [EX.pos[2], EX.pos[3]] }] }) });
+}
+
+/* scene 4 */
+const s4 = Recorder(EX).frames;
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Unique last edge.</b> A path from 0 over exactly mask ending at v ≠ 0 has one last edge u → v (counted per parallel edge), and removing it leaves a path over mask ∖ {v} ending at u. This is a bijection, so the sum counts each path once.",
+    "<b>Order.</b> mask ∖ {v} is numerically smaller than mask, so every cell we read is already final when the loop reaches mask.",
+    "<b>Pruning is safe.</b> Masks without bit 0 hold no path from 0. A mask holding n − 1 but not everything would force n − 1 to appear before the end, so those rows contribute nothing to the answer.",
+    "<b>Answer.</b> A Hamiltonian path from 0 to n − 1 is a path over the full mask ending at n − 1: exactly dp[full][n − 1]."
+  ];
+  const allDone = Object.fromEntries(Object.keys(FIN.dp).flatMap(m => FIN.dp[m].map((_, v) => [m + "_" + v, 1])));
+  const T = (st) => draw(EX, G0, { dp: FIN.dp, done: allDone, ...st });
+  const e13 = {}; EX.edges.forEach(([a, b], i) => { if (b === 3 && (a === 1 || a === 2)) e13[i] = "cur"; });
+  s5.push({ say: "Claim 1: every path into 3 over {0,1,2,3} ends with 1 → 3 or 2 → 3, never both.", extra: H.claims(claims, 0), els: T({ mask: 15, cs: { "15_3": "cur", "7_1": "acc", "7_2": "acc" }, es: e13, vs: { 3: "cur" } }) });
+  s5.push({ say: "Claim 2: row {0,1,2} (7) is filled before row {0,1,2,3} (15).", extra: H.claims(claims, 1), els: T({ mask: 7, cs: { "7_1": "cur", "7_2": "cur" } }) });
+  const dead = {}; for (let m = 17; m < 31; m += 2) for (let v = 0; v < 5; v++) dead[m + "_" + v] = "bad";
+  s5.push({ say: "Claim 3: rows containing 4 too early (red) can never lead to the answer.", extra: H.claims(claims, 2), els: T({ cs: dead }) });
+  s5.push({ say: "Claim 4: the bottom-right cell is the answer.", extra: H.claims(claims, 3), els: T({ mask: 31, cs: { "31_4": "cur" }, es: pathEs(HAM[0]), vs: pathVs(HAM[0]) }) });
+  s5.push({ say: `All three Hamiltonian paths are counted exactly once: <code>dp[all][4] = ${FIN.ans}</code>.`, extra: H.claims(claims, 4), els: T({ mask: 31, cs: { "31_4": "done" }, es: pathEs(HAM[2]), vs: pathVs(HAM[2]) }) });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  const allDone = Object.fromEntries(Object.keys(FIN.dp).flatMap(m => FIN.dp[m].map((_, v) => [m + "_" + v, 1])));
+  const base = draw(EX, G0, { dp: FIN.dp, done: allDone }).filter(e => e.t !== "node" && e.t !== "edge");
+  const gEls = draw(EX, G0, { dp: FIN.dp, noTable: true }).filter(e => e.t === "node" || e.t === "edge");
+  s6.push({ say: "States: 2<sup>n</sup> masks × n end vertices (only odd masks are needed, halving it). Each state reads the in-edges of v once, so a mask costs O(n + m).",
+    els: gEls.concat(base, [{ t: "counter", id: "c1", x: 250, y: 430, size: 18, prefix: "states (odd masks, n = 20): ", from: 0, value: 10485760, s: "active" }]) });
+  s6.push({ say: "For n = 20, m = 400: 2<sup>19</sup> odd masks × (20 + 400) ≈ 2.2·10<sup>8</sup> simple additions. Memory: 2<sup>20</sup>·20 ints = 80 MB (40 MB with odd masks only).",
+    els: gEls.concat(base, [{ t: "counter", id: "c1", x: 250, y: 430, size: 18, prefix: "operations ≈ ", from: 10485760, value: 220200960, s: "cur" }]) });
+  s6.push({ say: "Compared with 18! ≈ 6.4·10<sup>15</sup> orders this is the whole point of the trick: forget the order, keep the set.",
+    els: gEls.concat([{ t: "badge", id: "b1", x: 640, y: 150, label: "time O(2^n · (n + m))", s: "done" }, { t: "badge", id: "b2", x: 640, y: 195, label: "memory O(2^n · n)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 240, label: "n ≤ 20 in practice", s: "cur" }, { t: "badge", id: "b4", x: 640, y: 285, label: "vs O(n!) orders", s: "bad" }]) });
+}
+
+/* scene 7: a 4-vertex graph with a parallel edge */
+const C7 = { n: 4, pos: [[80, 230], [230, 100], [230, 360], [400, 230]], edges: [[0, 1], [0, 1], [1, 2], [2, 1], [0, 2], [1, 3], [2, 3]] };
+const s7 = Recorder(C7).frames;
+s7.unshift({ say: "Read edges into <code>in[v]</code>, keeping duplicates: the double edge 0 → 1 must count twice. Then the table, all 0.", line: L("in[b - 1].push_back(a - 1);"),
+  els: draw(C7, geo(4), { dp: [...Array(16)].map(() => Array(4).fill(0)), done: {} }) });
+
+/* scene 8 */
+const pit = [
+  "<b>Parallel edges count.</b> Store in-lists with duplicates (or a count matrix). A bool adjacency matrix silently loses paths.",
+  "<b>Memory and speed.</b> 2<sup>20</sup>·20 long longs is 160 MB: use int with a long long accumulator, and skip even masks and masks with n − 1 early (CSES needs both).",
+  "<b>Order of loops.</b> mask must be the outer loop. Looping v outside reads rows that are not finished yet."
+];
+const trig = [
+  "\"Visit all n ≤ 20 cities / tasks once\": count (sum), shortest (min = TSP), or exists (or)",
+  "Hamiltonian cycle: same table, close with an edge back to 0. Count simple cycles (CF 11D): let the smallest vertex of the mask be the start",
+  "n ≥ 25: no hope in general; look for structure (DAG, tournament, small width) or meet in the middle"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Reach for this DP when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: directed edges <code>a&gt;b</code> separated by spaces, vertices 0..4 (2 to 5 vertices). Start is 0, end is the largest vertex. Repeat an edge to make it parallel.",
+  value: "0>1 0>2 1>2 2>1 1>3 3>1 2>3 3>2 1>4 3>4 2>4",
+  tests: ["0>1", "0>1 0>1 0>1", "0>2 2>1 1>3 0>1 1>2 2>3", "1>0 0>2", "0>1 1>2 2>3 3>4 4>0 0>2 2>4 1>3"],
+  run(text) {
+    const toks = text.split(/[\s,]+/).filter(Boolean); if (!toks.length) throw new Error("Type some edges like 0>1 1>2.");
+    const edges = []; let n = 0;
+    for (const tk of toks) {
+      const m = tk.match(/^(\d+)>(\d+)$/);
+      if (!m) throw new Error(`Cannot read "${tk}". Use a>b, for example 0>3.`);
+      const a = +m[1], b = +m[2];
+      if (a > 4 || b > 4) throw new Error("Use vertices 0..4 so the table fits (16 rows).");
+      if (a === b) throw new Error("A self-loop never lies on a Hamiltonian path; leave it out.");
+      edges.push([a, b]); n = Math.max(n, a + 1, b + 1);
+    }
+    if (edges.length > 20) throw new Error("At most 20 edges, please.");
+    if (n < 2) throw new Error("Use at least 2 vertices.");
+    const pos = [...Array(n)].map((_, v) => { const a = Math.PI + 2 * Math.PI * v / n; return [245 + 165 * Math.cos(a), 222 + 160 * Math.sin(a)]; });
+    return Recorder({ n, pos, edges }).frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Shuffling Songs (1950G)", url: "https://codeforces.com/problemset/problem/1950/G", judge: "Codeforces", level: "easy", note: "longest path in a compatibility graph, n ≤ 16" },
+  { name: "Traveling Salesman among Aerial Cities (ABC180 E)", url: "https://atcoder.jp/contests/abc180/tasks/abc180_e", judge: "AtCoder", level: "easy", note: "min instead of sum: TSP" },
+  { name: "Hamiltonian Flights", url: "https://cses.fi/problemset/task/1690", judge: "CSES", level: "medium", note: "exactly this code, n ≤ 20" },
+  { name: "A Simple Task (11D)", url: "https://codeforces.com/problemset/problem/11/D", judge: "Codeforces", level: "hard", note: "count simple cycles: fix the lowest vertex as start" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: gOnly({ es: pathEs(HAM[1]), vs: pathVs(HAM[1]) }) }];
+
+const TOPIC = {
+  title: "Hamiltonian paths via bitmask DP",
+  subtitle: "dp[mask][v] counts paths from 0 that visit exactly the vertex set mask and end at v. Each is filled from its last edge u → v out of dp[mask without v][u], turning n! orders into 2^n · n states.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "visited / counted"], ["cur", "cell being filled"], ["acc", "cells it reads"], ["active", "current mask"], ["ghost", "impossible / skipped"], ["idle", "zero / untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

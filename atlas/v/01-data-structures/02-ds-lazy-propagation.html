@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lazy propagation (range add, range sum) · CP Atlas</title>
+<meta name="description" content="Stop at the O(log n) nodes that tile the range, fix their sums in O(1) and leave a tag; children are paid only when a later walk passes through.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;segment tree&quot;,&quot;lazy propagation&quot;,&quot;range update&quot;,&quot;range query&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Lazy propagation (range add, range sum)
+// @blurb Stop at the O(log n) nodes that tile the range, fix their sums in O(1) and leave a tag; children are paid only when a later walk passes through.
+// @tags segment tree, lazy propagation, range update, range query
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct LazySeg {
+    int n;
+    vector<long long> t, lz;   // t[v] = sum of v's segment, lz[v] = add owed to v's children
+    LazySeg(const vector<long long>& a) : n(a.size()), t(4 * a.size()), lz(4 * a.size(), 0) {
+        build(a, 1, 0, n - 1);
+    }
+    void build(const vector<long long>& a, int v, int l, int r) {
+        if (l == r) { t[v] = a[l]; return; }
+        int m = (l + r) / 2;
+        build(a, 2 * v, l, m);
+        build(a, 2 * v + 1, m + 1, r);
+        t[v] = t[2 * v] + t[2 * v + 1];
+    }
+    void apply(int v, int l, int r, long long x) {   // add x to all of v's segment, O(1)
+        t[v] += x * (r - l + 1);                     // the sum is fixed right now
+        lz[v] += x;                                  // the children are told later
+    }
+    void push(int v, int l, int r) {                 // pay the debt one level down
+        if (lz[v] == 0) return;
+        int m = (l + r) / 2;
+        apply(2 * v, l, m, lz[v]);
+        apply(2 * v + 1, m + 1, r, lz[v]);
+        lz[v] = 0;
+    }
+    void add(int v, int l, int r, int ql, int qr, long long x) {
+        if (qr < l || r < ql) return;                         // disjoint
+        if (ql <= l && r <= qr) { apply(v, l, r, x); return; } // covered: tag, stop
+        push(v, l, r);                                        // partial: push first
+        int m = (l + r) / 2;
+        add(2 * v, l, m, ql, qr, x);
+        add(2 * v + 1, m + 1, r, ql, qr, x);
+        t[v] = t[2 * v] + t[2 * v + 1];                       // pull
+    }
+    long long query(int v, int l, int r, int ql, int qr) {
+        if (qr < l || r < ql) return 0;                       // disjoint
+        if (ql <= l && r <= qr) return t[v];                  // covered: exact
+        push(v, l, r);                                        // partial: push, then split
+        int m = (l + r) / 2;
+        return query(2 * v, l, m, ql, qr)
+             + query(2 * v + 1, m + 1, r, ql, qr);
+    }
+    void add(int l, int r, long long x) { add(1, 0, n - 1, l, r, x); }
+    long long query(int l, int r) { return query(1, 0, n - 1, l, r); }
+};
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    LazySeg st(a);
+    while (q--) {
+        int type, l, r; cin >> type >> l >> r;
+        if (type == 1) { long long x; cin >> x; st.add(l, r, x); }
+        else cout << st.query(l, r) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  apply: L("void apply("), aT: L("// the sum is fixed right now"), aZ: L("// the children are told later"),
+  push: L("void push("), pNone: L("if (lz[v] == 0) return;"), pL: L("apply(2 * v, l, m, lz[v]);"), pR: L("apply(2 * v + 1, m + 1, r, lz[v]);"), pZero: L("lz[v] = 0;"),
+  aHead: L("void add(int v"), aDis: L("ql) return;"), aCov: L("// covered: tag, stop"), aPush: L("// partial: push first"), aPull: L("// pull"),
+  qHead: L("long long query(int v"), qDis: L("ql) return 0;"), qCov: L("// covered: exact"), qPush: L("// partial: push, then split"), qRec: L("return query(2 * v")
+};
+const PUSHL = (call) => [call, LN.pL, LN.pR, LN.pZero];
+
+/* ---------- geometry (same tidy layout as the segment tree explainer) ---------- */
+function layout(n) {
+  const W = Math.min(64, 720 / n), X0 = 400 - W * n / 2, cx = i => X0 + i * W + W / 2;
+  const N = {}; let maxd = 0;
+  (function rec(v, l, r, d, side) {
+    maxd = Math.max(maxd, d); N[v] = { v, l, r, d, side, x: (cx(l) + cx(r)) / 2 };
+    if (l < r) { const m = (l + r) >> 1; rec(2 * v, l, m, d + 1, -1); rec(2 * v + 1, m + 1, r, d + 1, 1); }
+  })(1, 0, n - 1, 0, 1);
+  const dy = Math.min(72, 270 / Math.max(1, maxd));
+  for (const k in N) N[k].y = 40 + N[k].d * dy;
+  return { N, W, X0, cx, maxd, arrY: 400, r: Math.min(19, W * 0.38) };
+}
+const fmtAdd = x => (x >= 0 ? "+" : "") + x;
+
+/* state -> element list. Tags sit on the outer side of a node so they never cross the parent edge. */
+function draw(G, st) {
+  const els = [];
+  const stale = {};
+  for (const k in G.N) { const nd = G.N[k]; let u = nd.v >> 1; while (u >= 1) { if (st.lz[u]) { stale[nd.v] = true; break; } u >>= 1; } }
+  for (const k in G.N) {
+    const nd = G.N[k];
+    if (nd.v > 1) { const p = G.N[nd.v >> 1]; els.push({ t: "edge", id: "e" + nd.v, x1: p.x, y1: p.y, x2: nd.x, y2: nd.y, r1: G.r, r2: G.r, s: st.es[nd.v] || "idle" }); }
+  }
+  if (st.range) { const [a, b] = st.range; els.push({ t: "box", id: "rng", x: G.X0 + a * G.W + 1, y: G.arrY - 26, w: (b - a + 1) * G.W - 2, h: 52, s: st.rangeS || "cur" }); els.push({ t: "text", id: "op", x: 14, y: 20, anchor: "start", size: 16, mono: true, s: "cur", label: st.rl }); }
+  for (const k in G.N) {
+    const nd = G.N[k];
+    const s = st.ns[nd.v] || (stale[nd.v] ? "hi" : "idle");
+    els.push({ t: "node", id: "n" + nd.v, x: nd.x, y: nd.y, r: G.r, label: String(st.t[nd.v]), s, sub: G.W >= 40 || nd.l === nd.r ? (nd.l === nd.r ? String(nd.l) : nd.l + "-" + nd.r) : "" });
+    if (nd.l < nd.r && st.lz[nd.v]) {
+      const left = nd.side < 0;
+      els.push({ t: "text", id: "z" + nd.v, x: nd.x + (left ? -1 : 1) * (G.r + 3), y: nd.y - G.r + 3, anchor: left ? "end" : "start", size: 14, bold: true, s: "acc", label: fmtAdd(st.lz[nd.v]) });
+    }
+  }
+  st.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.W - 6, h: 40, label: String(v), s: (st.cs && st.cs[i]) || "idle", sub: "a[" + i + "]" }));
+  els.push({ t: "text", id: "truth", x: G.X0, y: G.arrY - 34, anchor: "start", size: 12, s: "idle", label: "true array (what a brute force would hold)" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* Runs the real lazy segment tree (same code as the C++) and records a frame at every step. */
+function Recorder(a0) {
+  const n = a0.length, G = layout(n);
+  const st = { t: {}, lz: {}, a: a0.slice(), ns: {}, es: {}, cs: {}, range: null, rl: "", extra: [] };
+  const frames = [];
+  let quiet = false;
+  const snap = (say, line, more, key) => { if (quiet) return; frames.push({ say, line, key, els: draw(G, { ...st, t: { ...st.t }, lz: { ...st.lz }, ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, extra: (st.extra || []).concat(more || []) }) }); };
+  const P = v => G.N[v];
+  const dotTo = v => v > 1 ? [{ t: "dot", id: "dot", path: [[P(v >> 1).x, P(v >> 1).y], [P(v).x, P(v).y]] }] : [];
+  const pushDots = v => [{ t: "dot", id: "pl", s: "acc", path: [[P(v).x, P(v).y], [P(2 * v).x, P(2 * v).y]] }, { t: "dot", id: "pr", s: "acc", path: [[P(v).x, P(v).y], [P(2 * v + 1).x, P(2 * v + 1).y]] }];
+  (function build(v, l, r) { st.lz[v] = 0; if (l === r) { st.t[v] = st.a[l]; return; } const m = (l + r) >> 1; build(2 * v, l, m); build(2 * v + 1, m + 1, r); st.t[v] = st.t[2 * v] + st.t[2 * v + 1]; })(1, 0, n - 1);
+  const apply = (v, l, r, x) => { st.t[v] += x * (r - l + 1); st.lz[v] += x; };
+  const push = (v, l, r) => { if (!st.lz[v]) return 0; const z = st.lz[v], m = (l + r) >> 1; apply(2 * v, l, m, z); apply(2 * v + 1, m + 1, r, z); st.lz[v] = 0; return z; };
+  const begin = (ql, qr, label) => { st.ns = {}; st.es = {}; st.cs = {}; st.range = [ql, qr]; st.rl = label; st.extra = []; };
+  const R = {
+    G, st, frames, snap, P,
+    set quiet(q) { quiet = q; },
+    push,
+    add(ql, qr, x) {
+      begin(ql, qr, `add ${fmtAdd(x)} to [${ql},${qr}]`);
+      for (let i = ql; i <= qr; i++) st.a[i] += x;
+      let visits = 0;
+      snap(`Range add <code>${fmtAdd(x)}</code> on <code>[${ql},${qr}]</code>. The bottom row already shows the truth; the tree must catch up with O(log n) work.`, LN.aHead);
+      const rec = (v, l, r) => {
+        visits++;
+        if (qr < l || r < ql) { st.ns[v] = "bad"; snap(`<code>[${l},${r}]</code> misses the range: return.`, LN.aDis, dotTo(v)); return; }
+        if (ql <= l && r <= qr) {
+          apply(v, l, r, x); st.ns[v] = "done"; if (v > 1) st.es[v] = "done";
+          if (l === r) snap(`Leaf <code>[${l}]</code> is covered: <code>t += ${x < 0 ? "(" + x + ")" : x}</code> gives <b>${st.t[v]}</b>. Nothing lives below a leaf.`, [LN.aCov, LN.aT], dotTo(v), "cov");
+          else snap(`<code>[${l},${r}]</code> is covered: <code>t += ${x < 0 ? "(" + x + ")" : x}·${r - l + 1}</code> gives <b>${st.t[v]}</b>, tag becomes <b>${fmtAdd(st.lz[v])}</b>. The ${r - l + 1} cells below are <b>not</b> touched.`, [LN.aCov, LN.aT, LN.aZ], dotTo(v), "cov");
+          return;
+        }
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        const z = push(v, l, r);
+        if (z) { st.ns[2 * v] = st.ns[2 * v + 1] = "acc"; }
+        if (z) snap(`<code>[${l},${r}]</code> is partial and still owes <b>${fmtAdd(z)}</b>: push it to both children <b>before</b> splitting.`, PUSHL(LN.aPush), pushDots(v), "push");
+        else snap(`<code>[${l},${r}]</code> is partial; it owes nothing, so just split.`, [LN.aPush, LN.pNone], dotTo(v));
+        const m = (l + r) >> 1; rec(2 * v, l, m); rec(2 * v + 1, m + 1, r);
+        st.t[v] = st.t[2 * v] + st.t[2 * v + 1]; st.ns[v] = "done"; if (v > 1) st.es[v] = "done";
+        snap(`Back at <code>[${l},${r}]</code>: pull <code>${st.t[2 * v]} + ${st.t[2 * v + 1]} = ${st.t[v]}</code>.`, LN.aPull, [], "pull");
+      };
+      rec(1, 0, n - 1);
+      return visits;
+    },
+    query(ql, qr) {
+      begin(ql, qr, `sum [${ql},${qr}]`);
+      let ans = 0, visits = 0;
+      const acc = () => [{ t: "text", id: "ans", x: 790, y: 20, anchor: "end", size: 15, label: `answer so far = ${ans}`, s: "cur" }];
+      snap(`Query <code>sum[${ql},${qr}]</code>. Same walk as a plain segment tree, plus a push at every partial node.`, LN.qHead, acc());
+      const rec = (v, l, r) => {
+        visits++;
+        if (qr < l || r < ql) { st.ns[v] = "bad"; snap(`<code>[${l},${r}]</code> misses the range: return 0.`, LN.qDis, dotTo(v).concat(acc())); return 0; }
+        if (ql <= l && r <= qr) {
+          ans += st.t[v]; st.ns[v] = "done"; if (v > 1) st.es[v] = "done"; for (let i = l; i <= r; i++) st.cs[i] = "done";
+          snap(`<code>[${l},${r}]</code> is covered: every ancestor on this path owes nothing now, so <b>${st.t[v]}</b> is exact. Take it.`, LN.qCov, dotTo(v).concat(acc()), "take");
+          return st.t[v];
+        }
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        const z = push(v, l, r);
+        if (z) { st.ns[2 * v] = st.ns[2 * v + 1] = "acc"; }
+        if (z) snap(`<code>[${l},${r}]</code> is partial and owes <b>${fmtAdd(z)}</b>: the walk needs its children, so pay them now.`, PUSHL(LN.qPush), pushDots(v).concat(acc()), "push");
+        else snap(`<code>[${l},${r}]</code> is partial; no debt here, split.`, [LN.qPush, LN.pNone], dotTo(v).concat(acc()));
+        const m = (l + r) >> 1; return rec(2 * v, l, m) + rec(2 * v + 1, m + 1, r);
+      };
+      const res = rec(1, 0, n - 1);
+      snap(`Done: <code>sum[${ql},${qr}] = ${res}</code>, matching the true array. ${visits} node visits.`, LN.qRec, acc(), "end");
+      return { res, visits };
+    }
+  };
+  return R;
+}
+
+/* ---------- scenes ---------- */
+const A = [5, 8, 6, 3, 2, 7, 2, 6];
+const G0 = layout(A.length);
+const LEG = [["done", "exact / taken"], ["active", "partial: push, then split"], ["cur", "current"], ["acc", "lazy tag owed to children"], ["hi", "stale: an ancestor owes it"], ["bad", "disjoint"], ["idle", "untouched"]];
+const fresh = () => Recorder(A);
+const onlyArr = els => els.filter(e => e.t === "cell" || e.t === "box" || e.id === "truth");
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = fresh(); R.snap("", null); const base = R.frames[0].els;
+  s1.push({ say: "An array of <b>n</b> numbers.", els: onlyArr(base).filter(e => e.t === "cell") });
+  s1.push({ say: "Online operations: <b>add x to every a[i], l ≤ i ≤ r</b>, and <b>sum of a[l..r]</b>. Both in O(log n).",
+    els: onlyArr(base).filter(e => e.t === "cell").concat([{ t: "box", id: "rng", x: G0.X0 + 1 * G0.W + 1, y: G0.arrY - 26, w: 6 * G0.W - 2, h: 52, s: "cur" }, { t: "text", id: "op", x: 14, y: 20, anchor: "start", size: 16, mono: true, s: "cur", label: "add +3 to [1,6]" },
+      { t: "text", id: "q", x: 400, y: 230, size: 20, mono: true, s: "cur", label: "add(1, 6, +3)    add(3, 5, +2)    sum(2, 4) = ?" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = fresh(); R.snap("", null); const tree = R.frames[0].els;
+  let w = 0;
+  for (let i = 1; i <= 6; i++) {
+    w += G0.maxd + 1;
+    const els = tree.map(e => {
+      if (e.t === "cell" && +e.id.slice(1) >= 1 && +e.id.slice(1) <= 6) return { ...e, s: +e.id.slice(1) < i ? "done" : +e.id.slice(1) === i ? "cur" : "idle" };
+      return { ...e };
+    }).concat([{ t: "box", id: "rng", x: G0.X0 + 1 * G0.W + 1, y: G0.arrY - 26, w: 6 * G0.W - 2, h: 52, s: "cur" }, { t: "text", id: "op", x: 14, y: 20, anchor: "start", size: 16, mono: true, s: "cur", label: "add +3 to [1,6]" },
+      { t: "counter", id: "ops", x: 640, y: 330, size: 22, prefix: "node writes: ", value: w, s: "active" }]);
+    // the root-to-leaf path being rewritten for cell i
+    let v = 1, l = 0, r = A.length - 1; const path = [];
+    while (true) { path.push(v); if (l === r) break; const m = (l + r) >> 1; if (i <= m) { v = 2 * v; r = m; } else { v = 2 * v + 1; l = m + 1; } }
+    els.forEach(e => { if (e.t === "node" && path.includes(+e.id.slice(1))) e.s = "active"; if (e.t === "edge" && path.includes(+e.id.slice(1))) e.s = "active"; });
+    s2.push({ say: i === 1 ? "Without laziness a range add is a point update per cell: a full root-to-leaf path each." : `Cell ${i}: another ${G0.maxd + 1} node writes. The paths overlap, yet we redo the shared top every time.`, hold: 1000, els });
+  }
+  s2.push({ say: "Worst case every add covers the whole array: <b>n log n</b> writes per add. For n = q = 2·10<sup>5</sup> that is about 7·10<sup>11</sup>.",
+    els: tree.map(e => e.t === "node" || e.t === "edge" ? { ...e, s: "bad" } : e).concat([
+      { t: "counter", id: "ops", x: 630, y: 340, size: 19, prefix: "≈ ", from: w, value: 720000000000, dur: 1500, suffix: " writes", s: "bad" },
+      { t: "badge", id: "bo", x: 630, y: 310, label: "O(len · log n) per add", s: "bad" }]) });
+  s2.push({ say: "A difference array makes adds O(1) but sums O(n). We want both in O(log n).",
+    els: onlyArr(tree).filter(e => e.t === "cell").concat([{ t: "badge", id: "bo", x: 400, y: 200, label: "difference array: add O(1), sum O(n)", s: "active" }, { t: "badge", id: "b2", x: 400, y: 245, label: "goal: both O(log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = fresh();
+  R.snap("", null); const before = R.frames.pop();
+  s3.push({ say: "Range add <b>+3</b> on <code>[1,6]</code>. A plain query would stop at the 4 nodes that tile the range. <b>Let the update stop there too.</b>",
+    els: before.els.concat([{ t: "box", id: "rng", x: G0.X0 + 1 * G0.W + 1, y: G0.arrY - 26, w: 6 * G0.W - 2, h: 52, s: "cur" }, { t: "text", id: "op", x: 14, y: 20, anchor: "start", size: 16, mono: true, s: "cur", label: "add +3 to [1,6]" }]) });
+  R.add(1, 6, 3);
+  const cov = R.frames.filter(f => f.key === "cov");
+  const last = R.frames[R.frames.length - 1];
+  s3.push({ say: "Each tiling node fixes <b>its own</b> sum in O(1): <code>t += 3 · len</code>. The internal ones write a purple tag <b>+3</b>: “my children still owe +3”.", line: cov[1].line, els: cov[cov.length - 1].els });
+  s3.push({ say: "Ancestors re-pull. Now the pink nodes below the tags are <b>stale</b>: leaf 4 says 2, the truth is 5. That is allowed, because nobody has looked there yet.", line: LN.aPull, els: last.els });
+  const k0 = R.frames.length;
+  R.query(3, 3);
+  const q = R.frames.slice(k0);
+  const pf = q.find(f => f.key === "push");
+  s3.push({ say: "A query walks into <code>[2,3]</code> and needs its children: <b>only now</b> the tag moves down one level, onto the path being walked.", line: pf.line, els: pf.els });
+  const qe = q[q.length - 1];
+  s3.push({ say: "Leaf 3 is exact and the answer is <b>6</b>. Leaves 4 and 5 stay stale, maybe forever: <b>we only pay for laziness where we walk.</b>", line: qe.line, els: qe.els });
+  s3.push({ say: "<b>Invariant:</b> <code>t[v]</code> is v's true sum minus the adds still parked in tags <b>above</b> v. Push on every way down, and every node you stand on is exact.",
+    els: qe.els.filter(e => e.id !== "ans").concat([{ t: "badge", id: "inv", x: 620, y: 330, label: "t[v] + len(v) · Σ tags above v = true sum", s: "acc" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = fresh();
+  R.snap("Built tree, no tags yet. Watch the purple tags: they appear on covered nodes and only move down when a walk passes through.", LN.aHead);
+  R.add(1, 6, 3);
+  R.add(3, 5, 2);
+  R.query(2, 4);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant (I).</b> For every node v: <code>t[v] + len(v)·Σ lz[u]</code> over proper ancestors u equals the true sum of v's segment.",
+    "<b>apply keeps (I).</b> Adding x to all of v's cells raises v's true sum by x·len(v) (paid into t[v]) and each descendant w's by x·len(w) (paid by lz[v] += x, which w counts above it).",
+    "<b>push keeps (I).</b> For a child c, lz[v] leaves its ancestor sum and lands in t[c] as lz·len(c). For deeper nodes the amount just moves from one ancestor to another.",
+    "<b>Every node we read is exact.</b> We push before descending, so when the recursion stands at v all its ancestors have lz = 0; by (I), t[v] is the true sum. Pulls combine exact children.",
+    "<b>Same cost as a plain segment tree.</b> The visit pattern is unchanged (at most 4 nodes per level) and apply / push are O(1)."
+  ];
+  const R = fresh(); R.quiet = true; R.add(1, 6, 3); R.add(3, 5, 2); R.quiet = false;
+  // claim 1: leaf 4 is stale but balanced by the +5 parked at [4,5]
+  R.st.range = null; R.st.ns = { 12: "cur", 6: "acc" }; R.st.es = { 12: "cur" }; R.st.cs = { 4: "cur" };
+  R.snap("", null, [{ t: "badge", id: "eq", x: 620, y: 330, label: `t[leaf 4] + 1·${R.st.lz[6]} = ${R.st.t[12]} + ${R.st.lz[6]} = ${R.st.a[4]} = a[4]`, s: "cur" }]);
+  s5.push({ say: "Claim 1: leaf 4 stores 2, but the +5 parked at <code>[4,5]</code> makes up the difference exactly.", extra: H.claims(claims, 0), els: R.frames.pop().els });
+  // claim 2: apply on [4,5]
+  R.st.ns = { 6: "done", 12: "hi", 13: "hi" }; R.st.es = {}; R.st.cs = { 4: "cur", 5: "cur" };
+  R.snap("", null, [{ t: "badge", id: "eq", x: 620, y: 330, label: `t[4,5] = 9 + 3·2 + 2·2 = ${R.st.t[6]}, tag ${fmtAdd(R.st.lz[6])}`, s: "done" }]);
+  s5.push({ say: "Claim 2: both adds that covered <code>[4,5]</code> were paid into its sum at once (<code>+3·2</code>, <code>+2·2</code>) and parked as <b>+5</b> for its leaves.", extra: H.claims(claims, 1), els: R.frames.pop().els });
+  // claim 3: a real push at [4,5]
+  R.st.ns = { 6: "active" }; R.st.cs = {};
+  const z = R.push(6, 4, 5);
+  R.st.ns = { 6: "active", 12: "done", 13: "done" };
+  R.snap("", null, [{ t: "dot", id: "pl", s: "acc", path: [[R.P(6).x, R.P(6).y], [R.P(12).x, R.P(12).y]] }, { t: "dot", id: "pr", s: "acc", path: [[R.P(6).x, R.P(6).y], [R.P(13).x, R.P(13).y]] },
+    { t: "badge", id: "eq", x: 620, y: 330, label: `children: ${R.st.t[12] - z}+${z} = ${R.st.t[12]},  ${R.st.t[13] - z}+${z} = ${R.st.t[13]}`, s: "acc" }]);
+  s5.push({ say: "Claim 3: pushing <b>+5</b> from <code>[4,5]</code> moves it into both children's sums. Before and after, every node's equation balances.", extra: H.claims(claims, 2), els: R.frames.pop().els });
+  const Q = fresh(); Q.quiet = true; Q.add(1, 6, 3); Q.add(3, 5, 2); Q.quiet = false; Q.query(2, 4);
+  const qf = Q.frames[Q.frames.length - 1];
+  s5.push({ say: "Claim 4: along every walked path the tags above are already zero, so the green nodes we take are exact: 17 + 7 = 24.", extra: H.claims(claims, 3), els: qf.els });
+  s5.push({ say: "Claim 5: same ≤ 4 visits per level as a plain segment tree, each O(1). So adds and sums are exact and O(log n).", extra: H.claims(claims, 4), els: qf.els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = fresh(); const v1 = R.add(0, 7, 1);
+  const f1 = R.frames[R.frames.length - 1].els;
+  s6.push({ say: "Add to the whole array: the root is covered, one tag, done. Without laziness that is every node on 8 paths.",
+    els: f1.concat([{ t: "counter", id: "c1", x: 640, y: 312, size: 20, prefix: "lazy visits = ", from: 0, value: v1, s: "done" }, { t: "counter", id: "c2", x: 640, y: 342, size: 20, prefix: "naive writes = ", from: 0, value: A.length * (G0.maxd + 1), s: "bad" }]) });
+  const S = fresh(); const v2 = S.add(1, 6, 3);
+  const f2 = S.frames[S.frames.length - 1].els;
+  s6.push({ say: "The worst-shaped range still visits at most 4 nodes per level, and each push or apply is O(1).",
+    els: f2.concat([{ t: "counter", id: "c1", x: 640, y: 312, size: 20, prefix: "lazy visits = ", from: v1, value: v2, s: "cur" }, { t: "text", id: "c2", x: 640, y: 342, size: 15, s: "idle", label: `bound 4·(levels) = ${4 * (G0.maxd + 1)}` }]) });
+  s6.push({ say: "So for n = 2·10<sup>5</sup> an operation costs about 4·18 = 72 visits instead of millions of writes.",
+    els: f2.concat([{ t: "counter", id: "c1", x: 640, y: 312, size: 20, prefix: "≤ 4·log₂n ≈ ", from: v2, value: 72, s: "done" }]) });
+  s6.push({ say: "Two arrays of size 4n (<code>t</code> and <code>lz</code>); build O(n); every add and sum O(log n).",
+    els: f2.concat([{ t: "badge", id: "b1", x: 190, y: 322, label: "build O(n)", s: "done" }, { t: "badge", id: "b2", x: 340, y: 322, label: "range add O(log n)", s: "done" }, { t: "badge", id: "b3", x: 515, y: 322, label: "range sum O(log n)", s: "done" }, { t: "badge", id: "b4", x: 675, y: 322, label: "memory 2 · 4n", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = fresh();
+  R.snap("<code>apply</code> is the whole trick: fix this node's sum now, owe the children later. Both O(1).", [LN.apply, LN.aT, LN.aZ]);
+  R.add(4, 7, 4);
+  R.query(5, 6);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Push before you recurse</b>, in <code>query</code> too. A query that skips the push reads stale children.",
+  "<b>Scale by length, accumulate tags.</b> <code>t += x·len</code>, and <code>lz += x</code> (not <code>=</code>): two adds on one node must stack.",
+  "<b>Pull after recursing</b> in <code>add</code>, and use <code>long long</code>: x·len overflows int fast."
+];
+const trig = [
+  "Range update + range query, online, n and q up to 2·10<sup>5</sup>",
+  "The update composes into one tag (add, assign, affine, xor flip) and can be applied to a node's aggregate in O(1)",
+  "Range add with min / max queries, where Fenwick difference tricks stop working"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "bad" })) },
+  { say: "Reach for lazy propagation when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 170, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Only range add + range sum?</b> Two Fenwick trees (next to this page) are shorter and about 3× faster.","<b>chmin / chmax with sum queries?</b> One tag cannot update the sum: that needs segment tree beats.","<b>All updates come before all queries?</b> A difference array and one prefix-sum pass: O(n + q), no tree at all."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | op ; op ; …</code> (0-indexed, up to 16 numbers, 6 ops). <code>+ l r x</code> adds x to a[l..r], <code>? l r</code> asks the sum.",
+  value: "4 1 7 3 9 2 6 5 | + 0 5 2 ; + 2 3 -1 ; ? 3 6",
+  tests: ["1 | + 0 0 5 ; ? 0 0", "3 1 4 1 5 9 2 6 5 3 5 8 9 7 9 3 | + 3 12 1 ; ? 0 15", "10 20 30 | ? 0 2 ; + 1 2 7 ; ? 2 2"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 16) throw new Error("Use at most 16 numbers so the tree fits on screen.");
+    const ops = (parts[1] || "").split(";").map(s => s.trim()).filter(Boolean);
+    if (!ops.length) throw new Error("Add at least one operation after |, for example: + 0 3 5 ; ? 1 2");
+    if (ops.length > 6) throw new Error("Use at most 6 operations.");
+    const R = Recorder(a);
+    R.snap("Your array, built into a tree with no tags.", LN.aHead);
+    for (const op of ops) {
+      const tk = op.split(/\s+/);
+      const nums = tk.slice(1).map(Number);
+      const okLR = nums.length >= 2 && nums.slice(0, 2).every(Number.isInteger) && nums[0] >= 0 && nums[1] < a.length && nums[0] <= nums[1];
+      if (tk[0] === "+") {
+        if (nums.length !== 3 || !okLR || !Number.isInteger(nums[2]) || Math.abs(nums[2]) > 999) throw new Error(`"${op}": write + l r x with 0 <= l <= r <= ${a.length - 1} and |x| <= 999.`);
+        R.add(nums[0], nums[1], nums[2]);
+      } else if (tk[0] === "?") {
+        if (nums.length !== 2 || !okLR) throw new Error(`"${op}": write ? l r with 0 <= l <= r <= ${a.length - 1}.`);
+        R.query(nums[0], nums[1]);
+      } else throw new Error(`"${op}": an operation starts with + or ?.`);
+    }
+    return R.frames.map(({ key, ...f }) => f);
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Range Update Queries", url: "https://cses.fi/problemset/task/1651", judge: "CSES", level: "easy", note: "range add, point query" },
+  { name: "Horrible Queries (HORRIBLE)", url: "https://www.spoj.com/problems/HORRIBLE/", judge: "SPOJ", level: "easy", note: "exactly this tree" },
+  { name: "Circular RMQ (52C)", url: "https://codeforces.com/problemset/problem/52/C", judge: "Codeforces", level: "medium", note: "range add, range min, wrap-around ranges" },
+  { name: "XOR on Segment (242E)", url: "https://codeforces.com/problemset/problem/242/E", judge: "Codeforces", level: "medium", note: "one tree per bit, flip tag" },
+  { name: "Please, another Queries on Array? (1114F)", url: "https://codeforces.com/problemset/problem/1114/F", judge: "Codeforces", level: "hard", note: "range multiply, lazy product plus a prime mask" }
+];
+const fin = fresh(); fin.quiet = true; fin.add(1, 6, 3); fin.add(3, 5, 2); fin.quiet = false; fin.st.range = null; fin.snap("", null);
+const s10 = [{ say: "Practice, easy to hard. The later ones only change what a tag is and how it acts on a node.", extra: H.practice(practice), els: fin.frames.pop().els }];
+
+const strip = fr => fr.map(({ key, ...f }) => f);
+const TOPIC = {
+  title: "Lazy propagation: range add, range sum",
+  subtitle: "An update stops at the O(log n) nodes that tile its range, fixes their sums in O(1) and parks a tag. A tag is pushed one level down only when a later walk has to go through that node.",
+  code: CODE,
+  legend: LEG,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: strip(s3) },
+    { title: SCENE_NAMES[3], frames: strip(s4) },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: strip(s7) },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

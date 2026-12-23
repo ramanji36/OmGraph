@@ -1,0 +1,496 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staircase and misère Nim · CP Atlas</title>
+<meta name="description" content="Pushes from even stairs can always be undone, so only odd stairs are Nim heaps; misère Nim plays plain Nim until the last big heap, then leaves an odd number of 1s.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;game theory&quot;,&quot;nim&quot;,&quot;staircase nim&quot;,&quot;misere&quot;,&quot;sprague-grundy&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Staircase and misère Nim
+// @blurb Pushes from even stairs can always be undone, so only odd stairs are Nim heaps; misère Nim plays plain Nim until the last big heap, then leaves an odd number of 1s.
+// @tags game theory, nim, staircase nim, misere, sprague-grundy
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Staircase Nim: stair i (1..n) holds p[i] coins. A move pushes k >= 1 coins
+// from stair i down to stair i-1 (stair 0 is the floor). No move = you lose.
+void staircase(const vector<long long>& p) {
+    int n = p.size();
+    long long x = 0;
+    for (int i = 1; i <= n; i += 2) x ^= p[i - 1];       // odd stairs only
+    if (x == 0) { cout << "Second\\n"; return; }           // every move can be answered
+    for (int i = 1; i <= n; i += 2) {
+        long long want = p[i - 1] ^ x;                    // value that zeroes the xor
+        if (want < p[i - 1]) {                            // stair has x's top bit
+            cout << "First " << i << " " << p[i - 1] - want << "\\n";
+            return;
+        }
+    }
+}
+
+// Misere Nim: take k >= 1 from one heap; whoever takes the LAST object loses.
+void misere(const vector<long long>& a) {
+    int n = a.size(), big = 0, ones = 0;
+    long long x = 0;
+    for (long long v : a) { x ^= v; big += v >= 2; ones += v == 1; }
+    if (big == 0) {                                       // only 0/1 heaps: parity
+        if (ones % 2 == 1) { cout << "Second\\n"; return; }
+        if (ones == 0) { cout << "First\\n"; return; }     // opponent took the last
+        for (int i = 0; i < n; i++)
+            if (a[i] == 1) { cout << "First " << i + 1 << " 1\\n"; return; }
+    }
+    if (big == 1) {                                       // the one place misere differs
+        for (int i = 0; i < n; i++)
+            if (a[i] >= 2) {
+                long long keep = (ones % 2 == 0) ? 1 : 0; // leave an odd count of 1s
+                cout << "First " << i + 1 << " " << a[i] - keep << "\\n";
+                return;
+            }
+    }
+    if (x == 0) { cout << "Second\\n"; return; }           // >= 2 big heaps: plain Nim
+    for (int i = 0; i < n; i++) {
+        long long want = a[i] ^ x;
+        if (want < a[i]) { cout << "First " << i + 1 << " " << a[i] - want << "\\n"; return; }
+    }
+}
+
+int main() {
+    int T; cin >> T;
+    while (T--) {
+        string type; int n; cin >> type >> n;
+        vector<long long> v(n);
+        for (auto& x : v) cin >> x;
+        if (type == "staircase") staircase(v); else misere(v);
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  sHead: L("void staircase("), sXor: L("// odd stairs only"), sSecond: L("// every move can be answered"),
+  sWant: L("// value that zeroes the xor"), sFound: L("// stair has x's top bit"), sPrint: L("cout << \"First \" << i"),
+  mHead: L("void misere("), mCount: L("for (long long v : a) { x ^= v;"), mSmall: L("// only 0/1 heaps: parity"),
+  mOdd: L("if (ones % 2 == 1)"), mZero: L("// opponent took the last"), mBig1: L("// the one place misere differs"),
+  mKeep: L("// leave an odd count of 1s"), mNimSecond: L("// >= 2 big heaps: plain Nim"), mNimWant: L("long long want = a[i] ^ x;"),
+  main: L("if (type == \"staircase\")")
+};
+
+/* ================= the real strategy (port of sol.cpp) ================= */
+function stairMove(p) {            // p[0] = stair 1 ... ; returns [stair, k] or null if losing
+  let x = 0; for (let i = 1; i <= p.length; i += 2) x ^= p[i - 1];
+  if (x === 0) return null;
+  for (let i = 1; i <= p.length; i += 2) { const want = p[i - 1] ^ x; if (want < p[i - 1]) return [i, p[i - 1] - want]; }
+  return null;
+}
+function oddXor(p) { let x = 0; for (let i = 1; i <= p.length; i += 2) x ^= p[i - 1]; return x; }
+function misInfo(a) {              // returns {win, move:[heap(1-based),k]|null, why}
+  let big = 0, ones = 0, x = 0; a.forEach(v => { x ^= v; big += v >= 2; ones += v === 1; });
+  if (big === 0) {
+    if (ones % 2 === 1) return { win: false, why: "small-odd", x, big, ones };
+    if (ones === 0) return { win: true, move: null, why: "empty", x, big, ones };
+    return { win: true, move: [a.indexOf(1) + 1, 1], why: "small-even", x, big, ones };
+  }
+  if (big === 1) { const i = a.findIndex(v => v >= 2); const keep = ones % 2 === 0 ? 1 : 0; return { win: true, move: [i + 1, a[i] - keep], why: "big1", keep, x, big, ones }; }
+  if (x === 0) return { win: false, why: "nim0", x, big, ones };
+  for (let i = 0; i < a.length; i++) { const want = a[i] ^ x; if (want < a[i]) return { win: true, move: [i + 1, a[i] - want], why: "nim", x, big, ones }; }
+}
+/* the side that is losing still has to move: a deterministic "try something" policy */
+function stairLoserMove(p) {
+  for (let i = p.length; i >= 2; i--) if (i % 2 === 0 && p[i - 1] > 0) return [i, p[i - 1]];       // push a whole even stair
+  for (let i = p.length; i >= 1; i--) if (p[i - 1] > 0) return [i, Math.ceil(p[i - 1] / 2)];         // else half of the top pile
+  return null;
+}
+function misLoserMove(a) {
+  let b = 0; a.forEach((v, i) => { if (v > a[b]) b = i; });
+  return a[b] > 0 ? [b + 1, Math.ceil(a[b] / 2)] : null;
+}
+/* brute force game search, used only to show how many states the naive way touches */
+function stairBruteStates(p) {
+  const memo = new Map();
+  const win = s => {
+    const key = s.join(","); if (memo.has(key)) return memo.get(key);
+    let w = false;
+    for (let i = 0; i < s.length && !w; i++) for (let k = 1; k <= s[i] && !w; k++) {
+      const q = s.slice(); q[i] -= k; if (i > 0) q[i - 1] += k; if (!win(q)) w = true;
+    }
+    memo.set(key, w); return w;
+  };
+  const w = win(p.slice()); return { states: memo.size, win: w };
+}
+
+/* ================= drawing ================= */
+const FLOOR = 420, SW = 100;
+const fmtX = (vals) => vals.length ? vals.join(" ⊕ ") : "0";
+function stairGeom(n) {
+  const SH = Math.min(56, 288 / n), x0 = 400 - (n + 1) * SW / 2;
+  return { n, SH, x0, left: i => x0 + i * SW, top: i => i === 0 ? FLOOR : FLOOR - i * SH };
+}
+function coinPos(G, i, j) {
+  const col = j % 4, row = Math.floor(j / 4);
+  if (i === 0) return [G.x0 + 20 + col * 20, FLOOR - 12 - row * 20];
+  return [G.left(i) + 20 + col * 20, G.top(i) - 11 - row * 20];
+}
+/* st = {stacks:[floor ids, stair1 ids, ...]} ; o = {moving:Set, blocks:{i:state}, top, sub, dot, extra} */
+function drawStairs(G, st, o = {}) {
+  const els = [], n = G.n;
+  els.push({ t: "box", id: "flr", x: G.x0 + 4, y: FLOOR - 4, w: SW - 8, h: 26, s: "idle", dash: true, label: "" });
+  els.push({ t: "text", id: "flrT", x: G.x0 + SW / 2, y: FLOOR + 14, size: 12, label: "floor · " + st.stacks[0].length, s: "plain" });
+  for (let i = 1; i <= n; i++) {
+    const L0 = G.left(i), T0 = G.top(i), odd = i % 2 === 1;
+    const s = (o.blocks && o.blocks[i]) || (odd && !o.neutral ? "acc" : "idle");
+    els.push({ t: "poly", id: "st" + i, pts: [[L0, T0], [L0 + SW, T0], [L0 + SW, FLOOR + 22], [L0, FLOOR + 22]], s, filled: true });
+    const cnt = st.stacks[i].length;
+    els.push({ t: "text", id: "stc" + i, x: L0 + SW / 2, y: T0 + Math.min(22, (FLOOR + 22 - T0) / 2 - 2), size: 17, bold: true, label: String(cnt), s: odd && !o.neutral ? "acc" : "plain" });
+    els.push({ t: "text", id: "stl" + i, x: L0 + SW / 2, y: Math.min(T0 + 40, FLOOR + 18), size: 12, label: "stair " + i + (odd && !o.neutral ? " · odd" : ""), s: "plain" });
+  }
+  for (let i = 0; i <= n; i++) {
+    const ids = st.stacks[i], cap = i === 0 ? 16 : 12;
+    ids.slice(0, cap).forEach((id, j) => {
+      const [x, y] = coinPos(G, i, j);
+      const s = o.moving && o.moving.has(id) ? "cur" : i === 0 ? "idle" : (o.neutral || i % 2 === 1) ? "active" : "idle";
+      els.push({ t: "node", id, x, y, r: 8, label: "", s });
+    });
+  }
+  if (o.top) els.push({ t: "text", id: "topT", x: 400, y: 28, size: 16, label: o.top, s: o.topS || "cur", mono: true });
+  if (o.sub) els.push({ t: "text", id: "subT", x: 400, y: 54, size: 14, label: o.sub, s: o.subS || "plain" });
+  if (o.dot) els.push(o.dot);
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+function makeStairState(p) {
+  let c = 0; const stacks = [[]];
+  p.forEach(v => { const a = []; for (let j = 0; j < v; j++) a.push("c" + (c++)); stacks.push(a); });
+  return { stacks };
+}
+const counts = st => st.stacks.slice(1).map(a => a.length);
+function stairTop(p) {
+  const odd = []; for (let i = 1; i <= p.length; i += 2) odd.push(p[i - 1]);
+  return "odd stairs: " + fmtX(odd) + " = " + oddXor(p);
+}
+
+/* misère heaps */
+function misGeom(n) { const gap = Math.min(120, 700 / n); return { n, gap, hx: i => 400 + (i - (n - 1) / 2) * gap }; }
+function makeMisState(a) { let c = 0; return { heaps: a.map(v => { const r = []; for (let j = 0; j < v; j++) r.push("h" + (c++)); return r; }) }; }
+const mcounts = st => st.heaps.map(h => h.length);
+function drawHeaps(G, st, o = {}) {
+  const els = [];
+  st.heaps.forEach((ids, i) => {
+    const x = G.hx(i), v = ids.length;
+    const s = (o.cells && o.cells[i]) || (v >= 2 ? "active" : v === 1 ? "acc" : "idle");
+    els.push({ t: "cell", id: "hc" + i, x, y: 400, w: 54, h: 34, label: String(v), s, sub: "heap " + (i + 1) });
+    ids.slice(0, 10).forEach((id, j) => {
+      const cs = o.moving && o.moving.has(id) ? "cur" : v >= 2 ? "active" : "acc";
+      els.push({ t: "node", id, x, y: 362 - j * 24, r: 10, label: "", s: cs });
+    });
+  });
+  if (o.top) els.push({ t: "text", id: "topT", x: 400, y: 28, size: 16, label: o.top, s: o.topS || "cur", mono: true });
+  if (o.sub) els.push({ t: "text", id: "subT", x: 400, y: 54, size: 14, label: o.sub, s: o.subS || "plain" });
+  if (o.dot) els.push(o.dot);
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+function misTop(a) { let big = 0, x = 0; a.forEach(v => { x ^= v; big += v >= 2; }); return "xor = " + fmtX(a) + " = " + x + "   ·   heaps ≥ 2: " + big; }
+
+/* ================= recorder: plays the game with the real strategy ================= */
+function Recorder() {
+  const frames = [];
+  const push = (say, line, els, hold) => frames.push({ say, line, els, hold });
+  return {
+    frames, push,
+    stairGame(p0, maxMoves = 40) {
+      const n = p0.length, G = stairGeom(n), st = makeStairState(p0);
+      const who = t => t % 2 === 0 ? "First" : "Second";
+      let p = counts(st);
+      push(`Stairs 1..${n} hold <code>[${p.join(", ")}]</code>. Odd stairs (purple) are the Nim heaps: xor = <b>${oddXor(p)}</b>, so <b>${oddXor(p) ? "First" : "Second"}</b> wins.`, LN.sXor,
+        drawStairs(G, st, { top: stairTop(p), sub: (oddXor(p) ? "xor ≠ 0: the player to move wins" : "xor = 0: the player to move loses") }));
+      for (let t = 0; t < maxMoves; t++) {
+        p = counts(st);
+        const good = stairMove(p), mv = good || stairLoserMove(p);
+        if (!mv) {
+          push(`No coin can move: <b>${who(t)}</b> is stuck and loses. The odd xor is 0 at the end, as the invariant demands.`, LN.sSecond,
+            drawStairs(G, st, { top: stairTop(p), sub: who(t) + " cannot move · " + who(t + 1) + " wins", subS: "done" }));
+          return;
+        }
+        const [i, k] = mv, moved = st.stacks[i].splice(st.stacks[i].length - k, k);
+        const [sx, sy] = coinPos(G, i, Math.max(0, st.stacks[i].length));
+        st.stacks[i - 1].push(...moved);
+        const [tx, ty] = coinPos(G, i - 1, st.stacks[i - 1].length - 1);
+        const q = counts(st), dest = i - 1 === 0 ? "the floor" : "stair " + (i - 1);
+        const dot = { t: "dot", id: "dot", path: [[sx, sy - 14], [(sx + tx) / 2, Math.min(sy, ty) - 40], [tx, ty - 10]] };
+        let say, line;
+        if (good) {
+          say = `<b>${who(t)}</b> (winning) pushes <b>${k}</b> from odd stair ${i} to ${dest}: stair ${i} goes ${p[i - 1]} → ${q[i - 1]} = ${p[i - 1]} ⊕ ${oddXor(p)}, so the odd xor becomes <b>0</b>.`;
+          line = [LN.sWant, LN.sFound];
+        } else if (i % 2 === 0) {
+          say = `<b>${who(t)}</b> (losing) pushes ${k} from <b>even</b> stair ${i} onto odd stair ${i - 1}: that changes one Nim heap, xor becomes ${oddXor(q)}.`;
+          line = LN.sSecond;
+        } else {
+          say = `<b>${who(t)}</b> (losing) takes ${k} off odd stair ${i} (a Nim move): xor becomes ${oddXor(q)} ≠ 0.`;
+          line = LN.sSecond;
+        }
+        push(say, line, drawStairs(G, st, { moving: new Set(moved), top: stairTop(q), sub: who(t) + " moved " + k + " coin" + (k > 1 ? "s" : "") + ": stair " + i + " → " + (i - 1 === 0 ? "floor" : i - 1), subS: good ? "done" : "active", dot }));
+      }
+      push("Stopped after many moves to keep the animation short.", null, drawStairs(G, st, { top: stairTop(counts(st)) }));
+    },
+    misGame(a0, maxMoves = 40) {
+      const G = misGeom(a0.length), st = makeMisState(a0);
+      const who = t => t % 2 === 0 ? "First" : "Second";
+      let a = mcounts(st), inf = misInfo(a);
+      push(`Heaps <code>[${a.join(", ")}]</code>, misère: whoever takes the last coin loses. ${inf.big ? "Some heap is ≥ 2, so the answer is the normal Nim one: xor " + (inf.x ? "≠ 0, First wins." : "= 0, Second wins.") : "All heaps ≤ 1: odd count of 1s loses for the mover."}`, LN.mCount,
+        drawHeaps(G, st, { top: misTop(a), sub: inf.win ? "First wins" : "Second wins" }));
+      for (let t = 0; t < maxMoves; t++) {
+        a = mcounts(st); inf = misInfo(a);
+        if (a.every(v => v === 0)) {
+          push(t === 0 ? "No coins at all: the convention is that the previous player took the last coin, so <b>First</b> wins without moving." : `No coins left. <b>${who(t + 1)}</b> took the last one, so in misère <b>${who(t)}</b> wins.`, LN.mZero, drawHeaps(G, st, { top: misTop(a), sub: who(t) + " wins", subS: "done" }));
+          return;
+        }
+        const mv = inf.win ? inf.move : misLoserMove(a);
+        const [hi, k] = mv, i = hi - 1;
+        const moved = st.heaps[i].splice(st.heaps[i].length - k, k);
+        const ms = new Set(moved);
+        const pre = drawHeaps(G, { heaps: st.heaps.map((h, j) => j === i ? h.concat(moved) : h) }, { moving: ms, top: misTop(a), sub: who(t) + " takes " + k + " from heap " + hi, subS: inf.win ? "done" : "active" });
+        let say, line;
+        if (!inf.win) { say = `<b>${who(t)}</b> is losing here and takes ${k} from heap ${hi}.`; line = inf.why === "small-odd" ? LN.mOdd : LN.mNimSecond; }
+        else if (inf.why === "big1") {
+          const nimTake = a[i] ^ inf.x, left = a[i] - k;
+          say = `Only one heap is ≥ 2. Nim would leave ${nimTake} there; misère instead leaves <b>${left}</b> so that the number of 1-heaps is <b>odd</b> (${inf.ones + left}). This is the single move where the strategies differ.`;
+          line = LN.mKeep;
+        } else if (inf.why === "nim") { say = `<b>${who(t)}</b> has ${inf.big} heaps ≥ 2, so it just plays Nim: heap ${hi} goes ${a[i]} → ${a[i] - k} = ${a[i]} ⊕ ${inf.x}, xor becomes 0.`; line = LN.mNimWant; }
+        else { say = `Only 0/1 heaps and an even number of 1s: take one, leave an odd count for the opponent.`; line = LN.mSmall; }
+        push(say, line, pre);
+        const b = mcounts(st);
+        push(`Heap ${hi} is now ${b[i]}. ${misInfo(b).win ? "" : "The opponent faces a losing position."}`, line, drawHeaps(G, st, { top: misTop(b), sub: who(t + 1) + " to move" }), 1100);
+      }
+    }
+  };
+}
+
+/* ================= scenes ================= */
+const P4 = [2, 1, 3, 2, 4];
+const MIS = [1, 3, 5, 6];
+
+/* scene 1 */
+const s1 = [];
+{
+  const G = stairGeom(P4.length), st = makeStairState(P4);
+  s1.push({ say: "<b>Staircase Nim:</b> stair <i>i</i> holds <i>p<sub>i</sub></i> coins. A move pushes any number of coins from one stair to the stair just below; coins on the floor are out. Whoever cannot move loses.", els: drawStairs(G, st, { neutral: true }) });
+  const G2 = misGeom(MIS.length);
+  s1.push({ say: "<b>Misère Nim:</b> ordinary Nim heaps, but whoever takes the <b>last</b> coin <b>loses</b>. For both games: who wins, and what is a winning move?", els: drawHeaps(G2, makeMisState(MIS), { top: "last coin loses", topS: "bad" }) });
+}
+
+/* scene 2: naive search */
+const s2 = [];
+{
+  const G = stairGeom(P4.length), st = makeStairState(P4);
+  const B = stairBruteStates(P4);
+  s2.push({ say: "The direct way is a win/lose search over positions with memoisation. Coins only flow down, so it terminates.", els: drawStairs(G, st, {}).concat([{ t: "counter", id: "ops", x: 650, y: 60, size: 22, prefix: "states: ", from: 0, value: 1, s: "active" }]) });
+  s2.push({ say: `For this tiny staircase (12 coins on 5 stairs) the brute force already visits <b>${B.states}</b> positions. Every coin can sit on any stair, so the count is like C(coins + n, n).`, hold: 2200,
+    els: drawStairs(G, st, {}).concat([{ t: "counter", id: "ops", x: 650, y: 60, size: 22, prefix: "states: ", from: 1, value: B.states, dur: 1600, s: "bad" }]) });
+  s2.push({ say: "With n = 10<sup>5</sup> stairs and 10<sup>9</sup> coins per stair this is hopeless. We want an O(n) formula, like Bouton's xor rule for plain Nim.", els: drawStairs(G, st, {}).concat([
+    { t: "text", id: "ops", x: 650, y: 60, size: 18, label: "states ≈ C(coins + n, n)", s: "bad" },
+    { t: "badge", id: "bo", x: 210, y: 70, label: "search: exponential in coins", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const G = stairGeom(4);
+  // a P-position: odd stairs 1 and 3 are equal, so the odd xor is 0
+  const A0 = [2, 2, 2, 1];
+  const st0 = makeStairState(A0);
+  s3.push({ say: "Look at odd stairs only: <code>2 ⊕ 2 = 0</code>. The claim: <b>even stairs do not matter</b>, odd stairs are ordinary Nim heaps.", els: drawStairs(G, st0, { top: stairTop(A0) }) });
+  // opponent pushes 1 coin from even stair 4 to odd stair 3
+  let moved = st0.stacks[4].splice(0, 1); st0.stacks[3].push(...moved);
+  let [ax, ay] = coinPos(G, 4, 0), [bx, by] = coinPos(G, 3, st0.stacks[3].length - 1);
+  s3.push({ say: "The opponent pushes a coin from <b>even</b> stair 4 onto odd stair 3. A Nim heap grew: xor is now 1.", line: LN.sSecond,
+    els: drawStairs(G, st0, { moving: new Set(moved), top: stairTop(counts(st0)), dot: { t: "dot", id: "dot", path: [[ax, ay - 12], [(ax + bx) / 2, by - 50], [bx, by - 10]] } }) });
+  // mirror: push the same coin(s) further down from 3 to 2
+  const back = st0.stacks[3].splice(st0.stacks[3].length - moved.length, moved.length); st0.stacks[2].push(...back);
+  [ax, ay] = coinPos(G, 3, st0.stacks[3].length); [bx, by] = coinPos(G, 2, st0.stacks[2].length - 1);
+  s3.push({ say: "Answer by pushing <b>the very same coin</b> one more step, onto even stair 2. Odd stairs are back to <code>2 ⊕ 2 = 0</code>. Any push from an even stair is undone this way.", line: [LN.sWant, LN.sFound],
+    els: drawStairs(G, st0, { moving: new Set(back), top: stairTop(counts(st0)), topS: "done", dot: { t: "dot", id: "dot", path: [[ax, ay - 12], [(ax + bx) / 2, by - 50], [bx, by - 10]] } }) });
+  // odd -> even push = removing from a heap
+  const m2 = st0.stacks[1].splice(0, 2); st0.stacks[0].push(...m2);
+  [ax, ay] = coinPos(G, 1, 0); [bx, by] = coinPos(G, 0, st0.stacks[0].length - 1);
+  s3.push({ say: "A push from an <b>odd</b> stair lands on an even stair (or the floor), where coins are dead weight. To the odd stairs it looks exactly like removing coins from a Nim heap.", line: LN.sXor,
+    els: drawStairs(G, st0, { moving: new Set(m2), top: stairTop(counts(st0)), topS: "active", dot: { t: "dot", id: "dot", path: [[ax, ay - 12], [(ax + bx) / 2, Math.min(ay, by) - 50], [bx, by - 10]] } }) });
+  s3.push({ say: "So Staircase Nim = Nim on the odd stairs: <b>First wins iff p<sub>1</sub> ⊕ p<sub>3</sub> ⊕ p<sub>5</sub> ⊕ … ≠ 0</b>, and the winning move is the Nim move on an odd stair.", line: LN.sXor,
+    els: drawStairs(G, st0, { top: stairTop(counts(st0)), sub: "odd stairs = Nim heaps, even stairs = reversible noise", subS: "done" }) });
+  // misère idea
+  const GM = misGeom(3), m = makeMisState([1, 1, 5]);
+  s3.push({ say: "<b>Misère Nim.</b> Heaps <code>[1, 1, 5]</code>, one heap ≥ 2. Plain Nim says: empty the 5, leaving <code>[1, 1]</code> with xor 0.", line: LN.mBig1, els: drawHeaps(GM, m, { top: misTop([1, 1, 5]) }) });
+  const mm = makeMisState([1, 1, 5]); const gone = mm.heaps[2].splice(0, 5);
+  s3.push({ say: "But in misère <code>[1, 1]</code> is a <b>win</b> for the mover: they take one, we must take the last. Plain Nim's move is wrong here.", line: LN.mBig1,
+    els: drawHeaps(GM, { heaps: [mm.heaps[0], mm.heaps[1], gone] }, { moving: new Set(gone), cells: { 2: "bad" }, top: "Nim move: 5 → 0 leaves [1, 1]", topS: "bad" }) });
+  const m3 = makeMisState([1, 1, 5]); const g3 = m3.heaps[2].splice(1, 4);
+  s3.push({ say: "Instead leave <b>one</b> coin: <code>[1, 1, 1]</code>, an <b>odd</b> number of 1s. Now the opponent is forced to take the last coin.", line: LN.mKeep,
+    els: drawHeaps(GM, m3, { cells: { 2: "done" }, top: "misère move: 5 → 1 leaves [1, 1, 1]", topS: "done" }) });
+  s3.push({ say: "<b>Rule:</b> play plain Nim while two or more heaps are ≥ 2; the answer only flips when <b>every heap ≤ 1</b> (then: odd number of 1s loses for the mover).", line: LN.mSmall,
+    els: drawHeaps(GM, m3, { cells: { 2: "done" }, top: "flip only when all heaps ≤ 1", topS: "cur" }) });
+}
+
+/* scene 4: run with the real strategy */
+const s4 = [];
+{
+  const R = Recorder();
+  R.stairGame(P4);
+  R.misGame(MIS);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Every move changes exactly one odd stair.</b> Odd → even changes p<sub>i</sub>; even → odd changes p<sub>i−1</sub>. So from odd-xor 0, every move makes it non-zero.",
+    "<b>From odd-xor x ≠ 0 there is a move to 0.</b> Some odd p<sub>i</sub> has x's top bit, so p<sub>i</sub> ⊕ x &lt; p<sub>i</sub>; push the difference down (it lands on an even stair, which does not count).",
+    "<b>The game ends, at odd-xor 0.</b> Σ i·p<sub>i</sub> drops with every move; the final position has all coins on the floor. With claims 1-2, odd-xor 0 = loss for the mover.",
+    "<b>Misère with a heap ≥ 2.</b> Losing = xor 0. Xor 0 forces ≥ 2 big heaps (one big heap's top bit is unmatched), so a move leaves ≥ 1 big heap and xor ≠ 0. From xor ≠ 0 with ≥ 2 big heaps, the Nim move keeps a big heap; with exactly 1 big heap, shrink it to 0 or 1 leaving an odd count of 1s.",
+    "<b>All heaps ≤ 1.</b> Each move removes one 1-heap and the last mover loses, so an odd count of 1s loses for the mover. Only here does the answer differ from Nim."
+  ];
+  const G = stairGeom(4);
+  const a = makeStairState([2, 2, 2, 1]);
+  s5.push({ say: "Claim 1: purple stairs are the heaps; a move touches exactly one of them, whichever direction it comes from.", extra: H.claims(claims, 0),
+    els: drawStairs(G, a, { blocks: { 1: "cur", 3: "cur" }, top: stairTop([2, 2, 2, 1]) }) });
+  const b = makeStairState([3, 0, 1, 1]);
+  s5.push({ say: "Claim 2: odd stairs 3 and 1: xor = 2. Stair 1 has bit 1, so push 3 − (3 ⊕ 2) = 2 coins from it to the floor.", extra: H.claims(claims, 1),
+    els: drawStairs(G, b, { blocks: { 1: "cur" }, top: stairTop([3, 0, 1, 1]), sub: "3 ⊕ 2 = 1 < 3: push 2 coins", subS: "active" }) });
+  const c = makeStairState([0, 0, 0, 0]); c.stacks[0] = ["c0", "c1", "c2", "c3", "c4", "c5", "c6"];
+  s5.push({ say: "Claim 3: potential Σ i·p<sub>i</sub> strictly decreases, and the terminal position (all on the floor) has xor 0.", extra: H.claims(claims, 2),
+    els: drawStairs(G, c, { top: stairTop([0, 0, 0, 0]), topS: "done", sub: "terminal: nobody can move", subS: "done" }) });
+  const GM = misGeom(4);
+  s5.push({ say: "Claim 4: with ≥ 2 heaps ≥ 2 the misère game is plain Nim; the switch happens on the move from exactly one big heap.", extra: H.claims(claims, 3),
+    els: drawHeaps(GM, makeMisState([1, 4, 6, 3]), { top: misTop([1, 4, 6, 3]), cells: { 1: "cur", 2: "cur", 3: "cur" } }) });
+  s5.push({ say: "Claim 5: only 0/1 heaps left: pure parity. These five claims give both formulas.", extra: H.claims(claims, 4),
+    els: drawHeaps(GM, makeMisState([1, 0, 1, 1]), { top: "three 1-heaps: the mover loses", topS: "bad" }) });
+  s5.push({ say: "All claims hold: odd-stair xor decides Staircase Nim, and misère Nim is Nim except when all heaps are ≤ 1.", extra: H.claims(claims, 5),
+    els: drawHeaps(GM, makeMisState([1, 0, 1, 1]), { top: "proved", topS: "done" }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const p = [5, 9, 3, 7, 4, 2], G = stairGeom(6), st = makeStairState(p);
+  let x = 0; const seen = [];
+  for (let i = 1; i <= 6; i += 2) {
+    x ^= p[i - 1]; seen.push(p[i - 1]);
+    const bl = {}; for (let j = 1; j <= 6; j += 2) bl[j] = j < i ? "done" : j === i ? "cur" : "acc";
+    s6.push({ say: i === 1 ? "The decision is one pass over the odd stairs, xor-ing as we go." : `Stair ${i}: xor = ${x}.`, line: LN.sXor, hold: 1000,
+      els: drawStairs(G, st, { blocks: bl, top: "x = " + fmtX(seen) + " = " + x }).concat([{ t: "counter", id: "rd", x: 120, y: 90, size: 18, prefix: "reads: ", value: (i + 1) / 2, s: "active" }]) });
+  }
+  s6.push({ say: "Finding the move is a second pass. Both games: <b>O(n)</b> time, <b>O(1)</b> extra memory, no matter how many coins.",
+    els: drawStairs(G, st, { top: stairTop(p) }).concat([
+      { t: "badge", id: "b1", x: 120, y: 90, label: "decide O(n)", s: "done" },
+      { t: "badge", id: "b2", x: 120, y: 120, label: "winning move O(n)", s: "done" },
+      { t: "badge", id: "b3", x: 120, y: 150, label: "memory O(1)", s: "cur" }]) });
+}
+
+/* scene 7: code synced - trace the two functions */
+function traceStair(p) {
+  const out = [], G = stairGeom(p.length), st = makeStairState(p); let x = 0; const seen = [];
+  out.push({ say: `<code>staircase([${p.join(", ")}])</code> starts with x = 0.`, line: LN.sHead, els: drawStairs(G, st, { top: "x = 0" }) });
+  for (let i = 1; i <= p.length; i += 2) {
+    x ^= p[i - 1]; seen.push(p[i - 1]);
+    out.push({ say: `i = ${i}: <code>x ^= p[${i - 1}]</code> (stair ${i}) → x = ${x}.`, line: LN.sXor, els: drawStairs(G, st, { blocks: { [i]: "cur" }, top: "x = " + fmtX(seen) + " = " + x }) });
+  }
+  if (x === 0) { out.push({ say: "x = 0: print <b>Second</b>.", line: LN.sSecond, els: drawStairs(G, st, { top: "x = 0", sub: "Second wins", subS: "bad" }) }); return out; }
+  for (let i = 1; i <= p.length; i += 2) {
+    const want = p[i - 1] ^ x;
+    if (want < p[i - 1]) {
+      out.push({ say: `i = ${i}: want = ${p[i - 1]} ⊕ ${x} = ${want} &lt; ${p[i - 1]}. Push ${p[i - 1] - want} coins from stair ${i}.`, line: [LN.sFound, LN.sPrint], els: drawStairs(G, st, { blocks: { [i]: "done" }, top: "x = " + x, sub: "First " + i + " " + (p[i - 1] - want), subS: "done" }) });
+      return out;
+    }
+    out.push({ say: `i = ${i}: want = ${p[i - 1]} ⊕ ${x} = ${want} ≥ ${p[i - 1]}: this stair cannot fix the xor.`, line: LN.sWant, els: drawStairs(G, st, { blocks: { [i]: "bad" }, top: "x = " + x }) });
+  }
+  return out;
+}
+function traceMis(a) {
+  const out = [], G = misGeom(a.length), st = makeMisState(a), inf = misInfo(a);
+  out.push({ say: `<code>misere([${a.join(", ")}])</code>: one pass counts xor = ${inf.x}, big heaps = ${inf.big}, ones = ${inf.ones}.`, line: LN.mCount, els: drawHeaps(G, st, { top: misTop(a) }) });
+  if (inf.why === "small-odd") out.push({ say: "No big heap and an odd number of 1s: <b>Second</b>.", line: LN.mOdd, els: drawHeaps(G, st, { top: misTop(a), sub: "Second", subS: "bad" }) });
+  else if (inf.why === "empty") out.push({ say: "All heaps empty: the opponent took the last coin, <b>First</b> wins.", line: LN.mZero, els: drawHeaps(G, st, { top: misTop(a), sub: "First", subS: "done" }) });
+  else if (inf.why === "small-even") out.push({ say: "Even number of 1s: take one.", line: LN.mSmall, els: drawHeaps(G, st, { top: misTop(a), sub: "First " + inf.move.join(" "), subS: "done" }) });
+  else if (inf.why === "big1") out.push({ say: `Exactly one big heap: keep ${inf.keep} coin${inf.keep === 1 ? "" : "s"} there so the 1-heaps are odd.`, line: [LN.mBig1, LN.mKeep], els: drawHeaps(G, st, { cells: { [inf.move[0] - 1]: "done" }, top: misTop(a), sub: "First " + inf.move.join(" "), subS: "done" }) });
+  else if (inf.why === "nim0") out.push({ say: "Two or more big heaps and xor 0: <b>Second</b>, exactly like Nim.", line: LN.mNimSecond, els: drawHeaps(G, st, { top: misTop(a), sub: "Second", subS: "bad" }) });
+  else out.push({ say: `Two or more big heaps: normal Nim move on heap ${inf.move[0]}.`, line: LN.mNimWant, els: drawHeaps(G, st, { cells: { [inf.move[0] - 1]: "done" }, top: misTop(a), sub: "First " + inf.move.join(" "), subS: "done" }) });
+  return out;
+}
+const s7 = [].concat(traceStair([3, 1, 2, 2, 7]), traceMis([1, 1, 4]), traceMis([2, 6, 4]));
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Which stairs are odd?</b> Count steps to the <i>floor</i>. If the problem calls the lowest stair 1 and lets coins on it stay (CSES Stair Game), the heaps are the even-numbered stairs.",
+  "<b>Misère is not \"flip the answer\".</b> It differs from Nim only when all heaps are ≤ 1. And all heaps 0 means the opponent took the last coin: the mover wins.",
+  "<b>Exactly one step down.</b> If coins may jump any number of stairs, or the game is on gaps between chips, re-derive which gaps are heaps (Georgia and Bob pairs chips from the right)."
+];
+const trig = [
+  "Tokens only move towards one end, and moving a pile one place changes what the next pile can do",
+  "Chips on a line that slide left without passing: the gaps form a staircase",
+  "\"The player who makes the last move loses\" on independent heaps"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for these when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>staircase: p1 p2 ... pn</code> (stair 1 is next to the floor, up to 6 stairs, 0-6 coins each) or <code>misere: a1 a2 ...</code> (up to 6 heaps, 0-9 each). The winning side plays the real strategy.",
+  value: "staircase: 3 1 2 2 4",
+  tests: ["misere: 1 1 5", "misere: 1 1 1", "misere: 0 0", "staircase: 0 2 0 3", "misere: 4 4 2 2", "staircase: 6 6 6 6 6 6"],
+  run(text) {
+    const m = text.trim().match(/^(staircase|stair|s|misere|misère|m)\s*[:\s]\s*(.*)$/i);
+    if (!m) throw new Error("Start with \"staircase:\" or \"misere:\" followed by numbers.");
+    const nums = m[2].split(/[\s,]+/).filter(Boolean).map(Number);
+    const stair = /^s/i.test(m[1]);
+    if (!nums.length || nums.some(v => !Number.isInteger(v) || v < 0)) throw new Error("Use non-negative integers.");
+    if (nums.length > 6) throw new Error("Use at most 6 stairs or heaps so it fits on screen.");
+    const R = Recorder();
+    if (stair) { if (nums.some(v => v > 6)) throw new Error("Use at most 6 coins per stair."); traceStair(nums).forEach(f => R.frames.push(f)); R.stairGame(nums); }
+    else { if (nums.some(v => v > 9)) throw new Error("Use heaps of at most 9 coins."); traceMis(nums).forEach(f => R.frames.push(f)); R.misGame(nums); }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Stair Game", url: "https://cses.fi/problemset/task/1099", judge: "CSES", level: "easy", note: "floor is stair 1: xor the even stairs" },
+  { name: "Misère Nim", url: "https://www.hackerrank.com/challenges/misere-nim-1/problem", judge: "HackerRank", level: "easy" },
+  { name: "John (POJ 3480)", url: "http://poj.org/problem?id=3480", judge: "POJ", level: "medium", note: "classic misère Nim" },
+  { name: "Georgia and Bob (POJ 1704)", url: "http://poj.org/problem?id=1704", judge: "POJ", level: "medium", note: "sort chips, pair gaps from the right" },
+  { name: "Poker Nim", url: "https://www.hackerrank.com/challenges/poker-nim-1/problem", judge: "HackerRank", level: "medium", note: "reversible moves again" }
+];
+const s10 = [{ say: "Practice, easy to hard. Georgia and Bob is the classic disguise: the gaps between chips are the stairs.", extra: H.practice(practice), els: drawStairs(stairGeom(5), makeStairState(P4), { top: stairTop(P4) }) }];
+
+const TOPIC = {
+  title: "Staircase and misère Nim",
+  subtitle: "Pushes from even stairs can be mirrored away, so only odd stairs count as Nim heaps. Misère Nim is plain Nim until every heap is at most 1.",
+  code: CODE,
+  tryIt,
+  legend: [["active", "coin on an odd stair / big heap"], ["acc", "odd stair / 1-heap"], ["cur", "coins being moved"], ["done", "winning move"], ["bad", "wrong move"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

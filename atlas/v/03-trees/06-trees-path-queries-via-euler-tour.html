@@ -1,0 +1,358 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Path queries via Euler tour (+w at tin, -w at tout) · CP Atlas</title>
+<meta name="description" content="Write +w when the DFS enters a vertex and -w when it leaves; a prefix up to tin[s] cancels every finished subtree and leaves exactly the root-to-s path.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;euler tour&quot;,&quot;path sum&quot;,&quot;root to node&quot;,&quot;fenwick&quot;,&quot;bracket sequence&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Path queries via Euler tour (+w at tin, -w at tout)
+// @blurb Write +w when the DFS enters a vertex and -w when it leaves; a prefix up to tin[s] cancels every finished subtree and leaves exactly the root-to-s path.
+// @tags euler tour, path sum, root to node, fenwick, bracket sequence
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, q, timer_ = 0;
+vector<vector<int>> adj;
+vector<int> tin, tout;
+vector<long long> bit;                         // Fenwick tree over 2n slots
+
+void dfs(int v, int p) {
+    tin[v] = timer_++;                         // enter slot: holds +w(v)
+    for (int c : adj[v])
+        if (c != p) dfs(c, v);
+    tout[v] = timer_++;                        // exit slot: holds -w(v)
+}
+void add(int i, long long d) { for (++i; i <= 2 * n; i += i & -i) bit[i] += d; }
+long long pre(int i) { long long s = 0; for (++i; i > 0; i -= i & -i) s += bit[i]; return s; }
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    cin >> n >> q;
+    vector<long long> val(n + 1);
+    for (int v = 1; v <= n; v++) cin >> val[v];
+    adj.assign(n + 1, {}); tin.assign(n + 1, 0); tout.assign(n + 1, 0); bit.assign(2 * n + 1, 0);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    dfs(1, 0);
+    for (int v = 1; v <= n; v++) { add(tin[v], val[v]); add(tout[v], -val[v]); }
+    while (q--) {
+        int type, s; cin >> type >> s;
+        if (type == 1) {                                 // set value of s to x
+            long long x; cin >> x;
+            long long d = x - val[s]; val[s] = x;
+            add(tin[s], d); add(tout[s], -d);            // move both ends together
+        } else {                                         // sum on the path root -> s
+            cout << pre(tin[s]) << "\\n";                 // closed subtrees cancel to 0
+        }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  enter: L("// enter slot"), exit: L("// exit slot"), call: L("dfs(1, 0);"), load: L("{ add(tin[v], val[v]);"),
+  upd: L("add(tin[s], d); add(tout[s], -d);"), qry: L("cout << pre(tin[s])")
+};
+
+/* ---------- tree toolkit ---------- */
+function buildTree(n, edges) {
+  const adj = [...Array(n + 1)].map(() => []);
+  edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const par = Array(n + 1).fill(0), ch = [...Array(n + 1)].map(() => []), dep = Array(n + 1).fill(0);
+  (function rec(v, p) { for (const c of adj[v]) if (c !== p) { par[c] = v; dep[c] = dep[v] + 1; ch[v].push(c); rec(c, v); } })(1, 0);
+  return { n, adj, par, ch, dep };
+}
+function layoutTree(T, o) {
+  const maxd = Math.max(1, ...T.dep.slice(1)), dy = Math.min(o.dy, (o.y1 - o.y0) / maxd);
+  let leaf = 0; const X = {}, P = {};
+  (function rec(v) { if (!T.ch[v].length) { X[v] = leaf++; return; } T.ch[v].forEach(rec); X[v] = (X[T.ch[v][0]] + X[T.ch[v][T.ch[v].length - 1]]) / 2; })(1);
+  const Lf = Math.max(1, leaf - 1);
+  for (let v = 1; v <= T.n; v++) P[v] = [leaf === 1 ? (o.x0 + o.x1) / 2 : o.x0 + (o.x1 - o.x0) * X[v] / Lf, o.y0 + T.dep[v] * dy];
+  return P;
+}
+function geom(T) {
+  const P = layoutTree(T, { x0: 90, x1: 690, y0: 40, y1: 220, dy: 60 });
+  const m = 2 * T.n, cw = Math.min(44, 680 / m - 5), gap = 5, x0 = 400 - (m * (cw + gap) - gap) / 2;
+  return { T, P, r: 18, cw, gap, x0, cx: i => x0 + i * (cw + gap) + cw / 2, rowA: 330, rowB: 385 };
+}
+const MINUS = "−";
+const sgn = x => (x < 0 ? MINUS + (-x) : "+" + x);
+
+/* state -> element list */
+function draw(G, st) {
+  const T = G.T, P = G.P, els = [];
+  for (let v = 2; v <= T.n; v++) { const p = T.par[v]; els.push({ t: "edge", id: "e" + v, x1: P[p][0], y1: P[p][1], x2: P[v][0], y2: P[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || "idle" }); }
+  for (let v = 1; v <= T.n; v++) {
+    els.push({ t: "node", id: "n" + v, x: P[v][0], y: P[v][1], r: G.r, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+    if (st.val) els.push({ t: "text", id: "w" + v, x: P[v][0] - G.r - 5, y: P[v][1] + 4, label: "w=" + st.val[v], size: 12, anchor: "end", s: st.ns && st.ns[v] === "cur" ? "cur" : "idle" });
+    if (st.iv && st.iv[v]) els.push({ t: "text", id: "iv" + v, x: P[v][0] + G.r + 5, y: P[v][1] + 4, label: st.iv[v], size: 12, anchor: "start", s: "acc", mono: true });
+  }
+  if (st.rows !== false) {
+    const lx = G.x0 - 10, m = 2 * T.n;
+    els.push({ t: "text", id: "lA", x: lx, y: G.rowA + 4, label: "event", size: 13, anchor: "end", s: "plain" });
+    els.push({ t: "text", id: "lB", x: lx, y: G.rowB + 4, label: "value", size: 13, anchor: "end", s: "plain" });
+    els.push({ t: "text", id: "lC", x: lx, y: G.rowB + 35, label: "slot", size: 12, anchor: "end", s: "plain" });
+    if (st.range) {
+      const [a, b] = st.range;
+      els.push({ t: "box", id: "rng", x: G.cx(a) - G.cw / 2 - 4, y: G.rowA - 24, w: (b - a) * (G.cw + G.gap) + G.cw + 8, h: G.rowB - G.rowA + 48, s: st.rangeS || "cur", label: "" });
+    }
+    /* bracket arcs: one per finished vertex, joining its +w and -w slots */
+    for (let v = 1; v <= T.n; v++) if (st.arc && st.arc[v]) {
+      const [a, b] = st.pair[v], y = G.rowA - 22;
+      els.push({ t: "edge", id: "arc" + v, x1: G.cx(a), y1: y, x2: G.cx(b), y2: y, r1: 0, r2: 0, bend: -Math.min(44, 8 + (b - a) * 2.4), s: st.arc[v], w: 1.8 });
+    }
+    for (let i = 0; i < m; i++) {
+      const e = st.slot[i];
+      const lab = e ? (e.sign > 0 ? "in " : "out ") + e.v : "";
+      els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.rowA, w: G.cw, h: 40, label: lab, s: (st.cs && st.cs[i]) || (e ? "idle" : "ghost") });
+      els.push({ t: "cell", id: "b" + i, x: G.cx(i), y: G.rowB, w: G.cw, h: 40, label: e ? sgn(e.sign * st.val[e.v]) : "", s: (st.cs && st.cs[i]) || (e ? "idle" : "ghost"), sub: String(i) });
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real DFS + queries and records a frame at each step */
+function Recorder(T, vals) {
+  const G = geom(T), n = T.n;
+  const st = { val: vals.slice(), ns: {}, es: {}, iv: {}, slot: Array(2 * n).fill(null), cs: {}, arc: {}, pair: {}, range: null, extra: [] };
+  const tin = Array(n + 1).fill(0), tout = Array(n + 1).fill(0), frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, iv: { ...st.iv }, slot: st.slot.slice(), cs: { ...st.cs }, arc: { ...st.arc }, pair: { ...st.pair }, val: st.val.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const dot = (a, b) => [{ t: "dot", id: "dot", path: [G.P[a], G.P[b]], dur: 700 }];
+  const resText = label => ({ t: "text", id: "res", x: 790, y: 20, anchor: "end", size: 15, label, s: "cur", mono: true });
+  const reset = () => { st.ns = {}; st.es = {}; st.cs = {}; st.range = null; st.arc = {}; };
+  return {
+    G, st, frames, snap, tin, tout,
+    dfs(verbose = true) {
+      let timer = 0;
+      const rec = (v, p) => {
+        tin[v] = timer++; st.slot[tin[v]] = { v, sign: 1 }; st.ns[v] = "cur"; if (p) st.es[v] = "active";
+        st.iv[v] = "tin " + tin[v]; st.cs = { [tin[v]]: "cur" };
+        if (verbose) snap(`Enter <b>${v}</b>: slot <code>tin[${v}] = ${tin[v]}</code> gets <code>+w(${v}) = ${sgn(st.val[v])}</code>.`, LN.enter, p ? dot(p, v) : []);
+        st.ns[v] = "active";
+        for (const c of T.ch[v]) rec(c, v);
+        tout[v] = timer++; st.slot[tout[v]] = { v, sign: -1 }; st.ns[v] = "done"; if (p) st.es[v] = "done";
+        st.iv[v] = `${tin[v]} / ${tout[v]}`; st.cs = { [tin[v]]: "done", [tout[v]]: "cur" }; st.pair[v] = [tin[v], tout[v]]; st.arc[v] = "done";
+        if (verbose) snap(`Leave <b>${v}</b>: slot <code>tout[${v}] = ${tout[v]}</code> gets <code>${sgn(-st.val[v])}</code>. Any prefix that reaches past ${tout[v]} sees ${v} as <code>+w − w = 0</code>.`, LN.exit, p ? dot(v, p) : []);
+      };
+      rec(1, 0); reset();
+    },
+    load() { reset(); snap("Load both signed copies into a Fenwick tree of size 2n. A path sum will be a single prefix sum.", LN.load); },
+    query(s) {
+      reset();
+      const k = tin[s];
+      for (let i = 0; i <= k; i++) st.cs[i] = "active";
+      st.range = [0, k]; st.rangeS = "active";
+      const sweep = [{ t: "dot", id: "dot", path: [[G.cx(0), G.rowA - 32], [G.cx(k), G.rowA - 32]], dur: 300 + 120 * k }];
+      snap(`Root → <b>${s}</b>: take the prefix of slots <code>0..tin[${s}] = 0..${k}</code>.`, LN.qry, sweep);
+      let sum = 0; const anc = [];
+      for (let i = 0; i <= k; i++) {
+        const e = st.slot[i]; sum += e.sign * st.val[e.v];
+        if (e.sign < 0) { st.arc[e.v] = "bad"; st.cs[st.pair[e.v][0]] = "bad"; st.cs[i] = "bad"; }
+      }
+      for (let u = s; u; u = T.par[u]) { anc.push(u); st.ns[u] = "cur"; if (T.par[u]) st.es[u] = "cur"; st.cs[tin[u]] = "cur"; }
+      const closed = Object.keys(st.arc).map(Number);
+      snap((closed.length ? `Finished vertices (${closed.join(", ")}) appear as <code>+w … −w</code> pairs and cancel. ` : "No vertex has been left yet, nothing cancels. ") +
+        `Only open brackets remain: ${anc.slice().reverse().join(" → ")}, exactly the path. Sum = <b>${sum}</b>.`, LN.qry, [resText(`root→${s} sum = pre(${k}) = ${sum}`)]);
+      return sum;
+    },
+    update(s, x) {
+      reset();
+      const old = st.val[s], d = x - old; st.val[s] = x;
+      st.ns[s] = "cur"; st.cs = { [tin[s]]: "cur", [tout[s]]: "cur" }; st.arc[s] = "cur";
+      snap(`Set <code>w(${s}) = ${x}</code>: move both ends, <code>add(${tin[s]}, ${sgn(d)})</code> and <code>add(${tout[s]}, ${sgn(-d)})</code>. Prefixes ending inside [${tin[s]}, ${tout[s]}) (the subtree of ${s}) see the change, all others still cancel.`, LN.upd, [resText(`w(${s}): ${old} → ${x}`)]);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const E = buildTree(8, [[1, 2], [1, 3], [1, 4], [2, 5], [2, 6], [4, 7], [6, 8]]);
+const W = [0, 3, 5, 1, 4, 2, 6, 7, 1];
+const G0 = geom(E);
+const D = (() => { const R = Recorder(E, W); R.dfs(false); return R; })();
+const treeOnly = (ns, es, more) => draw(G0, { val: W, ns: ns || {}, es: es || {}, rows: false, extra: more || [] });
+const allArcs = s => { const a = {}; for (let v = 1; v <= 8; v++) a[v] = s; return a; };
+
+/* scene 1 */
+const s1 = [
+  { say: "A tree rooted at <b>1</b>, a weight <code>w(v)</code> on every vertex.", els: treeOnly() },
+  { say: "Online: <b>sum of the weights on the path root → s</b>, and <b>set w(s) = x</b>. n, q up to 2·10<sup>5</sup>.",
+    els: treeOnly({ 1: "cur", 2: "cur", 6: "cur", 8: "cur" }, { 2: "cur", 6: "cur", 8: "cur" }, [{ t: "text", id: "q", x: 400, y: 330, size: 17, mono: true, s: "cur", label: "path(1→8) = ?    set w(5) = 10    path(1→5) = ?" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const ns = {}, es = {}; let cnt = 0; const up = [8, 6, 2, 1];
+  up.forEach((v, k) => {
+    cnt++; ns[v] = "cur"; if (k) es[up[k - 1]] = "active"; if (k) ns[up[k - 1]] = "done";
+    s2.push({ say: k === 0 ? "The direct way: start at 8 and climb parent pointers to the root." : `Climb to <b>${v}</b>… the cost is the depth.`, hold: 900,
+      els: treeOnly({ ...ns }, { ...es }, [{ t: "counter", id: "ops", x: 400, y: 330, size: 28, prefix: "vertices visited: ", value: cnt, s: "active" }].concat(k ? [{ t: "dot", id: "dot", path: [G0.P[up[k - 1]], G0.P[v]], dur: 700 }] : [])) });
+  });
+  s2.push({ say: "On a long chain the depth is n: <b>O(n)</b> per query, about <b>4·10<sup>10</sup></b> steps for n = q = 2·10<sup>5</sup>.",
+    els: treeOnly({ 1: "bad", 2: "bad", 6: "bad", 8: "bad" }, {}, [{ t: "counter", id: "ops", x: 400, y: 320, size: 28, prefix: "total ≈ ", from: 4, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 370, label: "O(depth) per query  →  O(n·q)", s: "bad" }]) });
+  s2.push({ say: "The plain Euler tour makes subtrees contiguous, but a <b>path is not a subtree</b>. Storing prefix sums along each path breaks on every update. We need a different flat array.",
+    els: treeOnly({ 1: "cur", 2: "cur", 6: "cur", 8: "cur", 5: "bad", 3: "bad", 4: "bad", 7: "bad" }, { 2: "cur", 6: "cur", 8: "cur" }, [{ t: "badge", id: "bo", x: 400, y: 330, label: "path ≠ subtree: tin..tout does not help directly", s: "active" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const base = { ...D.st, ns: {}, es: {}, cs: {}, range: null, iv: {} };
+  s3.push({ say: "Record the DFS as a bracket sequence of length 2n: <b>+w(v)</b> when entering v, <b>−w(v)</b> when leaving it.", els: draw(G0, { ...base, arc: allArcs("idle") }) });
+  const R = Recorder(E, W); R.dfs(false); R.query(8);
+  const [f1, f2] = R.frames;
+  s3.push({ say: "Read a prefix up to the moment 8 is entered, slot <code>tin[8] = 5</code>. It is a snapshot of the DFS at that moment.", hold: 2400, els: f1.els });
+  s3.push({ say: "Vertex 5 was entered and left inside the prefix: <code>+2 − 2 = 0</code>. What survives are the brackets still open, i.e. the DFS stack <b>1 → 2 → 6 → 8</b>: the path. <code>3 + 5 + 6 + 1 = 15</code>.", hold: 3000, els: f2.els });
+  s3.push({ say: "So <b>path(root → s) = prefix sum up to tin[s]</b>, and an update touches 2 slots. Fenwick on 2n slots does both in O(log n).",
+    els: f2.els.filter(e => e.id !== "res").concat([{ t: "badge", id: "k1", x: 660, y: 20, label: "path(1→s) = pre(tin[s])", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(E, W);
+  R.snap("Call <code>dfs(1, 0)</code>. The timer now ticks on entry <b>and</b> on exit, so there are 2n slots.", LN.call);
+  R.dfs(true); R.load(); R.query(8); R.update(5, 10); R.query(8); R.query(5);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>A prefix is a snapshot.</b> Slots 0..tin[s] hold the enter events of every vertex entered by then, and the exit events of those already left.",
+    "<b>Left means cancelled.</b> A vertex left before tin[s] has both +w and −w in the prefix: contribution 0.",
+    "<b>Open means ancestor.</b> At the moment s is entered, the vertices entered but not left are exactly the recursion stack: root, …, parent(s), s.",
+    "<b>Updates keep it true.</b> Changing w(v) adds d at tin[v] and −d at tout[v], so claims 1 to 3 still hold with the new weight; pre(tin[s]) is the path sum."
+  ];
+  const R = Recorder(E, W); R.dfs(false); R.query(8);
+  const [f1, f2] = R.frames;
+  s5.push({ say: "Claim 1: the amber prefix is everything that happened before 8 was entered.", extra: H.claims(claims, 0), els: f1.els });
+  const cancelOnly = f2.els.map(e => /^[new]\d/.test(e.id) && e.s === "cur" ? { ...e, s: "idle" } : e).map(e => /^[ab]\d/.test(e.id) && e.s === "cur" ? { ...e, s: "active" } : e).filter(e => e.id !== "res");
+  s5.push({ say: "Claim 2: vertex 5 opened at slot 2 and closed at slot 3, both inside: it adds nothing.", extra: H.claims(claims, 1), els: cancelOnly });
+  s5.push({ say: "Claim 3: the surviving + signs belong to 1, 2, 6, 8, the stack when 8 was entered, which is the root → 8 path.", extra: H.claims(claims, 2), els: f2.els });
+  const U = Recorder(E, W); U.dfs(false); U.update(2, 9);
+  s5.push({ say: "Claim 4: an update shifts both ends of one bracket, so every prefix still counts open brackets only.", extra: H.claims(claims, 3), els: U.frames[0].els });
+  s5.push({ say: "Hence <code>pre(tin[s])</code> is exactly the root → s path sum, before and after any updates.", extra: H.claims(claims, 4), els: f2.els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = draw(G0, { ...D.st, ns: {}, es: {}, cs: {}, range: null, iv: {}, arc: allArcs("idle") });
+  const ctr = (value, from, prefix, s) => ({ t: "counter", id: "c1", x: 180, y: 20, size: 18, prefix, from, value, s });
+  s6.push({ say: "The DFS writes each of the 2n slots once: <b>O(n)</b>.", els: base.concat([ctr(16, 0, "slots written = 2n = ", "cur")]) });
+  s6.push({ say: "A query is one prefix sum, an update is two point adds on a Fenwick tree of size 2n: <b>O(log n)</b>.", els: base.concat([ctr(18, 0, "per query ≈ log₂(4·10⁵) ≈ ", "cur")]) });
+  s6.push({ say: "A general path u–v is <code>S(u) + S(v) − 2·S(lca) + w(lca)</code> with S = root path sum: add an O(log n) LCA and it is still logarithmic.",
+    els: base.concat([ctr(18, 18, "per query ≈ ", "done"), { t: "badge", id: "k1", x: 170, y: 285, label: "DFS O(n)", s: "done" }, { t: "badge", id: "k2", x: 330, y: 285, label: "query O(log n)", s: "done" }, { t: "badge", id: "k3", x: 490, y: 285, label: "update O(log n)", s: "done" }, { t: "badge", id: "k4", x: 650, y: 285, label: "memory 2n", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a smaller tree */
+const s7 = [];
+{
+  const T7 = buildTree(5, [[1, 2], [1, 3], [2, 4], [2, 5]]);
+  const R = Recorder(T7, [0, 2, 7, 1, 8, 3]);
+  R.snap("<code>dfs(1, 0)</code>: watch both <code>timer++</code> lines.", LN.call);
+  R.dfs(true); R.load(); R.query(5); R.update(4, 6); R.query(3);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>2n slots, timer ticks twice.</b> tin and tout are different slots here. Reusing the subtree version (tout = timer − 1, size n) puts −w on top of someone's +w.",
+  "<b>Update both ends.</b> add(tin, +d) and add(tout, −d). Forgetting the −d adds d to every later prefix, i.e. to unrelated vertices.",
+  "<b>Only invertible operations.</b> Cancelling needs an inverse: sum, xor, sums mod p. For max/min on paths use HLD or binary lifting."
+];
+const trig = [
+  "\"sum on the path from the root to v\" with point updates on vertices",
+  "\"distance between u and v\" while edge weights change: put w(edge) on the child, answer S(u) + S(v) − 2·S(lca)",
+  "Any root-path aggregate with an inverse (xor, counts, sums mod p) mixed with updates"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parseTree(text, maxN) {
+  const parts = text.split("|").map(s => s.trim());
+  const toks = (parts[0] || "").split(/[\s,]+/).filter(Boolean);
+  const edges = toks.map(t => {
+    const m = t.match(/^(\d+)-(\d+)$/);
+    if (!m) throw new Error(`Edges look like 1-2 3-1 ... ("${t}" is not an edge).`);
+    return [+m[1], +m[2]];
+  });
+  const n = edges.length ? Math.max(...edges.flat()) : 1;
+  if (n > maxN) throw new Error(`Use at most ${maxN} vertices so the 2n slots fit.`);
+  if (edges.length !== n - 1) throw new Error(`Vertices are 1..${n}, so a tree needs exactly ${n - 1} edges (got ${edges.length}).`);
+  if (edges.some(([a, b]) => a < 1 || b < 1 || a === b)) throw new Error("Vertices are numbered from 1 and an edge joins two different vertices.");
+  const adj = [...Array(n + 1)].map(() => []); edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const seen = Array(n + 1).fill(false), stk = [1]; seen[1] = true; let cnt = 1;
+  while (stk.length) { const v = stk.pop(); for (const c of adj[v]) if (!seen[c]) { seen[c] = true; cnt++; stk.push(c); } }
+  if (cnt !== n) throw new Error("Those edges are not connected, so they do not form a tree.");
+  return { n, edges, parts };
+}
+const tryIt = {
+  hint: "Format: <code>edges | weights | s</code>. Edges like <code>1-2 1-3</code> (root 1, up to 8 vertices). Weights optional (default w(v) = v). The last part is the vertex s for the root → s sum.",
+  value: "1-2 1-3 2-4 2-5 3-6 5-7 5-8 | 4 1 6 2 9 3 5 7 | 7",
+  tests: ["1-2 | 5 6 | 2", "1-2 2-3 3-4 4-5 | | 5", "| 7 | 1", "1-2 1-3 1-4 1-5 1-6 1-7 1-8 | | 8"],
+  run(text) {
+    const { n, edges, parts } = parseTree(text, 8);
+    let w = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!w.length) w = [...Array(n)].map((_, i) => i + 1);
+    if (w.length !== n || w.some(x => !Number.isInteger(x) || Math.abs(x) > 99)) throw new Error(`Give ${n} integer weights between -99 and 99 (or leave them out).`);
+    const s = parts[2] ? Number(parts[2]) : n;
+    if (!Number.isInteger(s) || s < 1 || s > n) throw new Error(`The query vertex must be between 1 and ${n}.`);
+    const T = buildTree(n, edges), R = Recorder(T, [0].concat(w));
+    R.snap("Your tree. Running <code>dfs(1, 0)</code>…", LN.call);
+    R.dfs(true); R.load(); R.query(s);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Path Queries", url: "https://cses.fi/problemset/task/1138", judge: "CSES", level: "easy", note: "exactly this page" },
+  { name: "Distance Queries", url: "https://cses.fi/problemset/task/1135", judge: "CSES", level: "easy", note: "static: depth(u) + depth(v) − 2·depth(lca)" },
+  { name: "Tree Queries (1328E)", url: "https://codeforces.com/problemset/problem/1328/E", judge: "Codeforces", level: "medium", note: "tin/tout ancestor test on a root path" },
+  { name: "Distance Queries on a Tree (ABC294 G)", url: "https://atcoder.jp/contests/abc294/tasks/abc294_g", judge: "AtCoder", level: "medium", note: "edge-weight updates + LCA" },
+  { name: "Propagating tree (383C)", url: "https://codeforces.com/problemset/problem/383/C", judge: "Codeforces", level: "hard", note: "flip the sign by depth parity" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(G0, { ...D.st, ns: {}, es: {}, cs: {}, range: null, iv: {}, arc: allArcs("done") }) }];
+
+const TOPIC = {
+  title: "Path queries via Euler tour",
+  subtitle: "Write +w(v) when the DFS enters v and −w(v) when it leaves. A prefix up to tin[s] cancels every finished subtree, so it sums exactly the root-to-s path.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "on the root → s path"], ["active", "inside the prefix / on the stack"], ["bad", "cancelled pair"], ["done", "finished"], ["ghost", "slot not written yet"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

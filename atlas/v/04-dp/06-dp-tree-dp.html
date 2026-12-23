@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tree DP (post-order combine) · CP Atlas</title>
+<meta name="description" content="Summarise each subtree by a few numbers about its root (here: best with the root taken, best with it skipped); a parent needs only its children's summaries, so one post-order pass solves the tree.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;tree dp&quot;,&quot;post-order&quot;,&quot;independent set&quot;,&quot;dp on trees&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Tree DP (post-order combine)
+// @blurb Summarise each subtree by a few numbers about its root (here: best with the root taken, best with it skipped); a parent needs only its children's summaries, so one post-order pass solves the tree.
+// @tags tree dp, post-order, independent set, dp on trees
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Maximum-weight independent set on a tree (no two chosen vertices adjacent).
+int main() {
+    int n; cin >> n;
+    vector<long long> w(n);
+    for (auto& x : w) cin >> x;
+    vector<vector<int>> adj(n);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b; a--; b--;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    // iterative DFS order from root 0: parents appear before children
+    vector<int> order, par(n, -1);
+    order.reserve(n);
+    vector<int> st = {0};
+    while (!st.empty()) {
+        int v = st.back(); st.pop_back();
+        order.push_back(v);
+        for (int c : adj[v]) if (c != par[v]) { par[c] = v; st.push_back(c); }
+    }
+    // in[v]  = best in v's subtree with v chosen
+    // out[v] = best in v's subtree with v not chosen
+    vector<long long> in(n), out(n, 0);
+    for (int i = n - 1; i >= 0; i--) {            // reverse order = post-order
+        int v = order[i];
+        in[v] = w[v];                              // v taken: start with its weight
+        for (int c : adj[v]) if (c != par[v]) {
+            in[v] += out[c];                       // v taken -> child must be out
+            out[v] += max(in[c], out[c]);          // v not taken -> child is free
+        }
+    }
+    cout << max(in[0], out[0]) << "\\n";
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  order: L_("while (!st.empty())"), post: L_("for (int i = n - 1; i >= 0; i--)"), inInit: L_("in[v] = w[v];"),
+  inAdd: L_("in[v] += out[c];"), outAdd: L_("out[v] += max(in[c], out[c]);"), ans: L_("cout << max(in[0], out[0])")
+};
+
+/* ---------- helpers ---------- */
+/* run the C++ order exactly: adjacency from the edge list, stack DFS from vertex 0 */
+function rootTree(n, edges) {
+  const adj = [...Array(n)].map(() => []);
+  edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const par = Array(n).fill(-1), order = [], st = [0], seen = Array(n).fill(false); seen[0] = true;
+  while (st.length) { const v = st.pop(); order.push(v); for (const c of adj[v]) if (c !== par[v]) { if (seen[c]) return null; seen[c] = true; par[c] = v; st.push(c); } }
+  if (order.length !== n) return null;
+  return { adj, par, order };
+}
+function layout(n, par) {
+  let depth = 0; const dep = Array(n).fill(0);
+  const T0 = H.tree(par, { x: 70, x1: 730, y: 60, dy: 1 });
+  for (let v = 0; v < n; v++) { let d = 0, u = v; while (par[u] >= 0) { u = par[u]; d++; } dep[v] = d; depth = Math.max(depth, d); }
+  const leaves = T0.ch.filter(c => !c.length).length;
+  const dy = depth ? Math.min(120, 330 / depth) : 120;
+  const T = H.tree(par, { x: 70, x1: 730, y: 60, dy });
+  const spacing = leaves > 1 ? 660 / (leaves - 1) : 200;
+  const r = dy < 80 ? 16 : 20, cw = Math.max(24, Math.min(36, (spacing - 10) / 2)), ch = dy < 80 ? 20 : 22, cy = r + 15;
+  return { n, par, pos: T.pos, ch: T.ch, r, cw, chh: ch, cy, dy };
+}
+function draw(G, st) {
+  const els = [{ t: "text", id: "leg", x: 8, y: 18, label: "under each vertex:  [in | out]   in = best with it taken, out = best with it skipped", size: 13, anchor: "start", s: "plain" }];
+  for (let v = 0; v < G.n; v++) if (G.par[v] >= 0) {
+    const [x1, y1] = G.pos[G.par[v]], [x2, y2] = G.pos[v];
+    els.push({ t: "edge", id: "e" + v, x1, y1: y1 + G.r, x2, y2, r1: G.cy + G.chh / 2 - G.r + 2, r2: G.r, s: (st.es && st.es[v]) || "idle" });
+  }
+  (st.under || []).forEach(e => els.push(e));
+  for (let v = 0; v < G.n; v++) {
+    const [x, y] = G.pos[v];
+    els.push({ t: "node", id: "n" + v, x, y, r: G.r, label: String(st.w[v]), s: (st.ns && st.ns[v]) || "idle" });
+    els.push({ t: "text", id: "id" + v, x: x - G.r - 5, y: y - G.r + 4, label: "#" + (v + 1), size: 12, anchor: "end", s: "plain" });
+    const iv = st.in[v], ov = st.out[v];
+    els.push({ t: "cell", id: "in" + v, x: x - G.cw / 2 - 1, y: y + G.cy, w: G.cw, h: G.chh, label: iv == null ? "" : String(iv), s: (st.cs && st.cs["in" + v]) || (iv == null ? "ghost" : "done") });
+    els.push({ t: "cell", id: "out" + v, x: x + G.cw / 2 + 1, y: y + G.cy, w: G.cw, h: G.chh, label: ov == null ? "" : String(ov), s: (st.cs && st.cs["out" + v]) || (ov == null ? "ghost" : "done") });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* Runs the real algorithm (same order as the C++) and records frames */
+function Recorder(w, edges, opt) {
+  opt = opt || {};
+  const n = w.length, R = rootTree(n, edges); if (!R) throw new Error("The edges do not form a tree on vertices 1.." + n + ".");
+  const G = layout(n, R.par);
+  const st = { w, in: Array(n).fill(null), out: Array(n).fill(null), ns: {}, cs: {}, es: {}, extra: [], under: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, in: st.in.slice(), out: st.out.slice(), ns: { ...st.ns }, cs: { ...st.cs }, es: { ...st.es }, extra: (st.extra || []).concat(more || []) }) });
+  const P = v => G.pos[v];
+  const kids = v => R.adj[v].filter(c => c !== R.par[v]);
+  if (opt.intro) { R.order.forEach((v, i) => st.ns[v] = "idle"); snap(opt.intro, LN.order); }
+  if (opt.showOrder) {
+    const lab = R.order.map((v, i) => ({ t: "text", id: "ord" + v, x: P(v)[0] + G.r + 4, y: P(v)[1] - G.r + 2, label: String(i + 1), size: 12, anchor: "start", s: "acc" }));
+    snap("The stack DFS lists every parent before its children (purple numbers). Walking that list <b>backwards</b> is a post-order: children are always finished first.", LN.post, lab);
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const v = R.order[i], K = kids(v);
+    st.ns = {}; for (let u = 0; u < n; u++) if (st.in[u] != null) st.ns[u] = "done";
+    st.ns[v] = "cur"; st.cs = {}; st.es = {};
+    if (!K.length) {
+      st.in[v] = w[v]; st.out[v] = 0; st.cs["in" + v] = "active"; st.cs["out" + v] = "active";
+      snap(`Leaf #${v + 1}: taking it gives <b>in = ${w[v]}</b>, skipping it gives <b>out = 0</b>.`, [LN.inInit]);
+      continue;
+    }
+    /* in[v]: v taken, every child must be skipped */
+    let sIn = w[v]; const partsIn = [String(w[v])];
+    K.forEach(c => { sIn += st.out[c]; partsIn.push(String(st.out[c])); st.cs["out" + c] = "acc"; st.es[c] = "active"; });
+    st.in[v] = sIn; st.cs["in" + v] = "active";
+    snap(`#${v + 1} <b>taken</b>: no child may be taken, so add each child's <b>out</b>: in = ${partsIn.join(" + ")} = <b>${sIn}</b>.`, [LN.inInit, LN.inAdd],
+      K.map(c => ({ t: "dot", id: "dot" + c, path: [[P(c)[0] + G.cw / 2, P(c)[1] + G.cy], [P(v)[0] - G.cw / 2, P(v)[1] + G.cy]] })));
+    /* out[v]: v skipped, every child is free */
+    st.cs = {}; let sOut = 0; const partsOut = [];
+    K.forEach(c => { const best = Math.max(st.in[c], st.out[c]); sOut += best; partsOut.push(`max(${st.in[c]}, ${st.out[c]})`); st.cs[(st.in[c] >= st.out[c] ? "in" : "out") + c] = "acc"; st.es[c] = "done"; });
+    st.out[v] = sOut; st.cs["out" + v] = "active";
+    snap(`#${v + 1} <b>skipped</b>: each child is free, take its better state: out = ${partsOut.join(" + ")} = <b>${sOut}</b>.`, LN.outAdd,
+      K.map(c => ({ t: "dot", id: "dot" + c, path: [[P(c)[0], P(c)[1] + G.cy], [P(v)[0] + G.cw / 2, P(v)[1] + G.cy]] })));
+  }
+  /* answer + recover the set (top-down, display only) */
+  const root = 0, ans = Math.max(st.in[root], st.out[root]);
+  st.ns = {}; st.cs = {}; st.es = {}; st.cs[(st.in[root] >= st.out[root] ? "in" : "out") + root] = "cur";
+  snap(`Root #1: answer = max(${st.in[root]}, ${st.out[root]}) = <b>${ans}</b>.`, LN.ans, [{ t: "text", id: "ans", x: 790, y: 44, anchor: "end", size: 15, label: "answer = " + ans, s: "done" }]);
+  const take = Array(n).fill(false);
+  R.order.forEach(v => { const p = R.par[v]; take[v] = !(p >= 0 && take[p]) && st.in[v] >= st.out[v]; });
+  let sum = 0; st.ns = {}; st.cs = {};
+  for (let v = 0; v < n; v++) { st.ns[v] = take[v] ? "done" : "idle"; st.cs[(take[v] ? "in" : "out") + v] = take[v] ? "cur" : "acc"; if (take[v]) sum += w[v]; }
+  snap(`To see the set, walk down: take a vertex if its parent is not taken and in ≥ out. Green vertices sum to ${sum}, no two adjacent.`, LN.ans, [{ t: "text", id: "ans", x: 790, y: 44, anchor: "end", size: 15, label: "answer = " + ans, s: "done" }]);
+  return { G, R, st, frames, ans, take, sum };
+}
+function brute(w, edges) {
+  const n = w.length; let best = 0;
+  for (let m = 0; m < (1 << n); m++) { if (edges.some(([a, b]) => (m >> a & 1) && (m >> b & 1))) continue; let s = 0; for (let i = 0; i < n; i++) if (m >> i & 1) s += w[i]; best = Math.max(best, s); }
+  return best;
+}
+
+/* ---------- example ---------- */
+const WX = [3, 8, 2, 5, 4, 6, 7, 1, 3];
+const EX = [[0, 1], [0, 2], [0, 3], [1, 4], [1, 5], [2, 6], [3, 7], [3, 8]];
+const RX = Recorder(WX, EX); const GX = RX.G;
+const blank = (more, ns, cs, es, vals) => draw(GX, { w: WX, in: vals ? RX.st.in.slice() : Array(9).fill(null), out: vals ? RX.st.out.slice() : Array(9).fill(null), ns: ns || {}, cs: cs || {}, es: es || {}, extra: more || [] });
+
+/* scene 1 */
+const s1 = [
+  { say: "A tree with a weight on every vertex. Pick a set of vertices, <b>no two adjacent</b>, with the <b>largest total weight</b> (maximum-weight independent set).", els: blank() },
+  { say: "For example #2, #7 and #4 are allowed (8 + 7 + 5 = 20), but adding #1 is not: it is adjacent to #2 and #4. Greedy by weight is wrong here; the optimum is 24.",
+    els: blank([{ t: "badge", id: "bx", x: 400, y: 420, label: "{#2, #7, #4} = 20  ·  best = ?", s: "cur" }], { 1: "done", 6: "done", 3: "done", 0: "bad" }) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const sets = [[1, 6, 3], [0, 4, 5, 6], [4, 5, 2, 7, 8], [0, 4, 5, 6, 7, 8]];
+  sets.forEach((S, k) => {
+    const ns = {}; S.forEach(v => ns[v] = "active"); const val = S.reduce((a, v) => a + WX[v], 0);
+    s2.push({ say: k === 0 ? "Brute force tries every subset, rejects those with an edge inside, keeps the best." : `Another valid set: total ${val}.`, hold: 1000,
+      els: blank([{ t: "counter", id: "cnt", x: 650, y: 420, size: 20, prefix: "subsets tried: ", value: (k + 1) * 64, s: "active" }], ns) });
+  });
+  s2.push({ say: "There are 2<sup>n</sup> subsets. Already at n = 40 that is 10<sup>12</sup>; for n = 2·10<sup>5</sup> it is not a number you can loop to.",
+    els: blank([{ t: "counter", id: "cnt", x: 540, y: 420, size: 20, prefix: "2^n for n = 40: ", from: 256, value: 1099511627776, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 200, y: 420, label: "O(2^n · n)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const hull = (vs, pad) => { /* rough rounded triangle around a subtree */
+    const xs = vs.map(v => GX.pos[v][0]), ys = vs.map(v => GX.pos[v][1]);
+    const top = GX.pos[vs[0]], minx = Math.min(...xs) - 45, maxx = Math.max(...xs) + 45, maxy = Math.max(...ys) + GX.cy + 22;
+    return [[top[0], top[1] - GX.r - 8], [maxx, maxy], [minx, maxy]];
+  };
+  const subs = [[1, 4, 5], [2, 6], [3, 7, 8]];
+  const polys = subs.map((S, i) => ({ t: "poly", id: "hull" + i, pts: hull(S), s: "acc", dash: true }));
+  const vals = { in: RX.st.in.slice(), out: RX.st.out.slice() }; vals.in[0] = null; vals.out[0] = null;
+  const st0 = { w: WX, in: vals.in, out: vals.out, ns: { 0: "cur" }, cs: {}, es: {} };
+  s3.push({ say: "Look at the root's three child subtrees. The only edges leaving a subtree go to the root. So once we decide <b>root taken or not</b>, the three subtrees can be optimised <b>independently</b>.",
+    els: draw(GX, { ...st0, under: polys, extra: [] }) });
+  s3.push({ say: "So each subtree only has to report two numbers about its own root: best with it <b>taken</b> (in) and best with it <b>skipped</b> (out). The inside of the subtree no longer matters.",
+    els: draw(GX, { ...st0, under: polys, cs: { in1: "cur", out1: "cur", in2: "cur", out2: "cur", in3: "cur", out3: "cur" } }) });
+  const inV = RX.st.in[0], outV = RX.st.out[0];
+  s3.push({ say: `Root taken → children skipped: in = 3 + 10 + 7 + 4 = <b>${inV}</b>. Root skipped → children free: out = 10 + 7 + 5 = <b>${outV}</b>. That combine, done bottom-up, is the whole algorithm.`,
+    els: draw(GX, { w: WX, in: RX.st.in.slice(), out: RX.st.out.slice(), ns: { 0: "cur" }, cs: { in0: "active", out0: "active", out1: "acc", out2: "acc", out3: "acc" }, es: { 1: "active", 2: "active", 3: "active" }, under: polys,
+      extra: [1, 2, 3].map(c => ({ t: "dot", id: "dot" + c, path: [[GX.pos[c][0] + GX.cw / 2, GX.pos[c][1] + GX.cy], [GX.pos[0][0] - GX.cw / 2, GX.pos[0][1] + GX.cy]] })) }) });
+}
+
+/* scene 4: run */
+const s4 = Recorder(WX, EX, { showOrder: true }).frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Independence.</b> For a child c of v, every edge with exactly one end in subtree(c) is the edge (c, v). So given v's status, the subtrees of v's children interact with nothing but v.",
+    "<b>v taken.</b> Then no child is taken, and each child subtree independently contributes its best value with c skipped, which is out[c]. Sum of independent maxima = max of the sum.",
+    "<b>v skipped.</b> No constraint reaches the children, so each contributes max(in[c], out[c]).",
+    "<b>Order.</b> Reversed DFS order lists every child before its parent, so in[c], out[c] are final when v is combined. The optimum is max(in[root], out[root])."
+  ];
+  const all = blank([], {}, {}, {}, true);
+  const sub1 = { 1: "cur", 4: "cur", 5: "cur" };
+  s5.push({ say: "Claim 1: subtree(#2) touches the rest of the tree only through edge #1–#2.", extra: H.claims(claims, 0), els: blank([], sub1, {}, { 1: "cur", 4: "done", 5: "done" }, true) });
+  s5.push({ say: "Claim 2: root taken, so we read the children's <b>out</b> cells.", extra: H.claims(claims, 1), els: blank([], { 0: "done" }, { in0: "active", out1: "acc", out2: "acc", out3: "acc" }, { 1: "bad", 2: "bad", 3: "bad" }, true) });
+  s5.push({ say: "Claim 3: root skipped, so we read each child's better cell.", extra: H.claims(claims, 2), els: blank([], { 0: "idle" }, { out0: "active", out1: "acc", out2: "acc", in3: "acc" }, { 1: "done", 2: "done", 3: "done" }, true) });
+  const ordLab = RX.R.order.map((v, i) => ({ t: "text", id: "ord" + v, x: GX.pos[v][0] + GX.r + 4, y: GX.pos[v][1] - GX.r + 2, label: String(i + 1), size: 12, anchor: "start", s: "acc" }));
+  s5.push({ say: "Claim 4: purple = DFS order; processing from 9 down to 1 finishes leaves before parents.", extra: H.claims(claims, 3), els: blank(ordLab, {}, { in0: "cur" }, {}, true) });
+  s5.push({ say: "By induction on subtree height, in[v] and out[v] are exact for every v, so the answer is optimal.", extra: H.claims(claims, 4), els: all });
+}
+
+/* scene 6: complexity */
+const s6 = [
+  { say: "Each vertex is combined once, and each combine scans its adjacency list: every edge is looked at twice in total.",
+    els: blank([{ t: "counter", id: "c1", x: 640, y: 420, size: 20, prefix: "adjacency scans = ", from: 0, value: 2 * 8, s: "cur" }], {}, {}, { 1: "active", 2: "active", 3: "active", 4: "active", 5: "active", 6: "active", 7: "active", 8: "active" }, true) },
+  { say: "So the whole DP is linear: about 4·10<sup>5</sup> scans for n = 2·10<sup>5</sup>, with two numbers stored per vertex.",
+    els: blank([{ t: "counter", id: "c1", x: 640, y: 420, size: 20, prefix: "2(n − 1) = ", from: 16, value: 399998, s: "done" }], {}, {}, {}, true) },
+  { say: "Time and memory are both O(n). More states per vertex (k colours, distance-k constraints) multiply this by the state count.",
+    els: blank([{ t: "badge", id: "b1", x: 520, y: 420, label: "time O(n)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 420, label: "memory O(n)", s: "cur" }], {}, {}, {}, true) }
+];
+
+/* scene 7: code synced on a smaller tree */
+const s7 = Recorder([4, 1, 5, 6, 2, 3], [[0, 1], [0, 2], [1, 3], [1, 4], [2, 5]], { intro: "A smaller tree, rooted at #1. The code builds the DFS order with a stack, then fills <code>in</code>/<code>out</code> in reverse." }).frames;
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Recursion depth.</b> A path of 2·10<sup>5</sup> vertices overflows the stack of a recursive DFS on many judges. Build an order iteratively (as here) and loop over it backwards.",
+  "<b>Parent check.</b> The adjacency list is undirected: skip <code>c == par[v]</code> or the parent is treated as a child.",
+  "<b>Pick the right states.</b> Ask: what does the parent need to know about the child's root? Matching needs \"root matched?\", vertex cover = total − independent set, colourings need one count per colour."
+];
+const trig = [
+  "A tree and a choice per vertex or edge with a <b>local</b> rule (adjacent, parent-child, distance ≤ k)",
+  "\"Maximise / minimise / count\" where a subtree's answer depends only on a few states of its root",
+  "n up to 2·10<sup>5</sup>: O(n · states) is expected"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for tree DP when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>weights | edges</code>, e.g. <code>5 1 4 | 1-2 1-3</code>. Up to 12 vertices, weights 0..50, rooted at vertex 1, depth at most 5.",
+  value: "2 9 4 3 6 5 1 8 7 | 1-2 1-3 2-4 2-5 3-6 3-7 5-8 6-9",
+  tests: ["7", "1 1 | 1-2", "5 1 1 1 1 1 1 1 1 1 1 1 | 1-2 1-3 1-4 1-5 1-6 1-7 1-8 1-9 1-10 1-11 1-12", "1 2 3 4 5 6 | 1-2 2-3 3-4 4-5 5-6", "50 50 50 50 50 50 50 50 50 50 50 50 | 1-2 1-3 2-4 2-5 3-6 3-7 4-8 4-9 5-10 6-11 7-12"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const w = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!w.length || w.some(x => !Number.isInteger(x) || x < 0 || x > 50)) throw new Error("Weights must be integers from 0 to 50.");
+    if (w.length > 12) throw new Error("Use at most 12 vertices so the tree fits.");
+    const n = w.length;
+    const toks = (parts[1] || "").split(/[\s,]+/).filter(Boolean);
+    const edges = toks.map(t => { const m = t.match(/^(\d+)-(\d+)$/); if (!m) throw new Error("Write edges like 1-2 3-4."); const a = +m[1] - 1, b = +m[2] - 1; if (a < 0 || b < 0 || a >= n || b >= n || a === b) throw new Error("Edge " + t + " uses a vertex outside 1.." + n + "."); return [a, b]; });
+    if (edges.length !== n - 1) throw new Error(`A tree on ${n} vertices needs exactly ${n - 1} edges.`);
+    const R = rootTree(n, edges); if (!R) throw new Error("Those edges do not form a tree.");
+    let depth = 0; for (let v = 0; v < n; v++) { let d = 0, u = v; while (R.par[u] >= 0) { u = R.par[u]; d++; } depth = Math.max(depth, d); }
+    if (depth > 5) throw new Error("Keep the depth from vertex 1 at most 5 so it fits on screen.");
+    return Recorder(w, edges, { intro: "Your tree, rooted at #1. Cells fill bottom-up." }).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Anniversary Party (Timus 1039)", url: "https://acm.timus.ru/problem.aspx?space=1&num=1039", judge: "Timus", level: "easy", note: "exactly this DP" },
+  { name: "Independent Set (DP contest P)", url: "https://atcoder.jp/contests/dp/tasks/dp_p", judge: "AtCoder", level: "easy", note: "count colourings: products instead of sums" },
+  { name: "Tree Matching", url: "https://cses.fi/problemset/task/1130", judge: "CSES", level: "medium", note: "state: is the root already matched" },
+  { name: "The Fair Nut and the Best Path (1083A)", url: "https://codeforces.com/problemset/problem/1083/A", judge: "Codeforces", level: "medium", note: "best downward path, combine the top two" },
+  { name: "Subtree (DP contest V)", url: "https://atcoder.jp/contests/dp/tasks/dp_v", judge: "AtCoder", level: "hard", note: "the same DP, then rerooting for every root" }
+];
+const s10 = [{ say: "Practice, easy to hard. Each one is \"choose the states of the root, combine children in post-order\".", extra: H.practice(practice), els: blank([], {}, {}, {}, true) }];
+
+const TOPIC = {
+  title: "Tree DP: post-order combine",
+  subtitle: "Summarise every subtree by a couple of numbers about its root. A parent combines only its children's summaries, so one bottom-up pass answers the whole tree.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

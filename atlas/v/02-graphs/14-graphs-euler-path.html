@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Euler path (Hierholzer) · CP Atlas</title>
+<meta name="description" content="Walk until you get stuck, then back up to a vertex with spare edges and splice in a closed sub-tour; the reversed pop order is the Euler path.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;euler path&quot;,&quot;euler circuit&quot;,&quot;hierholzer&quot;,&quot;degrees&quot;,&quot;stack&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Euler path (Hierholzer)
+// @blurb Walk until you get stuck, then back up to a vertex with spare edges and splice in a closed sub-tour; the reversed pop order is the Euler path.
+// @tags euler path, euler circuit, hierholzer, degrees, stack
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m; cin >> n >> m;
+    vector<vector<pair<int,int>>> adj(n + 1);  // (neighbour, edge id)
+    vector<int> deg(n + 1, 0);
+    for (int i = 0; i < m; i++) {
+        int u, v; cin >> u >> v;
+        adj[u].push_back({v, i}); adj[v].push_back({u, i});
+        deg[u]++; deg[v]++;
+    }
+    int odd = 0, start = 1;
+    for (int v = 1; v <= n; v++) if (deg[v] > 0) { start = v; break; }
+    for (int v = 1; v <= n; v++) if (deg[v] % 2 && ++odd == 1) start = v;
+    if (odd != 0 && odd != 2) { cout << "IMPOSSIBLE\\n"; return 0; }   // degree test
+
+    vector<bool> used(m, false);
+    vector<int> ptr(n + 1, 0), stk = {start}, path;
+    while (!stk.empty()) {
+        int u = stk.back();
+        while (ptr[u] < (int)adj[u].size() && used[adj[u][ptr[u]].second]) ptr[u]++;
+        if (ptr[u] == (int)adj[u].size()) {    // stuck: u is finished
+            path.push_back(u); stk.pop_back();
+        } else {                               // walk an unused edge
+            auto [v, id] = adj[u][ptr[u]];
+            used[id] = true; stk.push_back(v);
+        }
+    }
+    if ((int)path.size() != m + 1) { cout << "IMPOSSIBLE\\n"; return 0; }  // disconnected
+    reverse(path.begin(), path.end());
+    for (int i = 0; i <= m; i++) cout << path[i] << " \\n"[i == m];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("adj[u].push_back({v, i})"), deg: L("// degree test"), odd: L("if (deg[v] % 2 && ++odd == 1) start = v;"),
+  loop: L("while (!stk.empty())"), skip: L("while (ptr[u] < (int)adj[u].size() && used"), stuck: L("// stuck: u is finished"),
+  pop: L("path.push_back(u); stk.pop_back();"), walk: L("// walk an unused edge"), push: L("used[id] = true; stk.push_back(v);"),
+  disc: L("// disconnected"), rev: L("reverse(path.begin(), path.end());"), out: L("cout << path[i]")
+};
+
+/* ---------- drawing ---------- */
+function circleLayout(n) { const P = {}; for (let v = 1; v <= n; v++) { const a = -Math.PI / 2 + 2 * Math.PI * (v - 1) / n; P[v] = [400 + 230 * Math.cos(a), 172 + 130 * Math.sin(a)]; } return P; }
+function makeG(n, edges, P) {
+  const seen = {};
+  const E = edges.map(([u, v], i) => { const k = Math.min(u, v) + "-" + Math.max(u, v); const c = seen[k] = (seen[k] || 0) + 1; const bend = c === 1 ? 0 : (c % 2 ? -1 : 1) * 22 * Math.floor(c / 2) * (u < v ? 1 : -1); return { u, v, i, bend }; });
+  const dy = Array(n + 1).fill(0);   // put a vertex's label on the side with fewer edges
+  edges.forEach(([u, v]) => { dy[u] += P[v][1] - P[u][1]; dy[v] += P[u][1] - P[v][1]; });
+  const subTop = {}; for (let v = 1; v <= n; v++) subTop[v] = dy[v] > 1 || (Math.abs(dy[v]) <= 1 && P[v][1] < 172);
+  return { n, edges, P, E, subTop };
+}
+function midOf(G, e, from) {
+  const [a, b] = from === e.u ? [e.u, e.v] : [e.v, e.u]; const bend = from === e.u ? e.bend : -e.bend;
+  const [x1, y1] = G.P[a], [x2, y2] = G.P[b]; const dx = x2 - x1, dy = y2 - y1, Ln = Math.hypot(dx, dy) || 1;
+  return [(x1 + x2) / 2 - dy / Ln * bend, (y1 + y2) / 2 + dx / Ln * bend];
+}
+function rowEls(prefix, vals, y, label, s, ids) {
+  const w = 40, gap = 6, x0 = 112;
+  const out = [{ t: "text", id: prefix + "lab", x: x0 - 12, y, anchor: "end", size: 13, label, s: "plain" }];
+  vals.forEach((v, k) => out.push({ t: "cell", id: ids ? ids[k] : prefix + k, x: x0 + k * (w + gap) + w / 2, y, w, h: 34, label: String(v), s: Array.isArray(s) ? s[k] : s }));
+  return out;
+}
+function draw(G, st) {
+  const els = [];
+  G.E.forEach(e => { const [x1, y1] = G.P[e.u], [x2, y2] = G.P[e.v]; els.push({ t: "edge", id: "e" + e.i, x1, y1, x2, y2, bend: e.bend, r1: 19, r2: 19, s: (st.es && st.es[e.i]) || "idle", w: st.es && st.es[e.i] && st.es[e.i] !== "idle" ? 3 : 2.2 }); });
+  for (let v = 1; v <= G.n; v++) els.push({ t: "node", id: "n" + v, x: G.P[v][0], y: G.P[v][1], r: 19, label: String(v), s: (st.ns && st.ns[v]) || "idle", sub: st.sub && st.sub[v] || "", subPos: G.subTop[v] ? "top" : "bottom" });
+  if (st.stack) els.push(...rowEls("s", st.stack, 362, "stack", st.stack.map((_, k) => k === st.stack.length - 1 ? "cur" : "active")));
+  if (st.path) els.push(...rowEls("p", st.path, 418, st.pathLabel || "popped", "done", st.pathIds));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames while running the real Hierholzer from sol.cpp */
+function Recorder(n, edges, P, opt = {}) {
+  const G = makeG(n, edges, P), m = edges.length, quiet = !!opt.quiet;
+  const st = { ns: {}, es: {}, sub: {}, stack: null, path: null, extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, sub: { ...st.sub }, stack: st.stack && st.stack.slice(), path: st.path && st.path.slice(), pathIds: st.pathIds && st.pathIds.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const adj = [...Array(n + 1)].map(() => []), deg = Array(n + 1).fill(0);
+  edges.forEach(([u, v], i) => { adj[u].push([v, i]); adj[v].push([u, i]); deg[u]++; deg[v]++; });
+  return {
+    G, st, frames, snap,
+    run() {
+      let odd = 0, start = 1;
+      for (let v = 1; v <= n; v++) if (deg[v] > 0) { start = v; break; }
+      const odds = [];
+      for (let v = 1; v <= n; v++) { st.sub[v] = "deg " + deg[v]; if (deg[v] % 2) { odd++; if (odd === 1) start = v; odds.push(v); st.ns[v] = "acc"; } }
+      snap(odd ? `Odd-degree vertices: <b>${odds.join(", ")}</b>. ${odd === 2 ? "Exactly two, so a path must run between them; start at " + start + "." : "That is " + odd + ": every inner visit uses 2 edges, so at most 2 vertices can be odd."}` : `All degrees are even, so if an Euler trail exists it is a closed circuit. Start at ${start}.`, odd === 0 || odd === 2 ? LN.odd : LN.deg);
+      if (odd !== 0 && odd !== 2) { odds.forEach(v => st.ns[v] = "bad"); snap(`${odd} odd vertices: <b>IMPOSSIBLE</b>.`, LN.deg); return null; }
+      st.ns = {}; for (let v = 1; v <= n; v++) st.sub[v] = deg[v] ? "" : "deg 0";
+      const used = Array(m).fill(false), ptr = Array(n + 1).fill(0), stk = [start], via = [-1], path = [];
+      st.stack = [start]; st.path = []; st.ns[start] = "cur";
+      const left = v => adj[v].filter(([, id]) => !used[id]).length;
+      snap(`Push the start vertex <b>${start}</b>. The stack is the walk we are currently extending.`, LN.loop);
+      let walking = true, tours = 0;
+      while (stk.length) {
+        const u = stk[stk.length - 1];
+        while (ptr[u] < adj[u].length && used[adj[u][ptr[u]][1]]) ptr[u]++;
+        if (ptr[u] === adj[u].length) {
+          const e = via[via.length - 1];
+          path.push(u); stk.pop(); via.pop(); st.path.push(u); st.stack.pop();
+          if (e >= 0) st.es[e] = "done";
+          st.ns[u] = left(u) ? "active" : "done";
+          if (stk.length) st.ns[stk[stk.length - 1]] = "cur";
+          const below = stk[stk.length - 1];
+          let say;
+          if (walking) { say = `<b>Stuck at ${u}</b>: no unused edge.${path.length === 1 ? " This is where the path will end." : ""} Pop ${u} to the answer; its edge turns green, fixed for good.`; walking = false; }
+          else say = `${u} has no unused edge either: pop it.${below !== undefined && left(below) ? ` Now ${below} still has <b>${left(below)}</b> unused edges.` : ""}`;
+          if (!quiet || !stk.length) snap(say, LN.pop);
+        } else {
+          const [v, id] = adj[u][ptr[u]];
+          if (!walking) { tours++; walking = true; if (!quiet) snap(`Back at <b>${u}</b> with spare edges: start a <b>closed sub-tour</b> from ${u}. Whatever it pops will be spliced into the path right here.`, LN.walk); }
+          used[id] = true; stk.push(v); via.push(id); st.stack.push(v); st.es[id] = "active";
+          st.ns[u] = "active"; st.ns[v] = "cur";
+          if (!quiet) snap(`Walk the unused edge <code>${u}–${v}</code> and push ${v}.`, LN.push, [{ t: "dot", id: "dot", path: [G.P[u], midOf(G, G.E[id], u), G.P[v]], dur: 800 }]);
+        }
+      }
+      if (path.length !== m + 1) {
+        G.E.forEach(e => { if (!used[e.i]) st.es[e.i] = "bad"; });
+        snap(`Only ${path.length - 1} of ${m} edges were reached: the edges are not connected. <b>IMPOSSIBLE</b>.`, LN.disc); return null;
+      }
+      // reverse: cells slide to mirrored positions
+      const ids = path.map((_, k) => "p" + k);
+      st.pathIds = ids.slice().reverse(); st.path = path.slice().reverse(); st.pathLabel = "answer"; st.stack = null;
+      const full = []; const rp = path.slice().reverse(); let cur = rp[0];
+      // trace the geometry of the answer along the actual edges
+      const usedE = Array(m).fill(false); full.push(G.P[rp[0]]);
+      for (let k = 1; k < rp.length; k++) { const a = rp[k - 1], b = rp[k]; const e = G.E.find(e => !usedE[e.i] && ((e.u === a && e.v === b) || (e.u === b && e.v === a))); usedE[e.i] = true; full.push(midOf(G, e, a), G.P[b]); }
+      snap(`Pops come out end-first, so <b>reverse</b>: <code>${rp.join(" ")}</code> uses all ${m} edges once.${tours ? ` ${tours} sub-tour${tours > 1 ? "s were" : " was"} spliced in.` : ""}`, LN.rev, [{ t: "dot", id: "dot", path: full, dur: 4500 }]);
+      return rp;
+    }
+  };
+}
+
+/* ---------- main example ---------- */
+const P0 = { 1: [70, 172], 2: [230, 172], 3: [470, 172], 4: [720, 172], 5: [160, 292], 6: [300, 292], 7: [400, 60], 8: [540, 60] };
+const E0 = [[1, 2], [2, 3], [3, 4], [2, 5], [5, 6], [6, 2], [3, 7], [7, 8], [8, 3]];
+const base = (st) => draw(makeG(8, E0, P0), st || {});
+const degSub = () => { const d = {}; E0.forEach(([u, v]) => { d[u] = (d[u] || 0) + 1; d[v] = (d[v] || 0) + 1; }); const s = {}; for (const k in d) s[k] = "deg " + d[k]; return s; };
+
+/* scene 1 */
+const s1 = [
+  { say: "Given an undirected graph, find a walk that uses <b>every edge exactly once</b> (vertices may repeat).", els: base() },
+  { say: "Output the vertex sequence of such an Euler path, or say none exists. n, m up to 2·10<sup>5</sup>.", els: base({ extra: [{ t: "text", id: "q", x: 400, y: 380, size: 18, label: "1 – ? – ? – … – ?   (9 edges, each once)", s: "cur", mono: true }] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const tries = [[0, 1, 2], [0, 3, 4, 5, 1, 2], [0, 1, 6, 7, 8, 2]];
+  const says = ["Naive: extend the walk with any unused edge and backtrack on a dead end. 1–2–3–4 is stuck with 6 edges left.", "Backtrack, try another branch: still stuck at 4 with edges left.", "Every wrong choice costs a whole subtree of the search."];
+  tries.forEach((t, k) => { const es = {}; t.forEach(i => es[i] = "bad"); s2.push({ say: says[k], hold: 1300, els: base({ es, extra: [{ t: "counter", id: "cnt", x: 400, y: 390, size: 24, prefix: "walks tried: ", value: k + 1, s: "active" }] }) }); });
+  s2.push({ say: "In the worst case this explores on the order of m! edge orders. Even the careful Fleury rule (never burn a bridge) costs O(m) per step.",
+    els: base({ extra: [{ t: "counter", id: "cnt", x: 400, y: 380, size: 24, prefix: "orders for m = 20: ", from: 3, value: 2432902008176640000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 260, y: 425, label: "backtracking: exponential", s: "bad" }, { t: "badge", id: "b2", x: 560, y: 425, label: "Fleury: O(m²)", s: "active" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const ds = degSub();
+  s3.push({ say: "Degrees first: a walk passing through a vertex uses 2 of its edges. Only the two ends use an odd number, so <b>0 or 2 odd vertices</b> (here 1 and 4).", els: base({ sub: ds, ns: { 1: "acc", 4: "acc" } }) });
+  s3.push({ say: "Now walk greedily from 1: <code>1 → 2 → 3 → 4</code>. We get stuck at 4 with six edges unused. Greedy alone fails.", els: base({ sub: ds, es: { 0: "active", 1: "active", 2: "active" }, ns: { 4: "cur" }, extra: [{ t: "dot", id: "dot", path: [P0[1], P0[2], P0[3], P0[4]], dur: 1800 }, ...rowEls("w", [1, 2, 3, 4], 395, "walk", "active", ["t1", "t2", "t3", "t4"])] }) });
+  s3.push({ say: "But every leftover piece has <b>all even degrees</b> and touches the walk. So from 3 a closed loop <code>3 → 7 → 8 → 3</code> exists. <b>Splice</b> it in where 3 was.",
+    els: base({ sub: ds, es: { 0: "active", 1: "active", 2: "active", 6: "cur", 7: "cur", 8: "cur" }, ns: { 3: "cur" }, extra: [{ t: "dot", id: "dot", path: [P0[3], P0[7], P0[8], P0[3]], dur: 1600 }, ...rowEls("w", [1, 2, 3, 7, 8, 3, 4], 395, "walk", ["active", "active", "cur", "cur", "cur", "cur", "active"], ["t1", "t2", "t3", "u7", "u8", "u3", "t4"])] }) });
+  s3.push({ say: "Same at 2: the loop <code>2 → 5 → 6 → 2</code> slides in. Each splice keeps a valid walk and adds edges, until none are left.",
+    els: base({ sub: ds, es: { 0: "done", 1: "done", 2: "done", 6: "done", 7: "done", 8: "done", 3: "cur", 4: "cur", 5: "cur" }, ns: { 2: "cur" }, extra: [{ t: "dot", id: "dot", path: [P0[2], P0[5], P0[6], P0[2]], dur: 1600 }, ...rowEls("w", [1, 2, 5, 6, 2, 3, 7, 8, 3, 4], 395, "walk", ["done", "cur", "cur", "cur", "cur", "done", "done", "done", "done", "done"], ["t1", "t2", "v5", "v6", "v2", "t3", "u7", "u8", "u3", "t4"])] }) });
+  s3.push({ say: "Hierholzer does all splicing with <b>one stack</b>: push while there is an unused edge, pop to the answer when stuck. Popping order is the path, reversed. Every edge is pushed and popped once.",
+    els: base({ sub: ds, es: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "done", 5: "done", 6: "done", 7: "done", 8: "done" }, extra: [...rowEls("w", [1, 2, 5, 6, 2, 3, 7, 8, 3, 4], 395, "walk", "done", ["t1", "t2", "v5", "v6", "v2", "t3", "u7", "u8", "u3", "t4"])] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(8, E0, P0); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Necessary.</b> Each pass through a vertex uses one edge in and one out, so all degrees are even except possibly the two ends; and all edges must lie in one component.",
+    "<b>A walk only gets stuck at the end.</b> When the walk enters an even-degree v ≠ start, v has used an odd number of edges, so at least one is unused. In the 2-odd case the first stop is the other odd vertex.",
+    "<b>Later sub-tours are closed.</b> After the first stuck point, unused edges have all even degrees at every vertex, so a walk from a stack vertex can only stop back at that same vertex.",
+    "<b>Pops form a trail.</b> Consecutive pops are joined either by the stack edge below them or by a closed sub-tour that starts and ends at the same vertex, so the reversed pop list is a walk using each pushed edge once.",
+    "<b>Completeness.</b> Every edge reachable from start gets pushed. The answer has m + 1 vertices iff all edges are connected to start; otherwise print IMPOSSIBLE."
+  ];
+  const ds = degSub();
+  const R = Recorder(8, E0, P0, { quiet: true }); R.run(); const fin = R.frames[R.frames.length - 1].els.filter(e => e.t !== "dot");
+  s5.push({ say: "Claim 1: through-visits pair up edges at a vertex. Here vertex 3 is passed twice: 4 edges.", extra: H.claims(claims, 0), els: base({ sub: ds, ns: { 3: "cur", 1: "acc", 4: "acc" }, es: { 1: "cur", 2: "cur", 6: "cur", 8: "cur" } }) });
+  s5.push({ say: "Claim 2: entering 3 (degree 4) uses 1 edge, leaving 3 unused. Only 4, odd and the other end, can trap the walk.", extra: H.claims(claims, 1), els: base({ sub: ds, ns: { 3: "active", 4: "bad" }, es: { 0: "active", 1: "active", 2: "active" } }) });
+  s5.push({ say: "Claim 3: remove the walk 1–2–3–4 and every vertex has even leftover degree, so the loops from 3 and from 2 must close.", extra: H.claims(claims, 2), els: base({ sub: { 2: "left 2", 3: "left 2", 5: "left 2", 6: "left 2", 7: "left 2", 8: "left 2", 1: "left 0", 4: "left 0" }, es: { 3: "cur", 4: "cur", 5: "cur", 6: "cur", 7: "cur", 8: "cur" } }) });
+  s5.push({ say: "Claim 4: the answer row is a walk: every neighbouring pair is an edge, each used once.", extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "Claim 5: 10 vertices = 9 edges + 1, so nothing was missed. With a second component the count would fall short.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(8, E0, P0, { quiet: true }); R.run(); const fin = R.frames[R.frames.length - 1].els.filter(e => e.t !== "dot");
+  s6.push({ say: "Each edge is marked used once and causes exactly one push and one pop.", els: fin.concat([{ t: "counter", id: "c", x: 640, y: 360, size: 20, prefix: "pushes = ", from: 0, value: E0.length + 1, s: "cur" }]) });
+  s6.push({ say: "<code>ptr[u]</code> only moves forward, so skipping used edges costs Σ deg = 2m in total.", els: fin.concat([{ t: "counter", id: "c", x: 640, y: 360, size: 20, prefix: "pointer moves ≤ 2m = ", from: 0, value: 2 * E0.length, s: "active" }]) });
+  s6.push({ say: "Linear time and memory, no recursion needed.", els: fin.concat([{ t: "badge", id: "b1", x: 640, y: 340, label: "time O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 375, label: "memory O(n + m)", s: "done" }]) });
+}
+
+/* scene 7: code synced on a bow tie, then a failing star */
+const s7 = [];
+{
+  const P = { 1: [180, 80], 2: [180, 270], 3: [400, 172], 4: [620, 80], 5: [620, 270] };
+  const R = Recorder(5, [[1, 2], [2, 3], [3, 1], [3, 4], [4, 5], [5, 3]], P);
+  R.snap("A bow tie: two triangles sharing vertex 3. Watch the highlighted line.", LN.read);
+  R.run(); R.frames.forEach(f => s7.push(f));
+  const Q = { 1: [400, 172], 2: [220, 80], 3: [580, 80], 4: [400, 300] };
+  const R2 = Recorder(4, [[1, 2], [1, 3], [1, 4]], Q); R2.snap("A star with 3 leaves: four odd vertices.", LN.read); R2.run(); R2.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Burnt edges, not visited vertices.</b> Mark edges used by id (both directions share it) and advance <code>ptr[u]</code>; a vertex visited flag gives wrong answers.",
+  "<b>Check connectivity.</b> Degrees can be fine while edges sit in two components. Compare path size with m + 1 (isolated vertices are fine).",
+  "<b>Directed version differs.</b> Need in = out everywhere, or one vertex with out = in + 1 (start) and one with in = out + 1 (end). Same stack code."
+];
+const trig = [
+  "\"Use every edge / road / domino / string overlap exactly once\"",
+  "Build a sequence where consecutive items share an endpoint (de Bruijn sequences, word chains)",
+  "Pair up odd vertices with extra edges, then take a circuit (route inspection, orienting edges)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Think Euler path when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v, u v, ...</code> with n ≤ 10 vertices and up to 12 edges (u ≠ v, parallel edges allowed).",
+  value: "6 | 1 2, 2 3, 3 1, 3 4, 4 5, 5 6, 6 4",
+  tests: ["2 | 1 2", "6 | 1 2, 2 3, 3 1, 3 4, 4 5, 5 6, 6 4, 2 5", "4 | 1 2, 1 3, 1 4", "6 | 1 2, 2 3, 3 1, 4 5, 5 6, 6 4", "3 | 1 2, 1 2, 2 3, 2 3", "5 | 1 2, 2 3, 3 4, 4 5, 5 1, 1 3, 3 5, 5 2, 2 4, 4 1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const n = Number(parts[0]);
+    if (!Number.isInteger(n) || n < 2 || n > 10) throw new Error("Start with n, the number of vertices (2 to 10).");
+    const es = (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!es.length) throw new Error("Give at least one edge, e.g. \"1 2\".");
+    if (es.length > 12) throw new Error("Use at most 12 edges so the stack fits on screen.");
+    for (const e of es) if (e.length !== 2 || e.some(x => !Number.isInteger(x) || x < 1 || x > n) || e[0] === e[1]) throw new Error(`Each edge is "u v" with 1 ≤ u ≠ v ≤ ${n}.`);
+    const R = Recorder(n, es, circleLayout(n), { quiet: es.length > 9 });
+    R.run(); return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Mail Delivery", url: "https://cses.fi/problemset/task/1691", judge: "CSES", level: "easy", note: "Euler circuit from vertex 1" },
+  { name: "Teleporters Path", url: "https://cses.fi/problemset/task/1693", judge: "CSES", level: "easy", note: "directed version, 1 to n" },
+  { name: "De Bruijn Sequence", url: "https://cses.fi/problemset/task/1692", judge: "CSES", level: "medium", note: "vertices are (k-1)-bit strings" },
+  { name: "Tanya and Password (508D)", url: "https://codeforces.com/problemset/problem/508/D", judge: "Codeforces", level: "medium", note: "edges are 3-letter strings" },
+  { name: "One-Way Reform (723E)", url: "https://codeforces.com/problemset/problem/723/E", judge: "Codeforces", level: "hard", note: "pair odd vertices with a dummy, orient along a circuit" }
+];
+const RP = Recorder(8, E0, P0, { quiet: true }); RP.run();
+const s10 = [{ say: "Practice, easy to hard. The last three hide the graph: decide what the vertices and edges are first.", extra: H.practice(practice), els: RP.frames[RP.frames.length - 1].els.filter(e => e.t !== "dot") }];
+
+const TOPIC = {
+  title: "Euler path: Hierholzer's algorithm",
+  subtitle: "An Euler path exists iff 0 or 2 vertices have odd degree and the edges are connected. Hierholzer walks until stuck, pops stuck vertices to the answer and lets every spare edge start a closed sub-tour that is spliced in.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "stack top"], ["active", "on the stack / walked"], ["done", "fixed in the answer"], ["acc", "odd degree"], ["bad", "problem"], ["idle", "unused"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Multipoint evaluation (subproduct tree) · CP Atlas</title>
+<meta name="description" content="P mod (x − a) = P(a), and reducing mod a product first loses nothing: push P down a tree of products of (x − x_i), halving the degree each level.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;multipoint evaluation&quot;,&quot;subproduct tree&quot;,&quot;remainder tree&quot;,&quot;polynomial division&quot;,&quot;ntt&quot;,&quot;998244353&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Multipoint evaluation (subproduct tree)
+// @blurb P mod (x − a) = P(a), and reducing mod a product first loses nothing: push P down a tree of products of (x − x_i), halving the degree each level.
+// @tags multipoint evaluation, subproduct tree, remainder tree, polynomial division, ntt, 998244353
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+const ll MOD = 998244353;                     // 119 * 2^23 + 1, primitive root 3
+
+ll power(ll b, ll e) {
+    ll r = 1; b %= MOD; if (b < 0) b += MOD;
+    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+void ntt(vector<ll>& a, bool invert) {
+    int n = a.size();
+    for (int i = 1, j = 0; i < n; i++) {      // bit-reversal permutation
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        ll w = power(3, (MOD - 1) / len);     // primitive len-th root of unity
+        if (invert) w = power(w, MOD - 2);
+        for (int i = 0; i < n; i += len) {
+            ll wn = 1;
+            for (int j = 0; j < len / 2; j++, wn = wn * w % MOD) {
+                ll u = a[i + j], v = a[i + j + len / 2] * wn % MOD;
+                a[i + j] = (u + v) % MOD;
+                a[i + j + len / 2] = (u - v + MOD) % MOD;
+            }
+        }
+    }
+    if (invert) { ll ni = power(n, MOD - 2); for (ll& x : a) x = x * ni % MOD; }
+}
+
+vector<ll> mul(vector<ll> a, vector<ll> b) {  // exact product via NTT
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n <<= 1;
+    a.resize(n); b.resize(n);
+    ntt(a, false); ntt(b, false);
+    for (int i = 0; i < n; i++) a[i] = a[i] * b[i] % MOD;
+    ntt(a, true); a.resize(need);
+    return a;
+}
+
+vector<ll> trunc(vector<ll> a, int n) { a.resize(n); return a; }   // a mod x^n
+
+// first n coefficients of 1/a  (needs a[0] != 0)
+vector<ll> fps_inv(const vector<ll>& a, int n) {
+    vector<ll> b = {power(a[0], MOD - 2)};    // correct mod x^1
+    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k
+        vector<ll> e = trunc(mul(trunc(a, 2 * k), b), 2 * k);   // a*b = 1 + x^k * err
+        for (ll& x : e) x = (MOD - x) % MOD;
+        e[0] = (e[0] + 2) % MOD;              // e = 2 - a*b
+        b = trunc(mul(b, e), 2 * k);          // b <- b(2 - a*b)
+    }
+    return trunc(b, n);
+}
+
+// A mod B by the reverse trick  (b.back() != 0)
+vector<ll> pmod(const vector<ll>& a, const vector<ll>& b) {
+    int n = a.size(), m = b.size();
+    if (n < m) return a;                       // already reduced
+    int k = n - m + 1;
+    vector<ll> ra(a.rbegin(), a.rend()), rb(b.rbegin(), b.rend());
+    vector<ll> q = trunc(mul(trunc(ra, k), fps_inv(rb, k)), k);
+    reverse(q.begin(), q.end());               // quotient
+    vector<ll> bq = mul(b, q), r(m - 1);
+    for (int i = 0; i < m - 1; i++) r[i] = (a[i] - bq[i] + MOD) % MOD;
+    return r;
+}
+
+vector<ll> xs;                                 // evaluation points
+vector<vector<ll>> tr;                         // tr[v] = prod (x - x_i) over node v's points
+
+void build(int v, int l, int r) {
+    if (l == r) { tr[v] = {(MOD - xs[l]) % MOD, 1}; return; }   // leaf: x - x_l
+    int mid = (l + r) / 2;
+    build(2 * v, l, mid);
+    build(2 * v + 1, mid + 1, r);
+    tr[v] = mul(tr[2 * v], tr[2 * v + 1]);     // subproduct = left * right
+}
+
+void down(int v, int l, int r, vector<ll> f, vector<ll>& ans) {
+    f = pmod(f, tr[v]);                        // now deg f < number of points in v
+    if (l == r) { ans[l] = f.empty() ? 0 : f[0]; return; }   // f mod (x - x_l) = f(x_l)
+    int mid = (l + r) / 2;
+    down(2 * v, l, mid, f, ans);               // children divide the parent's product,
+    down(2 * v + 1, mid + 1, r, f, ans);       // so reducing further loses nothing
+}
+
+int main() {
+    int n, m; cin >> n >> m;                   // n coefficients, m points (m >= 1)
+    vector<ll> c(n);
+    for (auto& x : c) cin >> x;
+    xs.resize(m);
+    for (auto& x : xs) cin >> x;
+    tr.assign(4 * m, {});
+    build(1, 0, m - 1);
+    vector<ll> ans(m);
+    down(1, 0, m - 1, c, ans);
+    for (int i = 0; i < m; i++) cout << ans[i] << " \\n"[i == m - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  pmod: L("vector<ll> pmod("), leaf: L("leaf: x - x_l"), sub: L("subproduct = left * right"), build: L("void build("),
+  red: L("now deg f < number of points in v"), ans: L("f mod (x - x_l) = f(x_l)"), goL: L("down(2 * v, l, mid, f, ans);"), goR: L("down(2 * v + 1, mid + 1, r, f, ans);"),
+  callB: L("build(1, 0, m - 1);"), callD: L("down(1, 0, m - 1, c, ans);")
+};
+
+/* ---------- arithmetic mod 998244353 (same field as the C++) ---------- */
+const P = 998244353;
+const mm = (a, b) => ((a * (b >>> 16)) % P * 65536 + a * (b & 65535)) % P;
+const ad = (a, b) => (a + b) % P, sb = (a, b) => (a - b + P) % P;
+const md = v => ((v % P) + P) % P;
+const pw = (b, e) => { let r = 1; b = md(b); while (e > 0) { if (e % 2) r = mm(r, b); b = mm(b, b); e = Math.floor(e / 2); } return r; };
+const iv = a => pw(a, P - 2);
+const trunc = (a, n) => { const r = a.slice(0, n); while (r.length < n) r.push(0); return r; };
+function mulN(a, b) { // exact product; the C++ uses NTT, the result is identical
+  if (!a.length || !b.length) return [];
+  const r = new Array(a.length + b.length - 1).fill(0);
+  for (let i = 0; i < a.length; i++) if (a[i]) for (let j = 0; j < b.length; j++) r[i + j] = ad(r[i + j], mm(a[i], b[j]));
+  return r;
+}
+function inv(a, n) { let b = [iv(a[0])]; for (let k = 1; k < n; k *= 2) { const e = trunc(mulN(trunc(a, 2 * k), b), 2 * k).map(x => (P - x) % P); e[0] = ad(e[0], 2); b = trunc(mulN(b, e), 2 * k); } return trunc(b, n); }
+function pmod(a, b) { // same reverse trick as the C++
+  const n = a.length, m = b.length; if (n < m) return a.slice();
+  const k = n - m + 1, ra = a.slice().reverse(), rb = b.slice().reverse();
+  const q = trunc(mulN(trunc(ra, k), inv(rb, k)), k).reverse(), bq = mulN(b, q);
+  return Array.from({ length: m - 1 }, (_, i) => sb(a[i], bq[i]));
+}
+const horner = (c, x) => { let s = 0; for (let j = c.length - 1; j >= 0; j--) s = ad(mm(s, md(x)), c[j]); return s; };
+const fmt = v => { v = md(v); const s = v > P / 2 ? v - P : v; return Math.abs(s) <= 1e7 ? String(s) : String(v); };   // values here are integers mod p
+
+/* ---------- Recorder: builds the subproduct tree and pushes P down it ---------- */
+const OUTY = 314, CURY = 400;
+function Recorder(c, X) {
+  const m = X.length, W = 720 / m, lx = i => 40 + W * i + W / 2;
+  const nodes = {}; let maxd = 0;
+  (function rec(v, l, r, d) { nodes[v] = { v, l, r, d, x: (lx(l) + lx(r)) / 2 }; maxd = Math.max(maxd, d); if (l < r) { const mid = (l + r) >> 1; rec(2 * v, l, mid, d + 1); rec(2 * v + 1, mid + 1, r, d + 1); } })(1, 0, m - 1, 0);
+  const dy = maxd ? Math.min(70, 212 / maxd) : 0;
+  for (const k in nodes) nodes[k].y = 42 + nodes[k].d * dy;
+  const lab = v => { const nd = nodes[v]; if (nd.l === nd.r) { const a = X[nd.l]; return a === 0 ? "x" : a > 0 ? "x−" + a : "x+" + (-a); }
+    const s = "{" + X.slice(nd.l, nd.r + 1).join(",") + "}"; return s.length * 7.4 < (nd.r - nd.l + 1) * W - 14 ? s : "deg " + (nd.r - nd.l + 1); };
+  const st = { ns: {}, sub: {}, es: {}, outs: Array(m).fill(null), cur: null };
+  const tr = {}; const frames = [];
+  function draw(more) {
+    const els = [];
+    for (const k in nodes) { const nd = nodes[k]; if (nd.v > 1) { const p = nodes[nd.v >> 1]; els.push({ t: "edge", id: "e" + nd.v, x1: p.x, y1: p.y + 16, x2: nd.x, y2: nd.y - 16, r1: 0, r2: 0, s: st.es[nd.v] || "idle" }); } }
+    for (const k in nodes) { const nd = nodes[k], w = (nd.r - nd.l + 1) * W - 8;
+      els.push({ t: "cell", id: "n" + nd.v, x: nd.x, y: nd.y, w, h: 32, label: lab(nd.v), s: st.ns[nd.v] || "ghost", sub: st.sub[nd.v] || "" }); }
+    st.outs.forEach((v, i) => els.push({ t: "cell", id: "o" + i, x: lx(i), y: OUTY, w: Math.min(86, W - 8), h: 34, label: v === null ? "" : fmt(v), s: v === null ? "ghost" : "done", sub: "P(" + X[i] + ")" }));
+    if (st.cur) { const k = Math.max(1, st.cur.vals.length), cw = Math.min(66, 640 / k);
+      els.push({ t: "text", id: "curL", x: 14, y: CURY, label: st.cur.label, anchor: "start", size: 14, mono: true, s: "plain" });
+      st.cur.vals.forEach((v, i) => { const L = fmt(v); els.push({ t: "cell", id: "c" + i, x: 134 + i * cw + cw / 2, y: CURY, w: cw - 5, h: 34, label: L, size: L.length > 7 ? 10.5 : undefined, s: st.cur.s || "active" }); });
+      if (!st.cur.vals.length) els.push({ t: "text", id: "c0", x: 140, y: CURY + 5, label: "(zero polynomial)", anchor: "start", size: 14, s: "cur" }); }
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  const dot = v => v > 1 ? [{ t: "dot", id: "dot", path: [[nodes[v >> 1].x, nodes[v >> 1].y + 16], [nodes[v].x, nodes[v].y - 16]] }] : [];
+  const leaves = Object.values(nodes).filter(nd => nd.l === nd.r);
+  return {
+    nodes, frames, snap, st, tr,
+    build(verbose = true) {
+      st.cur = { label: "P", vals: c.slice(), s: "idle" };
+      leaves.forEach(nd => { tr[nd.v] = [md(-X[nd.l]), 1]; st.ns[nd.v] = "done"; st.sub[nd.v] = "deg 1"; });
+      if (verbose) snap(`Leaves are the linear factors <code>x − x_i</code>.`, LN.leaf);
+      (function rec(v) { const nd = nodes[v]; if (nd.l === nd.r) return; rec(2 * v); rec(2 * v + 1);
+        tr[v] = mulN(tr[2 * v], tr[2 * v + 1]); st.es[2 * v] = st.es[2 * v + 1] = "done";
+        if (verbose) { st.ns[v] = "cur"; st.cur = { label: "product", vals: tr[v], s: "acc" };
+          snap(`Node <code>${lab(v)}</code> = left × right: a degree-${nd.r - nd.l + 1} product, one NTT multiplication.`, LN.sub); }
+        st.ns[v] = "done"; st.sub[v] = "deg " + (nd.r - nd.l + 1); })(1);
+      st.cur = { label: "P", vals: c.slice(), s: "idle" }; st.es = {};
+    },
+    down(only) { // only = leaf index to follow a single path (scene 3), else the full recursion
+      for (const k in nodes) { st.ns[k] = "idle"; st.sub[k] = ""; }
+      (function rec(v, f) {
+        const nd = nodes[v]; if (only !== undefined && (only < nd.l || only > nd.r)) return;
+        const g = pmod(f, tr[v]); st.ns[v] = "cur"; if (v > 1) st.es[v] = "active";
+        st.cur = { label: nd.l === nd.r ? "P mod (x−a)" : "P mod node", vals: g, s: "active" };
+        st.sub[v] = nd.l === nd.r ? "" : `${g.length} term${g.length === 1 ? "" : "s"} left`;
+        if (nd.l === nd.r) {
+          st.outs[nd.l] = g.length ? g[0] : 0; st.ns[v] = "done"; if (v > 1) st.es[v] = "done";
+          snap(`Leaf <code>${lab(v)}</code>: the remainder is a constant, and it is <b>P(${X[nd.l]}) = ${fmt(st.outs[nd.l])}</b>.`, LN.ans, dot(v)); return;
+        }
+        snap(v === 1 ? `Root: reduce P (${f.length} coefficients) modulo the product of all ${nd.r - nd.l + 1} factors. At most ${nd.r - nd.l + 1} coefficients survive.`
+          : `Node <code>${lab(v)}</code>: reduce the parent's remainder (${f.length} terms) mod this product, ${g.length} left.`, LN.red, dot(v));
+        st.ns[v] = "active";
+        rec(2 * v, g); rec(2 * v + 1, g);
+        st.ns[v] = "done"; if (v > 1) st.es[v] = "done";
+      })(1, c.slice());
+      if (only === undefined) { st.cur = null;
+        const ok = X.every((x, i) => st.outs[i] === horner(c, x));
+        snap(`All ${m} values found${ok ? "; they match Horner's rule at every point" : ""}.`, LN.callD, [{ t: "badge", id: "chk", x: 400, y: CURY, label: ok ? "matches Horner at all points" : "mismatch", s: ok ? "done" : "bad" }]); }
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const C0 = [2, P - 1, 0, 3, 1, 0, P - 2, 0, 1, 1];          // x^9 + x^8 - 2x^6 + x^4 + 3x^3 - x + 2
+const X0 = [-3, -2, -1, 0, 1, 2, 3, 4];
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(C0, X0); for (const k in R.nodes) R.st.ns[k] = "idle";
+  R.st.cur = { label: "P", vals: C0, s: "idle" };
+  R.snap("Given P of degree n − 1 and m points x_i, output <b>P(x_1), …, P(x_m)</b> mod 998244353, with n, m up to about 10<sup>5</sup>.", null);
+  s1.push({ ...R.frames[0], els: R.frames[0].els.filter(e => !(e.t === "edge" || /^n\d/.test(e.id))) });
+  X0.forEach((x, i) => R.st.outs[i] = horner(C0, x));
+  R.snap("", null);
+  s1.push({ say: "Here <code>P = x⁹ + x⁸ − 2x⁶ + x⁴ + 3x³ − x + 2</code> at the 8 points −3…4.", els: R.frames[1].els.filter(e => !(e.t === "edge" || /^n\d/.test(e.id))) });
+}
+
+/* scene 2: Horner per point */
+const s2 = [];
+{
+  const R = Recorder(C0, X0); for (const k in R.nodes) R.st.ns[k] = "idle"; R.st.cur = { label: "P", vals: C0, s: "idle" };
+  const strip = els => els.filter(e => !(e.t === "edge" || /^n\d/.test(e.id)));
+  let ops = 0;
+  for (let i = 0; i < 4; i++) {
+    R.st.outs[i] = horner(C0, X0[i]); ops += C0.length;
+    R.snap("", null);
+    s2.push({ say: i === 0 ? "Directly: Horner's rule at each point, n multiply-adds per point." : `Point ${X0[i]}: another ${C0.length} operations.`, hold: 1000,
+      els: strip(R.frames[R.frames.length - 1].els).concat([{ t: "counter", id: "ops", x: 400, y: 120, size: 26, prefix: "operations: ", value: ops, s: "active" },
+        { t: "dot", id: "dot", path: [[134, CURY - 22], [134 + 9 * 64, CURY - 22], [40 + 90 * i + 45, OUTY + 20]], dur: 900 }]) });
+  }
+  s2.push({ say: "Total <b>n·m</b>. For n = m = 10<sup>5</sup>: 10<sup>10</sup> operations, no matter how clever the arithmetic.",
+    els: strip(R.frames[R.frames.length - 1].els).concat([{ t: "counter", id: "ops", x: 400, y: 120, size: 26, prefix: "operations ≈ ", from: ops, value: 10000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 170, label: "Horner at every point: O(n·m)", s: "bad" }]) });
+  s2.push({ say: "Each Horner run uses all n coefficients of P. Idea: shrink P first, keeping only what the points can see.",
+    els: strip(R.frames[R.frames.length - 1].els).concat([{ t: "badge", id: "bo", x: 400, y: 170, label: "goal: O(n log² n)", s: "cur" }]) });
+}
+
+/* scene 3: remainders flow down a tree of products */
+const s3 = [];
+{
+  const R = Recorder(C0, X0); R.build(false);
+  R.snap("Group the points into halves and store the product of <code>(x − x_i)</code> at every node: the <b>subproduct tree</b> (a segment tree of polynomials).", LN.sub);
+  R.down(4);   // follow the path to the leaf x = 1
+  const F = R.frames;
+  s3.push(F[0]);
+  const says = [
+    "Reduce P modulo the root product. The remainder has degree &lt; 8 but still has the same value as P at all 8 points: P − (P mod M) is a multiple of M, which is 0 there.",
+    "Go to the right half {1,2,3,4}: reduce the root's remainder mod that product. 4 terms left, still correct at those 4 points.",
+    "Next {1,2}: 2 terms left. The degree halves at every level.",
+    "Leaf <code>x − 1</code>: P mod (x − 1) is the constant P(1). Every leaf works the same way."
+  ];
+  F.slice(1).forEach((f, i) => s3.push({ ...f, say: says[i] || f.say }));
+  s3.push({ ...F[F.length - 1], say: "<b>Key fact:</b> if D divides M then <code>(P mod M) mod D = P mod D</code>. Children divide parents, so the remainder can flow down, shrinking as it goes.",
+    els: F[F.length - 1].els.concat([{ t: "para", id: "key", x: 470, y: 330, w: 320, h: 46, html: "(P mod M) mod D = P mod D  when D | M", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(C0, X0); R.snap("Build phase, bottom-up.", LN.build); R.build(true); R.down(); R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Remainder theorem.</b> P(x) − P(a) vanishes at x = a, so it is a multiple of x − a. Hence P mod (x − a) = P(a).",
+    "<b>Reducing early is safe.</b> If D | M then P = qM + (P mod M) and M = sD, so P ≡ P mod M (mod D): (P mod M) mod D = P mod D.",
+    "<b>Invariant.</b> Node v receives a polynomial ≡ P modulo its parent's product and reduces it mod tr[v]; tr[v] divides the parent product, so it holds P mod tr[v] (degree &lt; number of points of v).",
+    "<b>Leaves.</b> At a leaf tr = x − x_l, so the invariant says the constant held there is P mod (x − x_l) = P(x_l). Repeated points are fine: divisibility still holds."
+  ];
+  const R = Recorder(C0, X0); R.build(false); R.down(); const F = R.frames;
+  const leafF = F.find(f => /Leaf <code>x−1<\/code>/.test(f.say)) || F[F.length - 1];
+  const rootF = F[0], midF = F[1];
+  s5.push({ say: "Claim 1: at a leaf, the remainder is the value.", extra: H.claims(claims, 0), els: leafF.els });
+  s5.push({ say: "Claim 2: the root's remainder agrees with P at every point.", extra: H.claims(claims, 1), els: rootF.els });
+  s5.push({ say: "Claim 3: each node holds P mod its own product.", extra: H.claims(claims, 2), els: midF.els });
+  s5.push({ say: "Claim 4: so the leaves output exactly P(x_i).", extra: H.claims(claims, 3), els: F[F.length - 1].els });
+  s5.push({ say: "All four hold, and the outputs equal Horner's at every point.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(C0, X0); R.build(false); R.down(); const fin = R.frames[R.frames.length - 1].els.filter(e => e.id !== "chk");
+  const lv = d => ({ t: "box", id: "lv" + d, x: 22, y: 42 + d * 70 - 22, w: 756, h: 44, s: "active", dash: true, label: `level ${d}: total size m, cost O(m log m)` });
+  s6.push({ say: "On each level the node sizes add up to m. Building multiplies pairs whose sizes sum to m; descending reduces remainders of size &lt; 2·|v| mod size-|v| products.",
+    els: fin.concat([0, 1, 2, 3].map(lv)) });
+  s6.push({ say: "Each level costs O(m log m) (NTT), and there are log₂ m levels. Plus one O((n + m) log) reduction at the root.",
+    els: fin.concat([0, 1, 2, 3].map(d => ({ ...lv(d), s: "done" })), [{ t: "counter", id: "lvl", x: 650, y: 400, size: 20, prefix: "levels = ", from: 0, value: 3, s: "cur" }]) });
+  s6.push({ say: "Total <b>O(m log² m + n log n)</b>. For n = m = 2<sup>17</sup> the C++ above runs in about 3 s; it beats Horner from roughly a few thousand points.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 400, y: 150, label: "build O(m log² m)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 190, label: "descend O(m log² m + n log n)", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 230, label: "memory O(m log m)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([1, 0, 2, 1, 1], [1, 2, 3, 5]);
+  R.snap("<code>P = x⁴ + x³ + 2x² + 1</code> at 1, 2, 3, 5. First <code>build</code>.", LN.callB); R.build(true);
+  R.snap("Then <code>down</code> from the root with f = P.", LN.callD); R.down();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Empty remainder.</b> If P reduces to 0 at a node, the vector can be empty: output 0 at the leaf instead of reading f[0].",
+  "<b>Big constant.</b> Every node runs a Newton inverse. Below ~64 points switch to Horner (or naive mod), and reduce mod the root first when n &gt; m.",
+  "<b>Same tree, many uses.</b> Keep the products: interpolation needs the same tree plus M′ (M = ∏(x − x_i)) evaluated at the points. Memory is O(m log m), not O(m)."
+];
+const trig = [
+  "Evaluate one polynomial at 10^5 points mod 998244353",
+  "Lagrange interpolation through 10^5 points (needs M′(x_i) for the product M)",
+  "∏ over all pairs (a_i − b_j) = ∏_i B(a_i), or sums like Σ f(a_i) for a polynomial f"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for it when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>c0 c1 … | x1 x2 …</code>: up to 10 coefficients of P (from x⁰ up) and 1 to 8 points, integers with |v| ≤ 1000.",
+  value: "1 1 1 1 1 | 0 1 2 3 -1 -2",
+  tests: ["5 | 7", "0 0 1 | 1 2 3 4 5 6 7 8", "3 -1 | 2 2 2", "1 2 3 4 5 6 7 8 9 10 | -1 1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Give the coefficients and the points separated by |.");
+    const [c, x] = parts.map(s => s.split(/[\s,]+/).filter(Boolean).map(Number));
+    if (!c.length || !x.length || c.concat(x).some(v => !Number.isInteger(v) || Math.abs(v) > 1000)) throw new Error("Use integers with |v| ≤ 1000, at least one on each side.");
+    if (c.length > 10) throw new Error("At most 10 coefficients.");
+    if (x.length > 8) throw new Error("At most 8 points so the tree fits.");
+    const R = Recorder(c.map(md), x); R.snap("Your polynomial and points. Building the tree…", LN.build); R.build(x.length <= 4); if (x.length > 4) R.snap("Tree built (build steps skipped for more than 4 points).", LN.sub); R.down(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Product of Polynomial Sequence", url: "https://judge.yosupo.jp/problem/product_of_polynomial_sequence", judge: "Library Checker", level: "easy", note: "just the build half" },
+  { name: "Multipoint Evaluation", url: "https://judge.yosupo.jp/problem/multipoint_evaluation", judge: "Library Checker", level: "medium" },
+  { name: "Polynomial Interpolation", url: "https://judge.yosupo.jp/problem/polynomial_interpolation", judge: "Library Checker", level: "hard", note: "same tree, evaluate M′ and combine bottom-up" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Multipoint evaluation with a subproduct tree",
+  subtitle: "Store products of (x − x_i) over halves of the points; push P down, reducing modulo each node's product. Leaves hold P mod (x − x_i) = P(x_i). O(n log² n).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Palindromic tree (eertree) · CP Atlas</title>
+<meta name="description" content="Each new letter creates at most one new palindrome, the longest palindromic suffix; find it by walking suffix links until the letter before the current palindrome matches, and hang c X c under X in a tree with two roots of length -1 and 0.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;eertree&quot;,&quot;palindromic tree&quot;,&quot;palindromes&quot;,&quot;suffix links&quot;,&quot;strings&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Palindromic tree (eertree)
+// @blurb Each new letter creates at most one new palindrome, the longest palindromic suffix; find it by walking suffix links until the letter before the current palindrome matches, and hang c X c under X in a tree with two roots of length -1 and 0.
+// @tags eertree, palindromic tree, palindromes, suffix links, strings
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Eertree {
+    vector<array<int, 26>> next;               // next[v][c] = node of c + pal(v) + c
+    vector<int> len, link, cnt, endpos;
+    string s;
+    int last = 1;                              // node of the longest palindromic suffix
+    Eertree() {
+        add_node(-1, 0);                       // node 0: imaginary root, len -1
+        add_node(0, 0);                        // node 1: empty string, len 0, link -> 0
+    }
+    int add_node(int l, int lk) {
+        next.push_back({}); len.push_back(l); link.push_back(lk);
+        cnt.push_back(0); endpos.push_back(-1);
+        return len.size() - 1;
+    }
+    // walk suffix links until X can be extended to c X c at position i
+    int extendable(int v, int i) {
+        while (true) {
+            int j = i - len[v] - 1;              // the char just before X
+            if (j >= 0 && s[j] == s[i]) return v;
+            v = link[v];                           // len -1 root always matches (j = i)
+        }
+    }
+    void add(char ch) {
+        s += ch;
+        int i = s.size() - 1, c = ch - 'a';
+        int v = extendable(last, i);
+        if (!next[v][c]) {                       // c X c is a NEW palindrome
+            int w = add_node(len[v] + 2, 0);
+            endpos[w] = i;
+            if (len[w] == 1) link[w] = 1;          // single letter -> empty string
+            else link[w] = next[extendable(link[v], i)][c];
+            next[v][c] = w;                        // only now: avoid w linking to itself
+        }
+        last = next[v][c];
+        cnt[last]++;                             // one more end position (as the longest)
+    }
+};
+
+int main() {
+    string s;
+    cin >> s;
+    Eertree t;
+    for (char ch : s) t.add(ch);
+    int m = t.len.size();
+    for (int v = m - 1; v >= 2; v--) t.cnt[t.link[v]] += t.cnt[v];   // longer before shorter
+    long long total = 0;
+    vector<pair<string, int>> pals;
+    for (int v = 2; v < m; v++) {
+        total += t.cnt[v];
+        pals.push_back({s.substr(t.endpos[v] - t.len[v] + 1, t.len[v]), t.cnt[v]});
+    }
+    sort(pals.begin(), pals.end());
+    cout << m - 2 << " " << total << "\\n";      // distinct palindromes, all occurrences
+    for (auto& [p, c] : pals) cout << p << " " << c << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  roots: L("add_node(-1, 0);"), roots2: L("add_node(0, 0);"), j: L("int j = i - len[v] - 1;"), match: L("if (j >= 0 && s[j] == s[i]) return v;"), up: L("v = link[v];"),
+  first: L("int v = extendable(last, i);"), isNew: L("if (!next[v][c])"), node: L("int w = add_node(len[v] + 2, 0);"), one: L("if (len[w] == 1) link[w] = 1;"),
+  lk: L("else link[w] = next[extendable(link[v], i)][c];"), set: L("next[v][c] = w;"), last: L("last = next[v][c];"), cnt: L("cnt[last]++;"),
+  prop: L("t.cnt[t.link[v]] += t.cnt[v];"), out: L("cout << m - 2"), list: L("for (auto& [p, c] : pals)")
+};
+
+/* ---------- recorder: runs the eertree exactly like the C++ ---------- */
+function ERec(s, opt) {
+  opt = opt || {};
+  const n = s.length, frames = [];
+  const nx = [new Map(), new Map()], len = [-1, 0], link = [0, 0], cnt = [0, 0], endp = [-1, -1];
+  let last = 1, upto = -1, ns = {}, es = {}, ks = {}, box = null, box2 = null, cs = {}, subMode = null;
+  const pal = v => v < 2 ? "" : s.substr(endp[v] - len[v] + 1, len[v]);
+  const q1 = c => "<code>" + c + "</code>";
+  const nm = v => v === 0 ? "the −1 root" : v === 1 ? "the empty palindrome" : q1(pal(v));
+  const cw = Math.min(34, 680 / Math.max(1, n)), cx = i => 60 + i * cw;
+  function layout() {
+    const ch = len.map(() => []);
+    for (let v = 0; v < len.length; v++) [...nx[v].entries()].sort((a, b) => a[0] < b[0] ? -1 : 1).forEach(([c, w]) => ch[v].push(w));
+    const X = {}, D = {}; let leaves = 0, maxD = 0;
+    const dfs = (v, d) => { D[v] = d; maxD = Math.max(maxD, d); if (!ch[v].length) { X[v] = leaves++; return; } ch[v].forEach(w => dfs(w, d + 1)); X[v] = (X[ch[v][0]] + X[ch[v][ch[v].length - 1]]) / 2; };
+    dfs(0, 0); leaves += 0.6; dfs(1, 0);
+    const Dm = opt.depth || Math.max(1, maxD), dy = Math.min(78, 245 / Dm), Lf = Math.max(1, leaves - 1), pos = {};
+    for (const v in X) pos[v] = [leaves <= 1.6 ? 300 + 200 * v : 80 + 640 * X[v] / Lf, 130 + D[v] * dy];
+    return { pos, ch, dy, maxD };
+  }
+  function view(more, o) {
+    o = o || {};
+    const G = layout(), els = [];
+    if (box) els.push({ t: "box", id: "bx", x: cx(box[0]) - cw / 2 + 1, y: 26, w: (box[1] - box[0] + 1) * cw - 2, h: 36, s: box[2] || "cur", label: box[3] || "" });
+    if (box2) els.push({ t: "box", id: "bx2", x: cx(box2[0]) - cw / 2 + 1, y: 26, w: (box2[1] - box2[0] + 1) * cw - 2, h: 36, s: box2[2] || "done", label: box2[3] || "" });
+    for (let i = 0; i < n; i++) els.push({ t: "cell", id: "c" + i, x: cx(i), y: 44, w: cw - 5, h: 28, label: s[i], s: cs[i] || (i <= upto ? "done" : "idle"), sub: String(i), size: 14 });
+    const r = Math.min(18, G.dy * 0.3);
+    for (let v = 0; v < len.length; v++) nx[v].forEach((w, c) => { const [x1, y1] = G.pos[v], [x2, y2] = G.pos[w];
+      els.push({ t: "edge", id: "e" + w, x1, y1, x2, y2, r1: r, r2: r, label: c, s: es[w] || "idle", w: 2 }); });
+    if (!o.noLinks) for (let v = 2; v < len.length; v++) { if (!G.pos[v] || !G.pos[link[v]]) continue; if (link[v] < 2 && !ks[v]) continue; const [x1, y1] = G.pos[v], [x2, y2] = G.pos[link[v]];
+      els.push({ t: "edge", id: "k" + v, x1, y1, x2, y2, r1: r, r2: r, s: ks[v] || "acc", dir: true, w: 1.4, bend: x2 < x1 ? 26 : -26 }); }
+    for (let v = 0; v < len.length; v++) { if (!G.pos[v]) continue; const [x, y] = G.pos[v];
+      els.push({ t: "node", id: "n" + v, x, y, r, label: String(len[v]), s: ns[v] || (v < 2 ? "idle" : "done"), sub: "" });
+      els.push({ t: "text", id: "nt" + v, x: v === 1 ? x - r - 5 : x + r + 5, y: y + 1, anchor: v === 1 ? "end" : "start", size: 12.5, s: ns[v] === "cur" ? "cur" : "idle",
+        label: v === 0 ? "−1 root" : v === 1 ? "empty (0)" : subMode ? subMode(v) : pal(v) }); }
+    els.push({ t: "text", id: "cnt", x: 790, y: 44, label: `nodes ${len.length} (${len.length - 2} palindromes)`, s: "plain", size: 13, anchor: "end" });
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more, o) => { if (!opt.quiet) frames.push({ say, line, els: view(more, o) }); };
+  const dot = (a, b) => { const G = layout(); return G.pos[a] && G.pos[b] ? [{ t: "dot", id: "dot", path: [G.pos[a], G.pos[b]] }] : []; };
+  function extendable(v, i, why, verbose) {
+    while (true) {
+      const j = i - len[v] - 1, ok = j >= 0 && s[j] === s[i];
+      if (verbose) {
+        cs = { [i]: "cur" }; if (j >= 0 && j !== i) cs[j] = ok ? "done" : "bad";
+        box = len[v] > 0 ? [i - len[v], i - 1, why === "link" ? "acc" : "active", "X = " + pal(v)] : null;
+        ns = { [v]: why === "link" ? "acc" : "active" };
+        const X = v === 0 ? "X = the −1 root" : v === 1 ? "X = empty" : "X = " + q1(pal(v));
+        const what = why === "link" ? "For the link: " : "";
+        if (v === 0) snap(`${what}${X}: j = i always matches, so c X c is the single letter ${q1(s[i])}.`, [LN.j, LN.match]);
+        else if (ok) snap(`${what}${X}: the letter before it, s[${j}] = ${q1(s[j])}, equals s[${i}] = ${q1(s[i])}. So ${q1(s[i] + pal(v) + s[i])} is ${why === "link" ? "the next palindromic suffix" : "the longest palindromic suffix"}.`, [LN.j, LN.match]);
+        else snap(`${what}${X}: ${j < 0 ? "nothing before it (j = " + j + ")" : "s[" + j + "] = " + q1(s[j]) + " ≠ " + q1(s[i])}. Jump to the next shorter palindromic suffix via the suffix link.`, LN.up, dot(v, link[v]));
+      }
+      if (ok) return v;
+      v = link[v];
+    }
+  }
+  function add(i, verbose) {
+    upto = i - 1;
+    const c = s[i];
+    let v = extendable(last, i, "main", verbose);
+    let created = -1;
+    if (!nx[v].has(c)) {
+      const w = len.length;
+      len.push(len[v] + 2); link.push(0); cnt.push(0); endp.push(i); nx.push(new Map());
+      created = w;
+      if (len[w] === 1) link[w] = 1;
+      else { const u = extendable(link[v], i, "link", verbose); link[w] = nx[u].get(c); }
+      nx[v].set(c, w);
+      cs = { [i]: "cur" }; box = [i - len[w] + 1, i, "cur", "new: " + pal(w)]; ns = { [w]: "cur", [v]: "active", [link[w]]: "hi" }; es = { [w]: "cur" }; ks = { [w]: "cur" };
+      snap(`New palindrome ${q1(pal(w))} (len ${len[w]}) hangs under ${nm(v)} by the edge ${q1(c)}. Its suffix link → ${nm(link[w])}${len[w] === 1 ? ": a single letter links to the empty palindrome" : ", its longest proper palindromic suffix"}.`, [LN.node, len[w] === 1 ? LN.one : LN.lk, LN.set], dot(w, link[w]));
+    } else {
+      const w = nx[v].get(c);
+      cs = { [i]: "cur" }; box = [i - len[w] + 1, i, "done", "seen: " + pal(w)]; ns = { [w]: "cur", [v]: "active" }; es = { [w]: "cur" }; ks = {};
+      snap(`${q1(pal(w))} already has a node: nothing new this time (it occurred before, mirrored inside a longer palindrome or earlier).`, [LN.isNew, LN.last], dot(v, w));
+    }
+    last = nx[v].get(c); cnt[last]++; upto = i;
+    cs = {}; box = null; ns = {}; es = {}; ks = {};
+    return created;
+  }
+  return {
+    frames, len, link, cnt, nx, view, snap, pal, layout,
+    get last() { return last; },
+    setSub(f) { subMode = f; },
+    build(verbose) { for (let i = 0; i < n; i++) add(i, verbose); },
+    addOne(i, verbose) { return add(i, verbose); },
+    count(verbose) {
+      subMode = v => pal(v) + " ×" + cnt[v];
+      if (verbose) snap("<code>cnt[v]</code> so far = positions where v was the <b>longest</b> palindromic suffix. Every occurrence of a palindrome sits inside the longest one ending there, via suffix links.", LN.cnt);
+      for (let v = len.length - 1; v >= 2; v--) {
+        const p = link[v];
+        cnt[p] += cnt[v];
+        if (verbose && p >= 2) { ns = { [v]: "active", [p]: "cur" }; ks = { [v]: "cur" };
+          snap(`Push ${q1(pal(v))} ×${cnt[v]} into its link ${q1(pal(p))}: now ×${cnt[p]}. Links point to older nodes, so reverse creation order is a valid order.`, LN.prop, dot(v, p)); }
+      }
+      ns = {}; ks = {};
+      let tot = 0; for (let v = 2; v < len.length; v++) tot += cnt[v];
+      return tot;
+    }
+  };
+}
+function brutePal(s) { const m = new Map(); for (let i = 0; i < s.length; i++) for (let j = i + 1; j <= s.length; j++) { const w = s.slice(i, j); if (w === [...w].reverse().join("")) m.set(w, (m.get(w) || 0) + 1); } let t = 0; m.forEach(v => t += v); return { distinct: m.size, total: t }; }
+
+/* ---------- scenes ---------- */
+const S = "eertree";
+const FULL = (() => { const R = ERec(S, { quiet: true }); R.build(false); return R; })();
+const DEP = FULL.layout().maxD;
+
+/* scene 1 */
+const s1 = [
+  { say: "Maintain <b>every distinct palindromic substring</b> of s while letters are appended, with occurrence counts.", els: ERec(S, { quiet: true }).view([], { noLinks: true }).filter(e => e.t === "cell") },
+  { say: `For <code>${S}</code>: ${FULL.len.length - 2} distinct palindromes, each a node. Edge c turns X into c X c; purple suffix links point to the longest proper palindromic suffix.`, els: FULL.view() }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const W = "aaaaaaaa", cells = (hl, st) => W.split("").map((c, i) => ({ t: "cell", id: "w" + i, x: 120 + i * 70, y: 120, w: 50, h: 44, label: c, s: hl && i >= hl[0] && i <= hl[1] ? (st || "cur") : "idle" }));
+  let k = 0; const shows = [[0, 0], [0, 1], [2, 5], [0, 7]];
+  shows.forEach((h, q) => { k += [1, 3, 12, 20][q];
+    s2.push({ say: q === 0 ? "Naive: test every substring for being a palindrome and put it in a hash set." : q < 3 ? `Is ${"<code>" + W.slice(h[0], h[1] + 1) + "</code>"} a palindrome? Compare it with its reverse…` : "On <code>aaaaaaaa</code> all n(n+1)/2 substrings are palindromes, though only n are distinct.", hold: 1000,
+      els: cells(h).concat([{ t: "counter", id: "c", x: 400, y: 230, size: 24, prefix: "substrings tested: ", value: Math.min(36, k), s: "active" }]) }); });
+  s2.push({ say: "Θ(n²) substrings × O(n) to check and hash = Θ(n³). Even centre expansion still enumerates Θ(n²) palindromic occurrences on <code>aaaa…</code>.",
+    els: cells([0, 7], "bad").concat([{ t: "counter", id: "c", x: 400, y: 230, size: 24, prefix: "≈ ", from: 36, value: 8000000000000000, dur: 1300, s: "bad" }, { t: "badge", id: "b", x: 400, y: 280, label: "naive O(n³), centres O(n²)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 320, label: "but at most n distinct palindromes", s: "cur" }]) });
+}
+
+/* scene 3: the key idea */
+const s3 = [];
+{
+  const W = "abacaba", cw = 70, X = i => 155 + i * cw;
+  const row = (st) => W.split("").map((c, i) => ({ t: "cell", id: "w" + i, x: X(i), y: 150, w: 54, h: 46, label: c, s: st ? st(i) : "idle", sub: String(i) }));
+  const bx = (id, a, b, s, label, y) => ({ t: "box", id, x: X(a) - 33, y: y || 112, w: (b - a + 1) * cw - 4, h: 76, s, label });
+  s3.push({ say: "Append the last <code>a</code> of <code>abacaba</code>. Its longest palindromic suffix P is the whole string.",
+    els: [bx("P", 0, 6, "active", "P = longest palindromic suffix")].concat(row(i => i === 6 ? "cur" : "idle")) });
+  s3.push({ say: "Any shorter palindromic suffix Q (here <code>aba</code>) is mirrored inside P: reflect it through P's centre and you get P's prefix of the same length, which reads Q reversed = Q. So Q already occurred, ending at position 2. <b>Only P can be new.</b>",
+    els: [bx("P", 0, 6, "active", "P", 112), { t: "box", id: "Q", x: X(4) - 29, y: 124, w: 3 * cw - 12, h: 52, s: "cur", label: "" }, { t: "box", id: "Q2", x: X(0) - 29, y: 124, w: 3 * cw - 12, h: 52, s: "done", label: "" },
+      { t: "edge", id: "mir", x1: X(5), y1: 186, x2: X(1), y2: 186, r1: 4, r2: 4, dir: true, bend: -60, s: "cur", label: "reflect: Q again" },
+      { t: "text", id: "qt", x: X(5), y: 104, label: "Q = aba", s: "cur", size: 14 }, { t: "text", id: "qt2", x: X(1), y: 104, label: "seen before", s: "done", size: 14 }].concat(row(i => i >= 4 ? "cur" : i <= 2 ? "done" : "idle")) });
+  s3.push({ say: "So each letter adds <b>at most one</b> distinct palindrome: at most n of them. Store one node per palindrome.",
+    els: [bx("P", 0, 6, "active", "P"), { t: "badge", id: "bd", x: 400, y: 290, label: "≤ 1 new palindrome per letter  →  ≤ n + 2 nodes", s: "done" }].concat(row(i => i === 6 ? "cur" : "idle")) });
+  const R = ERec(S, { quiet: true }); R.build(false);
+  s3.push({ say: "Every palindrome of length ≥ 1 is <b>c X c</b> for a shorter palindrome X: make c X c a child of X by edge c. Even ones grow from the <b>empty</b> root (len 0); odd ones from an imaginary <b>−1</b> root, so that c(−1)c = c.",
+    els: R.view([], { noLinks: true }) });
+  s3.push({ say: "Suffix link of v = its longest proper palindromic suffix. From <code>last</code>, the links list all palindromic suffixes, longest first. The new longest one is c X c for the first X whose preceding letter is c.",
+    els: R.view() });
+}
+
+/* scene 4: run on eertree */
+const s4 = [];
+{
+  const R = ERec(S, { depth: DEP });
+  R.snap("Start: two roots. Node 0 has len −1 and links to itself; node 1 (empty) links to node 0. <code>last</code> = empty.", [LN.roots, LN.roots2]);
+  R.build(true);
+  R.snap(`Built: ${R.len.length - 2} distinct palindromes in ${S.length} letters.`, LN.last);
+  const tot = R.count(true);
+  R.snap(`Total palindromic substrings with multiplicity: <b>${tot}</b> (each node's count is shown after ×).`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>At most one new palindrome per letter.</b> A shorter palindromic suffix Q of the new prefix lies inside the longest one P; reflecting it gives an earlier occurrence. So ≤ n palindromes, ≤ n + 2 nodes.",
+    "<b>The walk finds P.</b> Every palindromic suffix of s[0..i] longer than 1 is c X c with X a palindromic suffix of s[0..i−1] preceded by c. The link chain lists those X longest first; the −1 root yields the single letter c.",
+    "<b>The link of c X c.</b> Its longest proper palindromic suffix is c Y c for the longest palindromic suffix Y of X, shorter than X, preceded by c: continue the same walk from link(X). By claim 1 that node already exists (it is a proper suffix). If |c X c| = 1 the link is the empty node.",
+    "<b>Linear time.</b> Track where the current suffix palindrome starts. Each link step moves that start right; appending a letter moves it left by at most 1. So all walks of the first kind take ≤ 2n steps; the same argument on link(last) bounds the link walks.",
+    "<b>Counts.</b> cnt[v] counts the ends where v is the longest palindromic suffix. Every other occurrence of v ends where a longer palindrome on v's link subtree is the longest. Summing cnt over the subtree (children are newer) gives all occurrences."
+  ];
+  const A = ERec(S, { depth: DEP }); A.build(true); const F = A.frames;
+  const find = re => F.find(f => re.test(f.say)) || F[0];
+  s5.push({ say: "Claim 1: only the longest palindromic suffix can be new.", extra: H.claims(claims, 0), els: s3[1].els });
+  s5.push({ say: "Claim 2: walk the links until the letter before X matches.", extra: H.claims(claims, 1), els: find(/the longest palindromic suffix/).els });
+  s5.push({ say: "Claim 3: the link of the new node is found by the same walk, one step further down.", extra: H.claims(claims, 2), els: find(/For the link/).els });
+  s5.push({ say: "Claim 4: the start of the suffix palindrome only drifts right, a step left per letter.", extra: H.claims(claims, 3), els: find(/Jump to the next shorter/).els });
+  const C = ERec(S, { depth: DEP, quiet: true }); C.build(false); C.count(false);
+  s5.push({ say: "Claim 5: sum counts up the link tree.", extra: H.claims(claims, 4), els: C.view() });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const W = "abaabaabaabbabaa", data = [];
+  const R = ERec(W, { quiet: true });
+  // count link-walk steps by re-running the walk logic
+  let steps = 0;
+  for (let i = 0; i < W.length; i++) {
+    let v = R.last; while (true) { const j = i - R.len[v] - 1; steps++; if (j >= 0 && W[j] === W[i]) break; v = R.link[v]; }
+    R.addOne(i, false); data.push([R.len.length - 2, steps]);
+  }
+  const base = 390, u = 9;
+  const bars = kk => {
+    const els = [{ t: "text", id: "ttl", x: 400, y: 40, label: "s = " + W, s: "cur", size: 16, mono: true },
+      { t: "text", id: "lg1", x: 60, y: 74, label: "green: distinct palindromes (≤ n)", s: "done", size: 13, anchor: "start" },
+      { t: "text", id: "lg2", x: 400, y: 74, label: "amber: total walk steps (≤ 2n)", s: "active", size: 13, anchor: "start" }];
+    for (let i = 0; i < W.length; i++) {
+      const [A1, B1] = i <= kk ? data[i] : [0, 0], x = 60 + i * 44;
+      els.push({ t: "cell", id: "ba" + i, x: x - 9, y: base - Math.max(2, A1 * u) / 2, w: 16, h: Math.max(2, A1 * u), label: "", s: "done" });
+      els.push({ t: "cell", id: "bb" + i, x: x + 9, y: base - Math.max(2, B1 * u) / 2, w: 16, h: Math.max(2, B1 * u), label: "", s: "active" });
+      els.push({ t: "text", id: "bx" + i, x, y: base + 18, label: W[i], s: "plain", size: 13, mono: true });
+    }
+    els.push({ t: "counter", id: "c1", x: 640, y: 120, size: 15, prefix: "palindromes: ", value: data[kk][0], s: "done" });
+    els.push({ t: "counter", id: "c2", x: 640, y: 145, size: 15, prefix: "walk steps: ", value: data[kk][1], s: "active" });
+    return els;
+  };
+  [3, 8, W.length - 1].forEach((kk, q) => s6.push({ say: q === 0 ? "Add letters and count the real walk steps (first walk, one comparison per candidate)." : q === 1 ? "Both bars grow at most linearly." : `n = ${W.length}: ${data[W.length - 1][0]} palindromes, ${data[W.length - 1][1]} comparisons (≤ 2n + n).`, hold: 1400, els: bars(kk) }));
+  s6.push({ say: "O(n) time overall (O(n log Σ) with a map). Memory: n + 2 nodes × Σ child slots with arrays; use <code>map</code> or a hash for big alphabets.",
+    els: bars(W.length - 1).concat([{ t: "badge", id: "d1", x: 640, y: 185, label: "time O(n)", s: "done" }, { t: "badge", id: "d2", x: 640, y: 220, label: "nodes ≤ n + 2", s: "done" }, { t: "badge", id: "d3", x: 640, y: 255, label: "memory O(nΣ) or O(n) with map", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const T = "abba";
+  const R = ERec(T, { depth: 2 });
+  R.snap(`Code run on <code>${T}</code>. The constructor makes the two roots.`, [LN.roots, LN.roots2]);
+  R.build(true);
+  const tot = R.count(true);
+  R.snap(`<code>main</code> prints ${R.len.length - 2} distinct palindromes and ${tot} occurrences, then each palindrome with its count.`, [LN.out, LN.list]);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Index check.</b> In the walk test <code>j = i − len − 1 ≥ 0</code>. Only the −1 root is safe without it (j = i). Forgetting it reads s[−1].",
+  "<b>Order inside add.</b> Compute the new node's link BEFORE <code>next[v][c] = w</code>, and send length-1 palindromes to the empty node. Otherwise a single letter can link to itself through the −1 root.",
+  "<b>Counts are partial.</b> <code>cnt</code> only counts ends where v is the longest suffix palindrome. Push counts along links in reverse creation order before using them."
+];
+const trig = [
+  "Number of distinct palindromes, or of palindromic substrings, after every prefix (online)",
+  "Occurrences of each palindrome; palindromic suffixes per prefix = depth in the link tree",
+  "Palindromes common to two strings (walk both trees in parallel), palindromic factorisation via series links"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for the eertree when you see… If you only need the longest palindrome or the radius at every centre, Manacher is shorter.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type a lowercase string of up to 12 letters. Each letter runs the real walk; strings longer than 7 skip the step-by-step walk frames.",
+  value: "abacaba",
+  tests: ["a", "aaaaaa", "abcdef", "abaabaab", "racecarxx"],
+  run(text) {
+    const s = text.trim();
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only.");
+    if (s.length > 12) throw new Error("Use at most 12 letters so the tree fits on screen.");
+    const R = ERec(s, {});
+    R.snap("Two roots: −1 (odd) and 0 (empty, even).", [LN.roots, LN.roots2]);
+    R.build(s.length <= 7);
+    const tot = R.count(s.length <= 7), b = brutePal(s);
+    const ok = b.distinct === R.len.length - 2 && b.total === tot;
+    R.snap((ok ? "Checked against brute force: " : "Brute force disagrees, please report: ") + `${b.distinct} distinct palindromes, ${b.total} palindromic substrings in total.`, LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Palindromes and Super Abilities (1960)", url: "https://acm.timus.ru/problem.aspx?space=1&num=1960", judge: "Timus", level: "easy", note: "distinct palindromes after each prefix" },
+  { name: "回文自动机 template (P5496)", url: "https://www.luogu.com.cn/problem/P5496", judge: "Luogu", level: "easy", note: "palindromic suffixes per prefix = depth" },
+  { name: "Number of Palindromes (NUMOFPAL)", url: "https://www.spoj.com/problems/NUMOFPAL/", judge: "SPOJ", level: "easy", note: "sum of counts" },
+  { name: "APIO 2014 Palindromes", url: "https://oj.uz/problem/view/APIO14_palindrome", judge: "oj.uz", level: "medium", note: "max len × occurrences" },
+  { name: "Palisection (17E)", url: "https://codeforces.com/problemset/problem/17/E", judge: "Codeforces", level: "hard", note: "pairs of crossing palindromes" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: FULL.view() }];
+
+const TOPIC = {
+  title: "Palindromic tree (eertree)",
+  subtitle: "Two roots of length −1 and 0, one node per distinct palindrome (at most n + 2 nodes), edges c turning X into c X c, and suffix links to the longest proper palindromic suffix. Each letter costs amortized O(1).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "new letter / new node"], ["active", "candidate X on the walk"], ["acc", "suffix link / link walk"], ["done", "match / palindrome node"], ["bad", "mismatch"], ["hi", "link target"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

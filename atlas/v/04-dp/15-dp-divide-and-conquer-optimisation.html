@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Divide and conquer optimisation (monotone split points) · CP Atlas</title>
+<meta name="description" content="When the best split point opt(i) never moves left as i grows, solve the middle column by brute force and recurse: the left half searches below its opt, the right half above, so each recursion level scans only O(n) cells.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dp optimisation&quot;,&quot;divide and conquer&quot;,&quot;quadrangle inequality&quot;,&quot;monotone opt&quot;,&quot;partition dp&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Divide and conquer optimisation (monotone split points)
+// @blurb When the best split point opt(i) never moves left as i grows, solve the middle column by brute force and recurse: the left half searches below its opt, the right half above, so each recursion level scans only O(n) cells.
+// @tags dp optimisation, divide and conquer, quadrangle inequality, monotone opt, partition dp
+// @level advanced
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// Subarray Squares: split a[1..n] (positive) into k contiguous groups and
+// minimise the sum of (group sum)^2.  dp[g][i] = min_j dp[g-1][j] + cost(j, i).
+int n, k;
+vector<ll> pre;                                // prefix sums
+vector<ll> prv, cur;                           // layer g-1 and layer g
+ll cost(int j, int i) {                        // one group = a[j+1..i]
+    ll s = pre[i] - pre[j];
+    return s * s;
+}
+
+// fill cur[l..r], knowing an optimal split point for them lies in [optl, optr]
+void solve(int l, int r, int optl, int optr) {
+    if (l > r) return;
+    int mid = (l + r) / 2;
+    ll best = LLONG_MAX; int opt = optl;
+    for (int j = optl; j <= min(mid, optr); j++) {     // last group a[j+1..mid]
+        ll v = prv[j] + cost(j, mid);
+        if (v < best) { best = v; opt = j; }
+    }
+    cur[mid] = best;
+    solve(l, mid - 1, optl, opt);              // left of mid: split point <= opt
+    solve(mid + 1, r, opt, optr);              // right of mid: split point >= opt
+}
+
+int main() {
+    cin >> n >> k;
+    pre.assign(n + 1, 0);
+    for (int i = 1; i <= n; i++) { ll a; cin >> a; pre[i] = pre[i - 1] + a; }
+    prv.assign(n + 1, 0); cur.assign(n + 1, 0);
+    for (int i = 0; i <= n; i++) prv[i] = cost(0, i);   // layer 1: one group
+    for (int g = 2; g <= k; g++) {             // j = mid allows an empty group: harmless,
+        solve(0, n, 0, n);                     // since (x + y)^2 >= x^2 + y^2
+        swap(prv, cur);
+    }
+    cout << prv[n] << "\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  cost: L("ll cost(int j, int i)"), head: L("void solve(int l, int r, int optl, int optr)"), base: L("if (l > r) return;"), mid: L("int mid = (l + r) / 2;"),
+  loop: L("for (int j = optl; j <= min(mid, optr); j++)"), val: L("ll v = prv[j] + cost(j, mid);"), better: L("if (v < best) { best = v; opt = j; }"),
+  store: L("cur[mid] = best;"), left: L("solve(l, mid - 1, optl, opt);"), right: L("solve(mid + 1, r, opt, optr);"),
+  layer1: L("prv[i] = cost(0, i);"), call: L("solve(0, n, 0, n);"), swp: L("swap(prv, cur);"), out: L("cout << prv[n]")
+};
+
+/* ---------- the real dp (plain) ---------- */
+function layers(a, k) {
+  const n = a.length, P = [0]; a.forEach(x => P.push(P[P.length - 1] + x));
+  const c = (j, i) => (P[i] - P[j]) ** 2; const Ls = [P.map((_, i) => c(0, i))];
+  for (let g = 2; g <= k; g++) { const prv = Ls[Ls.length - 1], cur = []; for (let i = 0; i <= n; i++) { let b = Infinity; for (let j = 0; j <= i; j++) b = Math.min(b, prv[j] + c(j, i)); cur.push(b); } Ls.push(cur); }
+  return { P, c, Ls };
+}
+
+/* ---------- geometry: grid of candidates (column i = state, row j = split point) ---------- */
+function geo(a, k) {
+  const n = a.length, { P, c, Ls } = layers(a, k), N1 = n + 1;
+  const CS = Math.min(34, 300 / N1), GX0 = 120, GYB = 380 - CS / 2;
+  const prv = Ls[k - 2], cur = Ls[k - 1];
+  return { n, k, a, P, c, prv, cur, CS, X: i => GX0 + i * CS + CS / 2, Y: j => GYB - j * CS, cand: (j, i) => prv[j] + c(j, i), GX0, GYB };
+}
+
+/* state -> elements */
+function draw(G, st) {
+  const els = [], CS = G.CS, n = G.n;
+  (st.boxes || []).forEach(b => els.push({ t: "box", id: "bx" + b.id, x: G.X(b.l) - CS / 2 + 1, y: G.Y(b.hi) - CS / 2 + 1, w: (b.r - b.l + 1) * CS - 2, h: (b.hi - b.lo + 1) * CS - 2, s: b.s, dash: b.dash !== false, label: b.label || "" }));
+  els.push({ t: "text", id: "gjl", x: G.X(0) - CS / 2 + 2, y: G.Y(n) - CS / 2 - 8, anchor: "start", label: "split j ↑", s: "idle", size: 12 });
+  els.push({ t: "text", id: "gil", x: G.X(n) + CS / 2, y: G.Y(n) - CS / 2 - 8, anchor: "end", label: "state i →", s: "idle", size: 12 });
+  for (let i = 0; i <= n; i++) for (let j = 0; j <= i; j++) {
+    const key = i + "," + j, cs = st.cells[key];
+    els.push({ t: "cell", id: "g" + i + "_" + j, x: G.X(i), y: G.Y(j), w: CS - 3, h: CS - 3, label: cs ? String(G.cand(j, i)) : "", s: cs || "idle", size: CS < 30 ? 10 : 11.5 });
+  }
+  // dp of the previous layer down the left, this layer along the bottom
+  els.push({ t: "text", id: "pvh", x: 66, y: G.Y(n) - CS / 2 - 8, label: "dp[g−1][j]", s: "plain", size: 12 });
+  for (let j = 0; j <= n; j++) {
+    els.push({ t: "cell", id: "pv" + j, x: 66, y: G.Y(j), w: 46, h: CS - 4, label: String(G.prv[j]), s: (st.pvs && st.pvs[j]) || "done", size: 11.5 });
+    els.push({ t: "text", id: "pj" + j, x: 36, y: G.Y(j) + 4, anchor: "end", label: String(j), s: "idle", size: 12 });
+  }
+  els.push({ t: "text", id: "cuh", x: 66, y: G.GYB + CS / 2 + 30, label: "dp[g][i]", s: "plain", size: 12 });
+  for (let i = 0; i <= n; i++) {
+    const v = st.cur[i];
+    els.push({ t: "cell", id: "cu" + i, x: G.X(i), y: G.GYB + CS / 2 + 26, w: CS - 3, h: 24, label: v == null ? "" : String(v), s: (st.cus && st.cus[i]) || (v == null ? "ghost" : "done"), sub: String(i), size: CS < 30 ? 10 : 11.5 });
+  }
+  // call list on the right
+  els.push({ t: "text", id: "clh", x: 470, y: 30, anchor: "start", label: st.head || `layer g = ${G.k} from layer ${G.k - 1}`, s: "plain", size: 13 });
+  (st.calls || []).forEach((cl, p) => els.push({ t: "text", id: "cl" + cl.id, x: 470 + cl.d * 14, y: 56 + p * 20, anchor: "start", label: cl.txt, s: cl.s, size: 12, mono: true }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real divide and conquer for the last layer and records frames */
+function Recorder(a, k) {
+  const G = geo(a, k), n = G.n;
+  const st = { cells: {}, cur: new Array(n + 1).fill(null), cus: {}, pvs: {}, boxes: [], calls: [], extra: [] };
+  const frames = [], cnt = { cells: 0, calls: 0 }, depthCells = {}, cellDepth = {};
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, cells: { ...st.cells }, cur: st.cur.slice(), cus: { ...st.cus }, pvs: { ...st.pvs }, boxes: st.boxes.map(b => ({ ...b })), calls: st.calls.map(c0 => ({ ...c0 })), extra: (st.extra || []).concat(more || []) }) });
+  let cid = 0;
+  function solve(l, r, optl, optr, d, show, detail) {
+    if (l > r) return;
+    const mid = (l + r) >> 1, id = cid++; cnt.calls++;
+    st.calls.forEach(c0 => { if (c0.s === "cur") c0.s = "idle"; });
+    st.calls.push({ id, d, s: "cur", txt: `solve(${l},${r} | ${optl}..${optr})` });
+    for (const k0 in st.cells) if (st.cells[k0] === "cur" || st.cells[k0] === "active") st.cells[k0] = st.cells[k0] === "cur" ? "done" : "idle";
+    st.cus = { [mid]: "cur" }; st.pvs = {};
+    const hiJ = Math.min(mid, optr);
+    st.boxes = [{ id: "call", l, r, lo: optl, hi: Math.max(optl, Math.min(optr, r)), s: "active", label: "" }];
+    if (detail && show) snap(`<code>solve(${l}, ${r}, ${optl}, ${optr})</code>: states ${l}..${r} may only use split points ${optl}..${optr} (the amber box). Take the middle state <b>mid = ${mid}</b>.`, LN.mid);
+    let best = Infinity, opt = optl;
+    for (let j = optl; j <= hiJ; j++) {
+      const v = G.cand(j, mid); cnt.cells++; depthCells[d] = (depthCells[d] || 0) + 1; cellDepth[mid + "," + j] = d;
+      st.cells[mid + "," + j] = "active"; st.pvs[j] = "active";
+      if (v < best) { best = v; opt = j; }
+    }
+    st.cells[mid + "," + opt] = "cur"; st.pvs = { [opt]: "cur" };
+    st.cur[mid] = best;
+    const path = [[G.X(mid), G.Y(optl) + G.CS / 2 - 4], [G.X(mid), G.Y(hiJ) - G.CS / 2 + 4]];
+    const scanTxt = `Scan j = ${optl}..${hiJ} in column ${mid}: each cell is <code>dp[g−1][j] + (sum a[j+1..${mid}])²</code>.`;
+    if (show) {
+      if (detail) snap(scanTxt + ` The best is <b>${best}</b> at <b>j = ${opt}</b>.`, [LN.loop, LN.val, LN.better], [{ t: "dot", id: "dot", path, s: "active" }]);
+      else snap(`<code>solve(${l}, ${r} | ${optl}..${optr})</code>, mid = ${mid}. ${scanTxt} Best <b>${best}</b> at <b>j = ${opt}</b>, so <code>dp[g][${mid}] = ${best}</code>.`, LN.better, [{ t: "dot", id: "dot", path, s: "active" }]);
+    }
+    if (show && (detail || d === 0)) {
+      st.boxes = [];
+      if (l <= mid - 1) st.boxes.push({ id: "L", l, r: mid - 1, lo: optl, hi: Math.max(optl, Math.min(opt, mid - 1)), s: "acc", label: "" });
+      if (mid + 1 <= r) st.boxes.push({ id: "R", l: mid + 1, r, lo: opt, hi: Math.max(opt, Math.min(optr, r)), s: "acc", label: "" });
+      snap(`<code>dp[g][${mid}] = ${best}</code>, opt(${mid}) = ${opt}. Because split points never move left, states left of ${mid} search only <b>j ≤ ${opt}</b> and states right of it only <b>j ≥ ${opt}</b> (purple boxes).`, [LN.store, LN.left, LN.right]);
+    }
+    st.calls[st.calls.length - 1].s = "done";
+    solve(l, mid - 1, optl, opt, d + 1, show, detail);
+    solve(mid + 1, r, opt, optr, d + 1, show, detail);
+  }
+  return {
+    G, st, frames, snap, cnt, depthCells, cellDepth,
+    run(verbose = true, detail = false) {
+      if (verbose) snap(`Layer ${k} from layer ${k - 1}: the left column holds <code>dp[${k - 1}][j]</code>. Column i of the grid lists every candidate split j ≤ i for state i. Start with <code>solve(0, ${n}, 0, ${n})</code>.`, LN.call);
+      solve(0, n, 0, n, 0, verbose, detail);
+      for (const k0 in st.cells) if (st.cells[k0] === "cur") st.cells[k0] = "done"; else if (st.cells[k0] === "active") st.cells[k0] = "idle";
+      st.cus = {}; st.pvs = {}; st.boxes = []; st.calls.forEach(c0 => c0.s = "done");
+      if (verbose) snap(`Layer done: <code>dp[${k}][${n}] = ${st.cur[n]}</code>. ${cnt.cells} cells evaluated instead of all ${(n + 1) * (n + 2) / 2}. Repeat for every layer 2..k.`, LN.swp);
+      return st.cur;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [4, 2, 6, 1, 3, 5, 2, 4], K = 3;
+const G0 = geo(A, K), NN = A.length;
+const allCells = s => { const c = {}; for (let i = 0; i <= NN; i++) for (let j = 0; j <= i; j++) c[i + "," + j] = s; return c; };
+const optOf = i => { let b = Infinity, o = 0; for (let j = 0; j <= i; j++) { const v = G0.cand(j, i); if (v < b) { b = v; o = j; } } return o; };
+const OPT = G0.cur.map((_, i) => optOf(i));
+const blank = o => draw(G0, Object.assign({ cells: {}, cur: G0.cur.map(() => null), calls: [] }, o));
+const gridOnly = els => els.filter(e => !/^cl/.test(e.id));
+
+/* scene 1 */
+const s1 = [];
+{
+  const P = G0.P, X0 = 120, W = 44;
+  const arr = A.map((v, i) => ({ t: "cell", id: "a" + i, x: X0 + i * (W + 6) + W / 2, y: 140, w: W, h: 40, label: String(v), sub: String(i + 1), s: "idle" }));
+  s1.push({ say: `Split the array into <b>k = ${K}</b> contiguous groups and minimise the sum of (group sum)². Every partition dp of the form <code>dp[g][i] = min over j of dp[g−1][j] + cost(j, i)</code> is the same story.`, els: arr });
+  // one optimal split
+  const cuts = []; { let i = NN; for (let g = K; g >= 2; g--) { const L2 = layers(A, g).Ls; let b = Infinity, o = 0; for (let j = 0; j <= i; j++) { const v = L2[g - 2][j] + G0.c(j, i); if (v < b) { b = v; o = j; } } cuts.push(o); i = o; } }
+  const groups = []; let prev = 0; cuts.slice().reverse().concat([NN]).forEach((cpos, gi) => { if (cpos > prev) groups.push([prev, cpos]); prev = cpos; });
+  const gEls = groups.map(([s0, e0], gi) => ({ t: "box", id: "grp" + gi, x: X0 + s0 * (W + 6) - 3, y: 114, w: (e0 - s0) * (W + 6), h: 52, s: ["done", "acc", "active"][gi % 3], label: `sum ${P[e0] - P[s0]} → ${(P[e0] - P[s0]) ** 2}` }));
+  s1.push({ say: `An optimal answer: groups with sums ${groups.map(([s0, e0]) => P[e0] - P[s0]).join(", ")}, total <b>${G0.cur[NN]}</b>. The plain dp tries every last-group start j for every state i, layer by layer.`, els: gEls.concat(arr) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ev = 0; const cells = {};
+  for (let i = 0; i <= NN; i++) {
+    for (let j = 0; j <= i; j++) { cells[i + "," + j] = "idle"; ev++; }
+    for (let j = 0; j <= i; j++) cells[i + "," + j] = "active";
+    if (i >= 3) s2.push({ say: i === 3 ? "The plain dp fills every column completely: state i tries all i + 1 split points." : `Column ${i}: ${i + 1} more candidates.`, hold: 800,
+      els: gridOnly(blank({ cells: { ...cells }, cur: G0.cur.map((v, q) => q <= i ? v : null) })).concat([{ t: "counter", id: "c", x: 620, y: 200, size: 20, prefix: "cells: ", value: ev, s: "active" }]) });
+    for (let j = 0; j <= i; j++) cells[i + "," + j] = "idle";
+  }
+  s2.push({ say: "That is O(n²) per layer and O(k·n²) overall: with n = 3000 and k = 1500 about 1.4·10<sup>10</sup>.",
+    els: gridOnly(blank({ cells: allCells("bad"), cur: G0.cur })).concat([{ t: "counter", id: "c", x: 620, y: 200, size: 20, prefix: "k·n² ≈ ", from: ev, value: 1.35e10, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 620, y: 240, label: "O(k·n²)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const cAll = allCells("idle"); const cOpt = { ...cAll }; OPT.forEach((o, i) => cOpt[i + "," + o] = "cur");
+  s3.push({ say: "Fill the whole grid once and mark each column's best split <b>opt(i)</b> (cyan). Read them left to right: " + OPT.join(", ") + ". They <b>never go down</b>.",
+    els: gridOnly(blank({ cells: cOpt, cur: G0.cur })).concat([{ t: "poly", id: "stair", pts: OPT.map((o, i) => [G0.X(i), G0.Y(o)]), closed: false, s: "cur" }]) });
+  const m = NN >> 1, o = OPT[m]; const c2 = {}; for (let j = 0; j <= m; j++) c2[m + "," + j] = "active"; c2[m + "," + o] = "cur";
+  s3.push({ say: `So compute just the <b>middle</b> column ${m} by brute force: opt(${m}) = ${o}. Every state left of ${m} has its best split <b>at most ${o}</b>, every state right of it <b>at least ${o}</b>.`,
+    els: gridOnly(blank({ cells: c2, cur: G0.cur.map((v, i) => i === m ? v : null), boxes: [{ id: "L", l: 0, r: m - 1, lo: 0, hi: Math.min(o, m - 1), s: "acc" }, { id: "R", l: m + 1, r: NN, lo: o, hi: NN, s: "acc" }] })) });
+  const R = Recorder(A, K); R.run(false); const cd = {}; const tones = ["cur", "active", "acc", "done", "hi"];
+  for (const k0 in R.cellDepth) cd[k0] = tones[R.cellDepth[k0] % tones.length];
+  s3.push({ say: `Recurse into both boxes. The colours mark recursion depth: boxes on one depth share at most one row with their neighbour, so each depth scans about n cells. Total here: <b>${R.cnt.cells}</b> cells instead of ${(NN + 1) * (NN + 2) / 2}.`,
+    els: gridOnly(blank({ cells: cd, cur: G0.cur })) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(A, K); R.run(true); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Quadrangle inequality.</b> For j₁ ≤ j₂ ≤ i₁ ≤ i₂: cost(j₁,i₁) + cost(j₂,i₂) ≤ cost(j₁,i₂) + cost(j₂,i₁). For (P[i] − P[j])² the gap is 2(P[i₂] − P[i₁])(P[j₂] − P[j₁]) ≥ 0, since a ≥ 0 keeps P sorted.",
+    "<b>Nothing left of opt(m) helps on the right.</b> Let j = opt(m), j' < j, i > m. QI on j' ≤ j ≤ m ≤ i gives cost(j,i) − cost(j',i) ≤ cost(j,m) − cost(j',m) ≤ dp(j') − dp(j). So j is at least as good as j' for i.",
+    "<b>Nothing right of opt(m) helps on the left.</b> For j'' > j and i < m (with j'' ≤ i), QI on j ≤ j'' ≤ i ≤ m gives the mirror inequality: j beats j'' for i.",
+    "<b>So the recursion is exact.</b> By induction, every box still contains an optimal split for each of its states, and the middle column is scanned over its whole box."
+  ];
+  const R = Recorder(A, K); R.run(true); const fr = R.frames;
+  const m = NN >> 1, o = OPT[m];
+  const qi = (j1, j2, i1, i2) => { const c = {}; c[i1 + "," + j1] = "active"; c[i2 + "," + j2] = "active"; c[i2 + "," + j1] = "acc"; c[i1 + "," + j2] = "acc"; return c; };
+  const cv = (j, i) => G0.cand(j, i);
+  s5.push({ say: `Claim 1 with j₁ = 1, j₂ = 3, i₁ = 5, i₂ = 7. The dp[g−1] terms appear on both sides, so the cells obey it too: amber ${cv(1, 5)} + ${cv(3, 7)} = ${cv(1, 5) + cv(3, 7)} ≤ purple ${cv(1, 7)} + ${cv(3, 5)} = ${cv(1, 7) + cv(3, 5)}.`, extra: H.claims(claims, 0),
+    els: gridOnly(blank({ cells: qi(1, 3, 5, 7) })) });
+  s5.push({ say: `Claim 2: after column ${m} picks j = ${o}, the cells below ${o} in columns right of ${m} are never needed (red).`, extra: H.claims(claims, 1),
+    els: gridOnly(blank({ cells: (() => { const c = { [m + "," + o]: "cur" }; for (let i = m + 1; i <= NN; i++) for (let j = 0; j < o; j++) c[i + "," + j] = "bad"; return c; })(), cur: G0.cur.map((v, i) => i === m ? v : null) })) });
+  s5.push({ say: `Claim 3: and the cells above ${o} in columns left of ${m} are never needed either.`, extra: H.claims(claims, 2),
+    els: gridOnly(blank({ cells: (() => { const c = { [m + "," + o]: "cur" }; for (let i = 0; i < m; i++) for (let j = o + 1; j <= i; j++) c[i + "," + j] = "bad"; return c; })(), cur: G0.cur.map((v, i) => i === m ? v : null) })) });
+  s5.push({ say: "Claim 4: the finished run computed every dp value exactly, scanning only inside the boxes.", extra: H.claims(claims, 3), els: fr[fr.length - 1].els });
+  s5.push({ say: "QI → monotone opt → exact divide and conquer. The same argument works for any cost with QI (sums of squares, pairs inside a group, distances to a facility…).", extra: H.claims(claims, 4), els: fr[fr.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A, K); R.run(false); const tones = ["cur", "active", "acc", "done", "hi"];
+  const cd = {}; for (const k0 in R.cellDepth) cd[k0] = tones[R.cellDepth[k0] % tones.length];
+  const depths = Object.keys(R.depthCells).map(Number).sort((x, y) => x - y);
+  const grid = gridOnly(blank({ cells: cd, cur: G0.cur }));
+  const ctr = (upto, fin) => depths.filter(d => d <= upto).map(d => ({ t: "counter", id: "dc" + d, x: 470, y: 90 + d * 30, anchor: "start", size: 15, prefix: `depth ${d}: `, suffix: ` cells (≤ n + calls)`, from: fin ? R.depthCells[d] : 0, value: R.depthCells[d], s: tones[d % tones.length] }));
+  s6.push({ say: "Count by recursion depth. At one depth the calls cover disjoint state ranges, and their split ranges [optl, optr] touch only at shared endpoints.", els: grid.concat(ctr(0, false)) });
+  s6.push({ say: "So each depth scans at most n + (number of calls) ≤ 2n + 1 cells, and there are ⌈log₂(n + 1)⌉ depths.", els: grid.concat(ctr(depths[depths.length - 1], false)) });
+  s6.push({ say: `Total ${R.cnt.cells} cells here. In general O(n log n) per layer, O(k·n log n) overall: about 5·10<sup>7</sup> for n = 3000, k = 1500.`,
+    els: grid.concat(ctr(depths[depths.length - 1], true)).concat([{ t: "badge", id: "b1", x: 620, y: 300, label: "per layer O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 620, y: 330, label: "total O(k·n log n), memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 620, y: 360, label: "naive O(k·n²)", s: "bad" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{ const R = Recorder([3, 1, 2, 4, 1], 2); R.run(true, true); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Prove monotonicity first.</b> Check the quadrangle inequality (or a direct exchange argument). With negative numbers (P not sorted) (sum)² breaks QI and the code silently returns wrong answers. Stress-test against the O(k·n²) dp.",
+  "<b>cost(j, i) must be cheap.</b> O(1) with prefix sums. If it is not (\"pairs of equal values in a group\"), keep two moving pointers like Mo's algorithm: each call moves them O(its range), same total bound.",
+  "<b>Pass opt to both halves.</b> Left gets [optl, opt], right gets [opt, optr], inclusive. Loop j only up to min(mid, optr). Use LLONG_MAX for best and keep the layer arrays separate (prv / cur)."
+];
+const sib = [
+  "<b>Knuth optimisation</b>: interval dp dp[l][r] with opt[l][r−1] ≤ opt[l][r] ≤ opt[l+1][r]: O(n²) total. Also works on layered dp: opt[g−1][i] ≤ opt[g][i] ≤ opt[g][i+1], O(n²) for all layers.",
+  "<b>Aliens trick (lambda / WQS)</b>: if the answer is convex in k, pay λ per group, drop the k dimension and binary search λ: O(n log n · log C).",
+  "<b>Convex hull trick</b>: if cost(j, i) splits into a product A[j]·B[i], each layer is O(n) with a deque instead."
+];
+const trig = [
+  "\"Split into k contiguous groups\", cost per group with QI: (sum)², pairs inside, spread, distance to a centre",
+  "n up to a few thousand, k up to n; or n up to 10<sup>5</sup> with small k",
+  "dp[i] = min over j of dp_prev[j] + C(j, i) where moving i right never makes an earlier split better"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 270, html: p, s: "bad" })) },
+  { say: "Siblings: which optimisation fits?", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 270, html: p, s: "acc" })) },
+  { say: "Reach for divide and conquer optimisation when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 270, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>k | a[1] … a[n]</code> with 2 ≤ k ≤ n ≤ 9 and each a between 1 and 20. The animation shows the last layer.",
+  value: "2 | 5 1 1 4 2 2 6 3",
+  tests: ["2 | 7 7", "3 | 3 1 4 1 5 9 2 6 5", "4 | 1 2 3 4 5 6 7 8 9", "2 | 20 1 1 1 1 1 1 1 20"],
+  run(text) {
+    const parts = text.split("|").map(p => p.trim());
+    if (parts.length !== 2) throw new Error("Write k, a bar, then the numbers.");
+    const k = Number(parts[0]), a = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (a.length < 2 || a.length > 9) throw new Error("Give between 2 and 9 numbers.");
+    if (a.some(x => !Number.isInteger(x) || x < 1 || x > 20)) throw new Error("Numbers must be integers from 1 to 20.");
+    if (!Number.isInteger(k) || k < 2 || k > a.length) throw new Error(`k must be an integer from 2 to ${a.length}.`);
+    const R = Recorder(a, k); R.run(true); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Subarray Squares", url: "https://cses.fi/problemset/task/2086", judge: "CSES", level: "easy", note: "exactly this page" },
+  { name: "Houses and Schools", url: "https://cses.fi/problemset/task/2087", judge: "CSES", level: "medium", note: "cost = walking distance, O(1) with prefix sums" },
+  { name: "Ciel and Gondolas (321E)", url: "https://codeforces.com/problemset/problem/321/E", judge: "Codeforces", level: "medium", note: "2D prefix sums for the cost" },
+  { name: "Yet Another Minimization Problem (868F)", url: "https://codeforces.com/problemset/problem/868/F", judge: "Codeforces", level: "hard", note: "cost via Mo-style moving pointers" }
+];
+const s10 = [{ say: "Practice, easy to hard. The skeleton stays the same; only cost(j, i) changes.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Divide and conquer optimisation",
+  subtitle: "If the best split point opt(i) never decreases (the quadrangle inequality guarantees it), compute the middle state by brute force and recurse with narrowed split ranges: O(k·n log n) instead of O(k·n²).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "best split opt(mid)"], ["active", "scanned now / call box"], ["acc", "child boxes"], ["done", "dp value known"], ["bad", "never needed"], ["idle", "candidate (j, i)"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

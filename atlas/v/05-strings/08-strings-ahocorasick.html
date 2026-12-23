@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aho–Corasick automaton · CP Atlas</title>
+<meta name="description" content="A trie of all patterns plus failure links (longest proper suffix that is still a trie node), built in BFS order, lets one left-to-right pass over the text report every occurrence of every pattern.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;aho-corasick&quot;,&quot;multiple pattern matching&quot;,&quot;trie&quot;,&quot;failure links&quot;,&quot;automaton&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Aho–Corasick automaton
+// @blurb A trie of all patterns plus failure links (longest proper suffix that is still a trie node), built in BFS order, lets one left-to-right pass over the text report every occurrence of every pattern.
+// @tags aho-corasick, multiple pattern matching, trie, failure links, automaton
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct AhoCorasick {
+    vector<array<int, 26>> go;                 // trie edges, then completed into a DFA
+    vector<int> link, out;                     // failure link, output (dictionary) link
+    vector<bool> isEnd;                        // some pattern ends at this node
+    AhoCorasick() { addNode(); }
+    int addNode() {
+        array<int, 26> a; a.fill(-1);
+        go.push_back(a); link.push_back(0); out.push_back(0); isEnd.push_back(false);
+        return (int)go.size() - 1;
+    }
+    int insert(const string& p) {              // returns the node where p ends
+        int v = 0;
+        for (char ch : p) {
+            int c = ch - 'a';
+            if (go[v][c] == -1) { int u = addNode(); go[v][c] = u; }
+            v = go[v][c];
+        }
+        isEnd[v] = true;
+        return v;
+    }
+    void build() {
+        queue<int> q; q.push(0);
+        while (!q.empty()) {                   // BFS: shallower nodes are finished first
+            int v = q.front(); q.pop();
+            for (int c = 0; c < 26; c++) {
+                int u = go[v][c];
+                if (u != -1) {
+                    link[u] = v == 0 ? 0 : go[link[v]][c];             // failure link
+                    out[u] = isEnd[link[u]] ? link[u] : out[link[u]];  // nearest pattern end
+                    q.push(u);
+                } else {
+                    go[v][c] = v == 0 ? 0 : go[link[v]][c];            // borrow the transition
+                }
+            }
+        }
+    }
+};
+
+int main() {
+    int k; cin >> k;
+    AhoCorasick ac;
+    vector<int> endNode(k);
+    for (int i = 0; i < k; i++) { string p; cin >> p; endNode[i] = ac.insert(p); }
+    string text; cin >> text;
+    ac.build();
+    vector<long long> hits(ac.go.size(), 0);
+    int v = 0;
+    for (char ch : text) {
+        v = ac.go[v][ch - 'a'];                // one DFA step per character
+        for (int u = ac.isEnd[v] ? v : ac.out[v]; u > 0; u = ac.out[u])
+            hits[u]++;                         // every pattern ending here
+    }
+    for (int i = 0; i < k; i++) cout << hits[endNode[i]] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  ins: L("int insert(const string& p)"), end: L("isEnd[v] = true;"), bfs: L("while (!q.empty())"), pop: L("int v = q.front(); q.pop();"),
+  link: L("link[u] = v == 0 ? 0 : go[link[v]][c];"), out: L("out[u] = isEnd[link[u]]"), push: L("q.push(u);"), borrow: L("go[v][c] = v == 0 ? 0 : go[link[v]][c];"),
+  step: L("v = ac.go[v][ch - 'a'];"), outLoop: L("for (int u = ac.isEnd[v] ? v : ac.out[v]"), hit: L("hits[u]++;"), print: L("cout << hits[endNode[i]]")
+};
+const hesc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/* ---------- automaton model (mirrors the C++) ---------- */
+function newAC() { return { kid: [{}], go: [null], link: [0], out: [0], isEnd: [false], par: [-1], ch: [""], depth: [0], pats: [[]] }; }
+function acInsert(A, p, idx) {
+  let v = 0;
+  for (const c of p) {
+    if (A.kid[v][c] === undefined) { A.kid.push({}); A.go.push(null); A.link.push(0); A.out.push(0); A.isEnd.push(false); A.par.push(v); A.ch.push(c); A.depth.push(A.depth[v] + 1); A.pats.push([]); A.kid[v][c] = A.kid.length - 1; }
+    v = A.kid[v][c];
+  }
+  A.isEnd[v] = true; A.pats[v].push(idx); return v;
+}
+const ALPHA = "abcdefghijklmnopqrstuvwxyz";
+function name(A, v) { let s = ""; while (v > 0) { s = A.ch[v] + s; v = A.par[v]; } return s; }
+
+function layout(A) {
+  const n = A.kid.length, X = {}; let leaf = 0, maxd = 0;
+  (function dfs(v) {
+    maxd = Math.max(maxd, A.depth[v]);
+    const kids = Object.keys(A.kid[v]).sort().map(c => A.kid[v][c]);
+    if (!kids.length) { X[v] = leaf++; return; }
+    kids.forEach(dfs); X[v] = (X[kids[0]] + X[kids[kids.length - 1]]) / 2;
+  })(0);
+  const dy = Math.min(72, 270 / Math.max(1, maxd)), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [leaf <= 1 ? 400 : 80 + 640 * X[v] / (leaf - 1), 44 + A.depth[v] * dy];
+  return pos;
+}
+function drawAC(A, st) {
+  const pos = layout(A), els = [];
+  for (let v = 1; v < A.kid.length; v++) { const p = A.par[v]; els.push({ t: "edge", id: "e" + v, x1: pos[p][0], y1: pos[p][1], x2: pos[v][0], y2: pos[v][1], r1: 21, r2: 21, label: A.ch[v], s: (st.es && st.es[v]) || "idle" }); }
+  for (let v = 1; v < A.kid.length; v++) {
+    if (!st.known || !st.known[v]) continue;
+    const w = A.link[v], s = (st.fs && st.fs[v]) || "acc";
+    els.push({ t: "edge", id: "f" + v, x1: pos[v][0], y1: pos[v][1], x2: pos[w][0], y2: pos[w][1], r1: 21, r2: 23, dir: true, bend: 26, w: 1.6, s, opacity: s === "acc" && w === 0 ? 0.35 : 1 });
+    if (A.out[v] > 0) { const u = A.out[v]; els.push({ t: "edge", id: "o" + v, x1: pos[v][0], y1: pos[v][1], x2: pos[u][0], y2: pos[u][1], r1: 21, r2: 23, dir: true, bend: -30, w: 2, s: (st.os && st.os[v]) || "hi" }); }
+  }
+  for (let v = 0; v < A.kid.length; v++) {
+    let sub = "";
+    if (A.isEnd[v]) sub = st.hits ? "hits " + (st.hits[v] || 0) : "p" + A.pats[v].map(i => i + 1).join(",p");
+    els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: 21, label: v === 0 ? "" : name(A, v), s: (st.ns && st.ns[v]) || (A.isEnd[v] ? "acc" : "idle"), sub: v === 0 ? "root" : sub, subPos: v === 0 ? "top" : undefined });
+  }
+  if (st.queue) {
+    els.push({ t: "text", id: "ql", x: 92, y: 405, anchor: "end", size: 13, label: "queue", s: "plain" });
+    st.queue.forEach((v, i) => els.push({ t: "cell", id: "qq" + v, x: 125 + i * 54, y: 400, w: 48, h: 32, label: v === 0 ? "root" : name(A, v), s: i === 0 && st.qFront ? "cur" : "idle" }));
+  }
+  if (st.text) {
+    const P = Math.min(46, 600 / st.text.length), x0 = 400 - st.text.length * P / 2 + 30;
+    els.push({ t: "text", id: "tl", x: x0 - 12, y: 405, anchor: "end", size: 13, label: "text", s: "plain" });
+    for (let i = 0; i < st.text.length; i++) els.push({ t: "cell", id: "t" + i, x: x0 + (i + 0.5) * P, y: 400, w: P - 5, h: 32, label: st.text[i], s: (st.ts && st.ts[i]) || "idle" });
+  }
+  if (st.msg) els.push({ t: "text", id: "msg", x: 400, y: 442, size: 14, mono: true, s: st.msgS || "cur", label: st.msg });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real construction and scan, recording frames */
+function Recorder(pats) {
+  const A = newAC(), frames = [], endNode = pats.map((p, i) => acInsert(A, p, i));
+  const st = { ns: {}, es: {}, fs: {}, os: {}, known: {}, queue: null, text: null, ts: {}, hits: null, msg: "", msgS: "cur", extra: [] };
+  const snap = (say, line, more) => frames.push({ say, line, els: drawAC(A, { ...st, ns: { ...st.ns }, es: { ...st.es }, fs: { ...st.fs }, os: { ...st.os }, known: { ...st.known }, queue: st.queue && st.queue.slice(), ts: { ...st.ts }, hits: st.hits && { ...st.hits }, extra: (st.extra || []).concat(more || []) }) });
+  const P = () => layout(A);
+  return {
+    A, frames, snap, st, endNode,
+    build(verbose = true) {
+      const q = [0]; st.queue = q.slice();
+      if (verbose) snap("Build in <b>BFS order</b>, so every node shallower than the current one already has its failure link and its full transition row.", LN.bfs);
+      while (q.length) {
+        const v = q.shift(); st.queue = [v].concat(q); st.qFront = true; st.ns = { [v]: "active" };
+        const row = {};
+        for (const c of ALPHA) {
+          const u = A.kid[v][c];
+          if (u !== undefined) {
+            A.link[u] = v === 0 ? 0 : A.go[A.link[v]][c];
+            A.out[u] = A.isEnd[A.link[u]] ? A.link[u] : A.out[A.link[u]];
+            row[c] = u; q.push(u); st.known[u] = true; st.fs = { [u]: "cur" }; st.os = {}; st.ns = { [v]: "active", [u]: "cur", [A.link[u]]: "done" }; st.queue = [v].concat(q);
+            const pos = P();
+            const path = v === 0 ? [pos[u], pos[0]] : [pos[v], pos[A.link[v]], pos[A.link[u]]];
+            const nu = hesc(name(A, u)), nl = hesc(name(A, A.link[u])) || "root";
+            if (verbose) snap(v === 0 ? `<code>${nu}</code> is a child of the root: its only proper suffix is empty, so <code>link = root</code>.`
+              : `<code>link(${nu}) = go[link(${hesc(name(A, v)) || "root"})][${c}] = ${nl}</code>: the longest proper suffix of <code>${nu}</code> that is a trie node.${A.out[u] ? ` Output link to <code>${hesc(name(A, A.out[u]))}</code>, the nearest pattern end on the chain.` : ""}`,
+              A.out[u] ? [LN.link, LN.out] : LN.link, [{ t: "dot", id: "dot", path, dur: 1000 }]);
+            st.fs = {};
+          } else row[c] = v === 0 ? 0 : A.go[A.link[v]][c];
+        }
+        A.go[v] = row;
+      }
+      st.queue = null; st.ns = {}; st.fs = {}; st.qFront = false;
+      if (verbose) snap("Done. Missing edges were filled with <code>go[v][c] = go[link(v)][c]</code>, so the automaton has a transition for every letter from every node.", LN.borrow);
+    },
+    scan(text, verbose = true) {
+      st.text = text.split(""); st.ts = {}; st.hits = {}; let v = 0; st.ns = { 0: "cur" };
+      st.msg = ""; if (verbose) snap(`Scan <code>${hesc(text)}</code> once, starting at the root. The state is always the longest suffix of the text read so far that is a trie node.`, LN.step);
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i], pos = P();
+        let path = [pos[v]], w = v; const used = {};
+        while (w !== 0 && A.kid[w][c] === undefined) { used[w] = true; w = A.link[w]; path.push(pos[w]); }
+        const nv = A.go[v][c];
+        if (A.kid[w][c] !== undefined) path.push(pos[A.kid[w][c]]);
+        st.ts = {}; for (let j = 0; j < i; j++) st.ts[j] = "done"; st.ts[i] = "cur";
+        st.ns = { [nv]: "cur" }; st.fs = {}; for (const x in used) st.fs[x] = "cur"; st.os = {};
+        const prevName = hesc(name(A, v)) || "root", nn = hesc(name(A, nv)) || "root";
+        st.msg = `state = ${name(A, nv) || "root"}`; st.msgS = "cur";
+        const say = A.kid[v][c] !== undefined ? `Read <code>'${hesc(c)}'</code>: <code>${prevName}</code> has a child <code>'${hesc(c)}'</code>, go to <code>${nn}</code>.`
+          : (Object.keys(used).length ? `Read <code>'${hesc(c)}'</code>: <code>${prevName}</code> has no child <code>'${hesc(c)}'</code>. The precomputed <code>go</code> equals following failure links until a <code>'${hesc(c)}'</code> edge exists: land on <code>${nn}</code>, no text re-read.`
+            : `Read <code>'${hesc(c)}'</code>: no edge from the root, stay at the root.`);
+        if (path.length < 2) path.push(pos[nv]);
+        snap(say, LN.step, [{ t: "dot", id: "dot", path, dur: 900 + 250 * path.length }]);
+        v = nv;
+        const chain = []; for (let u = A.isEnd[v] ? v : A.out[v]; u > 0; u = A.out[u]) chain.push(u);
+        if (chain.length) {
+          chain.forEach(u => { st.hits[u] = (st.hits[u] || 0) + 1; });
+          st.ns[v] = A.isEnd[v] ? "done" : "cur"; chain.forEach(u => st.ns[u] = "done");
+          st.os = {}; if (!A.isEnd[v]) st.os[v] = "cur"; chain.forEach(u => { if (A.out[u] > 0) st.os[u] = "cur"; });
+          for (let j = i - Math.max(...chain.map(u => A.depth[u])) + 1; j <= i; j++) st.ts[j] = "done";
+          const names = chain.map(u => name(A, u));
+          st.msg = `match: ${names.join(", ")} ending at ${i}`; st.msgS = "done";
+          const pos2 = P();
+          snap(`Walk the output chain from <code>${hesc(name(A, v))}</code>: ${names.map(x => "<code>" + hesc(x) + "</code>").join(", ")} end${names.length === 1 ? "s" : ""} at position ${i}. Each hop lands on a pattern, so the walk costs exactly the number of matches.`,
+            [LN.outLoop, LN.hit], chain.length > 1 || !A.isEnd[v] ? [{ t: "dot", id: "dot", path: [pos2[v]].concat(chain.filter(u => u !== v).map(u => pos2[u])), dur: 900 }] : []);
+        }
+      }
+      st.ts = {}; for (let j = 0; j < text.length; j++) st.ts[j] = "done";
+      st.ns = {}; st.fs = {}; st.os = {};
+      const res = endNode.map(e => st.hits[e] || 0);
+      st.msg = pats.map((p, i) => `${p}: ${res[i]}`).join("   "); st.msgS = "done";
+      if (verbose) snap(`End of text. Each pattern's count is the hit counter of its end node: ${pats.map((p, i) => `<code>${hesc(p)}</code> ${res[i]}`).join(", ")}. One pass, O(n + matches).`, LN.print);
+      return res;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const PATS = ["he", "she", "his", "hers"], TEXT = "ushers";
+function builtR() { const R = Recorder(PATS); R.build(false); R.frames.length = 0; return R; }
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(PATS);
+  s1.push({ say: "Given a dictionary of k patterns and a long text.", els: drawAC(R.A, { text: TEXT.split("") }).filter(e => e.id[0] === "t").concat(PATS.map((p, i) => ({ t: "badge", id: "pb" + i, x: 220 + i * 120, y: 200, label: p, s: "acc" }))) });
+  s1.push({ say: "Report every occurrence of every pattern in the text (here: how many times each occurs), in time linear in the text plus the number of matches.",
+    els: drawAC(R.A, { text: TEXT.split(""), ts: { 1: "done", 2: "done", 3: "done", 4: "done", 5: "done" } }).filter(e => e.id[0] === "t").concat(PATS.map((p, i) => ({ t: "badge", id: "pb" + i, x: 220 + i * 120, y: 200, label: p + "  →  ?", s: "acc" }))) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0; const R = Recorder(PATS);
+  PATS.forEach((p, i) => {
+    ops += TEXT.length * p.length;
+    s2.push({ say: i === 0 ? "Searching each pattern separately reads the text once per pattern…" : `…then again for <code>${p}</code>.`, hold: 900,
+      els: drawAC(R.A, { text: TEXT.split(""), ts: Object.fromEntries(TEXT.split("").map((_, j) => [j, "active"])) }).filter(e => e.id[0] === "t").concat(
+        PATS.map((q, j) => ({ t: "badge", id: "pb" + j, x: 220 + j * 120, y: 200, label: q, s: j < i ? "done" : j === i ? "cur" : "acc" })),
+        [{ t: "counter", id: "ops", x: 400, y: 290, size: 24, s: "active", prefix: "character checks: ", value: ops }, { t: "dot", id: "dot", path: [[180, 360], [650, 360]], dur: 900 }]) });
+  });
+  s2.push({ say: "Even with KMP per pattern that is O(k·n). With k = 10<sup>4</sup> patterns and n = 10<sup>6</sup> characters: 10<sup>10</sup> steps.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 200, size: 28, s: "bad", prefix: "≈ ", from: ops, value: 10000000000, dur: 1500 }, { t: "badge", id: "b1", x: 400, y: 260, label: "O(k · n), one pass per pattern", s: "bad" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = builtR(); const A = R.A, pos = layout(A);
+  const id = s => { let v = 0; for (const c of s) v = A.kid[v][c]; return v; };
+  const she = id("she"), he = id("he"), her = id("her");
+  const txt = TEXT.split(""), known = {}; for (let v = 1; v < A.kid.length; v++) known[v] = true;
+  const T = (n) => { const ts = {}; for (let j = 0; j < n; j++) ts[j] = "done"; ts[n] = "cur"; return ts; };
+  s3.push({ say: "Put all patterns in one trie. Reading <code>ushe</code>, we stand at node <code>she</code>: the longest suffix of the text that is a prefix of some pattern.",
+    els: drawAC(A, { text: txt, ts: T(3), ns: { [she]: "cur" } }) });
+  s3.push({ say: "Next letter <code>r</code>: <code>she</code> has no <code>r</code> child. Restarting would re-read the text. But the text ends in <code>he</code>, which is also a trie node: that is the <b>failure link</b> of <code>she</code>.",
+    els: drawAC(A, { text: txt, ts: T(4), ns: { [she]: "active", [he]: "cur" }, known: { [she]: true }, fs: { [she]: "cur" } }).concat([{ t: "dot", id: "dot", path: [pos[she], pos[he]], dur: 900 }]) });
+  s3.push({ say: "From <code>he</code> the edge <code>r</code> exists, so we land on <code>her</code>. This is KMP's border trick, applied to a trie: link(v) = longest proper suffix of v that is still a trie node.",
+    els: drawAC(A, { text: txt, ts: T(4), ns: { [her]: "cur" }, known: { [she]: true }, fs: { [she]: "cur" } }).concat([{ t: "dot", id: "dot", path: [pos[she], pos[he], pos[her]], dur: 1200 }]) });
+  s3.push({ say: "All failure links. One more kind: at <code>she</code> the pattern <code>he</code> also ended, as a suffix. The pink <b>output link</b> jumps straight to the nearest pattern end on the failure chain, skipping non-pattern nodes.",
+    els: drawAC(A, { text: txt, ts: T(3), ns: { [she]: "cur", [he]: "done" }, known, os: { [she]: "cur" } }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(PATS);
+  R.snap(`Trie of <code>he, she, his, hers</code>. Purple nodes end a pattern (p1..p4).`, LN.ins);
+  R.build(true);
+  R.scan(TEXT, true);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>State invariant.</b> After reading t[0..i] the state is the longest suffix of t[0..i] that is a trie node (a prefix of some pattern).",
+    "<b>Transitions.</b> The suffixes of v that are trie nodes are exactly v, link(v), link(link(v)), …, in decreasing length. So the longest suffix of v·c in the trie is (first node on that chain with a c-child) + c, else the root. That is <code>go[v][c] = child or go[link(v)][c]</code>.",
+    "<b>BFS makes it well-founded.</b> link(u) and the nodes used to compute it are strictly shallower than u, and BFS finishes every shallower node (link and full go row) before u.",
+    "<b>All matches found.</b> A pattern ending at i is a suffix of t[0..i] and a trie node, so by claim 1 it is a suffix of the state, hence on its failure chain. Output links visit exactly the pattern nodes of that chain."
+  ];
+  const R = Recorder(PATS); R.build(false); R.frames.length = 0; R.scan(TEXT, true);
+  const F = R.frames;
+  const fState = F[4], fFall = F.find(f => /no child/.test(f.say)) || F[5], fMatch = F.find(f => /output chain/.test(f.say)) || F[F.length - 1];
+  s5.push({ say: "Claim 1: after <code>ushe</code> the state is <code>she</code>; no longer suffix of the text is a trie node.", extra: H.claims(claims, 0), els: fState.els });
+  s5.push({ say: "Claim 2: missing edge, so the transition follows the failure chain to the first node that has the letter.", extra: H.claims(claims, 1), els: fFall.els });
+  const B = Recorder(PATS); B.build(true);
+  const mid = B.frames.find(f => /link\(she\)/.test(f.say)) || B.frames[Math.floor(B.frames.length / 2)];
+  s5.push({ say: "Claim 3: when <code>she</code> gets its link, <code>sh</code>'s link and the row of <code>h</code> are already final, because they are shallower.", extra: H.claims(claims, 2), els: mid.els });
+  s5.push({ say: "Claim 4: at position 3 the chain from <code>she</code> yields <code>she</code> and <code>he</code>; nothing else on the chain is a pattern.", extra: H.claims(claims, 3), els: fMatch.els });
+  s5.push({ say: "All four hold: one pass, every occurrence reported exactly once.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = builtR(); const known = {}; for (let v = 1; v < R.A.kid.length; v++) known[v] = true;
+  const base = drawAC(R.A, { known });
+  const m = PATS.reduce((a, p) => a + p.length, 0);
+  s6.push({ say: `Build: at most m + 1 = ${m + 1} nodes, each filling a row of σ = 26 transitions in O(1) each.`, els: base.concat([{ t: "counter", id: "c1", x: 400, y: 410, size: 20, s: "cur", prefix: "nodes = ", from: 0, value: R.A.kid.length, suffix: `   →   build O(m·σ) = ${R.A.kid.length}·26` }]) });
+  s6.push({ say: "Scan: exactly one table lookup per text character, plus one hop per reported match on the output chain.", els: base.concat([{ t: "counter", id: "c1", x: 400, y: 410, size: 20, s: "done", prefix: "steps for \"ushers\" = 6 lookups + ", from: 0, value: 3, suffix: " matches" }]) });
+  s6.push({ say: "Bounds. If you only need counts, skip the chain walk: count visits per state, then push counts up the failure tree in reverse BFS order, O(n + m).",
+    els: base.concat([{ t: "badge", id: "b1", x: 220, y: 410, label: "build O(m·σ)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 410, label: "scan O(n + matches)", s: "done" }, { t: "badge", id: "b3", x: 590, y: 410, label: "counts only: O(n + m)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(["ab", "b", "bc"]);
+  R.snap("<code>insert</code> builds the plain trie and returns each pattern's end node, so duplicate patterns simply share a node.", [LN.ins, LN.end]);
+  R.build(true);
+  R.scan("abc", true);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>DFS order breaks links.</b> link(u) needs go[link(v)] complete, which only BFS (by depth) guarantees. Build with a queue.",
+  "<b>Chain walks can explode.</b> Matches can be Θ(n·√m) even with distinct patterns. When you only need counts, aggregate on the failure tree instead of walking output links.",
+  "<b>Pattern ↔ node.</b> Two equal patterns share one node: store endNode[i] per pattern, never a single pattern id per node. Memory is 26 ints per node."
+];
+const trig = [
+  "Many patterns, one text: count, locate or detect all of them (dictionary matching)",
+  "DP over \"which pattern state am I in\": strings avoiding forbidden words, counting texts of length n",
+  "Queries on a fixed dictionary over many texts, or sums over the failure tree with a Fenwick tree on Euler tour"
+];
+const s8 = [
+  { say: "Three bugs that hide until the big tests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 238, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for Aho–Corasick when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 238, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>pattern pattern … | text</code>. Lowercase a–z, up to 7 patterns of up to 5 letters (at most 15 trie nodes), text up to 14 letters.",
+  value: "a ab bab bc bca c caa | abccab",
+  tests: ["a | a", "aa aa a | aaaa", "xyz | abc", "he she his hers | ushers"],
+  run(text) {
+    const parts = text.split("|").map(x => x.trim());
+    const pats = (parts[0] || "").split(/\s+/).filter(Boolean), t = parts[1] || "";
+    if (!pats.length) throw new Error("List some patterns before the |.");
+    if (pats.length > 7) throw new Error("Use at most 7 patterns.");
+    for (const p of pats) if (!/^[a-z]{1,5}$/.test(p)) throw new Error(`"${p}" must be 1 to 5 lowercase letters.`);
+    if (!/^[a-z]{1,14}$/.test(t)) throw new Error("After the | give a text of 1 to 14 lowercase letters.");
+    const R = Recorder(pats);
+    if (R.A.kid.length > 16) throw new Error("These patterns need more than 15 trie nodes; use shorter or more overlapping ones.");
+    R.snap("Your trie. Building failure and output links…", LN.ins);
+    R.build(true);
+    R.scan(t, true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Finding Patterns", url: "https://cses.fi/problemset/task/2102", judge: "CSES", level: "easy", note: "mark which patterns ever appear" },
+  { name: "Counting Patterns", url: "https://cses.fi/problemset/task/2103", judge: "CSES", level: "medium", note: "counts via the failure tree" },
+  { name: "Pattern Positions", url: "https://cses.fi/problemset/task/2104", judge: "CSES", level: "medium", note: "first occurrence: min over the failure subtree" },
+  { name: "You Are Given Some Strings... (1202E)", url: "https://codeforces.com/problemset/problem/1202/E", judge: "Codeforces", level: "hard", note: "matches ending and starting at each position, then a product sum" },
+  { name: "e-Government (163E)", url: "https://codeforces.com/problemset/problem/163/E", judge: "Codeforces", level: "hard", note: "toggle patterns: Fenwick tree on the failure tree's Euler tour" }
+];
+const Rp = builtR(); const kn = {}; for (let v = 1; v < Rp.A.kid.length; v++) kn[v] = true;
+const s10 = [{ say: "Practice, easy to hard. The last two need the failure tree as a real tree.", extra: H.practice(practice), els: drawAC(Rp.A, { known: kn }) }];
+
+const TOPIC = {
+  title: "Aho–Corasick automaton",
+  subtitle: "A trie of all patterns plus failure links (the longest proper suffix that is still a trie node), built in BFS order. One pass over the text then reports every occurrence of every pattern.",
+  code: CODE,
+  tryIt,
+  legend: [["idle", "trie node"], ["acc", "pattern end / failure link"], ["hi", "output link"], ["active", "being processed"], ["cur", "current state"], ["done", "link target / match"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Z-function (the [l, r) box reused) · CP Atlas</title>
+<meta name="description" content="The rightmost box [l, r) is a copy of the prefix, so z[i] starts at min(r - i, z[i - l]) for free, and every comparison that succeeds pushes r right.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;z-function&quot;,&quot;z-algorithm&quot;,&quot;strings&quot;,&quot;pattern matching&quot;,&quot;amortised&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Z-function (the [l, r) box reused)
+// @blurb The rightmost box [l, r) is a copy of the prefix, so z[i] starts at min(r - i, z[i - l]) for free, and every comparison that succeeds pushes r right.
+// @tags z-function, z-algorithm, strings, pattern matching, amortised
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+vector<int> zFunction(const string& s) {
+    int n = s.size();
+    vector<int> z(n, 0);                  // z[i] = longest common prefix of s and s[i..]
+    if (n) z[0] = n;
+    for (int i = 1, l = 0, r = 0; i < n; i++) {   // box [l, r): s[l..r) == s[0..r-l)
+        if (i < r) z[i] = min(r - i, z[i - l]);   // reuse the copy at i - l
+        while (i + z[i] < n && s[z[i]] == s[i + z[i]])
+            z[i]++;                               // extend past r by direct comparison
+        if (i + z[i] > r) l = i, r = i + z[i];    // the box moves right
+    }
+    return z;
+}
+
+int main() {
+    string s;
+    cin >> s;
+    vector<int> z = zFunction(s);
+    for (int i = 0; i < (int)s.size(); i++)
+        cout << z[i] << (i + 1 == (int)s.size() ? "\\n" : " ");
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("vector<int> zFunction"), z0: L("if (n) z[0] = n;"), loopI: L("for (int i = 1, l = 0, r = 0"),
+  copy: L("if (i < r) z[i] = min(r - i, z[i - l]);"), cmp: L("while (i + z[i] < n"), inc: L("z[i]++;"), box: L("if (i + z[i] > r) l = i, r = i + z[i];")
+};
+
+/* ---------- geometry ---------- */
+const SY = 170, ZY = 310;
+function geo(n) { const W = Math.min(48, 720 / n), X0 = 400 - W * n / 2; return { n, W, X0, cx: i => X0 + i * W + W / 2, ex: i => X0 + i * W }; }
+const bar = (G, id, a, b, y, s, label) => ({ t: "box", id, x: G.ex(a) + 2, y, w: Math.max(0, (b - a) * G.W - 4), h: 7, s, label: label || "" });
+
+/* st: {z, zs, cs, l, r, showBox, mir:{a,len} (bar over s[a..a+len)), cur:{a,len}, extra} */
+function draw(G, s, st) {
+  const els = [];
+  els.push({ t: "text", id: "lblS", x: G.X0 - 16, y: SY + 5, label: "s", s: "idle", anchor: "end", mono: true });
+  els.push({ t: "text", id: "lblZ", x: G.X0 - 16, y: ZY + 5, label: "z", s: "idle", anchor: "end", mono: true });
+  if (st.showBox && st.r > st.l) {
+    els.push(bar(G, "cpy", 0, st.r - st.l, 112, "acc", `s[0..${st.r - st.l}) = copy of the box`));
+    els.push(bar(G, "box", st.l, st.r, 198, "active"));
+    const right = G.ex(st.r) + 92 < 800;
+    els.push({ t: "text", id: "boxl", x: right ? G.ex(st.r) + 6 : G.ex(st.l) - 6, y: 202, label: `box [${st.l}, ${st.r})`, s: "active", anchor: right ? "start" : "end", size: 13 });
+  }
+  if (st.mir && st.mir.len > 0) els.push(bar(G, "mir", st.mir.a, st.mir.a + st.mir.len, 124, "hi"));
+  if (st.cur && st.cur.len > 0) els.push(bar(G, "curb", st.cur.a, st.cur.a + st.cur.len, 210, "done"));
+  for (let j = 0; j < G.n; j++) els.push({ t: "cell", id: "s" + j, x: G.cx(j), y: SY, w: G.W - 6, h: 40, label: s[j], s: (st.cs && st.cs[j]) || "idle", sub: String(j), subPos: "top" });
+  for (let j = 0; j < G.n; j++) { const v = st.z[j]; els.push({ t: "cell", id: "z" + j, x: G.cx(j), y: ZY, w: G.W - 6, h: 40, label: v == null ? "" : String(v), s: (st.zs && st.zs[j]) || (v == null ? "ghost" : "done") }); }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(s) {
+  const n = s.length, G = geo(n), z = new Array(n).fill(null), frames = [];
+  let ok = 0, bad = 0;
+  const snap = (say, line, st, more) => frames.push({ say, line, els: draw(G, s, { z: z.slice(), ...st, extra: (st.extra || []).concat(more || []) }) });
+  const cnt = () => [{ t: "text", id: "cnt", x: 790, y: 432, anchor: "end", size: 14, s: "cur", label: `comparisons: ${ok} matched (each at a new position) + ${bad} failed` }];
+  const cmpT = (a, b, eq) => ({ t: "text", id: "cmp", x: 400, y: 262, label: `s[${a}] = '${s[a]}'   ${eq ? "=" : "≠"}   s[${b}] = '${s[b]}'`, s: eq ? "done" : "bad", size: 16, mono: true });
+  return {
+    G, frames, z, snap,
+    run(verbose = true) {
+      if (n) z[0] = n;
+      if (verbose) snap(`<code>z[0] = n = ${n}</code> by convention (the whole string matches itself). The box starts empty: <code>[0, 0)</code>.`, LN.z0, { zs: { 0: "cur" } }, cnt());
+      let l = 0, r = 0;
+      for (let i = 1; i < n; i++) {
+        let zi = 0; const box = { l, r };
+        if (i < r) {
+          zi = Math.min(r - i, z[i - l]);
+          const exact = z[i - l] < r - i;
+          if (verbose) snap(exact
+            ? `i = ${i} is inside the box. Its copy sits at <code>i - l = ${i - l}</code> with <code>z[${i - l}] = ${z[i - l]}</code> &lt; room <code>r - i = ${r - i}</code>: copy it, the mismatch is copied too.`
+            : `i = ${i} is inside the box, copy at <code>${i - l}</code> has <code>z = ${z[i - l]}</code> ≥ room <code>r - i = ${r - i}</code>: only ${r - i} chars are guaranteed, the rest lies past r.`, LN.copy,
+            { showBox: true, ...box, z: Object.assign(z.slice(), { [i]: zi }), zs: { [i - l]: "acc", [i]: "cur" }, cs: { [i]: "cur", [i - l]: "acc" }, mir: { a: i - l, len: Math.min(z[i - l], r - i) }, cur: { a: i, len: zi } },
+            [{ t: "dot", id: "dot", path: [[G.cx(i - l), 192], [G.cx(i - l), 244], [G.cx(i), 244], [G.cx(i), 192]] }].concat(cnt()));
+        } else if (verbose) snap(`i = ${i} is not inside the box (r = ${r}): nothing is known, start from 0.`, LN.copy, { showBox: true, ...box, z: Object.assign(z.slice(), { [i]: 0 }), zs: { [i]: "cur" }, cs: { [i]: "cur" } }, cnt());
+        while (i + zi < n && s[zi] === s[i + zi]) {
+          ok++; zi++;
+          if (verbose) snap(`Past what the box knows: compare directly. <code>s[${zi - 1}] = s[${i + zi - 1}]</code>, so <code>z[${i}] = ${zi}</code>.`, [LN.cmp, LN.inc],
+            { showBox: true, ...box, z: Object.assign(z.slice(), { [i]: zi }), zs: { [i]: "cur" }, cs: { [zi - 1]: "done", [i + zi - 1]: "done" }, cur: { a: i, len: zi } }, [cmpT(zi - 1, i + zi - 1, true)].concat(cnt()));
+        }
+        z[i] = zi;
+        const stopWhy = i + zi >= n ? "the string ends" : null;
+        if (!stopWhy) bad++;
+        const moved = i + zi > r;
+        if (moved) { l = i; r = i + zi; }
+        if (verbose) snap((stopWhy ? `Stop: ${stopWhy}. ` : `Stop: <code>s[${zi}] ≠ s[${i + zi}]</code>. `) + `<code>z[${i}] = ${zi}</code>.` + (moved ? ` It reaches ${r} &gt; old r, so the box moves to <code>[${l}, ${r})</code>.` : " The box stays."),
+          moved ? [LN.cmp, LN.box] : LN.cmp,
+          { showBox: true, l, r, zs: { [i]: "cur" }, cs: stopWhy ? { [i]: "cur" } : { [zi]: "bad", [i + zi]: "bad" }, cur: { a: i, len: zi } },
+          (stopWhy ? [] : [cmpT(zi, i + zi, false)]).concat(cnt()));
+      }
+      return { z: z.slice(), ok, bad };
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const S = "aabxaayaabxaab", N = S.length;
+const G0 = geo(N);
+const Z0 = Recorder(S).run(false).z;
+const none = new Array(N).fill(null);
+const D = st => draw(G0, S, st);
+
+/* scene 1 */
+const s1 = [
+  { say: "For a string s, <code>z[i]</code> = the length of the longest common prefix of s and its suffix <code>s[i..]</code>.", els: D({ z: none }).filter(e => e.id[0] === "s" || e.id === "lblS") },
+  { say: "Example: <code>s[7..]</code> starts with <code>aabxaa</code>, which matches the first 6 chars of s, then <code>b ≠ y</code>. So <code>z[7] = 6</code>.",
+    els: D({ z: none.map((v, j) => j === 7 ? 6 : null), zs: { 7: "cur" }, cs: { 7: "cur", 6: "bad", 13: "bad" }, mir: { a: 0, len: 6 }, cur: { a: 7, len: 6 } }) },
+  { say: "We want the whole array in O(n). It finds a pattern p in t (look for <code>z ≥ |p|</code> in <code>p + '$' + t</code>), periods, and prefix counts.", els: D({ z: Z0 }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0;
+  for (const i of [1, 4, 7]) {
+    let k = 0; while (i + k < N && S[k] === S[i + k]) { k++; ops++; } if (i + k < N) ops++;
+    s2.push({ say: i === 1 ? "The direct way restarts the comparison at every i." : `At i = ${i}: ${k} matching chars, all compared from scratch.`, hold: 1100,
+      els: D({ z: none.map((v, j) => j <= i && j > 0 ? Z0[j] : null), zs: { [i]: "cur" }, cs: { [i]: "cur" }, mir: { a: 0, len: k }, cur: { a: i, len: k } }).concat([
+        { t: "counter", id: "ops", x: 400, y: 395, size: 24, prefix: "comparisons: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "On <code>aaaa…a</code> every i matches to the end: n + (n-1) + … = <b>Θ(n<sup>2</sup>)</b>. For n = 10<sup>6</sup> that is 5·10<sup>11</sup>.",
+    els: D({ z: none }).filter(e => e.t === "cell" || e.t === "text").concat([
+      { t: "counter", id: "ops", x: 400, y: 395, size: 24, prefix: "comparisons ≈ ", from: ops, value: 500000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 432, label: "naive: O(n^2)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const zUpTo = k => Z0.map((v, j) => j <= k ? v : null);
+  const cs7 = {}; for (let j = 0; j < 6; j++) { cs7[j] = "acc"; cs7[7 + j] = "active"; }
+  s3.push({ say: "After i = 7 we hold the <b>box</b> <code>[7, 13)</code>: the rightmost segment proven equal to a prefix. So <code>s[7..13)</code> is a copy of <code>s[0..6)</code>.",
+    els: D({ z: zUpTo(7), zs: { 7: "cur" }, showBox: true, l: 7, r: 13, cs: cs7 }) });
+  s3.push({ say: "For i = 8 inside the box, <code>s[8..13)</code> is a copy of <code>s[1..6)</code>, whose answer <code>z[1] = 1</code> is known. 1 &lt; room 5, so <code>z[8] = 1</code> with no new comparison.",
+    els: D({ z: zUpTo(8), zs: { 1: "acc", 8: "cur" }, showBox: true, l: 7, r: 13, cs: { 1: "acc", 8: "cur" }, mir: { a: 1, len: 1 }, cur: { a: 8, len: 1 } }).concat([
+      { t: "dot", id: "dot", path: [[G0.cx(1), 192], [G0.cx(1), 244], [G0.cx(8), 244], [G0.cx(8), 192]] }]) });
+  s3.push({ say: "For i = 11 the copy is at 4 with <code>z[4] = 2</code>, but only <code>r - i = 2</code> chars of the box remain. Beyond r nothing is known, so <b>clip</b>: start at <code>min(r - i, z[i - l]) = 2</code>.",
+    els: D({ z: Object.assign(zUpTo(10), { 11: 2 }), zs: { 4: "acc", 11: "cur" }, showBox: true, l: 7, r: 13, cs: { 4: "acc", 11: "cur", 13: "active" }, mir: { a: 4, len: 2 }, cur: { a: 11, len: 2 } }).concat([
+      { t: "dot", id: "dot", path: [[G0.cx(4), 192], [G0.cx(4), 244], [G0.cx(11), 244], [G0.cx(11), 192]] },
+      { t: "text", id: "unk", x: G0.cx(13), y: 262, label: "past r", s: "active", size: 13 }]) });
+  s3.push({ say: "Then compare directly past r: <code>s[2] = s[13]</code>, so <code>z[11] = 3</code> and the box moves to <code>[11, 14)</code>. <b>Only comparisons past r cost anything, and each success moves r right.</b>",
+    els: D({ z: zUpTo(11), zs: { 11: "cur" }, showBox: true, l: 11, r: 14, cs: { 2: "done", 13: "done" }, cur: { a: 11, len: 3 } }).concat([
+      { t: "dot", id: "dot", path: [[G0.ex(13), 222], [G0.ex(14), 222]], dur: 700 }]) });
+}
+
+/* scene 4: run */
+const R4 = Recorder(S); R4.run(true);
+const s4 = R4.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Box invariant.</b> s[l..r) = s[0..r-l), and r is the largest j + z[j] over all j < i processed so far (with the box's l).",
+    "<b>Copy inside the box.</b> For l < i < r, s[i..r) = s[i-l..r-l). If z[i-l] < r - i, the first mismatch of the copy lies inside the box, so z[i] = z[i-l] exactly.",
+    "<b>Clip at r.</b> If z[i-l] ≥ r - i, the box only guarantees z[i] ≥ r - i. Characters from r on were never matched, so the loop must compare them.",
+    "<b>The loop finishes the job.</b> It compares s[z] with s[i+z] until a mismatch or the end, so the final z[i] is exact in every case; the box update keeps the invariant."
+  ];
+  const zUpTo = k => Z0.map((v, j) => j <= k ? v : null);
+  const csBox = {}; for (let j = 0; j < 6; j++) { csBox[j] = "acc"; csBox[7 + j] = "active"; }
+  s5.push({ say: "Claim 1: purple and amber hold the same 6 characters.", extra: H.claims(claims, 0), els: D({ z: zUpTo(7), showBox: true, l: 7, r: 13, cs: csBox }) });
+  s5.push({ say: "Claim 2: i = 8 mirrors 1. The mismatch <code>s[1] ≠ s[2]</code> is copied to <code>s[8] ≠ s[9]</code>, both inside the box.", extra: H.claims(claims, 1),
+    els: D({ z: zUpTo(8), zs: { 1: "acc", 8: "cur" }, showBox: true, l: 7, r: 13, cs: { 1: "bad", 2: "bad", 8: "bad", 9: "bad" }, mir: { a: 1, len: 1 }, cur: { a: 8, len: 1 } }) });
+  s5.push({ say: "Claim 3: i = 11 mirrors 4, but z[4] = 2 runs into r = 13. Position 13 is unknown territory.", extra: H.claims(claims, 2),
+    els: D({ z: Object.assign(zUpTo(10), { 11: 2 }), zs: { 4: "acc", 11: "cur" }, showBox: true, l: 7, r: 13, cs: { 4: "acc", 11: "cur", 13: "active" }, mir: { a: 4, len: 2 }, cur: { a: 11, len: 2 } }) });
+  s5.push({ say: "Claim 4: direct comparison fixes the value and moves the box.", extra: H.claims(claims, 3), els: D({ z: zUpTo(11), zs: { 11: "cur" }, showBox: true, l: 11, r: 14, cur: { a: 11, len: 3 } }) });
+  s5.push({ say: "So every <code>z[i]</code> is exact.", extra: H.claims(claims, 4), els: D({ z: Z0 }) });
+}
+
+/* scene 6: complexity, r as the potential */
+const s6 = [];
+{
+  const T = "aabaabaabaacaab", n = T.length, G = geo(n), z = new Array(n).fill(0); z[0] = n;
+  let ok = 0, bad = 0; const snaps = [];
+  for (let i = 1, l = 0, r = 0; i < n; i++) {
+    if (i < r) z[i] = Math.min(r - i, z[i - l]);
+    while (i + z[i] < n && T[z[i]] === T[i + z[i]]) { z[i]++; ok++; }
+    if (i + z[i] < n) bad++;
+    if (i + z[i] > r) { l = i; r = i + z[i]; }
+    snaps.push({ i, l, r, ok, bad, z: z.slice(0, i + 1) });
+  }
+  const pick = [0, 2, 5, 9, n - 2];
+  pick.forEach((k, idx) => {
+    const sn = snaps[k];
+    const zz = new Array(n).fill(null); sn.z.forEach((v, j) => zz[j] = v);
+    s6.push({ say: idx === 0 ? "Watch r, the end of the box. It only moves right. A <b>matched</b> comparison always happens at a position ≥ r, and afterwards that position lies inside the box." :
+      idx === pick.length - 1 ? `Done: ${sn.ok} matched comparisons ≤ n, ${sn.bad} failed ones ≤ one per i. Total < 2n.` : `i = ${sn.i}: r = ${sn.r}.`, hold: idx === pick.length - 1 ? 2200 : 1000,
+      els: draw(G, T, { z: zz, zs: { [sn.i]: "cur" }, showBox: true, l: sn.l, r: sn.r, cs: { [sn.i]: "cur" } }).concat([
+        { t: "node", id: "rp", x: G.ex(sn.r), y: 248, r: 13, label: "r", s: "active" },
+        { t: "counter", id: "c1", x: 230, y: 405, size: 18, prefix: "matched: ", value: sn.ok, s: "done" },
+        { t: "counter", id: "c2", x: 570, y: 405, size: 18, prefix: "failed: ", value: sn.bad, s: "bad" }]) });
+  });
+  s6.push({ say: "So no position of s is ever matched twice: at most n matched comparisons in total, plus at most one failed comparison per i. Hence O(n), whatever the string.",
+    els: draw(G, T, { z: z, showBox: true, l: snaps[n - 2].l, r: snaps[n - 2].r }).concat([
+      { t: "badge", id: "b1", x: 260, y: 405, label: "time O(n)", s: "done" },
+      { t: "badge", id: "b2", x: 400, y: 405, label: "comparisons < 2n", s: "done" },
+      { t: "badge", id: "b3", x: 560, y: 405, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder("aaabaab");
+  R.snap("Same code on <code>aaabaab</code>: see the copy line, then the comparison loop, then the box update.", LN.head, {});
+  R.run(true); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Forget the min with r - i</b> and you copy a match that runs past r, where nothing was ever checked: wrong values.",
+  "<b>[l, r) vs [l, r].</b> Half-open: room = r - i, start r = 0. Closed: room = r - i + 1, start r = -1. Mixing them is an off-by-one.",
+  "<b>Matching with p + '$' + t.</b> The separator must be in neither string so z never exceeds |p|; a hit is z[i] = |p|. Decide what z[0] means (n or 0)."
+];
+const trig = [
+  "\"LCP of every suffix with the whole string\" or with a fixed pattern",
+  "All occurrences of p in t in O(n + m) without building pi",
+  "Periods (i + z[i] = n), prefix-suffix counts, comparing a suffix to a pattern inside a DP"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 180, html: p, s: "bad" })) },
+  { say: "Reach for the Z-function when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 180, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type a string of lowercase letters (up to 16). The real Z-algorithm runs on it, comparisons counted.",
+  value: "abacabadabacab",
+  tests: ["a", "aaaaaaaaaaaaaaaa", "abcabcabcabc", "ab"],
+  run(text) {
+    const s = text.trim();
+    if (!s.length) throw new Error("Type at least one letter.");
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only, no spaces.");
+    if (s.length > 16) throw new Error("Use at most 16 letters so the picture fits.");
+    const R = Recorder(s); const res = R.run(true);
+    R.frames.push({ say: `Done: <code>z = [${res.z.join(", ")}]</code> with ${res.ok} matched and ${res.bad} failed comparisons (n = ${s.length}).`, line: LN.box, els: draw(R.G, s, { z: res.z }) });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "String Matching", url: "https://cses.fi/problemset/task/1753", judge: "CSES", level: "easy", note: "z on p + '$' + t" },
+  { name: "Password (126B)", url: "https://codeforces.com/problemset/problem/126/B", judge: "Codeforces", level: "medium" },
+  { name: "Tavas and Malekas (535D)", url: "https://codeforces.com/problemset/problem/535/D", judge: "Codeforces", level: "medium", note: "z checks overlaps of placed copies" },
+  { name: "Prefixes and Suffixes (432D)", url: "https://codeforces.com/problemset/problem/432/D", judge: "Codeforces", level: "medium" },
+  { name: "Vasya and Big Integers (1051E)", url: "https://codeforces.com/problemset/problem/1051/E", judge: "Codeforces", level: "hard", note: "z compares a suffix with l and r in O(1) inside a DP" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: D({ z: Z0, showBox: true, l: 11, r: 14 }) }];
+
+const TOPIC = {
+  title: "Z-function: the [l, r) box reused",
+  subtitle: "z[i] is the longest common prefix of s and s[i..]. The rightmost match box [l, r) is a copy of the prefix, so values inside it are copied, clipped at r, and only comparisons past r cost time.",
+  code: CODE,
+  tryIt,
+  legend: [["active", "box [l, r)"], ["acc", "its copy at the start"], ["hi", "known match at i - l"], ["cur", "current i"], ["done", "matched / final"], ["bad", "mismatch"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

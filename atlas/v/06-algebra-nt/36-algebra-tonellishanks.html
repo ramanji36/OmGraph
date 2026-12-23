@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tonelli–Shanks (square roots mod p) · CP Atlas</title>
+<meta name="description" content="Guess x = a^((q+1)/2), so x² = a·t with t in the 2-power subgroup; each fix multiplies t by a square that clears the lowest bit of its exponent, halving its order until t = 1.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;tonelli-shanks&quot;,&quot;modular square root&quot;,&quot;quadratic residue&quot;,&quot;euler criterion&quot;,&quot;number theory&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Tonelli–Shanks (square roots mod p)
+// @blurb Guess x = a^((q+1)/2), so x² = a·t with t in the 2-power subgroup; each fix multiplies t by a square that clears the lowest bit of its exponent, halving its order until t = 1.
+// @tags tonelli-shanks, modular square root, quadratic residue, euler criterion, number theory
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+ll power(ll b, ll e, ll p) {
+    ll r = 1; b %= p;
+    for (; e > 0; e >>= 1, b = b * b % p)
+        if (e & 1) r = r * b % p;
+    return r;
+}
+
+// returns x with x*x = a (mod p), p prime, or -1 if a is not a square
+ll tonelli_shanks(ll a, ll p) {
+    a %= p;
+    if (a == 0 || p == 2) return a;
+    if (power(a, (p - 1) / 2, p) != 1) return -1;    // Euler's criterion
+    ll q = p - 1; int s = 0;
+    while (q % 2 == 0) { q /= 2; s++; }              // p - 1 = q * 2^s, q odd
+    ll z = 2;
+    while (power(z, (p - 1) / 2, p) != p - 1) z++;   // any non-residue
+    ll c = power(z, q, p);       // generator of the 2-power part, order 2^s
+    ll x = power(a, (q + 1) / 2, p);  // first guess: x^2 = a * t
+    ll t = power(a, q, p);       // the error, order divides 2^(s-1)
+    int M = s;
+    while (t != 1) {
+        int i = 0; ll tt = t;
+        while (tt != 1) { tt = tt * tt % p; i++; }   // order of t is 2^i
+        ll b = c;
+        for (int j = 0; j < M - i - 1; j++) b = b * b % p;  // b = c^(2^(M-i-1))
+        x = x * b % p;           // x^2 picks up b^2 ...
+        t = t * b % p * b % p;   // ... so t picks up b^2: its order drops
+        c = b * b % p;           // b^2 has order exactly 2^i
+        M = i;
+    }
+    return x;
+}
+
+int main() {
+    int T; cin >> T;
+    while (T--) {
+        ll y, p; cin >> y >> p;
+        cout << tonelli_shanks(y, p) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  zero: L("if (a == 0 || p == 2) return a;"), euler: L("// Euler's criterion"), fac: L("while (q % 2 == 0)"), z: L("while (power(z, (p - 1) / 2, p) != p - 1) z++;"),
+  c: L("ll c = power(z, q, p);"), x: L("ll x = power(a, (q + 1) / 2, p);"), t: L("ll t = power(a, q, p);"), M: L("int M = s;"),
+  loop: L("while (t != 1) {"), ord: L("while (tt != 1) { tt = tt * tt % p; i++; }"), b: L("for (int j = 0; j < M - i - 1; j++)"),
+  ux: L("x = x * b % p;"), ut: L("t = t * b % p * b % p;"), uc: L("c = b * b % p;"), uM: L("M = i;"), ret: L("return x;"), main: L("cout << tonelli_shanks(y, p)")
+};
+
+/* ---------- exact modular helpers (BigInt inside, Numbers outside) ---------- */
+function mulm(x, y, p) { return Number(BigInt(x) * BigInt(y) % BigInt(p)); }
+function powm(b, e, p) { let r = 1n, B = BigInt(b) % BigInt(p), E = BigInt(e), P = BigInt(p); for (; E > 0n; E >>= 1n, B = B * B % P) if (E & 1n) r = r * B % P; return Number(r); }
+function isPrime(n) { if (n < 2) return false; for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; }
+
+/* Recorder: runs the real algorithm and draws the 2-power subgroup <c0> as a ring (multiplying by c0^d = rotating d steps). */
+function TS(a0, p) {
+  const frames = [];
+  const a = ((a0 % p) + p) % p;
+  let q = p - 1, s = 0; while (q % 2 === 0) { q /= 2; s++; }
+  const N = 2 ** s;
+  const ring = p > 2 && s <= 5 && p < 1000;
+  // discrete log inside <c0> (order 2^s), bit by bit: e_j decided by (t / c0^(low bits))^(2^(s-1-j))
+  let c0 = 1, c0inv = 1, z = 0, zShown = false;
+  if (p > 2) { z = 2; while (powm(z, (p - 1) / 2, p) !== p - 1) z++; c0 = powm(z, q, p); c0inv = powm(c0, p - 2, p); }
+  function dlog(t) {
+    let e = 0;
+    for (let j = 0; j < s; j++) {
+      const u = mulm(t, powm(c0inv, e, p), p);
+      if (powm(u, 2 ** (s - 1 - j), p) !== 1) e += 2 ** j;
+    }
+    return e;
+  }
+  const C = { x: 200, y: 232, R: s <= 4 ? 150 : 158 };
+  const ang = k => -Math.PI / 2 + 2 * Math.PI * k / N;
+  const pos = k => [C.x + C.R * Math.cos(ang(k)), C.y + C.R * Math.sin(ang(k))];
+  const st = { phase: "start", x: null, t: null, c: null, M: s, i: null, b: null, allowed: s + 1, mark: {}, note: "", ops: 0 };
+  const sup = v => String(v).split("").map(ch => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+ch]).join("");
+  function els(extra) {
+    const out = [];
+    const PX = ring ? 420 : 40;
+    if (ring) {
+      out.push({ t: "text", id: "rgt", x: C.x, y: 22, size: 13, s: "acc", label: `the subgroup ⟨c₀⟩ of order 2${sup(s)} = ${N}: c₀ᵏ at step k` });
+      const step = 2 ** Math.max(0, s - st.allowed + 1); // allowed: multiples of 2^(s-M+1)
+      for (let k = 0; k < N; k++) {
+        const [x, y] = pos(k), v = powm(c0, k, p);
+        let sState = (st.allowed <= s && k % step === 0) ? "acc" : "idle";
+        if (st.mark[k]) sState = st.mark[k];
+        out.push({ t: "node", id: "g" + k, x, y, r: s <= 4 ? 18 : 13, size: s <= 4 ? undefined : 10.5, label: String(v), s: sState });
+        if (s <= 4) out.push({ t: "text", id: "gk" + k, x: C.x + (C.R + 35) * Math.cos(ang(k)), y: C.y + (C.R + 35) * Math.sin(ang(k)), size: 12, s: "idle", label: "k=" + k });
+      }
+    }
+    if (ring && st.center) st.center.forEach(([l, sc], j) => out.push({ t: "text", id: "cz" + j, x: C.x, y: C.y - 22 + j * 22, size: 13, s: sc, label: l }));
+    const lines = [];
+    lines.push(`p − 1 = ${p - 1} = ${q}·2${sup(s)}   (q = ${q}, s = ${s})`);
+    if (zShown) lines.push(`z = ${z} is a non-residue,  c₀ = z^q = ${c0}`);
+    if (st.x != null) lines.push(`x = ${st.x}     t = ${st.t}`);
+    if (st.c != null) lines.push(`c = ${st.c}  (order 2${sup(st.M)}),  M = ${st.M}`);
+    if (st.x != null) lines.push(`check: x² = ${mulm(st.x, st.x, p)} = a·t = ${mulm(a, st.t, p)}`);
+    lines.forEach((l, j) => out.push({ t: "text", id: "pl" + j, x: PX, y: 52 + j * 27, anchor: "start", mono: true, size: ring ? 13 : 15, s: j === 4 ? "done" : j === 2 ? "cur" : "plain", label: l }));
+    out.push({ t: "text", id: "pa", x: PX, y: ring ? 30 : 24, anchor: "start", size: 14, bold: true, s: "acc", label: `solve x² ≡ ${a} (mod ${p})` });
+    if (st.t != null && s >= 1) {
+      // bit register of e = log_c0(t)
+      const e = dlog(st.t), W = ring ? Math.min(44, 330 / s) : Math.min(46, 700 / s), y = ring ? 330 : 300;
+      out.push({ t: "text", id: "eh", x: PX, y: y - 42, anchor: "start", size: 13, s: "acc", label: `t = c₀^e with e = ${e} (binary, high bit left)` });
+      for (let j = s - 1; j >= 0; j--) {
+        const col = s - 1 - j, bit = (e >> j) & 1;
+        out.push({ t: "cell", id: "eb" + j, x: PX + col * W + W / 2, y, w: W - 4, h: 34, label: String(bit), s: (st.bitHi === j) ? "cur" : bit ? "active" : "idle", sub: s <= 12 || j % 4 === 0 ? "2" + sup(j) : "" });
+      }
+    }
+    if (st.ops) out.push({ t: "counter", id: "ops", x: ring ? 790 : 760, y: 430, anchor: "end", size: 14, s: "idle", prefix: "multiplications in loop: ", value: st.ops });
+    return out.concat(extra || []);
+  }
+  const snap = (say, line, extra) => frames.push({ say, line, els: els(extra) });
+  const arc = (k1, d) => { const pts = []; const n = Math.max(2, Math.min(24, d * 3)); for (let j = 0; j <= n; j++) { const k = k1 + d * j / n; pts.push([C.x + (C.R - 30) * Math.cos(ang(k)), C.y + (C.R - 30) * Math.sin(ang(k))]); } return pts; };
+
+  const api = {
+    frames, snap, get x() { return st.x; }, s, q, ring,
+    run(o = {}) {
+      const say = o.say || {};
+      if (p === 2 || a === 0) {
+        snap(`<code>${a === 0 ? "a ≡ 0" : "p = 2"}</code>: the root is <code>${a}</code> itself, no search needed.`, LN.zero); st.x = a; return a;
+      }
+      const eu = powm(a, (p - 1) / 2, p);
+      if (eu !== 1) {
+        snap(say.euler || `Euler's criterion: <code>${a}^((p−1)/2) = ${eu} = −1</code>, so <code>${a}</code> is <b>not</b> a square mod ${p}. Answer <b>−1</b>.`, LN.euler); return -1;
+      }
+      snap(say.euler || `Euler's criterion: <code>${a}^((p−1)/2) = 1</code>, so a root exists. Write <code>p − 1 = ${q}·2${sup(s)}</code> with <code>q</code> odd.`, [LN.euler, LN.fac]);
+      zShown = true;
+      st.c = c0; st.allowed = s + 1;
+      if (ring) st.mark = { 1: "cur" };
+      snap(say.z || `<code>z = ${z}</code> is a non-residue (<code>z^((p−1)/2) = −1</code>). Then <code>c₀ = z^q = ${c0}</code> has order exactly 2${sup(s)}: its powers are the ${N} elements whose order is a power of 2. Multiplying by <code>c₀^d</code> rotates this ring by <code>d</code> steps.`, [LN.z, LN.c]);
+      st.mark = {};
+      st.x = powm(a, (q + 1) / 2, p); st.t = powm(a, q, p); st.M = s; st.allowed = s;
+      const e0 = dlog(st.t);
+      if (ring) st.mark = { [e0]: "cur" };
+      snap(say.init || `First guess <code>x = a^((q+1)/2) = ${st.x}</code>. Then <code>x² = a^(q+1) = a·t</code> with error <code>t = a^q = ${st.t}</code>. Since <code>a</code> is a square, <code>t</code> lies in the purple half: its exponent <code>e = ${e0}</code> is even.`, [LN.x, LN.t, LN.M]);
+      while (st.t !== 1) {
+        let i = 0, tt = st.t; while (tt !== 1) { tt = mulm(tt, tt, p); i++; st.ops++; }
+        const eOld = dlog(st.t); st.bitHi = s - i;
+        snap(say.ord || `Square <code>t</code> until it hits 1: that takes <code>i = ${i}</code> squarings, so <code>t</code> has order 2${sup(i)}. In exponent terms the lowest 1-bit of <code>e</code> is bit ${s - i}.`, LN.ord);
+        let b = st.c; for (let j = 0; j < st.M - i - 1; j++) { b = mulm(b, b, p); st.ops++; }
+        const eb = dlog(b), d = (2 * eb) % N;
+        if (ring) { st.mark = { [d]: "active", [eb]: "hi", [eOld]: "cur" }; st.center = [["pink: b = c₀^" + eb, "hi"], ["amber: b² = c₀^" + d, "active"], ["cyan: t = c₀^" + eOld, "cur"]]; }
+        snap(say.b || `<code>b = c^(2^(M−i−1)) = ${b}</code> = c₀^${eb}, so <code>b² = c₀^${d}</code>: a rotation by exactly 2${sup(s - i)} steps, the value of that lowest bit.`, LN.b);
+        const xOld = st.x;
+        st.x = mulm(st.x, b, p); st.t = mulm(mulm(st.t, b, p), b, p); st.ops += 3;
+        const eNew = dlog(st.t); st.bitHi = null;
+        if (ring) { st.mark = { [eNew]: "cur" }; st.center = [[`t turned ${d} steps`, "cur"], [`${eOld} + ${d} = ${eNew}` + (eOld + d >= N ? ` (mod ${N})` : ""), "plain"]]; }
+        snap(say.upd || `<code>x ← x·b = ${st.x}</code> and <code>t ← t·b² = ${st.t}</code>, so <code>x² = a·t</code> still holds. Adding 2${sup(s - i)} to <code>e = ${eOld}</code> clears that bit: <code>e = ${eNew}</code>, and the order of <code>t</code> drops below 2${sup(i)}.`, [LN.ux, LN.ut],
+          ring ? [{ t: "dot", id: "rot", path: arc(eOld, d), dur: 1200 }] : []);
+        st.c = mulm(b, b, p); st.M = i; st.allowed = i; st.ops++; st.center = null;
+        snap(say.c || `<code>c ← b² = ${st.c}</code> (order 2${sup(i)}) and <code>M ← ${i}</code>. Now <code>t</code> is confined to the ${2 ** Math.max(0, i - 1)} purple elements of order dividing 2${sup(Math.max(0, i - 1))}.`, [LN.uc, LN.uM]);
+        if (xOld === st.x && i === 0) break; // safety, cannot happen
+      }
+      if (ring) st.mark = { 0: "done" };
+      snap(say.done || `<code>t = 1</code>, so <code>x² = a</code>: <b>x = ${st.x}</b> (and <b>${p - st.x}</b>). Check: <code>${st.x}² mod ${p} = ${mulm(st.x, st.x, p)}</code>.`, [LN.loop, LN.ret]);
+      return st.x;
+    }
+  };
+  return api;
+}
+
+/* ---------- scenes ---------- */
+const PEX = 113, AEX = 31; // 112 = 7·16, three fixes, root 12
+
+/* scene 1 */
+const s1 = [
+  { say: "Given an odd prime <code>p</code> and <code>a</code>, find <code>x</code> with <code>x² ≡ a (mod p)</code>, or report that none exists. Here: <code>x² ≡ 31 (mod 113)</code>.", line: LN.main,
+    els: [{ t: "text", id: "q1", x: 400, y: 170, size: 30, mono: true, s: "cur", label: "x² ≡ 31  (mod 113)" }, { t: "text", id: "q2", x: 400, y: 240, size: 18, label: "x = ?", s: "active" }] },
+  { say: "Exactly half of the nonzero residues are squares, and each square has two roots <code>±x</code>. Answer: <code>x = 12</code> (or 101), since 144 = 113 + 31.", line: LN.ret,
+    els: [{ t: "text", id: "q1", x: 400, y: 170, size: 30, mono: true, s: "cur", label: "x² ≡ 31  (mod 113)" }, { t: "text", id: "q2", x: 400, y: 240, size: 18, label: "x = 12  or  x = 101", s: "done" },
+      { t: "badge", id: "q3", x: 400, y: 300, label: "12² = 144 = 113 + 31", s: "done" }] }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const xs = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  for (let j = 0; j < xs.length; j += 2) {
+    const sts = xs.map((_, i) => i < j ? "bad" : i <= j + 1 ? "cur" : "idle");
+    if (j + 2 >= xs.length) sts[11] = "done";
+    s2.push({ say: j === 0 ? "The obvious way tries <code>x = 1, 2, 3, …</code> and squares each one." : j + 2 >= xs.length ? "Found it at <code>x = 12</code>. But the root can be anywhere in <code>[1, p)</code>." : `Squares so far: ${xs.slice(0, j + 2).map(x => x * x % 113).join(", ")}. No 31 yet.`, hold: 800,
+      els: H.arr("v", xs.map(x => x * x % 113), { x: 70, y: 180, w: 50, h: 40, gap: 6, states: sts, subs: xs.map(x => x + "²") }).concat([{ t: "counter", id: "ops", x: 400, y: 290, size: 26, prefix: "tries: ", value: j + 2, s: "active" }]) });
+  }
+  s2.push({ say: "For <code>p ≈ 10<sup>9</sup></code> and 10<sup>5</sup> queries that is up to 10<sup>14</sup> tries. Baby-step giant-step on a discrete log would cost O(√p) each: still too slow.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 180, size: 28, prefix: "tries ≈ ", from: 12, value: 1e14, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 240, label: "brute force: O(p) per query", s: "bad" },
+      { t: "badge", id: "b2", x: 400, y: 285, label: "goal: O(log² p)", s: "cur" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = TS(AEX, PEX);
+  R.run({ say: {
+    euler: "Write <code>p − 1 = q·2<sup>s</sup></code> = 7·16. The group of nonzero residues is cyclic of order 112, so it splits into an odd part (order 7) and a 2-power part (order 16).",
+    z: "Raise a non-residue <code>z</code> to the q-th power: <code>c₀ = z<sup>q</sup></code> generates the 16-element 2-power part. Picture it as a clock: multiplying by <code>c₀<sup>d</sup></code> turns the clock by <code>d</code> steps.",
+    init: "The odd part is free: <code>x = a<sup>(q+1)/2</sup></code> gives <code>x² = a·t</code> with the leftover error <code>t = a<sup>q</sup></code> on the clock. If <code>t = 1</code> we are done (always when <code>p ≡ 3 mod 4</code>).",
+    ord: "To kill the error, multiply <code>x</code> by some <code>b</code>: then <code>t</code> turns by <code>b²</code>, an <b>even</b> number of steps. Look at the lowest 1-bit of t's step count <code>e</code>…",
+    b: "…and pick <code>b</code> so that <code>b²</code> turns by exactly that bit's value. <code>b</code> is a repeated square of <code>c</code>, no search needed.",
+    upd: "The bit is cleared (the carry only moves 1-bits up), so the order of <code>t</code> halves at least. <code>x² = a·t</code> survives because x got b and t got b².",
+    c: "The purple set where <code>t</code> may live halves every round.",
+    done: "After at most <code>s − 1</code> rounds <code>t = 1</code> and <code>x² = a</code>. Here <b>x = 12</b>."
+  } });
+  // keep the essential frames: scene 3 shows every step once (first round with its full story)
+  const fr = R.frames; const keep = fr.slice(0, 7).concat(fr.slice(-1)); keep.forEach(f => s3.push(f));
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = TS(AEX, PEX); R.run(); R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Euler's criterion.</b> With a generator g, a = g<sup>k</sup> is a square iff k is even, iff a<sup>(p−1)/2</sup> = g<sup>k(p−1)/2</sup> = 1 (g<sup>(p−1)/2</sup> = −1). So the −1 answer is exact, and the loop only runs on squares.",
+    "<b>Start.</b> x² = a<sup>q+1</sup> = a·t. t<sup>2<sup>s−1</sup></sup> = a<sup>(p−1)/2</sup> = 1, so ord t divides 2<sup>s−1</sup>. c = z<sup>q</sup> has c<sup>2<sup>s−1</sup></sup> = z<sup>(p−1)/2</sup> = −1, so ord c = 2<sup>s</sup> exactly.",
+    "<b>Invariant:</b> x² = a·t, ord c = 2<sup>M</sup>, ord t divides 2<sup>M−1</sup>. If ord t = 2<sup>i</sup> with i ≥ 1, then i ≤ M − 1 and b = c<sup>2<sup>M−i−1</sup></sup> has order 2<sup>i+1</sup>, so b² has order 2<sup>i</sup>.",
+    "<b>Progress.</b> t<sup>2<sup>i−1</sup></sup> = −1 and (b²)<sup>2<sup>i−1</sup></sup> = −1 (the only element of order 2), so (t·b²)<sup>2<sup>i−1</sup></sup> = 1. With x ← x·b, c ← b², M ← i the invariant holds again and M strictly drops.",
+    "<b>End.</b> M drops each round and ord t divides 2<sup>M−1</sup>, so after at most s − 1 rounds t = 1 and x² = a. The other root is p − x."
+  ];
+  const R = TS(AEX, PEX); R.run(); const F = R.frames;
+  s5.push({ say: "Claim 1: squares are exactly the even powers of a generator; Euler's test reads off that parity.", extra: H.claims(claims, 0), els: F[0].els, line: LN.euler });
+  s5.push({ say: "Claim 2: the first guess already fixes the odd part; the error is a square on the 16-clock.", extra: H.claims(claims, 1), els: F[2].els, line: LN.t });
+  s5.push({ say: "Claim 3: the right correction always exists as a power of <code>c</code>.", extra: H.claims(claims, 2), els: F[4].els, line: LN.b });
+  s5.push({ say: "Claim 4: the order of <code>t</code> strictly drops; the purple set halves.", extra: H.claims(claims, 3), els: F[6].els, line: LN.uM });
+  s5.push({ say: "Claim 5: we land on 1 and read off the root.", extra: H.claims(claims, 4), els: F[F.length - 1].els, line: LN.ret });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const P = 998244353; // 2^23 · 119 + 1
+  const best = { a: 9, R: TS(9, P) }; best.R.run(); // 9 = 3², 3 generates the group: e has v2 = 1, the worst case (s − 1 rounds)
+  const F = best.R.frames, fin = F[F.length - 1].els;
+  const upd = F.filter(f => Array.isArray(f.line) && f.line[0] === LN.ux), rounds = upd.length;
+  const initF = F.find(f => Array.isArray(f.line) && f.line[0] === LN.x);
+  s6.push({ say: `A harsh case: <code>p = 998244353 = 119·2<sup>23</sup> + 1</code> (s = 23), <code>a = ${best.a}</code>. (Its roots are ±3, but the algorithm cannot know that.) The error's exponent <code>e</code> has a single factor 2…`, els: initF.els.concat([{ t: "counter", id: "rc", x: 400, y: 390, size: 22, prefix: "rounds = ", value: 0, s: "cur" }]) });
+  [0, 3, 7, 12, 17, rounds - 1].forEach(r => s6.push({ say: `…so each round clears only the lowest bit and the carry runs one place up: round ${r + 1} of ${rounds}.`, hold: 900,
+    els: upd[r].els.concat([{ t: "counter", id: "rc", x: 400, y: 390, size: 22, prefix: "rounds = ", value: r + 1, s: "cur" }]) }));
+  s6.push({ say: "Per round: find <code>i</code> by ≤ M squarings, build <code>b</code> by ≤ M squarings. Rounds ≤ s − 1 = 22, so the loop is O(s²) multiplications, plus O(log p) for each power.",
+    els: fin.concat([{ t: "counter", id: "rc", x: 400, y: 390, size: 22, prefix: "≤ s² = ", from: rounds, value: 23 * 23, s: "done" }]) });
+  s6.push({ say: "Finding <code>z</code>: half of all residues are non-residues, so trying 2, 3, 4, … needs 2 tries on average (O(log p) each). For small primes the first non-residue is tiny.",
+    els: [{ t: "badge", id: "c1", x: 400, y: 140, label: "Euler test + powers: O(log p)", s: "done" }, { t: "badge", id: "c2", x: 400, y: 185, label: "loop: O(s²) ≤ O(log² p)", s: "done" },
+      { t: "badge", id: "c3", x: 400, y: 230, label: "non-residue search: O(log p) expected", s: "done" }, { t: "badge", id: "c4", x: 400, y: 275, label: "p ≡ 3 (mod 4): s = 1, x = a^((p+1)/4), O(log p)", s: "cur" },
+      { t: "badge", id: "c5", x: 400, y: 320, label: "brute force: O(p)", s: "bad" }] });
+}
+
+/* scene 7: code synced (p = 97: s = 5, four rounds) */
+const s7 = [];
+{
+  const R = TS(2, 97); R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Skip Euler's test and loop forever.</b> For a non-residue t never reaches order 1 inside ⟨c⟩: the order search walks off. Test a<sup>(p−1)/2</sup> first; handle a ≡ 0 and p = 2 apart.",
+  "<b>Overflow.</b> p up to 10<sup>9</sup> means products up to 10<sup>18</sup>: fine in long long, but p near 2<sup>63</sup> needs __int128 multiplication.",
+  "<b>Composite modulus.</b> Tonelli–Shanks needs a prime. For p<sup>k</sup> lift with Hensel, for general n split by CRT; the root count is then not just 2."
+];
+const trig = [
+  "\"x² ≡ a (mod p)\", quadratic equations mod p (root of the discriminant), or points on y² = x³ + Ax + B",
+  "A power-series square root whose constant term is not 1: you need √(f₀) mod 998244353 first",
+  "Large s (NTT primes like 998244353) and many queries: Cipolla's O(log p) method is a fair alternative; for p ≡ 3 (mod 4) just use a^((p+1)/4)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for Tonelli–Shanks when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>a p</code> with <code>p</code> prime below 2<sup>31</sup>. Primes below 1000 whose <code>p − 1</code> has at most five factors of 2 draw the ring (try 97, 113, 241, 353); others show the bit register only.",
+  value: "70 97",
+  tests: ["5 113", "3 7", "0 13", "1 2", "9 998244353", "2 1000000007", "10 193"],
+  run(text) {
+    const v = text.trim().split(/[\s,]+/).filter(Boolean);
+    if (v.length !== 2 || v.some(x => !/^\d+$/.test(x))) throw new Error("Give two non-negative integers: a p.");
+    const a = Number(v[0]), p = Number(v[1]);
+    if (p > 2147483647 || a > 1e18) throw new Error("Keep p below 2^31.");
+    if (!isPrime(p)) throw new Error(p + " is not prime; Tonelli–Shanks needs a prime modulus.");
+    const R = TS(a % p, p); const x = R.run();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Square Root (Timus 1132)", url: "https://acm.timus.ru/problem.aspx?space=1&num=1132", judge: "Timus", level: "easy", note: "print both roots" },
+  { name: "Sqrt Mod", url: "https://judge.yosupo.jp/problem/sqrt_mod", judge: "Library Checker", level: "easy", note: "exactly this program" },
+  { name: "Sqrt of Formal Power Series", url: "https://judge.yosupo.jp/problem/sqrt_of_formal_power_series", judge: "Library Checker", level: "hard", note: "√ of the first nonzero coefficient, then Newton" },
+  { name: "Lunar New Year and a Recursive Sequence (1106F)", url: "https://codeforces.com/problemset/problem/1106/F", judge: "Codeforces", level: "hard", note: "the k-th root generalisation" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one needs k-th roots: the same 'fix the p-power part' idea, or a discrete log.", extra: H.practice(practice), els: (() => { const R = TS(AEX, PEX); R.run(); return R.frames[R.frames.length - 1].els; })() }];
+
+const TOPIC = {
+  title: "Tonelli–Shanks: square roots modulo a prime",
+  subtitle: "x = a^((q+1)/2) fixes the odd part of p − 1. The leftover error t lives on a clock of 2^s elements, and each round turns it by a perfect square that clears the lowest bit of its position.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Integer partitions and the pentagonal number theorem · CP Atlas</title>
+<meta name="description" content="Franklin's involution cancels almost every term of ∏(1 − x^k), leaving only generalised pentagonal exponents, so p(n) needs just O(√n) earlier values.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;combinatorics&quot;,&quot;partitions&quot;,&quot;generating functions&quot;,&quot;pentagonal numbers&quot;,&quot;euler&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Integer partitions and the pentagonal number theorem
+// @blurb Franklin's involution cancels almost every term of ∏(1 − x^k), leaving only generalised pentagonal exponents, so p(n) needs just O(√n) earlier values.
+// @tags combinatorics, partitions, generating functions, pentagonal numbers, euler
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1'000'000'007;
+
+// Prints p(0), p(1), ..., p(n) mod 1e9+7 in O(n sqrt n) using Euler's recurrence
+// p(i) = sum_{k>=1} (-1)^(k+1) * ( p(i - k(3k-1)/2) + p(i - k(3k+1)/2) )
+int main() {
+    int n; cin >> n;
+    vector<long long> p(n + 1, 0);
+    p[0] = 1;                                        // the empty partition
+    for (int i = 1; i <= n; i++) {
+        for (int k = 1; ; k++) {
+            int g1 = k * (3 * k - 1) / 2;            // generalised pentagonal numbers:
+            int g2 = k * (3 * k + 1) / 2;            // (1,2), (5,7), (12,15), (22,26) ...
+            if (g1 > i) break;
+            long long term = p[i - g1] + (g2 <= i ? p[i - g2] : 0);
+            if (k % 2 == 1) p[i] += term;            // signs come in pairs: + + - - + + ...
+            else            p[i] -= term;
+            p[i] %= MOD;
+        }
+        if (p[i] < 0) p[i] += MOD;                   // C++ % keeps the sign
+    }
+    for (int i = 0; i <= n; i++) cout << p[i] << " \\n"[i == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  base: L("p[0] = 1;"), loopI: L("for (int i = 1; i <= n; i++) {"), loopK: L("for (int k = 1; ; k++) {"),
+  g1: L("int g1 = k * (3 * k - 1) / 2;"), g2: L("int g2 = k * (3 * k + 1) / 2;"), brk: L("if (g1 > i) break;"),
+  term: L("long long term = p[i - g1]"), plus: L("if (k % 2 == 1) p[i] += term;"), minus: L("else            p[i] -= term;"),
+  fix: L("if (p[i] < 0) p[i] += MOD;"), out: L("for (int i = 0; i <= n; i++) cout")
+};
+
+/* ================= the real mathematics ================= */
+function pentagonals(limit) {            // [{g, k, sign}] in increasing order, g <= limit
+  const out = [];
+  for (let k = 1; ; k++) {
+    const g1 = k * (3 * k - 1) / 2, g2 = k * (3 * k + 1) / 2, sg = k % 2 === 1 ? 1 : -1;
+    if (g1 > limit) break;
+    out.push({ g: g1, k, sign: sg }); if (g2 <= limit) out.push({ g: g2, k, sign: sg });
+  }
+  return out;
+}
+function partitionNumbers(N) {           // exactly the C++ loop, without the modulus
+  const p = [1];
+  for (let i = 1; i <= N; i++) { let s = 0; pentagonals(i).forEach(({ g, sign }) => s += sign * p[i - g]); p.push(s); }
+  return p;
+}
+function allPartitions(n, mx = n) {      // real enumeration, largest part first
+  if (n === 0) return [[]];
+  const out = []; for (let a = Math.min(n, mx); a >= 1; a--) allPartitions(n - a, a).forEach(r => out.push([a].concat(r)));
+  return out;
+}
+function eulerProduct(N) {               // coefficients of prod_{k=1..N} (1 - x^k) up to x^N
+  let c = Array(N + 1).fill(0); c[0] = 1;
+  for (let k = 1; k <= N; k++) { const d = c.slice(); for (let i = k; i <= N; i++) d[i] -= c[i - k]; c = d; }
+  return c;
+}
+/* Franklin's involution on a partition into distinct parts, tracked cell by cell (rows = arrays of cell ids) */
+function franklinInfo(rows) {
+  const len = rows.length, s = rows[len - 1].length;
+  let sigma = 1; while (sigma < len && rows[sigma].length === rows[sigma - 1].length - 1) sigma++;
+  const meet = sigma === len, fixed = meet && (s === sigma || s === sigma + 1);
+  return { len, s, sigma, meet, fixed, moveBase: !fixed && s <= sigma };
+}
+function franklinApply(rows) {
+  const F = franklinInfo(rows); const R = rows.map(r => r.slice());
+  if (F.fixed) return null;
+  if (F.moveBase) { const base = R.pop(); base.forEach((id, j) => R[j].push(id)); }
+  else { const take = []; for (let j = 0; j < F.sigma; j++) take.push(R[j].pop()); R.push(take); }
+  return R;
+}
+function rowsFromParts(parts, pre) { let c = 0; return parts.map(a => { const r = []; for (let j = 0; j < a; j++) r.push(pre + (c++)); return r; }); }
+
+/* ================= drawing ================= */
+function ferrers(rows, x0, y0, sz, stateOf) {
+  const els = [];
+  rows.forEach((r, i) => r.forEach((id, j) => els.push({ t: "cell", id, x: x0 + j * sz, y: y0 + i * sz, w: sz - 4, h: sz - 4, label: "", s: stateOf ? stateOf(i, j, r.length, id) : "acc" })));
+  return els;
+}
+/* colour slope (amber), base (cyan), shared corner (pink) */
+function franklinStates(rows) {
+  const F = franklinInfo(rows); const slope = new Set(), base = new Set(rows[rows.length - 1]);
+  for (let j = 0; j < F.sigma; j++) slope.add(rows[j][rows[j].length - 1]);
+  return (i, j, len, id) => slope.has(id) && base.has(id) ? "hi" : slope.has(id) ? "active" : base.has(id) ? "cur" : "idle";
+}
+const sum = a => a.reduce((x, y) => x + y, 0);
+/* p array, 11 per row */
+function pGeom(N) { const rowsN = Math.ceil((N + 1) / 11); return { N, xy: i => [70 + (i % 11) * 66, 190 + Math.floor(i / 11) * 82], rowsN }; }
+function drawP(G, p, known, st, extra) {
+  const els = [];
+  for (let i = 0; i <= G.N; i++) { const [x, y] = G.xy(i); els.push({ t: "cell", id: "p" + i, x, y, w: 58, h: 38, label: i <= known ? String(p[i]) : "", s: st[i] || (i <= known ? "done" : "ghost"), sub: "p(" + i + ")" }); }
+  return els.concat(extra || []);
+}
+function drawPent(limit, used, y = 80) {
+  const P = pentagonals(Math.max(limit, 26)).slice(0, 8), els = [];
+  els.push({ t: "text", id: "pentT", x: 400, y: y - 38, size: 13, label: "generalised pentagonal offsets g and their signs", s: "plain" });
+  P.forEach((q, j) => {
+    const x = 400 + (j - 3.5) * 74;
+    els.push({ t: "cell", id: "g" + j, x, y, w: 62, h: 32, label: (q.sign > 0 ? "+" : "−") + q.g, s: used && used.has(q.g) ? (q.sign > 0 ? "acc" : "bad") : "idle", sub: "k=" + q.k });
+  });
+  return els;
+}
+
+/* ================= recorder: runs the recurrence ================= */
+function Recorder(N) {
+  const p = partitionNumbers(N), G = pGeom(N), frames = [];
+  return {
+    p, G, frames,
+    push(say, line, els, hold) { frames.push({ say, line, els, hold }); },
+    step(i, known) {
+      const terms = pentagonals(i), st = {}, extra = [];
+      terms.forEach(({ g, sign }, j) => { st[i - g] = sign > 0 ? "acc" : "bad"; const [ax, ay] = G.xy(i - g), [bx, by] = G.xy(i); extra.push({ t: "dot", id: "d" + j, path: [[ax, ay], [(ax + bx) / 2, Math.min(ay, by) - 34], [bx, by]], s: sign > 0 ? "acc" : "bad", dur: 900 + 80 * j }); });
+      st[i] = "cur";
+      const lhs = terms.map(({ g, sign }, j) => (j ? (sign > 0 ? " + " : " − ") : "") + "p(" + (i - g) + ")").join("");
+      const rhs = terms.map(({ g, sign }, j) => (j ? (sign > 0 ? " + " : " − ") : "") + p[i - g]).join("");
+      const f = `p(${i}) = ${lhs} = ${rhs} = ${p[i]}`;
+      extra.push({ t: "text", id: "fml", x: 400, y: 22 + 190 + G.rowsN * 82 - 14, size: f.length > 80 ? 12 : 14, mono: true, label: f, s: "cur" });
+      return { st, extra, terms, f };
+    },
+    run(from, to, line) {
+      for (let i = from; i <= to; i++) {
+        const { st, extra, terms } = this.step(i);
+        const used = new Set(terms.map(t => t.g));
+        const say = i === 1 ? "p(1): only g = 1 fits, so p(1) = p(0) = 1." : `p(${i}) uses the ${terms.length} offsets g ≤ ${i}: ${terms.map(t => (t.sign > 0 ? "+" : "−") + t.g).join(", ")}. Result <b>${p[i]}</b>.`;
+        this.push(say, line || [LN.term, LN.plus, LN.minus], drawPent(i, used).concat(drawP(G, p, i, st, extra)));
+      }
+    }
+  };
+}
+
+/* ================= scenes ================= */
+/* scene 1 */
+const s1 = [];
+{
+  const P5 = allPartitions(5); let els = [];
+  P5.forEach((pt, j) => { const rows = rowsFromParts(pt, "q" + j + "_"); els = els.concat(ferrers(rows, 64 + j * 108, 170, 17, () => "acc")); els.push({ t: "text", id: "ql" + j, x: 64 + j * 108 + 30, y: 300, size: 13, label: pt.join("+"), s: "plain" }); });
+  s1.push({ say: "<b>p(n)</b> counts the ways to write n as a sum of positive integers, order ignored. Each partition is a Ferrers diagram: one row per part, longest first. p(5) = 7.",
+    els: els.concat([{ t: "counter", id: "cnt", x: 400, y: 90, size: 22, prefix: "p(5) = ", value: 7, from: 0, s: "active" }]) });
+  s1.push({ say: "Task: all of p(0), p(1), …, p(n) for n up to about 10<sup>5</sup>, modulo a prime. The values explode: p(100) = 190 569 292, p(1000) has 32 digits.",
+    els: els.concat([{ t: "counter", id: "cnt", x: 400, y: 90, size: 22, prefix: "p(100) = ", value: 190569292, from: 7, s: "active" }]) });
+}
+
+/* scene 2: naive O(n^2) dp over parts */
+const s2 = [];
+{
+  const N = 12; let dp = [1].concat(Array(N).fill(0)), ops = 0;
+  const show = (st, more) => H.arr("d", dp, { x: 400 - 13 * 56 / 2, y: 220, w: 50, gap: 6, subs: [...Array(N + 1)].map((_, i) => String(i)), states: st }).concat(more || []);
+  s2.push({ say: "The standard knapsack: allow parts 1, 2, 3, … one size at a time; <code>dp[i] += dp[i − part]</code>.", els: show(dp.map(() => "idle"), [{ t: "counter", id: "ops", x: 400, y: 110, size: 20, prefix: "additions: ", value: 0, s: "active" }]) });
+  for (let part = 1; part <= 4; part++) {
+    for (let i = part; i <= N; i++) { dp[i] += dp[i - part]; ops++; }
+    s2.push({ say: `Parts up to ${part} allowed: dp now counts partitions of i into parts ≤ ${part}. One pass costs n − ${part} + 1 additions.`, hold: 1200,
+      els: show(dp.map((_, i) => i >= part ? "active" : "done"), [{ t: "counter", id: "ops", x: 400, y: 110, size: 20, prefix: "additions: ", value: ops, s: "active" }, { t: "dot", id: "dot", path: [[400 - 13 * 56 / 2 + 25 + part * 56, 180], [400 - 13 * 56 / 2 + 25 + N * 56, 180]], s: "active" }]) });
+  }
+  s2.push({ say: "All n part sizes need about n²/2 additions. For n = 10<sup>5</sup> that is 5·10<sup>9</sup>: too slow. We want each p(i) from only a few earlier values.",
+    els: show(dp.map(() => "done"), [{ t: "counter", id: "ops", x: 400, y: 110, size: 20, prefix: "additions ≈ ", value: 5000000000, from: ops, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 330, label: "knapsack over part sizes: O(n²)", s: "bad" }]) });
+}
+
+/* scene 3: key idea - Franklin */
+const s3 = [];
+{
+  const gf = [{ t: "para", id: "gf", x: 120, y: 120, w: 560, h: 150, s: "cur", html: "<b>P(x) = ∏<sub>k≥1</sub> 1/(1 − x<sup>k</sup>)</b>, because choosing how many times each part k is used is choosing a term x<sup>k·m</sup> from each factor.<br><br>So <b>P(x) · ∏ (1 − x<sup>k</sup>) = 1</b>. If the second product is sparse, we get a short recurrence." }];
+  s3.push({ say: "Start from the generating function. Multiplying P(x) by its inverse gives 1, so the inverse's coefficients define a recurrence.", els: gf });
+  s3.push({ say: "Expanding ∏(1 − x<sup>k</sup>): each term picks a set of <b>distinct</b> parts, with sign (−1)<sup>#parts</sup>. So the coefficient of x<sup>m</sup> is (#distinct partitions with an even number of parts) − (#odd).",
+    els: [{ ...gf[0], s: "idle" }, { t: "para", id: "gf2", x: 120, y: 290, w: 560, h: 70, s: "active", html: "(1 − x)(1 − x²)(1 − x³)… = Σ over distinct-part partitions λ of (−1)<sup>parts(λ)</sup> x<sup>|λ|</sup>" }] });
+  /* Franklin on 7+6+4 */
+  const X0 = 230, Y0 = 150, SZ = 30;
+  let rows = rowsFromParts([7, 6, 4], "f");
+  const info = r => { const F = franklinInfo(r); return `parts ${r.map(x => x.length).join("+")}: slope σ = ${F.sigma}, base s = ${F.s}`; };
+  const side = (r, note, s) => [{ t: "text", id: "fi", x: 400, y: 70, size: 16, label: info(r), s: "plain" }, { t: "text", id: "fn", x: 400, y: 100, size: 14, label: note, s: s || "active" },
+    { t: "badge", id: "sg", x: 640, y: 220, label: r.length + " parts → sign " + (r.length % 2 ? "−" : "+"), s: r.length % 2 ? "bad" : "done" }];
+  s3.push({ say: "<b>Franklin's trick</b> pairs these up. In the diagram of 7+6+4 mark the <b>slope</b> (amber: the last cell of each top row while parts drop by exactly 1) and the <b>base</b> (cyan: the bottom row).",
+    els: ferrers(rows, X0, Y0, SZ, franklinStates(rows)).concat(side(rows, "base 4 > slope 2: move the slope down")) });
+  const r2 = franklinApply(rows);
+  s3.push({ say: "Base longer than slope: <b>slide the slope down</b> to become a new bottom row. 7+6+4 → 6+5+4+2. Same n = 17, still distinct, one part more: the sign flips.",
+    els: ferrers(r2, X0, Y0, SZ, franklinStates(r2)).concat(side(r2, "base 2 ≤ slope 3: move the base up")) });
+  const r3 = franklinApply(r2);
+  s3.push({ say: "Now the base is not longer than the slope: <b>lay the base along the slope</b>. We get 7+6+4 back. The move is an involution that always changes the part count by one, so the two terms cancel.",
+    els: ferrers(r3, X0, Y0, SZ, franklinStates(r3)).concat(side(r3, "paired terms cancel: +x¹⁷ − x¹⁷", "done")) });
+  /* fixed points */
+  const a = rowsFromParts([3, 2], "u"), b = rowsFromParts([4, 3], "v");
+  s3.push({ say: "The move fails only when slope and base <b>share a corner</b> (pink) and the base equals the slope or is one longer: 3+2 and 4+3 here. These are n = k(3k−1)/2 and n = k(3k+1)/2, the <b>generalised pentagonal numbers</b>.",
+    els: ferrers(a, 200, 170, SZ, franklinStates(a)).concat(ferrers(b, 450, 170, SZ, franklinStates(b)), [
+      { t: "text", id: "fa", x: 230, y: 290, size: 14, label: "5 = 3+2: base 2 = slope 2", s: "plain" }, { t: "text", id: "fb", x: 495, y: 290, size: 14, label: "7 = 4+3: base 3 = slope 2 + 1", s: "plain" },
+      { t: "badge", id: "sg", x: 400, y: 350, label: "k = 2 parts: both survive with sign (−1)² = +", s: "done" }]) });
+  const E = eulerProduct(15);
+  s3.push({ say: "So ∏(1 − x<sup>k</sup>) = 1 − x − x² + x⁵ + x⁷ − x¹² − x¹⁵ + … (computed here by actually multiplying the factors out). Almost every coefficient is 0.",
+    els: H.arr("e", E.map(v => v > 0 ? "+" + v : String(v).replace("-", "−")), { x: 26, y: 220, w: 42, gap: 5, subs: E.map((_, i) => "x^" + i), states: E.map(v => v > 0 ? "acc" : v < 0 ? "bad" : "idle") }).concat([{ t: "text", id: "et", x: 400, y: 150, size: 16, mono: true, label: "∏(1 − x^k) = 1 − x − x² + x⁵ + x⁷ − x¹² − x¹⁵ + …", s: "cur" }]) });
+  s3.push({ say: "Compare coefficients of x<sup>n</sup> in P(x)·∏(1 − x<sup>k</sup>) = 1: <b>p(n) − p(n−1) − p(n−2) + p(n−5) + p(n−7) − p(n−12) − … = 0</b>. Move all but p(n) to the right and you have the recurrence.", line: [LN.g1, LN.g2, LN.plus, LN.minus],
+    els: H.arr("e", E.map(v => v > 0 ? "+" + v : String(v).replace("-", "−")), { x: 26, y: 220, w: 42, gap: 5, subs: E.map((_, i) => "x^" + i), states: E.map(v => v > 0 ? "acc" : v < 0 ? "bad" : "idle") }).concat([
+      { t: "text", id: "et", x: 400, y: 150, size: 15, mono: true, label: "p(n) = p(n−1) + p(n−2) − p(n−5) − p(n−7) + p(n−12) + …", s: "done" },
+      { t: "badge", id: "rb", x: 400, y: 320, label: "signs in pairs: + + − − + + − −", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(21);
+  R.push("Start with <code>p[0] = 1</code> (the empty partition). Each p(i) then adds or subtracts earlier values at the pentagonal offsets.", LN.base, drawPent(0, new Set()).concat(drawP(R.G, R.p, 0, { 0: "cur" })));
+  R.run(1, 21);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>P(x) = ∏ 1/(1 − x<sup>k</sup>).</b> Factor k is 1 + x<sup>k</sup> + x<sup>2k</sup> + …, the choice of how often part k appears; multiplying out lists each partition once.",
+    "<b>∏(1 − x<sup>k</sup>) = Σ (−1)<sup>#parts</sup> x<sup>n</sup> over partitions of n into distinct parts</b>, one term per choice of a set of parts.",
+    "<b>Franklin's move is a sign-reversing involution.</b> It keeps n, keeps parts distinct, changes #parts by ±1, and applying it twice is the identity. Its only failures: slope meets base with s = σ or s = σ + 1.",
+    "<b>The survivors.</b> σ = #parts = k and parts k, k+1, …, 2k−1 or k+1, …, 2k: n = k(3k−1)/2 or k(3k+1)/2, sign (−1)<sup>k</sup>.",
+    "<b>Recurrence.</b> For n ≥ 1 the coefficient of x<sup>n</sup> in P(x) · Σ (−1)<sup>k</sup> x<sup>g</sup> is 0, which is exactly the C++ loop."
+  ];
+  const fac = [1, 2, 3].map(k => ({ t: "para", id: "fc" + k, x: 70 + (k - 1) * 230, y: 150, w: 210, h: 90, s: "acc", html: `k = ${k}:<br>1 + x<sup>${k}</sup> + x<sup>${2 * k}</sup> + x<sup>${3 * k}</sup> + …` }));
+  s5.push({ say: "Claim 1: one factor per part size; the power taken from factor k records how often k is used.", extra: H.claims(claims, 0), els: fac.concat([{ t: "text", id: "c1", x: 400, y: 300, size: 15, mono: true, label: "4+2+2+1  ↔  x^1 · x^(2·2) · x^4", s: "cur" }]) });
+  const D = allPartitions(6).filter(pt => new Set(pt).size === pt.length);
+  let els = []; D.forEach((pt, j) => { const r = rowsFromParts(pt, "w" + j + "_"); els = els.concat(ferrers(r, 120 + j * 150, 170, 22, () => pt.length % 2 ? "bad" : "done")); els.push({ t: "text", id: "wl" + j, x: 140 + j * 150, y: 300, size: 13, label: pt.join("+") + (pt.length % 2 ? "  (−)" : "  (+)"), s: "plain" }); });
+  s5.push({ say: `Claim 2: the distinct-part partitions of 6 are ${D.map(p => p.join("+")).join(", ")}. Even part counts minus odd: ${D.filter(p => p.length % 2 === 0).length} − ${D.filter(p => p.length % 2).length} = ${eulerProduct(6)[6]}, the coefficient of x⁶.`, extra: H.claims(claims, 1), els });
+  const pairsEls = []; let px = 40;
+  const seen = new Set();
+  D.forEach(pt => { const key = pt.join(","); if (seen.has(key)) return; const r = rowsFromParts(pt, "m" + key + "_"); const img = franklinApply(r); const ik = img ? img.map(x => x.length).join(",") : key; seen.add(key); seen.add(ik);
+    pairsEls.push({ t: "text", id: "pr" + key, x: px + 160, y: 110, size: 15, mono: true, label: pt.join("+") + "  ↔  " + (img ? img.map(x => x.length).join("+") : "itself"), s: img ? "done" : "bad" }); px += 240; });
+  s5.push({ say: "Claim 3: on n = 6 Franklin's move pairs 6 ↔ 5+1 and 4+2 ↔ 3+2+1: every term has a partner of opposite sign, so the coefficient is 0.", extra: H.claims(claims, 2), els: pairsEls.concat(els) });
+  const a = rowsFromParts([3, 2], "u"), b = rowsFromParts([4, 3], "v"), c = rowsFromParts([5, 4, 3], "y");
+  s5.push({ say: "Claim 4: a fixed diagram has k rows that drop by 1 and slope = base: parts k..2k−1 (3+2, 5+4+3) or k+1..2k (4+3). Summing gives k(3k−1)/2 and k(3k+1)/2.", extra: H.claims(claims, 3),
+    els: ferrers(a, 120, 180, 26, franklinStates(a)).concat(ferrers(b, 320, 180, 26, franklinStates(b)), ferrers(c, 540, 180, 26, franklinStates(c)), [
+      { t: "text", id: "t1", x: 145, y: 300, size: 13, label: "n = 5, sign +", s: "done" }, { t: "text", id: "t2", x: 360, y: 300, size: 13, label: "n = 7, sign +", s: "done" }, { t: "text", id: "t3", x: 590, y: 300, size: 13, label: "n = 12, sign −", s: "bad" }]) });
+  const R = Recorder(21); const st = R.step(12);
+  s5.push({ say: "Claim 5: so p(12) = p(11) + p(10) − p(7) − p(5) + p(0). Every value the loop uses is already final, so one pass from left to right is enough.", extra: H.claims(claims, 4),
+    els: drawPent(12, new Set([1, 2, 5, 7, 12])).concat(drawP(R.G, R.p, 12, st.st, st.extra)) });
+  s5.push({ say: "All five claims hold: Euler's pentagonal recurrence is exact.", extra: H.claims(claims, 5), els: drawPent(12, new Set([1, 2, 5, 7, 12])).concat(drawP(R.G, R.p, 21, {})) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const P = pentagonals(1e5);
+  const cnt = n => pentagonals(n).length;
+  const totalOps = n => P.filter(q => q.g <= n).reduce((s, q) => s + (n - q.g + 1), 0);
+  const xs = [26, 100, 1000, 100000];
+  xs.forEach((n, j) => {
+    s6.push({ say: j === 0 ? "Inner loop length = number of generalised pentagonal numbers ≤ i. They grow like 1.5·k², so there are only about 1.63·√i of them." : `i = ${n.toLocaleString("en-US")}: only ${cnt(n)} offsets.`, hold: 1200, line: LN.brk,
+      els: drawPent(26, new Set(pentagonals(Math.min(n, 26)).map(q => q.g))).concat([
+        { t: "counter", id: "c1", x: 400, y: 220, size: 22, prefix: "offsets ≤ " + n.toLocaleString("en-US") + ": ", value: cnt(n), s: "active" },
+        { t: "text", id: "c2", x: 400, y: 270, size: 15, label: "≈ 1.63·√i = " + (1.633 * Math.sqrt(n)).toFixed(1), s: "plain" }]) });
+  });
+  s6.push({ say: `All p(i) for i ≤ 10<sup>5</sup>: ${totalOps(1e5).toLocaleString("en-US")} inner steps in total, against 5·10<sup>9</sup> for the knapsack. Memory is the array itself.`,
+    els: drawPent(26, new Set(pentagonals(26).map(q => q.g))).concat([
+      { t: "counter", id: "c1", x: 400, y: 220, size: 22, prefix: "total steps: ", from: 0, value: totalOps(1e5), dur: 1400, s: "done" },
+      { t: "badge", id: "b1", x: 260, y: 300, label: "time O(n √n)", s: "done" }, { t: "badge", id: "b2", x: 540, y: 300, label: "memory O(n)", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 345, label: "(power-series inverse: O(n log n), rarely needed)", s: "cur" }]) });
+}
+
+/* scene 7: code synced - trace i = 12 */
+const s7 = [];
+{
+  const R = Recorder(21), p = R.p, i = 12, G = R.G;
+  const draw = (st, extra, used) => drawPent(12, used || new Set()).concat(drawP(G, p, 11, st, extra));
+  R.push(`Computing <code>p[12]</code>; p[0..11] are already final.`, LN.loopI, draw({ 12: "cur" }, []));
+  let acc = 0; const used = new Set();
+  for (let k = 1; ; k++) {
+    const g1 = k * (3 * k - 1) / 2, g2 = k * (3 * k + 1) / 2;
+    if (g1 > i) { R.push(`k = ${k}: g1 = ${g1} > 12, <code>break</code>.`, LN.brk, draw({ 12: "cur" }, [], used)); break; }
+    used.add(g1); if (g2 <= i) used.add(g2);
+    const term = p[i - g1] + (g2 <= i ? p[i - g2] : 0);
+    const st = { 12: "cur", [i - g1]: k % 2 ? "acc" : "bad" }; if (g2 <= i) st[i - g2] = k % 2 ? "acc" : "bad";
+    R.push(`k = ${k}: g1 = ${g1}, g2 = ${g2}${g2 > i ? " (too big, skipped)" : ""}.`, [LN.g1, LN.g2], draw(st, [], used));
+    acc += (k % 2 ? 1 : -1) * term;
+    const [tx, ty] = G.xy(12); const dots = [i - g1].concat(g2 <= i ? [i - g2] : []).map((s, j) => { const [x, y] = G.xy(s); return { t: "dot", id: "d" + j, path: [[x, y], [(x + tx) / 2, Math.min(y, ty) - 34], [tx, ty]], s: k % 2 ? "acc" : "bad" }; });
+    R.push(`term = p[${i - g1}]${g2 <= i ? " + p[" + (i - g2) + "]" : ""} = ${term}; k is ${k % 2 ? "odd: add" : "even: subtract"} → p[12] = ${acc}.`, [LN.term, k % 2 ? LN.plus : LN.minus],
+      draw(st, dots.concat([{ t: "text", id: "fml", x: 400, y: 368, size: 16, mono: true, label: "p[12] so far = " + acc, s: "cur" }]), used));
+  }
+  R.push(`Done: <code>p[12] = ${p[12]}</code> (with a modulus, a negative intermediate is fixed by adding MOD).`, LN.fix, drawPent(12, used).concat(drawP(G, p, 12, { 12: "done" })));
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Signs come in pairs.</b> + + − − + + − −: both offsets of the same k share the sign (−1)<sup>k+1</sup>. Alternating every term is wrong from p(5) on.",
+  "<b>Both offsets per k.</b> Use k(3k−1)/2 <i>and</i> k(3k+1)/2 (1, 2, 5, 7, 12, 15, …). Only 1, 5, 12, 22 gives garbage. And p(0) = 1.",
+  "<b>Negative mod.</b> After subtracting, <code>p[i] % MOD</code> can be negative in C++. Normalise before storing or printing."
+];
+const trig = [
+  "\"Number of ways to write n as an unordered sum\", n up to 10<sup>5</sup>-10<sup>6</sup>, all values needed",
+  "Generating functions with ∏ 1/(1 − x<sup>k</sup>) or ∏ (1 − x<sup>k</sup>), e.g. partitions with forbidden part sizes",
+  "Restricted variants: parts ≤ k or distinct parts → use the O(n·k) knapsack or the q(n) analogue"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for the pentagonal recurrence when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Either a number <code>n</code> (0-32): runs the recurrence up to p(n). Or <code>franklin a b c …</code> with distinct parts (at most 8 parts, each ≤ 12): applies Franklin's move.",
+  value: "franklin 8 7 6 3",
+  tests: ["20", "0", "32", "franklin 5 4 3", "franklin 4 3", "franklin 9 2", "franklin 1"],
+  run(text) {
+    const t = text.trim();
+    let m = t.match(/^franklin\s+(.*)$/i);
+    if (m) {
+      const parts = m[1].split(/[\s,+]+/).filter(Boolean).map(Number).sort((a, b) => b - a);
+      if (!parts.length || parts.some(v => !Number.isInteger(v) || v < 1 || v > 12)) throw new Error("Parts must be integers from 1 to 12.");
+      if (new Set(parts).size !== parts.length) throw new Error("Franklin's move needs distinct parts.");
+      if (parts.length > 8) throw new Error("Use at most 8 parts.");
+      const frames = []; let rows = rowsFromParts(parts, "f");
+      for (let step = 0; step < 3; step++) {
+        const F = franklinInfo(rows), sz = 26, x0 = 400 - 6 * sz, y0 = 150;
+        const note = F.fixed ? "slope meets base with s = σ" + (F.s === F.sigma ? "" : " + 1") + ": fixed point" : F.moveBase ? `base ${F.s} ≤ slope ${F.sigma}: move the base up` : `base ${F.s} > slope ${F.sigma}: move the slope down`;
+        frames.push({ say: `${rows.map(r => r.length).join(" + ")} = ${sum(rows.map(r => r.length))}, ${rows.length} parts. ${F.fixed ? "<b>Unpaired</b>: n = " + sum(rows.map(r => r.length)) + " is a generalised pentagonal number." : "Next: " + note + "."}`, line: F.fixed ? null : [LN.g1, LN.g2],
+          els: ferrers(rows, x0, y0, sz, franklinStates(rows)).concat([{ t: "text", id: "fi", x: 400, y: 70, size: 16, label: `slope σ = ${F.sigma}, base s = ${F.s}, parts = ${F.len}`, s: "plain" }, { t: "text", id: "fn", x: 400, y: 100, size: 14, label: note, s: F.fixed ? "bad" : "active" }]) });
+        if (F.fixed) break;
+        rows = franklinApply(rows);
+        if (step === 1) frames.push({ say: "Applying the move twice gives the original diagram back: an involution.", line: null, els: ferrers(rows, x0, y0, sz, franklinStates(rows)).concat([{ t: "text", id: "fi", x: 400, y: 70, size: 16, label: rows.map(r => r.length).join(" + ") + " again", s: "done" }]) });
+        if (step === 1) break;
+      }
+      return frames;
+    }
+    if (!/^\d+$/.test(t)) throw new Error("Type a number n (0-32) or \"franklin\" followed by distinct parts.");
+    const n = +t; if (n > 32) throw new Error("Use n ≤ 32 so the array fits.");
+    const R = Recorder(n);
+    R.push("p[0] = 1.", LN.base, drawPent(0, new Set()).concat(drawP(R.G, R.p, 0, { 0: "cur" })));
+    R.run(1, n);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Coin Combinations II", url: "https://cses.fi/problemset/task/1636", judge: "CSES", level: "easy", note: "the O(n·k) knapsack form" },
+  { name: "Counting summations (PE 76)", url: "https://projecteuler.net/problem=76", judge: "Project Euler", level: "easy", note: "p(100) − 1" },
+  { name: "Palindrome Basis (1673C)", url: "https://codeforces.com/problemset/problem/1673/C", judge: "Codeforces", level: "medium", note: "partitions into palindromes" },
+  { name: "Coin partitions (PE 78)", url: "https://projecteuler.net/problem=78", judge: "Project Euler", level: "medium", note: "needs the pentagonal recurrence" },
+  { name: "Partition Function", url: "https://judge.yosupo.jp/problem/partition_function", judge: "Library Checker", level: "hard", note: "n = 5·10^5; O(n√n) is tight, series inverse is safer" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: (() => { const R = Recorder(21); return drawPent(21, new Set()).concat(drawP(R.G, R.p, 21, {})); })() }];
+
+const TOPIC = {
+  title: "Integer partitions and the pentagonal number theorem",
+  subtitle: "∏(1 − x^k) collapses to ±1 at the generalised pentagonal numbers, so P(x) = 1/∏(1 − x^k) gives p(n) from about 1.6√n earlier values.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current / base row"], ["active", "slope"], ["acc", "added (+)"], ["bad", "subtracted (−)"], ["done", "known"], ["hi", "slope and base share a cell"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

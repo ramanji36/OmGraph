@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Polynomial rolling hash and anti-hash · CP Atlas</title>
+<meta name="description" content="Prefix hashes turn any substring into one O(1) number; a prime modulus with a base drawn at run time makes collisions both rare and impossible to plan, while 2^64 overflow dies on Thue–Morse.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;hashing&quot;,&quot;rolling hash&quot;,&quot;substring comparison&quot;,&quot;anti-hash&quot;,&quot;thue-morse&quot;,&quot;mod 2^61-1&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Polynomial rolling hash and anti-hash
+// @blurb Prefix hashes turn any substring into one O(1) number; a prime modulus with a base drawn at run time makes collisions both rare and impossible to plan, while 2^64 overflow dies on Thue–Morse.
+// @tags hashing, rolling hash, substring comparison, anti-hash, thue-morse, mod 2^61-1
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef unsigned long long ull;
+
+const ull MOD = (1ULL << 61) - 1;              // a Mersenne prime: Z_MOD is a field
+ull mulmod(ull a, ull b) {                     // a * b mod 2^61 - 1, no division
+    __uint128_t c = (__uint128_t)a * b;
+    ull r = (ull)(c & MOD) + (ull)(c >> 61);   // 2^61 = 1 (mod MOD)
+    return r >= MOD ? r - MOD : r;
+}
+
+struct Hasher {
+    vector<ull> h, p;                          // h[i] = hash of s[0..i-1], p[i] = B^i
+    Hasher(const string& s, ull B) : h(s.size() + 1, 0), p(s.size() + 1, 1) {
+        for (size_t i = 0; i < s.size(); i++) {
+            h[i + 1] = (mulmod(h[i], B) + (unsigned char)s[i]) % MOD;   // shift left, append
+            p[i + 1] = mulmod(p[i], B);
+        }
+    }
+    ull get(int l, int r) {                    // hash of s[l..r], inclusive
+        ull cut = mulmod(h[l], p[r - l + 1]);  // prefix l, shifted to line up
+        return (h[r + 1] + MOD - cut) % MOD;   // + MOD keeps it non-negative
+    }
+};
+
+int main() {
+    mt19937_64 rng(chrono::steady_clock::now().time_since_epoch().count());
+    ull B = rng() % (MOD - 1000) + 500;        // random base, chosen at run time
+    int n, q; string s;
+    cin >> n >> q >> s;
+    Hasher H(s, B);
+    while (q--) {
+        int l1, r1, l2, r2; cin >> l1 >> r1 >> l2 >> r2;
+        bool same = (r1 - l1 == r2 - l2) && H.get(l1, r1) == H.get(l2, r2);
+        cout << (same ? "Yes" : "No") << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  mod: L("const ull MOD"), mul: L("ull mulmod(ull a"), mulr: L("ull r = (ull)(c & MOD)"),
+  ctor: L("Hasher(const string& s, ull B)"), bld: L("h[i + 1] = (mulmod(h[i], B)"), pw: L("p[i + 1] = mulmod(p[i], B);"),
+  cut: L("ull cut = mulmod"), ret: L("return (h[r + 1] + MOD - cut)"), same: L("bool same ="), base: L("ull B = rng()")
+};
+const MOD = (1n << 61n) - 1n;
+const DEMO_B = 911382323n;
+const hesc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const tail = v => { const s = v.toString(); return s.length <= 5 ? s : "…" + s.slice(-5); };
+
+/* ---------- geometry for a string of length n (n <= 12) ---------- */
+function geo(n) {
+  const pitch = Math.min(60, 680 / Math.max(1, n));
+  const x0 = 400 - n * pitch / 2;
+  return { n, pitch, x0, hx: i => x0 + i * pitch, sx: i => x0 + (i + 0.5) * pitch, sy: 62, hy: 152, py: 228, ty: 296 };
+}
+function drawHash(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "lab-s", x: G.x0 - G.pitch / 2 - 8, y: G.sy + 5, label: "s", anchor: "end", size: 15, s: "plain", mono: true });
+  els.push({ t: "text", id: "lab-h", x: G.x0 - G.pitch / 2 - 8, y: G.hy + 5, label: "h", anchor: "end", size: 15, s: "plain", mono: true });
+  els.push({ t: "text", id: "lab-p", x: G.x0 - G.pitch / 2 - 8, y: G.py + 5, label: "p", anchor: "end", size: 15, s: "plain", mono: true });
+  (st.ranges || []).forEach((rg, k) => els.push({ t: "box", id: "q" + k, x: G.x0 + rg[0] * G.pitch + 2, y: G.sy - 27, w: (rg[1] - rg[0] + 1) * G.pitch - 4, h: 54, s: rg[2] || "cur", label: `s[${rg[0]}..${rg[1]}]` }));
+  for (let i = 0; i < G.n; i++) els.push({ t: "cell", id: "s" + i, x: G.sx(i), y: G.sy, w: Math.min(40, G.pitch - 8), h: 36, label: st.s[i], s: (st.cs && st.cs[i]) || "idle", sub: String(i) });
+  for (let i = 0; i <= G.n; i++) {
+    const hv = st.h[i], pv = st.p[i];
+    els.push({ t: "cell", id: "h" + i, x: G.hx(i), y: G.hy, w: G.pitch - 5, h: 36, label: hv == null ? "" : tail(hv), s: (st.hs && st.hs[i]) || (hv == null ? "ghost" : "idle"), sub: "h[" + i + "]" });
+    els.push({ t: "cell", id: "p" + i, x: G.hx(i), y: G.py, w: G.pitch - 5, h: 36, label: pv == null ? "" : tail(pv), s: (st.ps && st.ps[i]) || (pv == null ? "ghost" : "idle"), sub: "p[" + i + "]" });
+  }
+  (st.lines || []).forEach((ln, k) => els.push({ t: "text", id: "ln" + k, x: 40, y: G.ty + 8 + k * 28, label: ln[0], s: ln[1] || "plain", size: 13.5, anchor: "start", mono: true }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (BigInt, mod 2^61-1) and records frames */
+function Recorder(s, B) {
+  const G = geo(s.length);
+  const st = { s: s.split(""), h: [], p: [], cs: {}, hs: {}, ps: {}, ranges: [], lines: [], extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: drawHash(G, { ...st, cs: { ...st.cs }, hs: { ...st.hs }, ps: { ...st.ps }, ranges: st.ranges.slice(), lines: st.lines.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const hp = i => [G.hx(i), G.hy], spos = i => [G.sx(i), G.sy];
+  const get = (l, r) => ((st.h[r + 1] - st.h[l] * st.p[r - l + 1]) % MOD + MOD) % MOD;
+  return {
+    G, st, frames, snap, get,
+    build(verbose = true) {
+      st.h[0] = 0n; st.p[0] = 1n; st.hs[0] = "done"; st.ps[0] = "done";
+      if (verbose) { st.lines = [[`B = ${B}    M = 2^61 − 1 = ${MOD}`, "acc"]]; snap("Start: <code>h[0] = 0</code> (empty prefix), <code>p[0] = 1</code>. Each step shifts the whole prefix one place left in base B and appends the next character.", LN.ctor); }
+      for (let i = 0; i < s.length; i++) {
+        const c = BigInt(s.charCodeAt(i));
+        st.h[i + 1] = (st.h[i] * B + c) % MOD; st.p[i + 1] = st.p[i] * B % MOD;
+        st.cs[i] = "active"; st.hs[i + 1] = "cur"; st.ps[i + 1] = "cur";
+        if (verbose) {
+          st.lines = [[`B = ${B}    M = 2^61 − 1`, "acc"], [`h[${i + 1}] = h[${i}]·B + '${s[i]}'(${c})  mod M`, "plain"], [`     = ${st.h[i + 1]}`, "cur"]];
+          snap(`<code>h[${i + 1}] = h[${i}]·B + ${c}</code>: the old prefix moves up one power of B, <code>'${hesc(s[i])}'</code> takes the units place. Cells show the last 5 digits.`, [LN.bld, LN.pw],
+            [{ t: "dot", id: "dot", path: [hp(i), spos(i), hp(i + 1)] }]);
+        }
+        st.cs[i] = "done"; st.hs[i + 1] = "done"; st.ps[i + 1] = "done";
+      }
+      st.lines = [];
+    },
+    query(l1, r1, l2, r2) {
+      st.cs = {}; st.hs = {}; st.ps = {}; st.ranges = [[l1, r1, "cur"]]; st.lines = [];
+      const one = (l, r, k) => {
+        const len = r - l + 1, v = get(l, r);
+        st.hs[l] = "active"; st.hs[r + 1] = "cur"; st.ps[len] = "acc";
+        for (let i = l; i <= r; i++) st.cs[i] = k ? "acc" : "cur";
+        st.lines.push([`get(${l},${r}) = h[${r + 1}] − h[${l}]·p[${len}] = ${v}`, k ? "acc" : "cur"]);
+        snap(`Hash of <code>s[${l}..${r}]</code>: take <code>h[${r + 1}]</code>, subtract <code>h[${l}]</code> shifted up by <code>p[${len}] = B<sup>${len}</sup></code>. What remains is exactly the polynomial of those ${len} characters.`,
+          [LN.cut, LN.ret], [{ t: "dot", id: "dot", path: [hp(l), [G.hx(l), G.py], [G.hx(r + 1), G.py], hp(r + 1)] }]);
+        st.hs[l] = "idle"; st.hs[r + 1] = "idle"; st.ps[len] = "idle";
+        return v;
+      };
+      const a = one(l1, r1, 0);
+      st.ranges.push([l2, r2, "acc"]);
+      if (r1 - l1 !== r2 - l2) {
+        st.lines.push([`lengths ${r1 - l1 + 1} ≠ ${r2 - l2 + 1}  →  No`, "bad"]);
+        snap(`Different lengths: answer <b>No</b> without hashing the second piece.`, LN.same); return false;
+      }
+      const b = one(l2, r2, 1);
+      const same = a === b;
+      st.lines.push([same ? `equal hashes  →  Yes` : `different hashes  →  No`, same ? "done" : "bad"]);
+      st.ranges = [[l1, r1, same ? "done" : "bad"], [l2, r2, same ? "done" : "bad"]];
+      snap(same ? `Both hashes are <b>${tail(a)}</b>: answer <b>Yes</b> in O(1), however long the pieces are.` : `Hashes differ, so the strings certainly differ: <b>No</b>. (Different hashes never lie; only equal hashes can.)`, LN.same);
+      return same;
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const S = "abracadabra";
+const G0 = geo(S.length);
+const plain = (cs, ranges) => drawHash(G0, { s: S.split(""), h: [], p: [], cs, ranges }).filter(e => e.t === "cell" && e.id[0] === "s" || e.t === "box");
+const s1 = [
+  { say: "We are given a string <b>s</b> of length up to 2·10<sup>5</sup>.", els: plain({}) },
+  { say: "Then many queries: <b>is s[l1..r1] equal to s[l2..r2]?</b> Each must be answered in O(1), not O(length).",
+    els: plain({}, [[0, 3, "cur"], [7, 10, "acc"]]).concat([{ t: "text", id: "q", x: 400, y: 200, size: 19, mono: true, s: "cur", label: "s[0..3] == s[7..10] ?    s[1..3] == s[5..7] ?" }]) }
+];
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  let ops = 0;
+  for (let k = 0; k < 4; k++) {
+    ops++; const cs = {}; for (let j = 0; j < k; j++) { cs[j] = "done"; cs[7 + j] = "done"; } cs[k] = "cur"; cs[7 + k] = "cur";
+    s2.push({ say: k === 0 ? "The direct check walks both pieces in lockstep." : `Compare <code>s[${k}]</code> with <code>s[${7 + k}]</code>… an equal answer costs the full length.`, hold: 900,
+      els: plain(cs, [[0, 3, "cur"], [7, 10, "acc"]]).concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 28, prefix: "characters compared: ", value: ops, s: "active" },
+        { t: "dot", id: "dot", path: [[G0.sx(k), G0.sy + 46], [G0.sx(7 + k), G0.sy + 46]], dur: 700 }]) });
+  }
+  s2.push({ say: "Adversarial input: <code>s = aaaa…a</code> and every query asks about two halves that are equal. Each query reads n/2 characters: with <b>n = q = 2·10<sup>5</sup></b> that is 2·10<sup>10</sup> steps.",
+    els: drawHash(G0, { s: "aaaaaaaaaaa".split(""), h: [], p: [], cs: {}, ranges: [[0, 4, "bad"], [6, 10, "bad"]] }).filter(e => e.t === "cell" && e.id[0] === "s" || e.t === "box").concat([
+      { t: "counter", id: "ops", x: 400, y: 200, size: 28, prefix: "total ≈ ", from: 4, value: 20000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 260, label: "O(length) per query  →  O(n·q)", s: "bad" }]) });
+  s2.push({ say: "We want to replace each substring by one number we can read off in O(1), so that equal strings give equal numbers and unequal strings almost never do.",
+    els: plain({}, [[0, 3, "cur"], [7, 10, "acc"]]).concat([{ t: "badge", id: "b1", x: 400, y: 230, label: "goal: O(n) precompute, O(1) per query", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea, base 10 with digits ---------- */
+const s3 = [];
+{
+  const D = "31415926", P = 78, X0 = 400 - 4 * P;
+  const hx = i => X0 + i * P, sx = i => X0 + (i + 0.5) * P;
+  const pre = i => i === 0 ? "0" : D.slice(0, i);
+  const top = (cs, hs) => {
+    const els = [];
+    for (let i = 0; i < 8; i++) els.push({ t: "cell", id: "d" + i, x: sx(i), y: 46, w: 40, h: 34, label: D[i], s: cs[i] || "idle", sub: String(i) });
+    for (let i = 0; i <= 8; i++) els.push({ t: "cell", id: "H" + i, x: hx(i), y: 124, w: 72, h: 34, label: pre(i), s: hs[i] || "idle", sub: "h[" + i + "]" });
+    return els;
+  };
+  const C = j => 300 + j * 50;
+  const row = (pref, y, digits, cols, s) => digits.map((d, k) => ({ t: "cell", id: pref + k, x: C(cols[k]), y, w: 42, h: 34, label: d, s: Array.isArray(s) ? s[k] : s }));
+  const labels = [{ t: "text", id: "la", x: 270, y: 222, label: "h[6]", anchor: "end", s: "cur", mono: true },
+    { t: "text", id: "lb", x: 270, y: 277, label: "h[3]·10³", anchor: "end", s: "active", mono: true }];
+  s3.push({ say: "Take <b>B = 10</b> and a string of digits. Then <code>h[i] = h[i−1]·10 + s[i−1]</code> is literally the number formed by the first i characters.",
+    els: top({}, {}).concat([{ t: "dot", id: "dot", path: [[hx(0), 124], [hx(8), 124]], dur: 1600 }]) });
+  const cs = { 3: "cur", 4: "cur", 5: "cur" }, hs = { 3: "active", 6: "cur" };
+  s3.push({ say: "We want the piece <code>s[3..5] = 159</code>. It is the tail of <code>h[6] = 314159</code>, but glued behind <code>h[3] = 314</code>.",
+    els: top(cs, hs).concat(labels, row("A", 222, [..."314159"], [0, 1, 2, 3, 4, 5], ["active", "active", "active", "cur", "cur", "cur"]), row("B", 277, [..."314"], [3, 4, 5], "active")) });
+  s3.push({ say: "Multiply <code>h[3]</code> by <code>10<sup>3</sup></code> (3 = length of the piece): it slides left exactly under the front of <code>h[6]</code>.",
+    els: top(cs, hs).concat(labels, row("A", 222, [..."314159"], [0, 1, 2, 3, 4, 5], ["active", "active", "active", "cur", "cur", "cur"]), row("B", 277, [..."314"], [0, 1, 2], "active"), row("Z", 277, ["0", "0", "0"], [3, 4, 5], "idle"),
+      [{ t: "dot", id: "dot", path: [[C(5), 300], [C(2), 300]], dur: 900 }]) });
+  s3.push({ say: "Subtract: the shared front cancels and <b>159</b> is left. So <code>hash(s[l..r]) = h[r+1] − h[l]·B<sup>r−l+1</sup></code>, two lookups and one multiply.",
+    els: top({ 3: "done", 4: "done", 5: "done" }, { 3: "active", 6: "cur" }).concat(labels, row("A", 222, [..."314159"], [0, 1, 2, 3, 4, 5], ["idle", "idle", "idle", "cur", "cur", "cur"]), row("B", 277, [..."314"], [0, 1, 2], "idle"), row("Z", 277, ["0", "0", "0"], [3, 4, 5], "idle"),
+      [{ t: "box", id: "line", x: 270, y: 300, w: 300, h: 2, s: "idle" }, { t: "text", id: "lc", x: 270, y: 337, label: "difference", anchor: "end", s: "done", mono: true }],
+      row("R", 332, ["0", "0", "0", "1", "5", "9"], [0, 1, 2, 3, 4, 5], ["idle", "idle", "idle", "done", "done", "done"]),
+      [{ t: "text", id: "f", x: 400, y: 400, size: 17, mono: true, s: "done", label: "314159 − 314·10³ = 159 = s[3..5]" }]) });
+  s3.push({ say: "Real strings: characters are numbers, B is large and everything is taken <b>mod a prime M</b>. Equal pieces always get equal hashes; unequal pieces collide only if B happens to be a root of their difference polynomial. Pick <b>B at random at run time</b> and nobody can aim for that.",
+    els: top({ 3: "done", 4: "done", 5: "done" }, { 3: "active", 6: "cur" }).concat([
+      { t: "badge", id: "b1", x: 400, y: 232, label: "get(l, r) = h[r+1] − h[l]·B^(r−l+1)   (mod M)", s: "done" },
+      { t: "para", id: "pp", x: 150, y: 270, w: 500, h: 120, s: "cur", html: "<b>Two ways to die:</b> M = 2<sup>64</sup> (free overflow) is not a field, and Thue–Morse strings collide for <i>every</i> base. A fixed public B and M can be attacked before the contest. Use M = 2<sup>61</sup>−1 with a random B." }]) });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{
+  const R = Recorder(S, DEMO_B);
+  R.build(true);
+  R.query(0, 3, 7, 10);
+  R.query(1, 3, 5, 7);
+  R.query(0, 2, 7, 10);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* ---------- scene 5: correctness, incl. why 2^64 dies ---------- */
+const s5 = [];
+const MASK = (1n << 64n) - 1n;
+function h64(str, b) { let h = 0n; for (const ch of str) h = (h * b + BigInt(ch.charCodeAt(0))) & MASK; return h; }
+function v2(x) { if (x === 0n) return 64; let k = 0; while (!(x & 1n)) { x >>= 1n; k++; } return k; }
+function thue(k) { let A = "a", B = "b"; for (let i = 0; i < k; i++) { const nA = A + B, nB = B + A; A = nA; B = nB; } return [A, B]; }
+{
+  const claims = [
+    "<b>Prefix identity.</b> By induction on r, <code>h[r+1] = h[l]·B<sup>len</sup> + Σ s[l+j]·B<sup>len−1−j</sup></code>: every step multiplies all earlier terms by B. So <code>get(l,r)</code> is exactly the polynomial hash of s[l..r] mod M.",
+    "<b>When can unequal strings collide?</b> For equal-length x ≠ y, <code>hash(x) − hash(y) = D(B)</code> where <code>D(t) = Σ (x<sub>j</sub> − y<sub>j</sub>) t<sup>L−1−j</sup></code> is a nonzero polynomial of degree &lt; L. Collision ⇔ B is a root of D mod M.",
+    "<b>Prime M ⇒ rare.</b> In the field Z<sub>M</sub> a nonzero degree-&lt;L polynomial has ≤ L−1 roots, so for B uniform and chosen after the input is fixed, Pr[collision] ≤ (L−1)/M. Union bound over q queries: ≤ q·n/M ≈ 10<sup>10</sup>/2.3·10<sup>18</sup> ≈ 4·10<sup>−9</sup>.",
+    "<b>Mod 2<sup>64</sup> dies.</b> Z<sub>2<sup>64</sup></sub> is not a field. Thue–Morse: A<sub>k+1</sub> = A<sub>k</sub>B<sub>k</sub>, B<sub>k+1</sub> = B<sub>k</sub>A<sub>k</sub> gives D<sub>k+1</sub> = D<sub>k</sub>·(B<sup>2<sup>k</sup></sup> − 1). For odd B, 2<sup>k+2</sup> divides that factor (k ≥ 1), so 2<sup>64</sup> | D<sub>10</sub>: length-1024 strings collide for <i>every</i> odd base. Even B is worse: B<sup>64</sup> ≡ 0 and only the last 64 characters count.",
+    "<b>The fix.</b> Prime modulus (claim 3 needs a field) and a base drawn at run time (claim 3 needs B independent of the input). 2<sup>61</sup>−1 is prime and <code>2<sup>61</sup> ≡ 1</code> makes the multiply a shift and an add. Two ~10<sup>9</sup> primes with random bases also work."
+  ];
+  // claim 1 picture: query frame from the recorder
+  const R = Recorder(S, DEMO_B); R.build(false); R.query(0, 3, 7, 10);
+  const qf = R.frames[R.frames.length - 1].els;
+  s5.push({ say: "Claim 1: the subtraction removes exactly the prefix, so <code>get</code> is the true hash of the piece, not an approximation.", extra: H.claims(claims, 0), els: R.frames[0].els });
+  // claim 2: difference polynomial of two strings
+  {
+    const x = "abra", y = "abca", cx = j => 250 + j * 70;
+    const els = [];
+    for (let j = 0; j < 4; j++) {
+      els.push({ t: "cell", id: "x" + j, x: cx(j), y: 110, label: x[j], s: x[j] === y[j] ? "idle" : "cur", sub: "B^" + (3 - j), subPos: "top" });
+      els.push({ t: "cell", id: "y" + j, x: cx(j), y: 170, label: y[j], s: x[j] === y[j] ? "idle" : "acc" });
+      const d = x.charCodeAt(j) - y.charCodeAt(j);
+      els.push({ t: "cell", id: "dd" + j, x: cx(j), y: 250, label: String(d), s: d ? "bad" : "idle" });
+    }
+    els.push({ t: "text", id: "tx", x: 200, y: 115, label: "x", anchor: "end", mono: true }, { t: "text", id: "ty", x: 200, y: 175, label: "y", anchor: "end", mono: true }, { t: "text", id: "td", x: 200, y: 255, label: "x − y", anchor: "end", mono: true });
+    els.push({ t: "text", id: "poly", x: 400, y: 330, size: 17, mono: true, s: "cur", label: "D(t) = −1·t¹   (nonzero, degree < 4)" });
+    els.push({ t: "text", id: "poly2", x: 400, y: 370, size: 14, s: "plain", label: "hash(x) = hash(y) mod M  ⇔  D(B) ≡ 0 mod M" });
+    s5.push({ say: "Claim 2: subtracting the two hashes coefficient by coefficient gives a polynomial in B. A collision is precisely B landing on one of its roots.", extra: H.claims(claims, 1), els });
+    const els3 = els.filter(e => !e.id.startsWith("poly")).concat([
+      { t: "counter", id: "pr", x: 400, y: 335, size: 20, s: "done", prefix: "Pr[collision] ≤ (L−1)/M ≈ ", value: 4.3, fixed: 1, suffix: "·10⁻¹⁴  for L = 10⁵", from: 0 },
+      { t: "text", id: "poly2", x: 400, y: 380, size: 14, s: "plain", label: "a field has no zero divisors: ≤ L−1 roots, whatever the adversary writes" }]);
+    s5.push({ say: "Claim 3: over a field, few roots. The adversary fixes the strings first; B is drawn afterwards, so it hits a root with probability at most (L−1)/M.", extra: H.claims(claims, 2), els: els3 });
+  }
+  // claim 4: Thue-Morse, computed for real with 64-bit wrap-around
+  {
+    const OB = 0x9E3779B97F4A7C15n;   // an odd 64-bit base
+    const els = [], cw = 20, pitch = 22, xa = 40, xb = 420;
+    for (let k = 0; k <= 4; k++) {
+      const [A, Bs] = thue(k), y = 66 + k * 42;
+      els.push({ t: "text", id: "k" + k, x: 30, y: y + 5, label: "k=" + k, anchor: "end", size: 12, s: "plain" });
+      for (let j = 0; j < A.length; j++) {
+        els.push({ t: "cell", id: `A${k}_${j}`, x: xa + j * pitch + cw / 2, y, w: cw, h: 28, label: A[j], s: A[j] === "a" ? "idle" : "acc" });
+        els.push({ t: "cell", id: `B${k}_${j}`, x: xb + j * pitch + cw / 2, y, w: cw, h: 28, label: Bs[j], s: Bs[j] === "a" ? "idle" : "acc" });
+      }
+    }
+    els.push({ t: "text", id: "hA", x: xa, y: 40, label: "A_k", anchor: "start", s: "cur", mono: true }, { t: "text", id: "hB", x: xb, y: 40, label: "B_k = complement of A_k", anchor: "start", s: "cur", mono: true });
+    s5.push({ say: "Claim 4: build Thue–Morse by doubling. <code>A<sub>k+1</sub> = A<sub>k</sub>B<sub>k</sub></code>, <code>B<sub>k+1</sub> = B<sub>k</sub>A<sub>k</sub></code>. Each doubling multiplies the hash difference by <code>B<sup>2<sup>k</sup></sup> − 1</code>, which is very even when B is odd.", extra: H.claims(claims, 3), els });
+    // valuations, computed with real unsigned 64-bit arithmetic
+    const vrow = [];
+    for (let k = 0; k <= 10; k++) { const [A, Bs] = thue(k); vrow.push(v2((h64(A, OB) - h64(Bs, OB)) & MASK)); }
+    const vel = [];
+    for (let k = 0; k <= 10; k++) vel.push({ t: "cell", id: "v" + k, x: 90 + k * 62, y: 300, w: 54, h: 36, label: String(vrow[k]), s: vrow[k] >= 64 ? "bad" : "active", sub: "k=" + k });
+    vel.push({ t: "text", id: "vt", x: 40, y: 262, anchor: "start", size: 14, s: "plain", label: "trailing zero bits of h(A_k) − h(B_k) mod 2^64, base 0x9E3779B97F4A7C15:" });
+    const [A10, B10] = thue(10), hA = h64(A10, OB), hB = h64(B10, OB);
+    vel.push({ t: "text", id: "eq", x: 400, y: 380, size: 14, mono: true, s: "bad", label: `h(A_10) = 0x${hA.toString(16)}   h(B_10) = 0x${hB.toString(16)}` });
+    vel.push({ t: "counter", id: "lenc", x: 400, y: 418, size: 15, s: "bad", prefix: "collision at length ", value: 1024, from: 1 });
+    s5.push({ say: "Computed for real with 64-bit wrap-around: the zero bits pile up (bound 1 + (k−1)(k+4)/2) and reach 64 at k = 10. The two different length-1024 strings get the <b>same</b> hash, and any odd base does the same.", extra: H.claims(claims, 3), els: els.concat(vel) });
+  }
+  s5.push({ say: "Claim 5: so the safe recipe is prime M plus run-time random B. Then the only thing that can fail is the ≈ 4·10<sup>−9</sup> bad luck of claim 3.", extra: H.claims(claims, 4),
+    els: qf.concat([{ t: "badge", id: "fix", x: 600, y: 425, label: "M = 2^61 − 1, B random", s: "done" }]) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const R = Recorder(S, DEMO_B); R.build(false);
+  const base = drawHash(G0, { ...R.st, lines: [] });
+  s6.push({ say: "Precompute: one pass, two modular multiplies per character for <code>h</code> and <code>p</code>.", els: base.concat([{ t: "counter", id: "c1", x: 400, y: 330, size: 22, s: "cur", prefix: "mulmods in build = 2n = ", from: 0, value: 2 * S.length }]) });
+  s6.push({ say: "Query: each <code>get</code> is one multiply and one subtraction, so a comparison is constant work whatever the length.", els: base.concat([{ t: "counter", id: "c1", x: 400, y: 330, size: 22, s: "done", prefix: "mulmods per query = ", from: 22, value: 2 }]) });
+  s6.push({ say: "Birthday effect when you store many hashes (distinct substrings, a hash set): K hashes give about <b>K²/2M</b> colliding pairs. With K = 10<sup>6</sup> and M = 10<sup>9</sup>+7 that is about 500 false matches.",
+    els: base.concat([{ t: "counter", id: "c1", x: 400, y: 330, size: 22, s: "bad", prefix: "K²/2M with M = 10⁹+7:  ≈ ", from: 0, value: 500 }]) });
+  s6.push({ say: "With M = 2<sup>61</sup>−1 the same million hashes collide with probability about 2·10<sup>−7</sup>. Final bounds:",
+    els: base.concat([{ t: "badge", id: "b1", x: 220, y: 330, label: "build O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 330, label: "query O(1)", s: "done" }, { t: "badge", id: "b3", x: 580, y: 330, label: "memory 2(n+1) words", s: "done" },
+      { t: "badge", id: "b4", x: 400, y: 380, label: "K = 10⁶ hashes, M = 2^61−1:  ≈ 2·10⁻⁷ collisions", s: "cur" }]) });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{
+  const R = Recorder("abab", DEMO_B);
+  R.snap("<code>main</code> first draws <code>B</code> from a 64-bit generator seeded by the clock, so a hack prepared in advance cannot know it.", LN.base);
+  R.snap("<code>mulmod</code>: the 122-bit product is split as <code>hi·2<sup>61</sup> + lo</code>; since <code>2<sup>61</sup> ≡ 1</code> the result is <code>hi + lo</code>, then one conditional subtract.", [LN.mul, LN.mulr]);
+  R.build(true);
+  R.query(0, 1, 2, 3);
+  R.query(0, 1, 1, 2);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Overflow hashing (mod 2<sup>64</sup>).</b> Thue–Morse of length 1024 breaks every odd base and even bases break at once. Codeforces hackers keep this test ready.",
+  "<b>Fixed B and M</b> (31 and 10<sup>9</sup>+7). Anti-hash tests are made offline (birthday or lattice reduction). Draw B at run time; one 10<sup>9</sup> modulus also fails the birthday bound for 10<sup>5</sup>+ stored hashes.",
+  "<b>Off-by-sign and zeros.</b> Add M before taking % after subtraction. Map characters to non-zero values (raw char codes are fine) and compare lengths first, or \"a\" and \"aa\" can tie."
+];
+const trig = [
+  "Many \"are these two substrings equal?\" checks: periods, borders, palindromes, repeats",
+  "Binary search on a length with an equality test inside (LCP, longest repeat, minimal rotation)",
+  "Dedup or count substrings of a fixed length, or match many patterns of one length at once"
+];
+const s8 = [
+  { say: "Three traps that turn a correct idea into a hacked submission.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 238, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for a rolling hash when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 238, h: 200, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Format: <code>string | l1 r1 l2 r2</code> (0-indexed, inclusive, up to 12 characters). Add more queries after <code>;</code>. The base is drawn at random each run, as in the C++.",
+  value: "mississippi | 1 3 4 6 ; 0 1 9 10",
+  tests: ["a | 0 0 0 0", "abcabcabcabc | 0 5 6 11 ; 0 2 1 3", "zzzz | 0 1 2 3 ; 0 0 1 2"],
+  run(text) {
+    const parts = text.split("|").map(x => x.trim());
+    const s = parts[0] || "";
+    if (!s.length) throw new Error("Type a string before the |.");
+    if (s.length > 12) throw new Error("Use at most 12 characters so every prefix hash fits on screen.");
+    if (/\s/.test(s)) throw new Error("The string must not contain spaces.");
+    const qs = (parts[1] || "").split(";").map(x => x.trim()).filter(Boolean).map(x => x.split(/\s+/).map(Number));
+    if (!qs.length || qs.length > 3) throw new Error("Give 1 to 3 queries \"l1 r1 l2 r2\" after the |, separated by ;.");
+    for (const q of qs) {
+      if (q.length !== 4 || q.some(v => !Number.isInteger(v))) throw new Error("Each query is four integers: l1 r1 l2 r2.");
+      if (q[0] < 0 || q[2] < 0 || q[1] >= s.length || q[3] >= s.length || q[0] > q[1] || q[2] > q[3]) throw new Error(`Indices must satisfy 0 <= l <= r <= ${s.length - 1}.`);
+    }
+    let B = 0n; for (let k = 0; k < 4; k++) B = B * 65536n + BigInt(Math.floor(Math.random() * 65536));
+    B = B % (MOD - 1000n) + 500n;
+    const R = Recorder(s, B);
+    R.build(true);
+    qs.forEach(q => R.query(q[0], q[1], q[2], q[3]));
+    return R.frames;
+  }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "String Matching", url: "https://cses.fi/problemset/task/1753", judge: "CSES", level: "easy", note: "compare each window's hash with the pattern's" },
+  { name: "Good Substrings (271D)", url: "https://codeforces.com/problemset/problem/271/D", judge: "Codeforces", level: "easy", note: "count distinct substrings via a hash set, mind the birthday bound" },
+  { name: "Finding Periods", url: "https://cses.fi/problemset/task/1733", judge: "CSES", level: "medium", note: "p is a period iff s[0..n−p−1] = s[p..n−1]" },
+  { name: "Palindrome Degree (7D)", url: "https://codeforces.com/problemset/problem/7/D", judge: "Codeforces", level: "medium", note: "forward and reverse prefix hashes" },
+  { name: "Compress Words (1200E)", url: "https://codeforces.com/problemset/problem/1200/E", judge: "Codeforces", level: "hard", note: "longest suffix = prefix overlap, anti-hash tests exist" }
+];
+const Rp = Recorder(S, DEMO_B); Rp.build(false);
+const s10 = [{ say: "Practice, easy to hard. Use the random-base 2<sup>61</sup>−1 hasher from scene 7 everywhere.", extra: H.practice(practice), els: drawHash(G0, { ...Rp.st, lines: [] }) }];
+
+const TOPIC = {
+  title: "Polynomial rolling hash and anti-hash",
+  subtitle: "Prefix hashes make every substring an O(1) number. A prime modulus with a base drawn at run time makes collisions rare and unforceable; mod 2<sup>64</sup> overflow collapses on Thue–Morse.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

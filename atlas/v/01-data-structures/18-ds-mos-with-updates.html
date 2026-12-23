@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Mo's with updates (time as a third pointer) · CP Atlas</title>
+<meta name="description" content="Stamp every query with the number of updates before it and move that time like a third pointer; sorting by (block of l, block of r, t) with B = n^(2/3) caps all travel at O(n^(5/3)).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;mo's algorithm&quot;,&quot;offline queries&quot;,&quot;point updates&quot;,&quot;sqrt decomposition&quot;,&quot;time dimension&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Mo's with updates (time as a third pointer)
+// @blurb Stamp every query with the number of updates before it and move that time like a third pointer; sorting by (block of l, block of r, t) with B = n^(2/3) caps all travel at O(n^(5/3)).
+// @tags mo's algorithm, offline queries, point updates, sqrt decomposition, time dimension
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Upd { int p, v; };                         // set a[p] = v
+struct Qry { int l, r, t, id; };                  // t = updates before this query
+
+int main() {
+    int n, m; cin >> n >> m;
+    vector<int> a(n);
+    for (auto& x : a) cin >> x;
+    vector<Upd> up; vector<Qry> qs;
+    for (int i = 0; i < m; i++) {
+        int type, x, y; cin >> type >> x >> y;
+        if (type == 1) up.push_back({x, y});
+        else qs.push_back({x, y, (int)up.size(), (int)qs.size()});
+    }
+    vector<int> vals(a);                          // compress initial AND update values
+    for (auto& u : up) vals.push_back(u.v);
+    sort(vals.begin(), vals.end());
+    vals.erase(unique(vals.begin(), vals.end()), vals.end());
+    auto id = [&](int x) { return int(lower_bound(vals.begin(), vals.end(), x) - vals.begin()); };
+    for (auto& x : a) x = id(x);
+    for (auto& u : up) u.v = id(u.v);
+
+    int B = max(1, (int)cbrt((double)n * n));     // block size n^(2/3)
+    sort(qs.begin(), qs.end(), [&](const Qry& x, const Qry& y) {
+        if (x.l / B != y.l / B) return x.l / B < y.l / B;   // block of l
+        if (x.r / B != y.r / B) return x.r / B < y.r / B;   // then block of r
+        return x.t < y.t;                                    // then time
+    });
+
+    vector<int> cnt(vals.size(), 0), ans(qs.size());
+    int distinct = 0;
+    auto add = [&](int i) { if (cnt[a[i]]++ == 0) distinct++; };
+    auto remove = [&](int i) { if (--cnt[a[i]] == 0) distinct--; };
+    int curL = 0, curR = -1, curT = 0;            // empty window, no update applied
+    auto toggle = [&](int k) {                    // apply update k, or undo it
+        int p = up[k].p;
+        bool inside = curL <= p && p <= curR;
+        if (inside) remove(p);                    // old value leaves the window
+        swap(a[p], up[k].v);                      // swap: apply and undo are the same move
+        if (inside) add(p);                       // new value enters the window
+    };
+    for (const Qry& q : qs) {
+        while (curL > q.l) add(--curL);           // grow left
+        while (curR < q.r) add(++curR);           // grow right
+        while (curL < q.l) remove(curL++);        // shrink left
+        while (curR > q.r) remove(curR--);        // shrink right
+        while (curT < q.t) toggle(curT++);        // time forward: apply
+        while (curT > q.t) toggle(--curT);        // time backward: undo
+        ans[q.id] = distinct;                     // window [l, r] at version t
+    }
+    for (int x : ans) cout << x << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("if (type == 1) up.push_back"), stamp: L("else qs.push_back"), comp: L("// compress initial AND update values"),
+  B: L("int B = max(1, (int)cbrt"), sLb: L("// block of l"), sRb: L("// then block of r"), sT: L("// then time"),
+  add: L("auto add = [&]"), rem: L("auto remove = [&]"), init: L("int curL = 0, curR = -1, curT = 0;"),
+  tog: L("auto toggle = [&](int k)"), inside: L("bool inside ="), tRem: L("if (inside) remove(p);"), swap: L("swap(a[p], up[k].v);"), tAdd: L("if (inside) add(p);"),
+  loop: L("for (const Qry& q : qs)"), gL: L("// grow left"), gR: L("// grow right"), sL: L("// shrink left"), sR: L("// shrink right"),
+  fwd: L("// time forward: apply"), back: L("// time backward: undo"), ans: L("ans[q.id] = distinct;"), out: L("for (int x : ans) cout")
+};
+
+/* ---------- the exact sort the C++ does ---------- */
+const blockOf = n => Math.max(1, Math.floor(Math.cbrt(n * n)));
+function parseOps(ops) {
+  const up = [], qs = [];
+  ops.forEach(o => { if (o[0] === "u") up.push({ p: o[1], v: o[2] }); else qs.push({ l: o[1], r: o[2], t: up.length, id: qs.length }); });
+  return { up, qs };
+}
+function sortQ(qs, B) {
+  return qs.slice().sort((x, y) => {
+    const a = Math.floor(x.l / B), b = Math.floor(y.l / B); if (a !== b) return a - b;
+    const c = Math.floor(x.r / B), d = Math.floor(y.r / B); if (c !== d) return c - d;
+    return x.t - y.t;
+  });
+}
+function travel(ord) {
+  let l = 0, r = -1, t = 0, lr = 0, mt = 0;
+  for (const q of ord) { lr += Math.abs(l - q.l) + Math.abs(r - q.r); mt += Math.abs(t - q.t); l = q.l; r = q.r; t = q.t; }
+  return { lr, mt, tot: lr + mt };
+}
+
+/* ---------- geometry ---------- */
+function layout(n, U, Q) {
+  const w = n <= 8 ? 46 : 40, gap = 6, X0 = 70, cx = i => X0 + i * (w + gap) + w / 2;
+  const uw = Math.min(104, Math.floor(540 / Math.max(1, U)) - 10), ux = k => 70 + k * (uw + 10) + uw / 2;
+  const cw = Math.min(116, Math.floor(770 / Math.max(1, Q)) - 8), qx = k => 16 + k * (cw + 8) + cw / 2;
+  return { n, U, Q, B: blockOf(n), w, X0, cx, uw, ux, cw, qx, arrY: 92, ptrY: 140, updY: 214, cntY: 306, chipY: 400 };
+}
+const tMarkX = (G, T) => G.U === 0 ? 70 : (T < G.U ? G.ux(T) - G.uw / 2 - 5 : G.ux(G.U - 1) + G.uw / 2 + 5);
+
+function draw(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "lab_a", x: 12, y: G.arrY + 5, anchor: "start", size: 13, label: "a", s: "plain" });
+  for (let b = 0; b * G.B < G.n; b++) {
+    const i0 = b * G.B, i1 = Math.min(G.n, (b + 1) * G.B) - 1;
+    els.push({ t: "box", id: "blk" + b, x: G.cx(i0) - G.w / 2 - 4, y: G.arrY - 26, w: G.cx(i1) - G.cx(i0) + G.w + 8, h: 52, s: "idle", dash: true, label: "block " + b });
+  }
+  if (st.L <= st.R) els.push({ t: "box", id: "win", x: G.cx(st.L) - G.w / 2 - 2, y: G.arrY - 22, w: G.cx(st.R) - G.cx(st.L) + G.w + 4, h: 44, s: "cur" });
+  for (let i = 0; i < G.n; i++) els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.w, h: 36, label: String(st.a[i]), s: st.cs[i] || (i >= st.L && i <= st.R ? "done" : "idle"), sub: String(i) });
+  els.push({ t: "text", id: "pL", x: G.cx(Math.max(0, Math.min(G.n - 1, st.L))) - 7, y: G.ptrY, size: 15, bold: true, label: "L", s: "acc" });
+  els.push({ t: "text", id: "pR", x: st.R < 0 ? G.cx(0) - G.w / 2 - 12 : G.cx(Math.min(G.n - 1, st.R)) + 7, y: G.ptrY, size: 15, bold: true, label: "R", s: "hi" });
+  els.push({ t: "counter", id: "mvLR", x: 790, y: 196, anchor: "end", size: 14, prefix: "L + R moves = ", value: st.mvLR, s: "active" });
+  els.push({ t: "counter", id: "mvT", x: 790, y: 222, anchor: "end", size: 14, prefix: "T moves = ", value: st.mvT, s: "cur" });
+  // updates (the timeline)
+  els.push({ t: "text", id: "lab_u", x: 70, y: G.updY - 32, anchor: "start", size: 13, label: G.U ? "updates in input order (T = how many are applied, left of the marker)" : "no updates: this is plain Mo", s: "plain" });
+  st.up.forEach((u, k) => els.push({ t: "cell", id: "u" + k, x: G.ux(k), y: G.updY, w: G.uw, h: 32, size: 13, label: `a[${u.p}] ⇄ ${u.v}`, s: st.us[k] || (k < st.T ? "done" : "idle"), sub: "#" + k + (k < st.T ? " applied" : "") }));
+  if (G.U) {
+    const tx = tMarkX(G, st.T);
+    els.push({ t: "edge", id: "tbar", x1: tx, y1: G.updY - 22, x2: tx, y2: G.updY + 22, r1: 0, r2: 0, s: "cur", w: 3 });
+    els.push({ t: "text", id: "tlab", x: tx, y: G.updY + 40, size: 14, bold: true, label: "T = " + st.T, s: "cur" });
+  }
+  // counts
+  els.push({ t: "text", id: "lab_c", x: 12, y: G.cntY + 5, anchor: "start", size: 13, label: "cnt", s: "plain" });
+  const vw = Math.min(46, Math.floor(480 / st.vals.length) - 6);
+  st.vals.forEach((v, k) => els.push({ t: "cell", id: "c" + v, x: 70 + k * (vw + 6) + vw / 2, y: G.cntY, w: vw, h: 34, label: String(st.cnt[v] || 0), s: st.ccs[v] || ((st.cnt[v] || 0) > 0 ? "done" : "idle"), sub: "v=" + v }));
+  els.push({ t: "text", id: "dist", x: 790, y: G.cntY + 5, anchor: "end", size: 18, bold: true, label: `distinct = ${st.distinct}`, s: "cur" });
+  // queries in sorted order, grouped by (l-block, r-block)
+  els.push({ t: "text", id: "lab_q", x: 12, y: G.chipY - 46, anchor: "start", size: 13, label: `queries sorted by (block of l, block of r, t), B = ${G.B}`, s: "plain" });
+  let k0 = 0;
+  while (k0 < st.chips.length) {
+    let k1 = k0; const key = c => c.lb + "," + c.rb;
+    while (k1 + 1 < st.chips.length && key(st.chips[k1 + 1]) === key(st.chips[k0])) k1++;
+    const c0 = st.chips[k0];
+    els.push({ t: "box", id: "bk" + c0.lb + "_" + c0.rb, x: G.qx(k0) - G.cw / 2 - 3, y: G.chipY - 21, w: G.qx(k1) - G.qx(k0) + G.cw + 6, h: 42, s: st.bkS && st.bkS === key(c0) ? "active" : "idle", dash: true, label: `(${c0.lb}, ${c0.rb})` });
+    k0 = k1 + 1;
+  }
+  st.chips.forEach((c, k) => els.push({ t: "cell", id: "q" + c.id, x: G.qx(k), y: G.chipY, w: G.cw, h: 30, size: 12.5, label: `[${c.l}, ${c.r}] t=${c.t}`, s: c.s, sub: c.ans == null ? "#" + c.id : "ans " + c.ans }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real Mo-with-updates loop and records a frame at each meaningful step */
+function Recorder(a0, ops, detail) {
+  const n = a0.length, { up, qs } = parseOps(ops);
+  const G = layout(n, up.length, qs.length), ord = sortQ(qs, G.B);
+  const vals = [...new Set(a0.concat(up.map(u => u.v)))].sort((x, y) => x - y);
+  const st = { a: a0.slice(), up: up.map(u => ({ ...u })), us: {}, vals, cnt: {}, distinct: 0, L: 0, R: -1, T: 0, cs: {}, ccs: {}, mvLR: 0, mvT: 0,
+    chips: ord.map(q => ({ id: q.id, l: q.l, r: q.r, t: q.t, lb: Math.floor(q.l / G.B), rb: Math.floor(q.r / G.B), s: "idle", ans: null })), bkS: null, extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, a: st.a.slice(), up: st.up.map(u => ({ ...u })), us: { ...st.us }, cnt: { ...st.cnt }, cs: { ...st.cs }, ccs: { ...st.ccs }, chips: st.chips.map(c => ({ ...c })), extra: st.extra.concat(more || []) }) });
+  const add = i => { if ((st.cnt[st.a[i]] = (st.cnt[st.a[i]] || 0) + 1) === 1) { st.distinct++; return true; } return false; };
+  const rem = i => { st.cnt[st.a[i]]--; if (st.cnt[st.a[i]] === 0) { st.distinct--; return true; } return false; };
+  const ptrDot = (from, to) => ({ t: "dot", id: "dot", path: [[G.cx(from), G.ptrY - 4], [G.cx(to), G.ptrY - 4]] });
+  function toggle(k, forward) {
+    const p = st.up[k].p, inside = st.L <= p && p <= st.R, oldV = st.a[p], newV = st.up[k].v;
+    st.cs = { [p]: "cur" }; st.us = { [k]: "cur" }; st.ccs = {};
+    if (inside) { rem(p); st.ccs[oldV] = "bad"; }
+    st.a[p] = newV; st.up[k].v = oldV;
+    if (inside) { add(p); st.ccs[newV] = "cur"; }
+    st.T += forward ? 1 : -1; st.mvT++;
+    const dot = { t: "dot", id: "dot", path: [[G.ux(k), G.updY - 18], [G.cx(p), G.arrY + 20]] };
+    const head = forward ? `Apply update #${k} (T ${st.T - 1} → ${st.T})` : `Undo update #${k} (T ${st.T + 1} → ${st.T})`;
+    const body = inside
+      ? `position ${p} is inside the window, so <b>remove</b> the old ${oldV}, swap, <b>add</b> the new ${newV}. distinct = ${st.distinct}.`
+      : `position ${p} is outside <code>[${st.L}, ${st.R}]</code>${st.L > st.R ? " (empty)" : ""}, so only the array changes, not the counts.`;
+    snap(`${head}: <code>a[${p}]</code> ${oldV} → ${newV}; ${body} The chip now stores ${oldV}, so the same swap undoes it.`, forward ? [LN.fwd, LN.swap] : [LN.back, LN.swap], [dot]);
+    st.cs = {}; st.us = {}; st.ccs = {};
+  }
+  return {
+    G, st, frames, snap, ord, up, qs,
+    run() {
+      ord.forEach((q, k) => {
+        const verbose = k < detail, key = Math.floor(q.l / G.B) + "," + Math.floor(q.r / G.B);
+        const newBucket = !k || key !== (Math.floor(ord[k - 1].l / G.B) + "," + Math.floor(ord[k - 1].r / G.B));
+        st.chips[k].s = "cur"; st.bkS = key;
+        snap(`Query #${q.id} = <code>[${q.l}, ${q.r}]</code> at time <b>t = ${q.t}</b>${newBucket ? `, first of bucket (${key.replace(",", ", ")})` : ""}. Window <code>[${st.L}, ${st.R}]</code>, T = ${st.T}.`, LN.loop);
+        const phase = (cond, step, line, isAdd, sideL) => {
+          if (!cond()) return;
+          const from = sideL ? st.L : st.R, touched = [];
+          while (cond()) {
+            const i = step(); touched.push(i); st.mvLR++;
+            const v = st.a[i];
+            if (verbose) {
+              const flip = isAdd ? add(i) : rem(i);
+              st.cs = { [i]: isAdd ? "cur" : "bad" }; st.ccs = { [v]: flip ? (isAdd ? "cur" : "bad") : "active" };
+              snap(`${isAdd ? "add" : "remove"}(${i}): <code>cnt[${v}]</code> → ${st.cnt[v]}${flip ? (isAdd ? ", was 0, so <b>distinct++</b>" : ", hit 0, so <b>distinct−−</b>") : ", distinct unchanged"}.`, isAdd ? [line, LN.add] : [line, LN.rem],
+                [ptrDot(sideL ? (isAdd ? i + 1 : i) : (isAdd ? Math.max(0, i - 1) : i), sideL ? (isAdd ? i : Math.min(G.n - 1, i + 1)) : (isAdd ? i : Math.max(0, i - 1)))]);
+            } else (isAdd ? add : rem)(i);
+          }
+          if (!verbose) {
+            st.cs = {}; st.ccs = {};
+            touched.forEach(i => { st.cs[i] = isAdd ? "cur" : "bad"; st.ccs[st.a[i]] = isAdd ? "cur" : "bad"; });
+            const to = sideL ? st.L : st.R, name = { [LN.gL]: "Grow left", [LN.gR]: "Grow right", [LN.sL]: "Shrink left", [LN.sR]: "Shrink right" }[line];
+            snap(`${name}: ${isAdd ? "add" : "remove"} ${touched.length} cell${touched.length > 1 ? "s" : ""} (${touched.join(", ")}). ${sideL ? "L" : "R"} moves ${from} → ${to}.`, line, [ptrDot(Math.max(0, Math.min(G.n - 1, from)), Math.max(0, Math.min(G.n - 1, to)))]);
+          }
+          st.cs = {}; st.ccs = {};
+        };
+        phase(() => st.L > q.l, () => --st.L, LN.gL, true, true);
+        phase(() => st.R < q.r, () => ++st.R, LN.gR, true, false);
+        phase(() => st.L < q.l, () => st.L++, LN.sL, false, true);
+        phase(() => st.R > q.r, () => st.R--, LN.sR, false, false);
+        while (st.T < q.t) toggle(st.T, true);
+        while (st.T > q.t) toggle(st.T - 1, false);
+        st.chips[k].s = "done"; st.chips[k].ans = st.distinct;
+        snap(`Window is <code>[${q.l}, ${q.r}]</code> and the array is version <b>${q.t}</b>: answer <b>${st.distinct}</b> distinct values.`, LN.ans);
+      });
+      st.bkS = null;
+    },
+    answers() { const res = []; st.chips.forEach(c => res[c.id] = c.ans); return res; }
+  };
+}
+
+/* ---------- the example ---------- */
+const A = [1, 2, 1, 3, 2, 2, 3, 1];
+const OPS = [["q", 1, 6], ["u", 3, 1], ["q", 0, 3], ["u", 5, 4], ["q", 2, 7], ["q", 5, 6], ["u", 1, 3], ["q", 0, 2], ["q", 4, 7]];
+const EX = parseOps(OPS);
+const G0 = layout(A.length, EX.up.length, EX.qs.length);
+function fresh() { return Recorder(A, OPS, 0); }
+const arrOnly = els => els.filter(e => /^(a\d|blk|lab_a)/.test(e.id));
+const versions = (() => { const v = [A.slice()]; EX.up.forEach(u => { const b = v[v.length - 1].slice(); b[u.p] = u.v; v.push(b); }); return v; })();
+
+/* ---------- a bigger random instance (deterministic) for the counts ---------- */
+const BIG = (() => {
+  let s = 2024; const rnd = m => { s = (s * 1103515245 + 12345) % 2147483648; return Math.floor(s / 65536) % m; };
+  const n = 4000, ops = [];
+  for (let i = 0; i < 4000; i++) {
+    if (rnd(2)) ops.push(["u", rnd(n), 1]);
+    else { const x = rnd(n), y = rnd(n); ops.push(["q", Math.min(x, y), Math.max(x, y)]); }
+  }
+  const { up, qs } = parseOps(ops), B3 = blockOf(n), Bs = Math.max(1, Math.floor(Math.sqrt(n)));
+  const plainB = Math.max(1, Math.floor(n / Math.sqrt(qs.length)));
+  const plain = qs.slice().sort((x, y) => { const a = Math.floor(x.l / plainB), b = Math.floor(y.l / plainB); return a !== b ? a - b : x.r - y.r; });
+  return { n, U: up.length, q: qs.length, B3, Bs, input: travel(qs), plain: travel(plain), sq: travel(sortQ(qs, Bs)), cube: travel(sortQ(qs, B3)) };
+})();
+const fmt = x => Math.round(x).toLocaleString("en-US");
+
+/* scene 1 */
+const s1 = [];
+{
+  const st = fresh().st;
+  s1.push({ say: "An array, and a list of operations mixed in time: <b>set a[p] = x</b>, or <b>how many distinct values are in a[l..r]</b>?", els: arrOnly(draw(G0, st)).concat([
+    { t: "text", id: "ops", x: 400, y: 220, size: 16, mono: true, label: "q[1,6]  a[3]=1  q[0,3]  a[5]=4  q[2,7]  q[5,6]  a[1]=3  q[0,2]  q[4,7]", s: "cur" }]) });
+  s1.push({ say: "All operations are known in advance (offline), but each query must see the array <b>as it was at its moment</b>, after exactly the updates before it.", els: arrOnly(draw(G0, st)).concat([
+    { t: "text", id: "ops", x: 400, y: 220, size: 16, mono: true, label: "q[1,6]  a[3]=1  q[0,3]  a[5]=4  q[2,7]  q[5,6]  a[1]=3  q[0,2]  q[4,7]", s: "cur" },
+    { t: "text", id: "ops2", x: 400, y: 260, size: 14, label: "q[0,3] sees one update applied (t = 1), q[0,2] sees all three (t = 3)", s: "plain" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let reads = 0;
+  EX.qs.forEach((q, k) => {
+    const len = q.r - q.l + 1; reads += len;
+    const st = { ...fresh().st, a: versions[q.t], L: q.l, R: q.r };
+    s2.push({ say: k === 0 ? "Direct simulation: apply each update to the array, and scan every query range from scratch." : `Query <code>[${q.l}, ${q.r}]</code> on version ${q.t}: scan ${len} cells again.`, hold: 1000,
+      els: arrOnly(draw(G0, st)).concat(draw(G0, st).filter(e => e.id === "win"), [{ t: "counter", id: "rd", x: 400, y: 230, size: 26, prefix: "cells scanned: ", from: reads - len, value: reads, s: "active" }]) });
+  });
+  s2.push({ say: "That is Θ(n) per query, Θ(n·m) in total: 10<sup>10</sup> for n = m = 10<sup>5</sup>. Plain Mo would fix the scanning, but it reorders queries, and a reordered query no longer sees the right updates.",
+    els: arrOnly(draw(G0, fresh().st)).concat([{ t: "counter", id: "rd", x: 400, y: 230, size: 26, prefix: "n·m = ", from: reads, value: 1e10, dur: 1400, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 285, label: "brute force: O(n) per query", s: "bad" }]) });
+  s2.push({ say: `Sorting in plain Mo order and replaying updates as needed makes the update pointer swing across the whole timeline on almost every query: on a random n = m = 4000 test that is <b>${fmt(BIG.plain.mt)}</b> update steps, Θ(q·U).`,
+    els: arrOnly(draw(G0, fresh().st)).concat([{ t: "counter", id: "rd", x: 400, y: 230, size: 26, prefix: "update steps in plain Mo order: ", from: 0, value: BIG.plain.mt, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 285, label: "plain Mo order ignores time: O(q·U) update steps", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  // (a) versions: time is a third axis
+  const RY = t => 78 + t * 72, VW = 34, VX = i => 110 + i * (VW + 5) + VW / 2;
+  const verEls = (T, extraOn) => {
+    const e = [];
+    versions.forEach((ver, t) => {
+      e.push({ t: "text", id: "vl" + t, x: 12, y: RY(t) + 5, anchor: "start", size: 13, label: "t = " + t, s: t === T ? "cur" : "plain" });
+      EX.qs.filter(q => q.t === t).forEach((q, j) => e.push({ t: "box", id: "vq" + q.id, x: VX(q.l) - VW / 2 - 3 - 3 * j, y: RY(t) - 19 - 3 * j, w: VX(q.r) - VX(q.l) + VW + 6 + 6 * j, h: 38 + 6 * j, s: extraOn ? "done" : "idle", dash: j > 0 }));
+      ver.forEach((v, i) => e.push({ t: "cell", id: `v${t}_${i}`, x: VX(i), y: RY(t), w: VW, h: 30, label: String(v), s: t > 0 && EX.up[t - 1].p === i ? "cur" : (t === T ? "done" : "idle") }));
+      if (t > 0) e.push({ t: "text", id: "vu" + t, x: 455, y: RY(t) - 30, anchor: "start", size: 13, label: `update #${t - 1}: a[${EX.up[t - 1].p}] = ${EX.up[t - 1].v}`, s: "cur" });
+      const qn = EX.qs.filter(q => q.t === t).map(q => `#${q.id} [${q.l}, ${q.r}]`).join("   ");
+      e.push({ t: "text", id: "vqs" + t, x: 455, y: RY(t) + 5, anchor: "start", size: 13, label: qn ? "queries: " + qn : "", s: extraOn ? "done" : "plain" });
+    });
+    return e;
+  };
+  s3.push({ say: "Each update creates a new <b>version</b> of the array that differs in one cell. A query is really a triple <b>(l, r, t)</b>: a range on version t, where t = number of updates before it.", els: verEls(-1, true) });
+  const tx = 80;
+  s3.push({ say: "So add a third pointer <b>T</b> = current version. Moving T by one rewrites one cell; if that cell is inside the window it is one <b>remove</b> plus one <b>add</b>: O(1), just like moving L or R.",
+    els: verEls(3, false).concat([{ t: "text", id: "tp", x: tx, y: RY(3) + 6, size: 16, bold: true, label: "T", s: "cur" }, { t: "dot", id: "dot", path: [[tx, RY(0)], [tx, RY(1)], [tx, RY(2)], [tx, RY(3)]], dur: 1800 }]) });
+  s3.push({ say: "Store each update as a pair (p, v) and <b>swap</b> <code>a[p]</code> with v. After the swap the pair holds the old value, so the same swap moves T back. Apply and undo are one function.",
+    els: verEls(3, false).concat([{ t: "text", id: "tp", x: tx, y: RY(3) + 6, size: 16, bold: true, label: "T", s: "cur" },
+      { t: "para", id: "swp", x: 455, y: 330, w: 330, h: 100, html: "<b>toggle(k)</b>: if p is in the window remove(p); swap(a[p], up[k].v); if p is in the window add(p). Forward: toggle(T++). Back: toggle(--T).", s: "active" }]) });
+
+  // (b) the bucket plane: sort by (block of l, block of r, t)
+  const n = 24, B = blockOf(n), Q3 = [[1, 5, 7], [3, 6, 2], [2, 14, 9], [6, 12, 1], [5, 20, 4], [0, 22, 8], [10, 13, 6], [12, 15, 3], [9, 21, 10], [14, 19, 5], [17, 22, 2], [19, 23, 7]];
+  const qq = Q3.map(([l, r, t], id) => ({ l, r, t, id })), ord = sortQ(qq, B), U = 10;
+  const PX = l => 76 + l * 14, PY = r => 418 - r * 14.5, TX = t => 480 + t * 28, TY = 300;
+  const plane = (hiKey, ptsS) => {
+    const e = [
+      { t: "edge", id: "ax", x1: PX(-1), y1: PY(-1), x2: PX(25), y2: PY(-1), r1: 0, r2: 0, s: "idle", dir: true },
+      { t: "edge", id: "ay", x1: PX(-1), y1: PY(-1), x2: PX(-1), y2: PY(25), r1: 0, r2: 0, s: "idle", dir: true },
+      { t: "text", id: "plx", x: PX(25) + 8, y: PY(-1) + 4, anchor: "start", size: 13, label: "l", s: "plain" },
+      { t: "text", id: "ply", x: PX(-1), y: PY(25) - 8, size: 13, label: "r", s: "plain" }
+    ];
+    for (let lb = 0; lb * B < n; lb++) for (let rb = lb; rb * B < n; rb++) {
+      const key = lb + "," + rb;
+      const bx = PX(lb * B) - 7, by = PY(Math.min(n - 1, rb * B + B - 1)) - 7;
+      e.push({ t: "box", id: `pb${lb}_${rb}`, x: bx, y: by, w: PX(Math.min(n - 1, lb * B + B - 1)) - PX(lb * B) + 14, h: PY(rb * B) - PY(Math.min(n - 1, rb * B + B - 1)) + 14, s: key === hiKey ? "active" : "idle", dash: key !== hiKey });
+      e.push({ t: "text", id: `pbl${lb}_${rb}`, x: bx + 104, y: by + 104, anchor: "end", size: 12, label: `bucket (${lb},${rb})`, s: key === hiKey ? "active" : "plain" });
+    }
+    qq.forEach(q => { const key = Math.floor(q.l / B) + "," + Math.floor(q.r / B); e.push({ t: "node", id: "pq" + q.id, x: PX(q.l), y: PY(q.r), r: 10, label: String(q.t), s: ptsS ? ptsS(q, key) : "idle", size: 12 }); });
+    return e;
+  };
+  const tbar = (T, marks, dotPath) => {
+    const e = [{ t: "edge", id: "tb", x1: TX(0) - 8, y1: TY, x2: TX(U) + 8, y2: TY, r1: 0, r2: 0, s: "idle", w: 3 },
+      { t: "text", id: "tbl", x: TX(0) - 8, y: TY - 30, anchor: "start", size: 13, label: `time axis t = 0 .. ${U}`, s: "plain" }];
+    for (let t = 0; t <= U; t++) e.push({ t: "text", id: "tk" + t, x: TX(t), y: TY + 24, size: 12, label: String(t), s: "plain" });
+    marks.forEach(m => e.push({ t: "node", id: "tm" + m.id, x: TX(m.t), y: TY, r: 7, label: "", s: "done" }));
+    e.push({ t: "node", id: "tptr", x: TX(T), y: TY - 16, r: 7, label: "", s: "cur" });
+    e.push({ t: "text", id: "tpl", x: TX(T), y: TY - 30, size: 13, bold: true, label: "T", s: "cur" });
+    if (dotPath) e.push({ t: "dot", id: "dot", path: dotPath.map(t => [TX(t), TY - 16]), dur: 1600 });
+    return e;
+  };
+  const path = [[PX(0), PY(-1)]]; ord.forEach(q => path.push([PX(q.l), PY(q.r)]));
+  s3.push({ say: `Now sort the triples. Cut both l and r into blocks of <b>B = n<sup>2/3</sup></b> (here n = 24, B = ${B}); the (l-block, r-block) pairs are <b>buckets</b>. Node labels are the query times t.`,
+    els: plane(null, () => "cur").concat([{ t: "para", id: "pk", x: 470, y: 60, w: 320, h: 110, html: "Sort key: <b>(block of l, block of r, t)</b>. Inside a bucket, l and r each jiggle by less than B, and t only goes up.", s: "active" }]) });
+  s3.push({ say: "Visit buckets column by column; the dot follows the sorted order.",
+    els: plane(null, () => "done").concat([{ t: "poly", id: "ppath", pts: path, closed: false, s: "done" }, { t: "dot", id: "dot", path, dur: 3000 },
+      { t: "para", id: "pk", x: 470, y: 60, w: 320, h: 110, html: "Sort key: <b>(block of l, block of r, t)</b>. Inside a bucket, l and r each jiggle by less than B, and t only goes up.", s: "active" }]) });
+  const inB = key => ord.filter(q => Math.floor(q.l / B) + "," + Math.floor(q.r / B) === key);
+  const b1 = inB("0,1"), b2 = inB("0,2");
+  s3.push({ say: `Inside bucket (0, 1) the queries come in time order t = ${b1.map(q => q.t).join(", ")}: the T pointer only <b>moves forward</b>. One bucket costs at most U time steps.`,
+    els: plane("0,1", (q, key) => key === "0,1" ? "cur" : "idle").concat(tbar(b1[b1.length - 1].t, b1, b1.map(q => q.t))) });
+  s3.push({ say: `Next bucket (0, 2): T may <b>jump back</b> (${b1[b1.length - 1].t} → ${b2[0].t}), then sweeps forward again. Every bucket costs O(U) time moves, and there are about (n/B)²/2 buckets.`,
+    els: plane("0,2", (q, key) => key === "0,2" ? "cur" : (key === "0,1" ? "done" : "idle")).concat(tbar(b2[b2.length - 1].t, b2, [b1[b1.length - 1].t].concat(b2.map(q => q.t)))) });
+  s3.push({ say: `Random n = m = 4000 test (${BIG.q} queries, ${BIG.U} updates): total pointer moves for three orders. The n<sup>2/3</sup> buckets balance window moves against time moves.`,
+    els: [
+      { t: "text", id: "h0", x: 120, y: 120, anchor: "start", size: 14, label: "order", s: "plain" },
+      { t: "text", id: "h1", x: 500, y: 120, anchor: "end", size: 14, label: "L + R moves", s: "plain" },
+      { t: "text", id: "h2", x: 680, y: 120, anchor: "end", size: 14, label: "T moves", s: "plain" },
+      { t: "text", id: "r0", x: 120, y: 170, anchor: "start", size: 15, label: "plain Mo (ignore t)", s: "bad" },
+      { t: "counter", id: "r0a", x: 500, y: 170, anchor: "end", size: 16, from: 0, value: BIG.plain.lr, s: "done" },
+      { t: "counter", id: "r0b", x: 680, y: 170, anchor: "end", size: 16, from: 0, value: BIG.plain.mt, s: "bad" },
+      { t: "text", id: "r1", x: 120, y: 220, anchor: "start", size: 15, label: `buckets with B = √n = ${BIG.Bs}`, s: "active" },
+      { t: "counter", id: "r1a", x: 500, y: 220, anchor: "end", size: 16, from: 0, value: BIG.sq.lr, s: "done" },
+      { t: "counter", id: "r1b", x: 680, y: 220, anchor: "end", size: 16, from: 0, value: BIG.sq.mt, s: "bad" },
+      { t: "text", id: "r2", x: 120, y: 270, anchor: "start", size: 15, label: `buckets with B = n^(2/3) = ${BIG.B3}`, s: "done" },
+      { t: "counter", id: "r2a", x: 500, y: 270, anchor: "end", size: 16, from: 0, value: BIG.cube.lr, s: "done" },
+      { t: "counter", id: "r2b", x: 680, y: 270, anchor: "end", size: 16, from: 0, value: BIG.cube.mt, s: "done" },
+      { t: "badge", id: "bz", x: 400, y: 340, label: `best total: ${fmt(BIG.cube.tot)} moves with B = n^(2/3)`, s: "done" }] });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A, OPS, 1);
+  R.snap(`Stamp each query with t = updates before it, then sort by (block of l, block of r, t) with <code>B = ⌊8<sup>2/3</sup>⌋ = ${R.G.B}</code>. Start: empty window, T = 0 (no update applied).`, [LN.sLb, LN.sRb, LN.sT]);
+  R.run();
+  R.snap(`All answers ready; print in input order: <b>${R.answers().join(", ")}</b>. ${R.st.mvLR} window moves and ${R.st.mvT} time moves.`, LN.out);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness and travel bounds */
+const s5 = [];
+{
+  const claims = [
+    "<b>Version invariant.</b> Whenever curT = k, the array equals the input after its first k updates. T moves one step at a time, so update k is toggled exactly when the array is version k (forward) or version k+1 (back), and swapping twice restores both a[p] and the stored pair.",
+    "<b>Window invariant.</b> cnt describes a[curL..curR] of the current version: L/R moves add/remove one cell; a toggle at p inside the window removes the old value and adds the new one, outside it changes nothing in the window.",
+    "<b>L and R travel.</b> In one bucket |Δl|, |Δr| &lt; B per query. Across buckets of one l-block, r only increases (≤ n), and it jumps back at most once per l-block: O(q·B + n²/B).",
+    "<b>T travel.</b> In one bucket t only increases: ≤ U per bucket, plus one jump of ≤ U on entering it. There are ≤ (n/B + 1)² buckets: O(U·n²/B²).",
+    "<b>Balance.</b> With q, U ≈ n and B = n<sup>2/3</sup>: q·B = n<sup>5/3</sup>, n²/B = n<sup>4/3</sup>, U·n²/B² = n<sup>5/3</sup>. Total O(n<sup>5/3</sup>) O(1) steps."
+  ];
+  const R = Recorder(A, OPS, 0); R.run();
+  const undoIn = R.frames.find(f => /Undo/.test(f.say) && /inside/.test(f.say)) || R.frames[5];
+  const fwdOut = R.frames.find(f => /Apply/.test(f.say) && /outside/.test(f.say)) || R.frames[4];
+  s5.push({ say: "Claim 1: T walks through versions one step at a time, and a swap is its own inverse.", extra: H.claims(claims, 0), els: undoIn.els });
+  s5.push({ say: "Claim 2: an update outside the window touches only the array; inside, it is a remove plus an add.", extra: H.claims(claims, 1), els: fwdOut.els });
+  const nb = Math.ceil(BIG.n / BIG.B3);
+  const meas = (k) => [
+    { t: "text", id: "mh", x: 400, y: 120, size: 15, label: `random n = m = 4000, B = ${BIG.B3}: measured vs bound`, s: "plain" },
+    { t: "counter", id: "m1", x: 400, y: 180, size: 20, prefix: "L + R moves: ", value: BIG.cube.lr, s: k === 2 ? "cur" : "done" },
+    { t: "text", id: "m1b", x: 400, y: 210, size: 13, label: `bound 2·q·B + 2n·(n/B + 1) = ${fmt(2 * BIG.q * BIG.B3 + 2 * BIG.n * (nb + 1))}`, s: "plain" },
+    { t: "counter", id: "m2", x: 400, y: 270, size: 20, prefix: "T moves: ", value: BIG.cube.mt, s: k === 3 ? "cur" : "done" },
+    { t: "text", id: "m2b", x: 400, y: 300, size: 13, label: `bound 2·U·(n/B + 1)² = ${fmt(2 * BIG.U * (nb + 1) * (nb + 1))}`, s: "plain" }];
+  s5.push({ say: "Claim 3: the window pointers behave like plain Mo with blocks of size B on both ends.", extra: H.claims(claims, 2), els: meas(2) });
+  s5.push({ say: "Claim 4: time is monotone inside a bucket, so it pays U per bucket, not U per query.", extra: H.claims(claims, 3), els: meas(3) });
+  s5.push({ say: "Claim 5: B = n<sup>2/3</sup> makes the window term and the time term equal; any other B makes one of them bigger.", extra: H.claims(claims, 4),
+    els: meas(4).concat([{ t: "badge", id: "bb", x: 400, y: 370, label: `n^(5/3) = ${fmt(Math.pow(BIG.n, 5 / 3))} for n = 4000`, s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const n = 1e5, B = Math.floor(Math.cbrt(n * n)), q = 1e5, U = 1e5;
+  s6.push({ say: `Worst case with n = q = U = 10<sup>5</sup>: <code>B = n<sup>2/3</sup> ≈ ${B}</code>. Window moves ≈ q·B.`,
+    els: [{ t: "counter", id: "c1", x: 400, y: 140, size: 24, prefix: "L, R: q·B ≈ ", from: 0, value: q * B, s: "acc" }] });
+  s6.push({ say: "Time moves ≈ U·(n/B)²: the same order, because B was chosen to balance them. The R sweeps n²/B are smaller.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 140, size: 24, prefix: "L, R: q·B ≈ ", value: q * B, s: "acc" },
+      { t: "counter", id: "c2", x: 400, y: 190, size: 24, prefix: "T: U·(n/B)² ≈ ", from: 0, value: U * (n / B) * (n / B), s: "cur" },
+      { t: "counter", id: "c3", x: 400, y: 240, size: 18, prefix: "R sweeps: n²/B ≈ ", from: 0, value: n * n / B, s: "hi" }] });
+  s6.push({ say: "So about 2·10<sup>8</sup> O(1) steps in the worst case; real inputs (half updates, half queries) run in about a second. In general pick B = (n²·U/q)<sup>1/3</sup>; with no updates it falls back to plain Mo.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 140, size: 24, prefix: "L, R: q·B ≈ ", value: q * B, s: "acc" },
+      { t: "counter", id: "c2", x: 400, y: 190, size: 24, prefix: "T: U·(n/B)² ≈ ", value: U * (n / B) * (n / B), s: "cur" },
+      { t: "counter", id: "c3", x: 400, y: 240, size: 18, prefix: "R sweeps: n²/B ≈ ", value: n * n / B, s: "hi" },
+      { t: "badge", id: "b1", x: 400, y: 300, label: "time O(n^(5/3)) when q, U ≈ n, plus O(q log q) sort", s: "done" },
+      { t: "badge", id: "b2", x: 400, y: 340, label: "memory O(n + m)", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 380, label: "offline: all operations read first", s: "active" }] });
+}
+
+/* scene 7: code synced on a tiny input, every step shown */
+const s7 = [];
+{
+  const a7 = [2, 1, 2, 3], o7 = [["q", 0, 2], ["u", 1, 2], ["q", 1, 3], ["u", 0, 3], ["q", 0, 1]];
+  const R = Recorder(a7, o7, 99);
+  R.snap(`Reading: updates go to <code>up</code>, each query gets <code>t = up.size()</code> (here ${R.qs.map(q => `#${q.id}: t = ${q.t}`).join(", ")}). Values from updates are compressed too.`, [LN.read, LN.stamp]);
+  R.snap(`n = 4, so <code>B = ⌊cbrt(16)⌋ = ${R.G.B}</code>. Sorted: ${R.ord.map(q => `#${q.id}`).join(", ")}.`, [LN.B, LN.sLb, LN.sRb, LN.sT]);
+  R.snap("Empty window, T = 0: the array is the input itself.", LN.init);
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Off-by-one in time.</b> Forward is toggle(curT++), back is toggle(--curT). A query's t counts updates BEFORE it, so an update right after a query must not affect it.",
+  "<b>Block size.</b> With B = √n the time pointer pays U per bucket over n buckets: Θ(n²). Use n<sup>2/3</sup> (or (n²U/q)<sup>1/3</sup>).",
+  "<b>Compress update values too</b>, and test 'inside the window' against the current [curL, curR]: values that appear only in updates still need a cnt slot."
+];
+const trig = [
+  "Range queries with no easy merge (distinct count, mex of counts, sum of cnt²) AND point updates interleaved",
+  "n, m ≤ 10<sup>5</sup> (n<sup>5/3</sup> ≈ 2·10<sup>8</sup>): too slow for 10<sup>6</sup>. If the answer merges, a segment tree is simpler.",
+  "Tree path queries with updates: combine with Mo on trees (Euler tour + toggle)."
+];
+const sib = [
+  "<b>No updates?</b> Plain Mo with B = n/√q is O(n√q): strictly faster. Do not pay for the time axis you do not need.",
+  "<b>Answer merges from two halves</b> (sum, min, gcd, max subarray)? A segment tree answers online in O(log n) per operation.",
+  "<b>Distinct count with updates</b> also has an O(n log² n) offline solution (prev[i] &lt; l counted with CDQ or a BIT of sorted lists). Mo with updates is the generic fallback when only add/remove is cheap."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Use Mo's with updates when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) },
+  { say: "…and reach for a sibling when it fits better.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "active" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | q l r | u p x | …</code> with 1 to 10 numbers (0..99), up to 6 queries and 5 updates, 0-indexed. Counts distinct values per query.",
+  value: "3 1 3 2 1 2 4 | q 0 4 | u 2 1 | q 1 6 | u 6 1 | q 0 3 | q 2 6",
+  tests: ["5 | q 0 0", "1 1 2 2 | u 0 2 | q 0 3 | u 3 1 | q 1 2", "1 2 3 4 5 6 7 8 9 10 | q 0 9 | u 4 1 | u 5 1 | u 6 1 | q 3 7 | q 0 4 | u 0 9 | q 0 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim()).filter(Boolean);
+    const a = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 0 || x > 99)) throw new Error("Numbers must be integers between 0 and 99.");
+    if (a.length > 10) throw new Error("Use at most 10 numbers so the array fits on screen.");
+    const ops = parts.slice(1).map(p => {
+      const w = p.split(/\s+/), k = (w[0] || "").toLowerCase(), x = Number(w[1]), y = Number(w[2]);
+      if (w.length !== 3 || !Number.isInteger(x) || !Number.isInteger(y)) throw new Error(`Each operation is "q l r" or "u p x"; "${p}" is not.`);
+      if (k === "q") { if (x < 0 || y >= a.length || x > y) throw new Error(`Query needs 0 <= l <= r <= ${a.length - 1}.`); return ["q", x, y]; }
+      if (k === "u") { if (x < 0 || x >= a.length || y < 0 || y > 99) throw new Error(`Update needs 0 <= p <= ${a.length - 1} and 0 <= x <= 99.`); return ["u", x, y]; }
+      throw new Error(`Operations start with q or u; "${p}" does not.`);
+    });
+    const nq = ops.filter(o => o[0] === "q").length, nu = ops.length - nq;
+    if (!nq) throw new Error("Add at least one query, like \"| q 0 3\".");
+    if (nq > 6 || nu > 5) throw new Error("Use at most 6 queries and 5 updates.");
+    if (new Set(a.concat(ops.filter(o => o[0] === "u").map(o => o[2]))).size > 10) throw new Error("Use at most 10 different values so the counts fit.");
+    const R = Recorder(a, ops, 0);
+    R.snap(`n = ${a.length}: <code>B = ${R.G.B}</code>. Sorted: ${R.ord.map(q => `#${q.id} (t=${q.t})`).join(", ")}.`, [LN.sLb, LN.sRb, LN.sT]);
+    R.run();
+    const ans = R.answers();
+    R.snap(`Done: ${R.st.mvLR} window moves, ${R.st.mvT} time moves. Answers in input order: <b>${ans.join(", ")}</b>.`, LN.out,
+      [{ t: "text", id: "fin", x: 790, y: 360, anchor: "end", size: 14, label: "answers: " + ans.join("  "), s: "done" }]);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "[国家集训队] 数颜色 / 维护队列 (P1903)", url: "https://www.luogu.com.cn/problem/P1903", judge: "Luogu", level: "easy", note: "exactly this demo: distinct colours with point updates" },
+  { name: "Machine Learning (940F)", url: "https://codeforces.com/problemset/problem/940/F", judge: "Codeforces", level: "medium", note: "mex of the counts; the answer is O(√n), scan it" },
+  { name: "Minimum Difference (1476G)", url: "https://codeforces.com/problemset/problem/1476/G", judge: "Codeforces", level: "hard", note: "keep the multiset of counts sorted with O(1) updates" },
+  { name: "[WC2013] 糖果公园 (P4074)", url: "https://www.luogu.com.cn/problem/P4074", judge: "Luogu", level: "hard", note: "Mo with updates on tree paths" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one combines this with Mo on trees.", extra: H.practice(practice), els: arrOnly(draw(G0, fresh().st)) }];
+
+const TOPIC = {
+  title: "Mo's with updates: time as a third pointer",
+  subtitle: "Each query becomes a point (l, r, t), where t counts the updates before it. Moving t by one is a single swap, so sort by (block of l, block of r, t) with B = n^(2/3) and all three pointers together travel O(n^(5/3)).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

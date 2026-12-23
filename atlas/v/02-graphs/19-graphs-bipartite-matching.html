@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bipartite matching (Kuhn's augmenting paths) · CP Atlas</title>
+<meta name="description" content="To add one pair, find a path that alternates free and matched edges from a free left vertex to a free right vertex, then flip it; a fresh visited stamp per search keeps each search linear.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;bipartite matching&quot;,&quot;kuhn&quot;,&quot;augmenting path&quot;,&quot;berge&quot;,&quot;dfs&quot;,&quot;konig&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Bipartite matching (Kuhn's augmenting paths)
+// @blurb To add one pair, find a path that alternates free and matched edges from a free left vertex to a free right vertex, then flip it; a fresh visited stamp per search keeps each search linear.
+// @tags bipartite matching, kuhn, augmenting path, berge, dfs, konig
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n1, n2;
+vector<vector<int>> adj;                 // adj[u] = right neighbours of left u
+vector<int> matchR;                      // matchR[v] = left partner of v, or -1
+vector<int> vis;                         // vis[v] == stamp: v explored in this search
+int stamp = 0;
+
+bool tryKuhn(int u) {
+    for (int v : adj[u]) {
+        if (vis[v] == stamp) continue;   // already explored in this search
+        vis[v] = stamp;
+        if (matchR[v] == -1 || tryKuhn(matchR[v])) {   // v free, or its partner moves
+            matchR[v] = u;               // flip: u takes v
+            return true;
+        }
+    }
+    return false;                        // no augmenting path from u
+}
+
+int main() {
+    int k;
+    cin >> n1 >> n2 >> k;
+    adj.assign(n1, {});
+    for (int i = 0; i < k; i++) {
+        int a, b; cin >> a >> b;
+        adj[a - 1].push_back(b - 1);
+    }
+    matchR.assign(n2, -1); vis.assign(n2, 0);
+    int res = 0;
+    for (int u = 0; u < n1; u++) {
+        stamp++;                         // reset visited: new search
+        if (tryKuhn(u)) res++;
+    }
+    cout << res << "\\n";
+    for (int v = 0; v < n2; v++)
+        if (matchR[v] != -1) cout << matchR[v] + 1 << " " << v + 1 << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("bool tryKuhn(int u)"), loop: L("for (int v : adj[u])"), skip: L("// already explored in this search"), mark: L("vis[v] = stamp;"),
+  check: L("// v free, or its partner moves"), flip: L("// flip: u takes v"), fail: L("// no augmenting path from u"),
+  stamp: L("// reset visited: new search"), count: L("if (tryKuhn(u)) res++;"), main: L("int main()")
+};
+
+/* ---------- layout ---------- */
+function mkG(n1, n2, adj) {
+  const rows = Math.max(n1, n2), gap = rows > 1 ? Math.min(74, 300 / (rows - 1)) : 0;
+  const y = (i, n) => 225 + (i - (n - 1) / 2) * gap;
+  return { n1, n2, adj, PL: Array.from({ length: n1 }, (_, i) => [210, y(i, n1)]), PR: Array.from({ length: n2 }, (_, i) => [560, y(i, n2)]), gap };
+}
+
+/* ---------- recorder: the real Kuhn run ---------- */
+function Recorder(G, opt = {}) {
+  const { n1, n2, adj } = G;
+  const st = { mR: Array(n2).fill(-1), vis: Array(n2).fill(0), stamp: 0, path: [], stack: [], hot: null, hotS: "bad", target: -1, res: 0, failed: new Set(), root: -1 };
+  const frames = [], marks = {}, max = opt.max || 360;
+  const Ln = u => "L" + (u + 1), Rn = v => "R" + (v + 1);
+  function edgeState(u, v) {
+    if (st.hot && st.hot[0] === u && st.hot[1] === v) return st.hotS;
+    const onPath = st.path.some(([a, b]) => a === u && b === v);
+    if (st.mR[v] === u) return onPath ? "active" : "done";
+    if (onPath) return "cur";
+    return "idle";
+  }
+  function draw(more) {
+    const els = [];
+    for (let u = 0; u < n1; u++) for (const v of new Set(adj[u])) {
+      const s = edgeState(u, v);
+      els.push({ t: "edge", id: `e${u}-${v}`, x1: G.PL[u][0], y1: G.PL[u][1], x2: G.PR[v][0], y2: G.PR[v][1], r1: 20, r2: 20, s, w: s === "done" || s === "active" ? 4.5 : 2 });
+    }
+    for (let u = 0; u < n1; u++) {
+      const matched = st.mR.includes(u);
+      let s = st.stack.length && st.stack[st.stack.length - 1] === u ? "cur" : st.stack.includes(u) ? "active" : st.failed.has(u) ? "bad" : matched ? "done" : "idle";
+      els.push({ t: "node", id: "l" + u, x: G.PL[u][0], y: G.PL[u][1], r: 20, label: Ln(u), s });
+    }
+    for (let v = 0; v < n2; v++) {
+      const s = v === st.target ? "cur" : st.vis[v] === st.stamp && st.stamp > 0 ? "acc" : st.mR[v] >= 0 ? "done" : "idle";
+      els.push({ t: "node", id: "r" + v, x: G.PR[v][0], y: G.PR[v][1], r: 20, label: Rn(v), s });
+      els.push({ t: "cell", id: "m" + v, x: 650, y: G.PR[v][1], w: 46, h: Math.min(34, G.gap - 6 || 34), label: st.mR[v] >= 0 ? Ln(st.mR[v]) : "·", s: st.mR[v] >= 0 ? "done" : "idle" });
+      els.push({ t: "cell", id: "v" + v, x: 715, y: G.PR[v][1], w: 46, h: Math.min(34, G.gap - 6 || 34), label: String(st.vis[v]), s: st.vis[v] === st.stamp && st.stamp > 0 ? "acc" : "idle" });
+    }
+    const top = Math.min(G.PR[0][1], G.PL[0][1]) - 29;
+    els.push({ t: "text", id: "hm", x: 650, y: top, size: 12, label: "matchR", s: "plain" });
+    els.push({ t: "text", id: "hv", x: 715, y: top, size: 12, label: "vis", s: "plain" });
+    els.push({ t: "text", id: "hs", x: 16, y: 24, anchor: "start", size: 14, label: `stamp = ${st.stamp}`, s: "acc" });
+    els.push({ t: "counter", id: "res", x: 784, y: 24, anchor: "end", size: 16, prefix: "matching = ", value: st.res, s: "cur" });
+    return els.concat(more || []);
+  }
+  function snap(say, line, more, mark) {
+    if (frames.length >= max) { R.truncated = true; return; }
+    frames.push({ say, line, els: draw(more) }); if (mark && !(mark in marks)) marks[mark] = frames.length - 1;
+  }
+  const dotLR = (u, v) => ({ t: "dot", id: "dot", path: [G.PL[u], G.PR[v]] });
+  const R = {
+    G, st, frames, marks, snap, draw, truncated: false,
+    tryKuhn(u) {
+      st.stack.push(u);
+      for (const v of adj[u]) {
+        if (st.vis[v] === st.stamp) {
+          st.hot = [u, v]; st.hotS = "bad";
+          snap(`${Ln(u)} looks at ${Rn(v)}: <code>vis[${Rn(v)}] == stamp</code>, it was already explored in this search. Skip it (going there again would fail again, or loop).`, LN.skip, [dotLR(u, v)], "skip");
+          st.hot = null; continue;
+        }
+        st.vis[v] = st.stamp; st.path.push([u, v]); st.target = v;
+        if (st.mR[v] === -1) {
+          snap(`${Ln(u)} → ${Rn(v)}: mark it visited. ${Rn(v)} is <b>free</b>: the alternating path ends here, it is an <b>augmenting path</b>.`, LN.check, [dotLR(u, v)], "free");
+          st.mR[v] = u; st.path.pop(); st.target = -1;
+          snap(`Flip at the end: <code>matchR[${Rn(v)}] = ${Ln(u)}</code>.` + (st.stack.length > 1 ? ` For a moment ${Ln(u)} appears twice in matchR; each recursion level overwrites the old entry on the way back.` : ""), LN.flip, null, "flipEnd");
+          st.stack.pop(); return true;
+        }
+        const w = st.mR[v];
+        st.path.push([w, v]);
+        snap(`${Ln(u)} → ${Rn(v)}: mark it visited. ${Rn(v)} is taken by ${Ln(w)}. Ask ${Ln(w)} to move to another right vertex (recurse).`, LN.check, [{ t: "dot", id: "dot", path: [G.PL[u], G.PR[v], G.PL[w]], dur: 1400 }], "ask");
+        st.target = -1;
+        if (R.tryKuhn(w)) {
+          st.path.pop(); st.mR[v] = u; st.path.pop();
+          snap(`${Ln(w)} moved, so ${Rn(v)} is released: <code>matchR[${Rn(v)}] = ${Ln(u)}</code>. Matched and unmatched edges along the path have swapped.`, LN.flip, null, "flip");
+          st.stack.pop(); return true;
+        }
+        st.path.pop(); st.path.pop();
+        st.hot = [u, v]; st.hotS = "bad";
+        snap(`${Ln(w)} could not move, so ${Rn(v)} stays with ${Ln(w)}. Back at ${Ln(u)}: try its next edge.`, LN.loop, null, "back");
+        st.hot = null;
+      }
+      snap(`${Ln(u)} has no edge left to try: <code>return false</code>.`, LN.fail, null, "ret0");
+      st.stack.pop(); return false;
+    },
+    search(u) {
+      st.stamp++; st.root = u;
+      snap(`New search from <b>${Ln(u)}</b>. <code>stamp++</code> makes every <code>vis</code> entry stale at once: an O(1) reset.`, LN.stamp, null, "start" + u);
+      const ok = R.tryKuhn(u);
+      if (ok) { st.res++; snap(`Augmented: the matching grew to <b>${st.res}</b>.`, LN.count, null, "ok" + u); }
+      else { st.failed.add(u); snap(`No augmenting path from ${Ln(u)}: it stays unmatched, and it never needs a second try.`, LN.count, null, "fail" + u); }
+      return ok;
+    },
+    run() { for (let u = 0; u < n1; u++) R.search(u); return st.res; }
+  };
+  return R;
+}
+
+/* ---------- the example ---------- */
+const EX = [[2, 3, 4], [1], [0, 1, 2, 3, 4], [1], [0, 2]];
+const GX = mkG(5, 5, EX);
+const EX_TXT = "5 5 12\n1 3\n1 4\n1 5\n2 2\n3 1\n3 2\n3 3\n3 4\n3 5\n4 2\n5 1\n5 3";
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(GX);
+  s1.push({ say: "Left vertices L1..L5, right vertices R1..R5, an edge = \"may be paired\". Pick as many edges as possible with no vertex used twice.", els: R.draw() });
+  const R2 = Recorder(GX); R2.run(); R2.st.stamp = 0; R2.st.failed = new Set();
+  s1.push({ say: "A maximum matching here has 4 edges (green). L2 and L4 both only like R2, so 5 is impossible.", els: R2.draw() });
+}
+
+/* scene 2: why naive fails / is slow */
+const s2 = [];
+{
+  const G2 = mkG(5, 5, EX);
+  const R = Recorder(G2);
+  const st = R.st;
+  st.mR = [2, 1, 0, -1, -1]; st.res = 3;
+  s2.push({ say: "Greedy: each left vertex grabs its first free neighbour. L1→R3, L2→R2, L3→R1, L4 finds R2 taken, L5 finds R1 and R3 taken.", els: R.draw() });
+  st.failed = new Set([3, 4]);
+  s2.push({ say: "Greedy stops at 3, but 4 is possible. A bad early choice blocks later vertices, and greedy never revisits it.", els: R.draw([{ t: "badge", id: "gb", x: 400, y: 425, label: "greedy: 3, optimum: 4", s: "bad" }]) });
+  s2.push({ say: "Trying every assignment instead explodes: up to n! ways to pair n vertices.", els: R.draw([{ t: "counter", id: "cnt", x: 400, y: 425, size: 20, prefix: "assignments for n = 20: ", from: 120, value: 2432902008176640000, dur: 1600, s: "bad" }]) });
+  s2.push({ say: "We need a way to <b>repair</b> bad choices locally: shift L3 and L1 to other partners so that L5 fits in.", els: R.draw([{ t: "badge", id: "gb", x: 400, y: 425, label: "goal: fix choices along one path", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(GX); for (let u = 0; u < 4; u++) R.search(u);
+  const st = R.st; st.stamp = 0; st.failed = new Set();
+  s3.push({ say: "After four searches: matching {L1–R3, L2–R2, L3–R1}. L5 is free and its neighbours R1, R3 are taken.", els: R.draw() });
+  st.path = [[4, 0], [2, 0], [2, 2], [0, 2], [0, 3]];
+  s3.push({ say: "An <b>augmenting path</b>: L5 → R1 = L3 → R3 = L1 → R4. It alternates non-matching (cyan) and matching (amber) edges and both ends are free.", els: R.draw([{ t: "dot", id: "dot", path: [GX.PL[4], GX.PR[0], GX.PL[2], GX.PR[2], GX.PL[0], GX.PR[3]], dur: 2200 }]) });
+  st.path = []; st.mR = [4, 1, 2, 0, -1]; st.res = 4;
+  s3.push({ say: "<b>Flip</b> every edge on it: 3 cyan edges become matched, 2 amber edges leave. Every inner vertex keeps exactly one partner, the two ends gain one. Size +1.", els: R.draw() });
+  s3.push({ say: "<b>Berge:</b> a matching is maximum exactly when no augmenting path exists. Kuhn just searches for one from each left vertex with a DFS.", els: R.draw([{ t: "badge", id: "bb", x: 400, y: 425, label: "no augmenting path  ⇔  maximum", s: "done" }]) });
+}
+
+/* scene 4: full run */
+const R4 = Recorder(GX);
+R4.snap("Run Kuhn on the example: one DFS per left vertex, in order. Right columns: matchR and the vis stamps.", LN.main);
+R4.run();
+const s4 = R4.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Flipping works.</b> On an augmenting path the edges alternate out, in, out, ..., out. After the flip every inner vertex is still matched once and both free ends become matched: a matching of size +1.",
+    "<b>Berge.</b> If M is not maximum, take a bigger M*. In M ⊕ M* every vertex has degree ≤ 2, so it splits into alternating paths and cycles; one path has more M* edges than M edges, and that path is augmenting for M.",
+    "<b>One visit per right vertex per search.</b> The matching does not change during a search until it succeeds (then we return at once). So a right vertex whose exploration failed would fail again; skipping it is exact, and it also stops cycles.",
+    "<b>A failed left vertex never needs a retry.</b> If an augmenting path Q from u appeared after flipping path P, let r be the first vertex of Q on P (it must be a right vertex). Q up to r, then P from r to its free end, was augmenting before the flip. Contradiction."
+  ];
+  const F = R4.frames, M = R4.marks;
+  s5.push({ say: "Claim 1: the last flip of L5's search turned 2 matched edges into 3.", extra: H.claims(claims, 0), els: F[M.ok4].els });
+  s5.push({ say: "Claim 2: so if L5's search had found nothing, the matching would already be maximum.", extra: H.claims(claims, 1), els: F[M.ok4].els });
+  s5.push({ say: "Claim 3: in L4's search, R2 was visited, so L2 skipped it instead of looping L2 → R2 → L2 forever.", extra: H.claims(claims, 2), els: F[M.skip].els });
+  s5.push({ say: "Claim 4: L4 failed once and is never retried; the final answer is still maximum.", extra: H.claims(claims, 3), els: F[M.fail3].els });
+  s5.push({ say: "So one pass of searches gives a maximum matching.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = R4.frames[R4.frames.length - 1].els;
+  s6.push({ say: "One search: every right vertex is entered at most once (vis), so every edge is looked at at most once. O(V + E).",
+    els: fin.concat([{ t: "counter", id: "c1", x: 385, y: 425, size: 18, prefix: "one search ≤ V + E = ", from: 0, value: 10 + 12, s: "active" }]) });
+  s6.push({ say: "One search per left vertex: n₁ searches.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 385, y: 425, size: 18, prefix: "total ≤ n₁ · (V + E) = ", from: 22, value: 5 * 22, s: "active" }]) });
+  s6.push({ say: "<b>O(V · E)</b> worst case. In practice far faster: about 10<sup>5</sup> edges and a few thousand vertices pass easily, especially with a greedy start.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 385, y: 425, label: "Kuhn: O(V · E)", s: "done" }]) });
+  s6.push({ say: "For 10<sup>5</sup> vertices and adversarial tests, use Hopcroft–Karp or Dinic: O(E √V).",
+    els: fin.concat([{ t: "badge", id: "b1", x: 280, y: 425, label: "Kuhn: O(V · E)", s: "done" }, { t: "badge", id: "b2", x: 520, y: 425, label: "Hopcroft–Karp: O(E √V)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a 3 x 3 graph */
+const s7 = [];
+{
+  const G7 = mkG(3, 3, [[0, 1], [0], [1, 2]]);
+  const R = Recorder(G7);
+  R.snap("A 3 × 3 graph: L1 likes R1, R2; L2 likes R1; L3 likes R2, R3. Follow the highlighted line.", LN.main);
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Reset visited for every new root</b> (stamp++). Forget it and later searches see stale marks and miss paths. Reset inside the recursion and the DFS goes exponential.",
+  "<b>Mark before you recurse.</b> Set vis[v] before asking matchR[v] to move, or L2 → R2 → L2 loops forever.",
+  "<b>Kuhn is O(VE).</b> Fine up to a few thousand vertices. Speed-up: keep vis after a failed search (nothing changed). For 10<sup>5</sup> use Hopcroft–Karp."
+];
+const trig = [
+  "\"Pair items of two kinds\", rows vs columns, students vs seats, domino tilings (grid colouring is bipartite)",
+  "Kőnig: min vertex cover = max matching; max independent set = V − matching",
+  "Min path cover of a DAG = n − matching on (out-copy, in-copy)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for bipartite matching when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Same input as the C++: <code>n1 n2 k</code>, then k lines <code>a b</code> (left a may pair with right b). Up to 6 vertices per side and 20 edges.",
+  value: EX_TXT,
+  tests: ["1 1 1\n1 1", "3 3 5\n1 1\n1 2\n2 1\n3 2\n3 3", "4 2 4\n1 1\n2 1\n3 2\n4 2", "2 3 0", "6 6 9\n1 1\n2 1\n2 2\n3 2\n3 3\n4 3\n4 4\n5 5\n6 6"],
+  run(text) {
+    const a = text.trim().split(/\s+/).filter(Boolean).map(Number);
+    if (a.length < 3 || a.some(x => !Number.isInteger(x))) throw new Error("Start with three integers: n1 n2 k.");
+    const [n1, n2, k] = a;
+    if (n1 < 1 || n1 > 6 || n2 < 1 || n2 > 6) throw new Error("Use 1 to 6 vertices on each side so the drawing fits.");
+    if (k < 0 || k > 20) throw new Error("Use at most 20 edges.");
+    if (a.length !== 3 + 2 * k) throw new Error(`Expected ${k} lines of "a b" after "n1 n2 k".`);
+    const adj = Array.from({ length: n1 }, () => []);
+    for (let i = 0; i < k; i++) {
+      const [u, v] = a.slice(3 + 2 * i, 5 + 2 * i);
+      if (u < 1 || u > n1 || v < 1 || v > n2) throw new Error(`Edge ${i + 1}: need 1 ≤ a ≤ ${n1} and 1 ≤ b ≤ ${n2}.`);
+      adj[u - 1].push(v - 1);
+    }
+    const R = Recorder(mkG(n1, n2, adj), { max: 300 });
+    R.snap("Your graph. Kuhn runs one search per left vertex.", LN.main);
+    const r = R.run();
+    if (R.truncated) R.frames.push({ say: `Long run: the animation stopped after 300 steps; the maximum matching has size ${r}.`, line: LN.count, els: R.draw() });
+    else R.frames.push({ say: `Done: maximum matching = <b>${r}</b> (green edges).`, line: LN.count, els: R.draw() });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "BerSU Ball (489B)", url: "https://codeforces.com/problemset/problem/489/B", judge: "Codeforces", level: "easy", note: "greedy works, matching is safer" },
+  { name: "School Dance", url: "https://cses.fi/problemset/task/1696", judge: "CSES", level: "easy", note: "print the pairs" },
+  { name: "Coin Grid", url: "https://cses.fi/problemset/task/1709", judge: "CSES", level: "medium", note: "Kőnig: rows + columns vertex cover" },
+  { name: "Maximize Mex (1139E)", url: "https://codeforces.com/problemset/problem/1139/E", judge: "Codeforces", level: "hard", note: "offline in reverse, extend the matching one value at a time" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one shows why \"a failed vertex never needs a retry\" matters.", extra: H.practice(practice), els: R4.frames[R4.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Bipartite matching: Kuhn's augmenting paths",
+  subtitle: "Grow the matching one augmenting path at a time. A DFS from each left vertex looks for one; a fresh visited stamp per search makes each search O(V + E).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "matched edge / vertex"], ["cur", "current vertex / new edge on the path"], ["active", "matched edge on the path (will flip)"], ["acc", "visited in this search"], ["bad", "skipped / failed"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

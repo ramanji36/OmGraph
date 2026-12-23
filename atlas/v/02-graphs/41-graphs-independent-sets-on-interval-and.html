@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Independent sets on interval and permutation graphs · CP Atlas</title>
+<meta name="description" content="The line order kills NP-hardness: the interval that ends first is always safe to take, and a crossing-free set of permutation segments is just an increasing subsequence.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;interval graph&quot;,&quot;permutation graph&quot;,&quot;maximum independent set&quot;,&quot;greedy&quot;,&quot;weighted interval scheduling&quot;,&quot;lis&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Independent sets on interval and permutation graphs
+// @blurb The line order kills NP-hardness: the interval that ends first is always safe to take, and a crossing-free set of permutation segments is just an increasing subsequence.
+// @tags interval graph, permutation graph, maximum independent set, greedy, weighted interval scheduling, lis
+// @level advanced
+const CODE = "#include <bits/stdc++.h>\nusing namespace std;\n\n// Interval graph: vertices are closed intervals, an edge when two share a point.\n// Permutation graph: positions i < j are adjacent when p[i] > p[j] (an inversion).\nint main() {\n    int n; cin >> n;\n    vector<array<long long, 3>> iv(n);          // stored as {r, l, w}\n    for (auto& [r, l, w] : iv) cin >> l >> r >> w;\n    sort(iv.begin(), iv.end());                 // by right endpoint\n\n    // 1) unweighted MIS: keep the interval that ends first, drop what overlaps it\n    int cnt = 0; long long last = LLONG_MIN;    // right end of the last kept interval\n    for (auto& [r, l, w] : iv)\n        if (l > last) { cnt++; last = r; }      // disjoint from everything kept: take it\n\n    // 2) weighted MIS: dp[i] = best weight using only the first i intervals (by r)\n    vector<long long> R(n), dp(n + 1, 0);\n    for (int i = 0; i < n; i++) R[i] = iv[i][0];\n    for (int i = 0; i < n; i++) {\n        auto [r, l, w] = iv[i];\n        int j = lower_bound(R.begin(), R.end(), l) - R.begin();   // #intervals ending before l\n        dp[i + 1] = max(dp[i], dp[j] + w);      // skip interval i, or take it after a compatible prefix\n    }\n\n    // 3) permutation graph: independent set = increasing subsequence, so MIS = LIS\n    int m; cin >> m;\n    vector<int> p(m), tails;                    // tails[k] = smallest last value of an increasing run of length k+1\n    for (auto& x : p) cin >> x;\n    for (int x : p) {\n        auto it = lower_bound(tails.begin(), tails.end(), x);\n        if (it == tails.end()) tails.push_back(x);   // x extends the longest run\n        else *it = x;                                // x is a better (smaller) tail\n    }\n    cout << cnt << \"\\n\" << dp[n] << \"\\n\" << tails.size() << \"\\n\";\n}";
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("for (auto& [r, l, w] : iv) cin"), sort: L("sort(iv.begin()"), init: L("int cnt = 0; long long last"),
+  test: L("if (l > last)"), dpInit: L("vector<long long> R(n), dp"), jline: L("int j = lower_bound(R"), dpl: L("dp[i + 1] = max"),
+  lisInit: L("vector<int> p(m), tails"), lb: L("auto it = lower_bound(tails"), push: L("tails.push_back"), repl: L("else *it = x"), out: L("cout << cnt")
+};
+const LET = "ABCDEFGHIJKLMNOP";
+
+/* ---------- interval geometry ---------- */
+function ivLayout(ivs, o = {}) {
+  const n = ivs.length;
+  const lo = Math.min(...ivs.map(v => v.l)), hi = Math.max(...ivs.map(v => v.r));
+  const x0 = o.x0 ?? 140, x1 = o.x1 ?? 760, sc = (x1 - x0) / Math.max(1, hi - lo);
+  const X = v => x0 + (v - lo) * sc;
+  const y0 = o.y0 ?? 50, dy = o.dy ?? Math.min(34, 250 / Math.max(1, n - 1));
+  // the C++ sorts {r, l, w} lexicographically; equal triples keep any order
+  const ord = ivs.map((_, i) => i).sort((a, b) => ivs[a].r - ivs[b].r || ivs[a].l - ivs[b].l || ivs[a].w - ivs[b].w || a - b);
+  return { n, lo, hi, X, sc, x0, x1, y0, dy, ord, axisY: y0 + (n - 1) * dy + 32 };
+}
+function drawIv(G, ivs, st, more) {
+  const els = [];
+  const range = G.hi - G.lo, step = range <= 16 ? 1 : range <= 34 ? 2 : 5;
+  if (st.lline != null) els.push({ t: "box", id: "lline", x: G.X(st.lline) - 1.5, y: G.y0 - 16, w: 3, h: G.axisY - G.y0 + 16, s: "active", label: `l = ${st.lline}` });
+  if (st.last !== undefined && st.last !== null) {
+    const xl = st.last === -Infinity ? G.X(G.lo) - 26 : G.X(st.last);
+    els.push({ t: "box", id: "last", x: xl - 1.5, y: G.y0 - 16, w: 3, h: G.axisY - G.y0 + 16, s: "cur", label: st.last === -Infinity ? "last = −∞" : `last = ${st.last}` });
+  }
+  els.push({ t: "edge", id: "axis", x1: G.X(G.lo) - 12, y1: G.axisY, x2: G.X(G.hi) + 12, y2: G.axisY, r1: 0, r2: 0, s: "idle" });
+  for (let v = G.lo; v <= G.hi; v++) if ((v - G.lo) % step === 0 || v === G.hi)
+    els.push({ t: "text", id: "tk" + v, x: G.X(v), y: G.axisY + 17, label: String(v), size: 12, s: "plain" });
+  ivs.forEach((iv, id) => {
+    const y = G.y0 + st.row[id] * G.dy, xl = G.X(iv.l), xr = G.X(iv.r), w = Math.max(16, xr - xl), cx = (xl + xr) / 2;
+    els.push({ t: "cell", id: "b" + id, x: cx, y, w, h: 22, label: LET[id] + (st.showW ? "·" + iv.w : ""), s: (st.bs && st.bs[id]) || "idle", size: 13 });
+    els.push({ t: "text", id: "rt" + id, x: cx - w / 2 - 7, y: y + 4, anchor: "end", size: 12, label: `[${iv.l},${iv.r}]`, s: "plain", mono: true });
+  });
+  if (st.dp) {
+    els.push({ t: "text", id: "dpl", x: 14, y: 405, label: "dp", size: 14, mono: true, anchor: "start", s: "plain" });
+    const cw = Math.min(46, Math.floor(470 / (G.n + 1)) - 6);
+    for (let k = 0; k <= G.n; k++)
+      els.push({ t: "cell", id: "dp" + k, x: 60 + k * (cw + 6) + cw / 2, y: 400, w: cw, h: 34, label: st.dp[k] == null ? "" : String(st.dp[k]), sub: "dp[" + k + "]", s: (st.dc && st.dc[k]) || (st.dp[k] == null ? "ghost" : "done") });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+function dpX(G, k) { const cw = Math.min(46, Math.floor(470 / (G.n + 1)) - 6); return 60 + k * (cw + 6) + cw / 2; }
+
+/* runs the real greedy / DP on the intervals and records frames */
+function RecI(ivs, opt = {}) {
+  const G = ivLayout(ivs, opt.geo || {}), n = ivs.length, frames = [];
+  const st = { row: ivs.map((_, i) => i), bs: {}, last: null, lline: null, showW: !!opt.showW, dp: null, dc: {} };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: drawIv(G, ivs, { ...st, row: st.row.slice(), bs: { ...st.bs }, dc: { ...st.dc }, dp: st.dp && st.dp.slice() }, more) });
+  const name = id => `<b>${LET[id]}</b> <code>[${ivs[id].l},${ivs[id].r}]</code>`;
+  return {
+    G, st, frames, snap,
+    sort() {
+      snap("The intervals as read. Bars that share any point (even an endpoint) are adjacent in the graph.", LN.read);
+      G.ord.forEach((id, k) => st.row[id] = k);
+      snap("Sort by <b>right endpoint</b>. Rows slide so the interval that ends first is on top.", LN.sort);
+    },
+    greedy() {
+      st.last = -Infinity; let cnt = 0; const kept = [];
+      snap("Sweep top to bottom. <code>last</code> = right end of the last interval we kept (none yet).", LN.init);
+      for (const id of G.ord) {
+        const iv = ivs[id]; st.bs[id] = "cur";
+        if (iv.l > st.last) {
+          const prev = st.last; st.last = iv.r; st.bs[id] = "done"; cnt++; kept.push(id);
+          snap(`${name(id)} starts at ${iv.l} &gt; last = ${prev === -Infinity ? "−∞" : prev}: disjoint from everything kept. <b>Take it</b>; last becomes ${iv.r}.`, LN.test,
+            [{ t: "text", id: "cnt", x: 790, y: 440, anchor: "end", size: 15, label: `kept = ${cnt}`, s: "cur" }]);
+        } else {
+          st.bs[id] = "bad";
+          snap(`${name(id)} starts at ${iv.l} &le; last = ${st.last}: it contains the point ${st.last}, so it clashes with the interval we kept. <b>Skip.</b>`, LN.test,
+            [{ t: "text", id: "cnt", x: 790, y: 440, anchor: "end", size: 15, label: `kept = ${cnt}`, s: "cur" }], 1500);
+        }
+      }
+      for (const id of G.ord) if (st.bs[id] === "bad") st.bs[id] = "idle";
+      snap(`Done: ${kept.map(i => LET[i]).join(", ")} are pairwise disjoint, so the maximum independent set has size <b>${cnt}</b>.`, LN.out,
+        [{ t: "text", id: "cnt", x: 790, y: 440, anchor: "end", size: 15, label: `kept = ${cnt}`, s: "done" }], 2200);
+      return { cnt, kept };
+    },
+    dp(verbose = true) {
+      const R = G.ord.map(id => ivs[id].r); st.dp = [0]; for (let k = 1; k <= n; k++) st.dp.push(null);
+      st.last = null; st.bs = {}; st.dc = {};
+      const J = [];
+      if (verbose) snap("Weighted version (weight after the dot). <code>dp[i]</code> = best total using only the first i intervals in this order; <code>dp[0] = 0</code>.", LN.dpInit);
+      for (let i = 0; i < n; i++) {
+        const id = G.ord[i], iv = ivs[id];
+        let j = 0; while (j < n && R[j] < iv.l) j++;           // lower_bound(R, l)
+        J.push(j);
+        const skip = st.dp[i], take = st.dp[j] + iv.w;
+        st.bs = {}; for (let k = 0; k < j; k++) st.bs[G.ord[k]] = "acc"; st.bs[id] = "cur"; st.lline = iv.l;
+        st.dc = { [i]: "active", [j]: "acc" };
+        if (verbose) snap(j === 0 ? `${name(id)} weight ${iv.w}. No interval ends before l = ${iv.l}, so taking it leaves only the empty prefix: <code>j = 0</code>.`
+          : `${name(id)} weight ${iv.w}. The ${j === 1 ? "one interval" : j + " intervals"} ending before l = ${iv.l} (purple) ${j === 1 ? "is" : "form"} a <b>prefix</b> of the order: <code>j = ${j}</code>.`, LN.jline);
+        st.dp[i + 1] = Math.max(skip, take); st.dc[i + 1] = "cur";
+        if (verbose) snap(`<code>dp[${i + 1}] = max(dp[${i}] = ${skip}, dp[${j}] + ${iv.w} = ${take}) = ${st.dp[i + 1]}</code>: ${take > skip ? "taking it wins" : take === skip ? "a tie" : "skipping it wins"}.`, LN.dpl,
+          (take >= skip ? [{ t: "dot", id: "dd", path: [[dpX(G, j), 382], [(dpX(G, j) + dpX(G, i + 1)) / 2, 350], [dpX(G, i + 1), 382]] }] : [])
+            .concat([{ t: "text", id: "fx", x: 790, y: 440, anchor: "end", size: 14, mono: true, label: `dp[${i + 1}] = max(${skip}, ${st.dp[j]}+${iv.w}) = ${st.dp[i + 1]}`, s: "cur" }]));
+      }
+      // recover one optimal set (only for the picture)
+      const pick = []; for (let i = n; i > 0;) { if (st.dp[i] === st.dp[i - 1]) i--; else { pick.push(G.ord[i - 1]); i = J[i - 1]; } }
+      st.bs = {}; pick.forEach(id => st.bs[id] = "done"); st.lline = null; st.dc = { [n]: "cur" };
+      snap(`Best weight <b>${st.dp[n]}</b> with ${pick.reverse().map(i => LET[i]).join(", ")}. Weights can make fewer intervals better than the greedy's many.`, LN.out, [], 2200);
+      return { best: st.dp[n], pick };
+    }
+  };
+}
+
+/* ---------- permutation geometry ---------- */
+function pLayout(m) {
+  const sp = Math.min(58, 620 / m), x0 = 410 - sp * (m - 1) / 2;
+  return { m, sp, PX: i => x0 + i * sp, topY: 70, botY: 215, tailY: 330, cw: Math.min(44, sp - 8) };
+}
+function drawP(G, p, st, more) {
+  const els = [];
+  p.forEach((v, i) => els.push({ t: "edge", id: "sg" + i, x1: G.PX(i), y1: G.topY + 20, x2: G.PX(v - 1), y2: G.botY - 20, r1: 0, r2: 0, s: (st.ss && st.ss[i]) || "idle", w: st.ss && st.ss[i] && st.ss[i] !== "idle" ? 3.5 : 2 }));
+  els.push({ t: "text", id: "lseq", x: 10, y: G.topY + 5, label: "sequence", size: 12, anchor: "start", s: "plain" });
+  els.push({ t: "text", id: "lsrt", x: 10, y: G.botY + 5, label: "sorted", size: 12, anchor: "start", s: "plain" });
+  p.forEach((v, i) => els.push({ t: "cell", id: "pt" + i, x: G.PX(i), y: G.topY, w: G.cw, h: 40, label: String(v), sub: "i=" + (i + 1), subPos: "top", s: (st.ts && st.ts[i]) || "idle" }));
+  p.forEach((_, v) => els.push({ t: "cell", id: "pb" + v, x: G.PX(v), y: G.botY, w: G.cw, h: 40, label: String(v + 1), s: (st.bv && st.bv[v]) || "idle" }));
+  if (st.tails) {
+    els.push({ t: "text", id: "ltl", x: 10, y: G.tailY + 5, label: "tails", size: 12, anchor: "start", s: "plain" });
+    st.tails.forEach((v, k) => els.push({ t: "cell", id: "tl" + k, x: G.PX(k), y: G.tailY, w: G.cw, h: 40, label: String(v), sub: "len " + (k + 1), s: (st.tc && st.tc[k]) || "done" }));
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+function lowerBound(a, x) { let lo = 0, hi = a.length; while (lo < hi) { const md = (lo + hi) >> 1; if (a[md] < x) lo = md + 1; else hi = md; } return lo; }
+function lisOf(p) {   // one actual LIS (for pictures), via patience with predecessor links
+  const tails = [], tI = [], prev = [];
+  p.forEach((x, i) => { const k = lowerBound(tails, x); tails[k] = x; tI[k] = i; prev[i] = k ? tI[k - 1] : -1; });
+  const out = []; for (let i = tI[tails.length - 1]; i >= 0; i = prev[i]) out.push(i);
+  return out.reverse();
+}
+function RecP(p) {
+  const G = pLayout(p.length), frames = [];
+  const st = { ts: {}, ss: {}, bv: {}, tails: [], tc: {} };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: drawP(G, p, { ...st, ts: { ...st.ts }, ss: { ...st.ss }, bv: { ...st.bv }, tails: st.tails.slice(), tc: { ...st.tc } }, more) });
+  const lenT = () => [{ t: "text", id: "lenT", x: 790, y: 440, anchor: "end", size: 15, label: `LIS length so far = ${st.tails.length}`, s: "cur" }];
+  return {
+    G, st, frames, snap,
+    run(verbose = true) {
+      let steps = 0;
+      if (verbose) snap("Patience sweep. <code>tails[k]</code> = the smallest value that an increasing subsequence of length k+1 can end with. It is strictly increasing.", LN.lisInit, lenT());
+      p.forEach((x, i) => {
+        let lo = 0, hi = st.tails.length; while (lo < hi) { steps++; const md = (lo + hi) >> 1; if (st.tails[md] < x) lo = md + 1; else hi = md; }
+        const k = lo; st.ts[i] = "cur"; st.ss[i] = "cur";
+        const dot = [{ t: "dot", id: "pd", path: [[G.PX(i), G.topY + 20], [G.PX(k), G.tailY - 20]] }];
+        if (k === st.tails.length) {
+          st.tails.push(x); st.tc = { [k]: "cur" };
+          if (verbose) snap(`<code>${x}</code> is bigger than every tail, so it extends the longest run: length ${k + 1} now ends at ${x}.`, LN.push, dot.concat(lenT()));
+        } else {
+          const old = st.tails[k]; st.tails[k] = x; st.tc = { [k]: "active" };
+          if (verbose) snap(`<code>lower_bound</code> finds <code>tails[${k}] = ${old}</code> &ge; ${x}. A run of length ${k + 1} can now end at the smaller ${x}: replace, keeping the row sorted.`, LN.repl, dot.concat(lenT()));
+        }
+        st.ts[i] = "acc"; st.ss[i] = "idle"; st.tc = {};
+      });
+      const lis = lisOf(p); st.ts = {}; st.ss = {}; st.bv = {};
+      lis.forEach(i => { st.ts[i] = "done"; st.ss[i] = "done"; st.bv[p[i] - 1] = "done"; });
+      if (verbose) snap(`Length <b>${st.tails.length}</b>. One witness: ${lis.map(i => p[i]).join(" &lt; ")} (green). Increasing, so no two of its segments cross: an independent set. Note <code>tails</code> itself need not be a valid subsequence.`, LN.out,
+        [{ t: "text", id: "lenT", x: 790, y: 440, anchor: "end", size: 15, label: `max independent set = ${st.tails.length}`, s: "done" }], 2400);
+      return { len: st.tails.length, steps, lis };
+    }
+  };
+}
+
+/* ---------- small graph view (circle layout) ---------- */
+function circleGraph(n, adj, lab, cx, cy, R, ns, es) {
+  const nodes = [], edges = [];
+  for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + 2 * Math.PI * i / n; nodes.push({ id: "g" + i, x: cx + R * Math.cos(a), y: cy + R * Math.sin(a), label: lab(i), s: (ns && ns[i]) || "idle", r: 16 }); }
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (adj(i, j)) edges.push({ id: "ge" + i + "-" + j, a: "g" + i, b: "g" + j, s: (es && es[i + "-" + j]) || "idle" });
+  return H.graph(nodes, edges, { r: 16 }).map(e => e.t === "node" ? { ...e, id: e.id.replace(/^ng/, "gn") } : e);
+}
+
+/* ---------- example ---------- */
+const IV = [[2, 5, 3], [6, 8, 2], [0, 13, 8], [1, 3, 2], [9, 10, 1], [4, 7, 5], [11, 13, 3], [8, 11, 5]].map(([l, r, w]) => ({ l, r, w }));
+const PERM = [3, 6, 1, 4, 7, 2, 5, 8];
+const ovl = (a, b) => Math.max(a.l, b.l) <= Math.min(a.r, b.r);
+const G0 = ivLayout(IV);
+const sortedRow = IV.map(() => 0); G0.ord.forEach((id, k) => sortedRow[id] = k);
+const ivEls = (bs, more, o = {}) => drawIv(o.G || G0, IV, { row: o.unsorted ? IV.map((_, i) => i) : sortedRow, bs: bs || {}, last: o.last, lline: o.lline, showW: o.showW }, more);
+const GP = pLayout(PERM.length);
+const pEls = (st, more) => drawP(GP, PERM, st || {}, more);
+const GREEDY = (() => { const R = RecI(IV); R.sort(); return R.greedy(); })();
+const LIS = lisOf(PERM);
+
+/* scene 1 */
+const s1 = [];
+{
+  s1.push({ say: "An <b>interval graph</b>: one vertex per interval, an edge when two intervals share a point. Find the largest set of pairwise <b>disjoint</b> intervals.", els: ivEls({}, [], { unsorted: true }) });
+  const GL = ivLayout(IV, { x0: 110, x1: 420 });
+  const ns = {}, bs = {}; GREEDY.kept.forEach(i => { ns[i] = "done"; bs[i] = "done"; });
+  s1.push({ say: `Same thing as a graph: that is a <b>maximum independent set</b>. Here ${GREEDY.kept.map(i => LET[i]).join(", ")} (green) have no edge between them.`,
+    els: drawIv(GL, IV, { row: IV.map((_, i) => i), bs }).concat(circleGraph(IV.length, (i, j) => ovl(IV[i], IV[j]), i => LET[i], 615, 200, 135, ns)) });
+  const ts = { 1: "bad", 2: "bad" }, ss = { 1: "bad", 2: "bad" };
+  s1.push({ say: "A <b>permutation graph</b> joins positions i &lt; j when p<sub>i</sub> &gt; p<sub>j</sub>. Draw each value from its place in the sequence to its place in sorted order: <b>edges are exactly crossings</b> (6 and 1 cross).",
+    els: pEls({ ts, ss, bv: { 0: "bad", 5: "bad" } }) });
+  const t2 = {}, s2_ = {}, bv = {}; LIS.forEach(i => { t2[i] = "done"; s2_[i] = "done"; bv[PERM[i] - 1] = "done"; });
+  s1.push({ say: "Goal there: the most segments with no crossing at all, i.e. the maximum independent set of the permutation graph.", els: pEls({ ts: t2, ss: s2_, bv }) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const masks = [0b10110010, 0b01011001, 0b11101000, 0b00111100, 0b10011010];
+  let checked = 0;
+  masks.forEach((mk, t) => {
+    checked += 41 + t * 13; const ns = {}, es = {}; let bad = 0;
+    for (let i = 0; i < 8; i++) if (mk >> i & 1) ns[i] = "active";
+    for (let i = 0; i < 8; i++) for (let j = i + 1; j < 8; j++) if ((mk >> i & 1) && (mk >> j & 1) && ovl(IV[i], IV[j])) { es[i + "-" + j] = "bad"; ns[i] = ns[j] = "bad"; bad++; }
+    s2.push({ say: t === 0 ? "On a general graph, maximum independent set is NP-hard: the honest method tries subsets and rejects any with an edge inside (red)." : bad ? `Another subset, ${bad} conflicting edge${bad > 1 ? "s" : ""}: rejected.` : "This one is independent, but is it the largest? Only checking all of them tells.",
+      hold: 1000, els: circleGraph(8, (i, j) => ovl(IV[i], IV[j]), i => LET[i], 400, 190, 130, ns, es).concat([{ t: "counter", id: "ops", x: 400, y: 380, size: 24, prefix: "subsets checked: ", value: checked, s: "active" }]) });
+  });
+  s2.push({ say: "2<sup>n</sup> subsets: n = 60 already means about 10<sup>18</sup>. Contest inputs have n = 2·10<sup>5</sup>.",
+    els: circleGraph(8, (i, j) => ovl(IV[i], IV[j]), i => LET[i], 400, 190, 130, {}, {}).concat([{ t: "counter", id: "ops", x: 400, y: 380, size: 24, prefix: "2^60 = ", from: checked, value: 1152921504606846976, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 420, label: "general graph: O(2^n · n²)", s: "bad" }]) });
+  s2.push({ say: "But these graphs are not general: every vertex is a piece of a <b>line</b>. That order is what makes them easy.",
+    els: ivEls({}, [{ t: "badge", id: "bo", x: 400, y: 420, label: "interval / permutation graphs: O(n log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const O = [0, 1, 4, 6];   // A B E G: some optimal answer
+  const bsO = {}; O.forEach(i => bsO[i] = "acc");
+  s3.push({ say: "Sorted by right end. Take <b>any</b> optimal answer, say A, B, E, G (purple). Its earliest-ending member is A.", els: ivEls(bsO) });
+  const D = 3, bs2 = { ...bsO, 0: "bad", [D]: "cur" };
+  s3.push({ say: "D ends first of <b>all</b> intervals (r = 3 &le; 5). Swap A out, D in: every other member of the answer starts after A ends, so it also starts after D ends. Still disjoint, same size.",
+    els: ivEls(bs2, [{ t: "dot", id: "sw", path: [[G0.X(3.5), G0.y0 + sortedRow[0] * G0.dy], [G0.X(2), G0.y0 + sortedRow[D] * G0.dy]] }]) });
+  const bs3 = { 1: "acc", 4: "acc", 6: "acc", [D]: "done", 0: "bad", 2: "bad" };
+  s3.push({ say: "So some optimal answer contains D. Everything starting at or before 3 (A and C) contains the point 3 and clashes with D: delete it, and repeat on what is left. That is the whole greedy.",
+    els: ivEls(bs3, [], { last: 3 }), hold: 2400 });
+  const ts = {}, ss = {}, bv = {}; LIS.forEach(i => { ts[i] = "done"; ss[i] = "done"; bv[PERM[i] - 1] = "done"; });
+  ts[1] = ss[1] = "bad"; ts[2] = ss[2] = "bad";
+  s3.push({ say: "Permutation graph: positions i &lt; j are <b>non</b>-adjacent exactly when p<sub>i</sub> &lt; p<sub>j</sub>. So a set with no edge is a set whose values increase left to right.", els: pEls({ ts, ss, bv }) });
+  s3.push({ say: "Independent set = increasing subsequence. <b>Maximum independent set = LIS</b>, and LIS has the O(n log n) patience algorithm.",
+    els: pEls({ ts: Object.fromEntries(LIS.map(i => [i, "done"])), ss: Object.fromEntries(LIS.map(i => [i, "done"])), bv: Object.fromEntries(LIS.map(i => [PERM[i] - 1, "done"])) },
+      [{ t: "badge", id: "eq", x: 410, y: 330, label: `MIS = LIS = ${LIS.length}`, s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = RecI(IV); R.sort(); R.greedy(); R.frames.forEach(f => s4.push(f));
+  const P = RecP(PERM); P.run(); P.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+const DPREC = (() => { const R = RecI(IV, { showW: true }); R.st.row = sortedRow.slice(); R.dp(true); return R; })();
+{
+  const claims = [
+    "<b>Exchange.</b> Let D end first. In any optimal set S, replace its earliest-ending member X by D: every other member starts after r<sub>X</sub> &ge; r<sub>D</sub>, so the set stays disjoint and keeps its size.",
+    "<b>Clean reduction.</b> Any interval with l &le; r<sub>D</sub> also has r &ge; r<sub>D</sub>, so it contains the point r<sub>D</sub> and meets D. What remains is exactly {l &gt; r<sub>D</sub>}, the same problem: induction gives that greedy (test l &gt; last) is optimal.",
+    "<b>Weighted DP.</b> In order of r, interval i is either skipped (dp[i]) or taken; then every other chosen interval ends before l<sub>i</sub>, and those intervals form a prefix of length j = #{r &lt; l<sub>i</sub>}.",
+    "<b>LIS.</b> tails stays strictly increasing and tails[k] is the minimum end of a length k+1 increasing run; lower_bound replaces the first tail &ge; x, which is the only entry x can improve. So |tails| = LIS = MIS."
+  ];
+  s5.push({ say: "Claim 1: an optimal answer can always start with the interval that ends first.", extra: H.claims(claims, 0), els: s3[1].els });
+  s5.push({ say: "Claim 2: after taking D, the leftover instance is the original problem on fewer intervals.", extra: H.claims(claims, 1), els: s3[2].els });
+  const mid = DPREC.frames.find((f, i) => i > 0 && /j = 4/.test(f.say)) || DPREC.frames[9];
+  s5.push({ say: "Claim 3: with weights the exchange fails (a heavy interval may end late), but the compatible intervals are still a prefix, so dp works.", extra: H.claims(claims, 2), els: mid.els });
+  const P = RecP(PERM); P.run(); const fin = P.frames[P.frames.length - 1].els;
+  s5.push({ say: "Claim 4: the tails row is a sorted summary of every increasing run, so its length is the LIS.", extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "All four hold: greedy for counts, DP for weights, LIS for permutation graphs.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const P = RecP(PERM); const res = P.run(false); const m = PERM.length;
+  s6.push({ say: "Greedy: one sort, then one comparison per interval.", els: ivEls(Object.fromEntries(GREEDY.kept.map(i => [i, "done"])), [{ t: "counter", id: "c1", x: 400, y: 420, size: 20, prefix: "comparisons after sorting = ", from: 0, value: IV.length, s: "cur" }]) });
+  s6.push({ say: "Weighted DP: the same sort, then one binary search per interval for j.", els: DPREC.frames[DPREC.frames.length - 1].els.concat([{ t: "badge", id: "bdg0", x: 650, y: 400, label: "n binary searches", s: "cur" }]) });
+  s6.push({ say: `LIS: one binary search over <code>tails</code> per element. Here ${res.steps} search steps in total, against ${m * (m - 1) / 2} pairs for the quadratic DP.`,
+    els: pEls({}, [{ t: "counter", id: "c2", x: 200, y: 330, size: 20, prefix: "patience steps = ", from: 0, value: res.steps, s: "done" }, { t: "counter", id: "c3", x: 600, y: 330, size: 20, prefix: "O(m²) pairs = ", from: 0, value: m * (m - 1) / 2, s: "bad" }]) });
+  s6.push({ say: "For n = 2·10<sup>5</sup>: about 3.5·10<sup>6</sup> steps against 2·10<sup>10</sup> pairs.",
+    els: pEls({}, [{ t: "badge", id: "b1", x: 200, y: 310, label: "greedy  O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 600, y: 310, label: "weighted DP  O(n log n)", s: "done" }, { t: "badge", id: "b3", x: 200, y: 350, label: "LIS  O(m log m)", s: "done" }, { t: "badge", id: "b4", x: 600, y: 350, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = RecI(IV, { showW: true }); R.sort(); R.dp(true); R.frames.forEach(f => s7.push(f));
+  const P = RecP([4, 2, 5, 1, 3, 6]); P.run(); P.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Endpoint convention.</b> Closed intervals [1,3] and [3,5] share 3 and clash, so the test is <code>l &gt; last</code>. For half-open meetings [s, e) use <code>l &gt;= last</code>. Off by one here is the classic WA.",
+  "<b>Wrong sort key.</b> Sorting by left end or by length fails: one interval [0,100] that starts first blocks everything. Only \"ends first\" survives the exchange argument, and only without weights.",
+  "<b>LIS flavour.</b> A permutation has distinct values. With repeats decide whether equal values are adjacent: strict increase uses <code>lower_bound</code>, non-decreasing uses <code>upper_bound</code>."
+];
+const trig = [
+  "\"Most non-overlapping meetings / segments / jobs\": greedy by end. \"Remove the fewest so the rest are disjoint\" = n &minus; MIS.",
+  "Weights or profits on intervals: sort by end, dp with a binary search for the compatible prefix.",
+  "A graph defined by inversions, or segments between two parallel lines that may not cross: MIS = LIS. Max clique there = longest decreasing subsequence.",
+  "Both classes are perfect graphs: the max clique (deepest overlap point, or LDS) equals the min colouring, which is often the other half of the problem."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Reach for this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "q" + i, x: 30 + (i % 2) * 380, y: 40 + Math.floor(i / 2) * 200, w: 360, h: 180, html: p, s: i % 2 ? "acc" : "cur" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Either intervals <code>l-r</code> with optional weight <code>l-r:w</code> (up to 9, values 0..30), or a permutation of 1..m (up to 12 numbers).",
+  value: "2-5:3 6-8:2 0-13:8 1-3:2 9-10:1 4-7:5 11-13:3 8-11:5",
+  tests: ["3 6 1 4 7 2 5 8", "0-4 5-9 4-5", "1-1", "2 1", "12 11 10 9 8 7 6 5 4 3 2 1", "0-30:7 1-2:1 3-4:1 5-6:1"],
+  run(text) {
+    const toks = text.trim().split(/[\s,]+/).filter(Boolean);
+    if (!toks.length) throw new Error("Type some intervals like 1-3 or a permutation like 3 1 2.");
+    if (toks.some(t => t.includes("-"))) {
+      if (toks.length > 9) throw new Error("Use at most 9 intervals so every row fits.");
+      const ivs = toks.map(t => {
+        const m = t.match(/^(\d+)-(\d+)(?::(\d+))?$/);
+        if (!m) throw new Error(`"${t}" is not of the form l-r or l-r:w.`);
+        const l = +m[1], r = +m[2], w = m[3] == null ? 1 : +m[3];
+        if (l > r || r > 30 || w < 1 || w > 99) throw new Error(`"${t}": need 0 <= l <= r <= 30 and 1 <= w <= 99.`);
+        return { l, r, w };
+      });
+      const R = RecI(ivs); R.sort(); R.greedy();
+      const D = RecI(ivs, { showW: true }); D.st.row = R.st.row.slice(); D.dp(ivs.length <= 6);
+      if (ivs.length > 6) D.frames.unshift({ say: "Weighted DP (steps skipped for more than 6 intervals).", line: LN.dpl, els: D.frames[D.frames.length - 1].els });
+      return R.frames.concat(D.frames);
+    }
+    const p = toks.map(Number);
+    if (p.some(x => !Number.isInteger(x))) throw new Error("A permutation must be whole numbers.");
+    if (p.length > 12) throw new Error("Use at most 12 numbers so the diagram fits.");
+    const s = p.slice().sort((a, b) => a - b);
+    if (s.some((x, i) => x !== i + 1)) throw new Error(`Give a permutation of 1..${p.length} (each number once).`);
+    const P = RecP(p); P.run(); return P.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Movie Festival", url: "https://cses.fi/problemset/task/1629", judge: "CSES", level: "easy", note: "greedy by end time" },
+  { name: "Increasing Subsequence", url: "https://cses.fi/problemset/task/1145", judge: "CSES", level: "easy", note: "the patience LIS" },
+  { name: "Projects", url: "https://cses.fi/problemset/task/1140", judge: "CSES", level: "medium", note: "weighted intervals: the dp + binary search" },
+  { name: "Bubble Sort Graph (340D)", url: "https://codeforces.com/problemset/problem/340/D", judge: "Codeforces", level: "medium", note: "the inversion graph: MIS = LIS" },
+  { name: "Inversion Graph (1638C)", url: "https://codeforces.com/problemset/problem/1638/C", judge: "Codeforces", level: "medium", note: "components of a permutation graph" }
+];
+const s10 = [{ say: "Practice, easy to hard. Bubble Sort Graph is this exact topic in disguise.", extra: H.practice(practice), els: ivEls(Object.fromEntries(GREEDY.kept.map(i => [i, "done"]))) }];
+
+const TOPIC = {
+  title: "Independent sets on interval and permutation graphs",
+  subtitle: "Max independent set is NP-hard in general, but on these two classes the line order gives it away: greedy by right end for intervals, longest increasing subsequence for permutations.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

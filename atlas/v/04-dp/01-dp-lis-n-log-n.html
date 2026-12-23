@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LIS in O(n log n) (the patience piles) · CP Atlas</title>
+<meta name="description" content="Keep only the smallest possible end for every length; those ends stay sorted, so each new element is one lower_bound.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;lis&quot;,&quot;longest increasing subsequence&quot;,&quot;binary search&quot;,&quot;patience sorting&quot;,&quot;dp&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title LIS in O(n log n) (the patience piles)
+// @blurb Keep only the smallest possible end for every length; those ends stay sorted, so each new element is one lower_bound.
+// @tags lis, longest increasing subsequence, binary search, patience sorting, dp
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n; cin >> n;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    vector<long long> tails;   // tails[k] = smallest end of an increasing run of length k+1
+    vector<int> top;           // top[k]  = index in a of that end (top card of pile k)
+    vector<int> par(n, -1);    // par[i]  = previous element of the best run ending at a[i]
+    for (int i = 0; i < n; i++) {
+        int k = lower_bound(tails.begin(), tails.end(), a[i]) - tails.begin();  // first tail >= a[i]
+        if (k == (int)tails.size()) { tails.push_back(a[i]); top.push_back(i); } // new pile: longer run
+        else { tails[k] = a[i]; top[k] = i; }                                    // same length, smaller end
+        par[i] = (k > 0) ? top[k - 1] : -1;                                      // point at pile to the left
+    }
+    int len = tails.size();
+    vector<long long> lis;
+    for (int i = top[len - 1]; i != -1; i = par[i]) lis.push_back(a[i]);        // walk the pointers back
+    reverse(lis.begin(), lis.end());
+    cout << len << "\\n";
+    for (int i = 0; i < len; i++) cout << lis[i] << " \\n"[i + 1 == len];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  lb: L("first tail >= a[i]"), push: L("// new pile"), repl: L("same length, smaller end"),
+  par: L("point at pile to the left"), walk: L("walk the pointers back"), len: L("int len = tails.size()"),
+  loop: L("for (int i = 0; i < n; i++) {"), out: L("cout << len")
+};
+
+/* run the real algorithm once to know the final shape (piles only grow) */
+function solve(a) {
+  const tails = [], top = [], par = [], piles = [];
+  const steps = [];
+  for (let i = 0; i < a.length; i++) {
+    let lo = 0, hi = tails.length; const probes = [];
+    while (lo < hi) { const mid = (lo + hi) >> 1; probes.push([mid, tails[mid] < a[i]]); if (tails[mid] < a[i]) lo = mid + 1; else hi = mid; }
+    const k = lo;
+    const ext = k === tails.length;
+    if (ext) { tails.push(a[i]); top.push(i); piles.push([i]); } else { tails[k] = a[i]; top[k] = i; piles[k].push(i); }
+    par[i] = k > 0 ? top[k - 1] : -1;
+    steps.push({ i, k, ext, probes });
+  }
+  const lis = []; for (let i = top[top.length - 1]; i !== -1; i = par[i]) lis.push(i);
+  lis.reverse();
+  return { tails, top, par, piles, steps, lis };
+}
+
+function layout(a) {
+  const n = a.length, S = solve(a);
+  const P = S.piles.length, maxH = Math.max(...S.piles.map(p => p.length));
+  const cw = Math.min(46, 700 / n - 6), cx = i => 400 - (n * (cw + 6) - 6) / 2 + i * (cw + 6) + cw / 2;
+  const sp = Math.min(76, 760 / P), px = k => 400 - P * sp / 2 + k * sp + sp / 2;
+  const dy = maxH > 1 ? Math.min(42, 228 / (maxH - 1)) : 42;
+  const ch = Math.min(34, dy - 4), cardW = Math.min(52, sp - 10);
+  const py = j => 392 - j * dy;
+  return { n, a, S, P, maxH, cw, cx, sp, px, py, ch, cardW, arrY: 62 };
+}
+
+/* state -> elements. st = { placed:[{i,k,j}], cs:{}, cardS:{}, ptrS:{}, ghost, extra, tailsTxt } */
+function draw(G, st) {
+  const els = [];
+  G.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.cw, h: 36, label: String(v), s: st.cs[i] || "idle", sub: G.n <= 12 ? "a[" + i + "]" : "" }));
+  const pos = {}; st.placed.forEach(p => pos[p.i] = p);
+  const topOf = {}; st.placed.forEach(p => { if (!topOf[p.k] || topOf[p.k].j < p.j) topOf[p.k] = p; });
+  const nP = Object.keys(topOf).length;
+  for (let k = 0; k < G.P; k++) els.push({ t: "text", id: "lab" + k, x: G.px(k), y: 432, size: 12, label: k < nP ? "len " + (k + 1) : "", s: "plain" });
+  const r = Math.min(17, G.ch / 2 + 3);
+  st.placed.forEach(p => {
+    const q = G.S.par[p.i];
+    if (q >= 0 && pos[q]) els.push({ t: "edge", id: "p" + p.i, x1: G.px(p.k), y1: G.py(p.j), x2: G.px(pos[q].k), y2: G.py(pos[q].j), r1: r, r2: r, dir: true, w: 1.6, s: st.ptrS[p.i] || "idle" });
+  });
+  st.placed.forEach(p => {
+    const isTop = topOf[p.k] === p;
+    els.push({ t: "cell", id: "c" + p.i, x: G.px(p.k), y: G.py(p.j), w: G.cardW, h: G.ch, label: String(G.a[p.i]), size: G.ch < 24 ? 12 : undefined, s: st.cardS[p.i] || (isTop ? "active" : "idle") });
+  });
+  if (st.ghost) els.push({ t: "cell", id: "c" + st.ghost.i, x: G.px(st.ghost.k), y: G.py(st.ghost.j), w: G.cardW, h: G.ch, label: String(G.a[st.ghost.i]), s: "ghost" });
+  const tails = []; for (let k = 0; k < nP; k++) tails.push(G.a[topOf[k].i]);
+  els.push({ t: "text", id: "tails", x: 400, y: 120, size: 16, mono: true, label: "tails = [" + tails.join(", ") + "]", s: st.tailsS || "plain" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(a) {
+  const G = layout(a), S = G.S;
+  const st = { placed: [], cs: {}, cardS: {}, ptrS: {}, ghost: null, extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, placed: st.placed.slice(), cs: { ...st.cs }, cardS: { ...st.cardS }, ptrS: { ...st.ptrS }, extra: (st.extra || []).concat(more || []) }) });
+  const height = k => st.placed.filter(p => p.k === k).length;
+  const topIdx = k => { let b = null; st.placed.forEach(p => { if (p.k === k && (!b || p.j > b.j)) b = p; }); return b && b.i; };
+  return {
+    G, S, st, frames, snap,
+    step(t, verbose = true, sayA, sayB) {
+      const { i, k, ext, probes } = S.steps[t], x = a[i];
+      for (const key in st.cs) if (st.cs[key] === "cur") st.cs[key] = "idle";
+      st.cardS = {}; st.ptrS = {};
+      st.cs[i] = "cur";
+      const j = height(k);
+      if (verbose) {
+        probes.forEach(([m]) => st.cardS[topIdx(m)] = "acc");
+        const cmp = probes.map(([m, less]) => `${a[topIdx(m)]} ${less ? "&lt;" : "&ge;"} ${x}`).join(", ");
+        const what = ext ? (st.placed.length ? `every top is &lt; ${x}, so it starts <b>pile ${k}</b>: a longer run than ever` : `no piles yet: ${x} starts pile 0`)
+                         : `the first top &ge; ${x} is on <b>pile ${k}</b>`;
+        st.ghost = { i, k, j };
+        snap(sayA || `<code>x = a[${i}] = ${x}</code>. lower_bound over the tops${cmp ? " (" + cmp + ")" : ""}: ${what}.`, LN.lb,
+          [{ t: "dot", id: "dot", path: [[G.cx(i), G.arrY + 18], [G.cx(i), 150], [G.px(k), G.py(j) - G.ch / 2]] }]);
+        st.ghost = null; st.cardS = {};
+      }
+      st.placed.push({ i, k, j });
+      st.cardS[i] = "cur"; if (S.par[i] >= 0) st.ptrS[i] = "cur";
+      st.cs[i] = "done";
+      if (verbose) {
+        const pt = S.par[i] >= 0 ? ` Its pointer goes to <code>${a[S.par[i]]}</code>, the top of pile ${k - 1} right now.` : "";
+        snap(sayB || (ext ? `New pile ${k}: an increasing run of length <b>${k + 1}</b> now exists, ending at ${x}.${pt}`
+                           : ((old) => old === x ? `${x} goes on top of pile ${k}: it equals the old top, so the end value is unchanged (lower_bound keeps the run strict).${pt}` : `${x} goes on top of pile ${k}: still length ${k + 1}, but the run now ends lower, ${x} instead of ${old}.${pt}`)(a[st.placed.filter(p => p.k === k && p.j === j - 1)[0].i])),
+          [ext ? LN.push : LN.repl, LN.par]);
+      }
+      st.cs[i] = "idle";
+    },
+    all(verbose = true) { for (let t = 0; t < a.length; t++) this.step(t, verbose); for (const key in st.cs) st.cs[key] = "idle"; st.cardS = {}; st.ptrS = {}; },
+    rebuild(verbose = true) {
+      st.cardS = {}; st.ptrS = {}; st.cs = {};
+      const chain = []; for (let i = S.top[S.top.length - 1]; i !== -1; i = S.par[i]) chain.push(i);
+      if (verbose) snap(`${S.piles.length} pile${S.piles.length > 1 ? "s" : ""}, so the LIS has length <b>${S.piles.length}</b>. Start at the top of the last pile.`, LN.len);
+      chain.forEach((i, c) => {
+        st.cardS[i] = "done"; st.cs[i] = "done"; if (S.par[i] >= 0) st.ptrS[i] = "done";
+        if (verbose) snap(c === 0 ? `Take <code>${a[i]}</code> (a[${i}]), then follow its pointer.` :
+          `Pointer lands on <code>${a[i]}</code> (a[${i}]): earlier and smaller than the card that pointed here.`, LN.walk);
+      });
+      snap(`Reversed: <b>${S.lis.map(i => a[i]).join(" &lt; ")}</b>, a strictly increasing subsequence of length ${S.lis.length}.`, LN.out);
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [5, 2, 8, 6, 3, 6, 9, 7, 4, 8];
+const G0 = layout(A);
+const arrOnly = (cs, extra) => draw(G0, { placed: [], cs: cs || {}, cardS: {}, ptrS: {}, extra: extra || [] }).filter(e => e.t === "cell" || e.id.startsWith("x"));
+const lisIdx = G0.S.lis;
+
+/* scene 1 */
+const s1 = [];
+{
+  s1.push({ say: "Given an array, find the longest <b>strictly increasing</b> subsequence (pick elements left to right, each larger than the last).", els: arrOnly({}) });
+  const cs = {}; lisIdx.forEach(i => cs[i] = "done");
+  const links = []; for (let t = 0; t + 1 < lisIdx.length; t++) links.push({ t: "edge", id: "xl" + t, x1: G0.cx(lisIdx[t]), y1: G0.arrY - 18, x2: G0.cx(lisIdx[t + 1]), y2: G0.arrY - 18, bend: -18, dir: true, s: "done" });
+  s1.push({ say: `Here one answer is <b>${lisIdx.map(i => A[i]).join(", ")}</b>, length ${lisIdx.length}. We want the length (and one witness) for n up to 2&middot;10<sup>5</sup>.`,
+    els: arrOnly(cs, links.concat([{ t: "text", id: "x1", x: 400, y: 250, size: 22, label: "LIS length = " + lisIdx.length, s: "done" }])) });
+}
+
+/* scene 2: quadratic dp */
+const s2 = [];
+{
+  const d = []; let cmp = 0;
+  for (let i = 0; i < A.length; i++) {
+    d[i] = 1; const cs = {};
+    for (let j = 0; j < i; j++) { cmp++; cs[j] = A[j] < A[i] ? "acc" : "idle"; if (A[j] < A[i]) d[i] = Math.max(d[i], d[j] + 1); }
+    cs[i] = "cur";
+    const row = H.arr("xd", A.map((_, t) => t <= i ? d[t] : ""), { x: G0.cx(0) - G0.cw / 2, y: 190, w: G0.cw, h: 36, gap: 6, states: A.map((_, t) => t < i ? "done" : t === i ? "cur" : "idle") });
+    s2.push({ say: i === 0 ? "Textbook DP: <code>d[i] = 1 + max d[j]</code> over <code>j &lt; i</code> with <code>a[j] &lt; a[i]</code>. Every i scans all earlier j." :
+      `<code>d[${i}] = ${d[i]}</code>: scanned ${i} earlier cells (purple ones are smaller than ${A[i]}).`, hold: 800,
+      els: arrOnly(cs, row.concat([{ t: "text", id: "xdl", x: G0.cx(0) - G0.cw / 2 - 10, y: 190, anchor: "end", label: "d", size: 15, mono: true },
+        { t: "counter", id: "xc", x: 400, y: 300, size: 26, prefix: "comparisons: ", value: cmp, s: "active" }])) });
+  }
+  s2.push({ say: "That is n(n&minus;1)/2 comparisons. For n = 2&middot;10<sup>5</sup> about <b>2&middot;10<sup>10</sup></b>: far too slow.",
+    els: arrOnly({}, [{ t: "counter", id: "xc", x: 400, y: 230, size: 26, prefix: "comparisons ≈ ", from: cmp, value: 20000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "xb", x: 400, y: 290, label: "O(n²)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const runA = [0, 2], runB = [1, 4];
+  const arc = (id, r, s) => ({ t: "edge", id, x1: G0.cx(r[0]), y1: G0.arrY - 20, x2: G0.cx(r[1]), y2: G0.arrY - 20, bend: -22, dir: true, s });
+  const cs = { 0: "bad", 2: "bad", 1: "done", 4: "done" };
+  s3.push({ say: "Two runs of length 2 in the prefix: <code>5, 8</code> and <code>2, 3</code>. Any later x that extends the first (x &gt; 8) also extends the second (x &gt; 3). <b>Only the smallest end matters.</b>",
+    els: arrOnly(cs, [arc("xa", runA, "bad"), arc("xb", runB, "done"),
+      { t: "text", id: "x1", x: 400, y: 190, size: 17, label: "length 2, end 8: dominated", s: "bad" },
+      { t: "text", id: "x2", x: 400, y: 222, size: 17, label: "length 2, end 3: keep", s: "done" },
+      { t: "para", id: "x3", x: 200, y: 262, w: 400, h: 70, html: "So keep one number per length: <b>tails[k]</b> = the smallest end of any increasing run of length k+1.", s: "cur" }]) });
+  const R = Recorder(A); for (let t = 0; t < 8; t++) R.step(t, false);
+  for (const key in R.st.cs) R.st.cs[key] = "idle"; R.st.cardS = {}; R.st.ptrS = {};
+  R.st.tailsS = "cur";
+  R.snap("Draw it as patience piles: one pile per length, the top card is tails[k]. Reading the tops left to right they <b>strictly increase</b>: 2 &lt; 3 &lt; 6 &lt; 7.", null);
+  R.st.tailsS = "plain";
+  R.step(8, true, "Sorted tops mean one binary search: <code>x = 4</code>, the first top &ge; 4 is the 6 on pile 2. Runs of length 2 end at 3 &lt; 4, so 4 makes a length-3 run.",
+    "4 goes on pile 2: a length-3 run now ends at 4 instead of 6. One cell of tails changed, nothing else could improve.");
+  R.step(9, true, "<code>x = 8</code> is larger than every top: it extends the longest run. No pile qualifies, so it opens a new one.",
+    "A new pile means the answer grew by one. The number of piles is the LIS length.");
+  R.frames.forEach(f => s3.push(f));
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.snap("Process the array left to right. Each element is placed with one lower_bound on the sorted tops.", LN.loop);
+  R.all(true); R.rebuild(true);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> After processing a prefix, tails[k] is the smallest end of an increasing run of length k+1 in that prefix (and tails has one entry per achievable length).",
+    "<b>tails strictly increases.</b> A length-(k+2) run ending at e contains a length-(k+1) run ending below e, so tails[k] &lt; tails[k+1].",
+    "<b>x changes exactly one entry.</b> Let k = first index with tails[k] &ge; x. Runs of length k end at tails[k&minus;1] &lt; x, so x gives a length-(k+1) run ending at x &le; tails[k]. Length k+2 would need a length-(k+1) run ending below x: impossible since tails[k] &ge; x. Shorter lengths have ends &lt; x already.",
+    "<b>Pointers give a real LIS.</b> When x lands on pile k it points at the current top of pile k&minus;1: earlier index, smaller value. Following pointers from the last pile visits one card per pile, strictly increasing."
+  ];
+  const R = Recorder(A); R.all(false);
+  const G = R.G; const tops = G.S.top;
+  const fin = () => { R.st.cardS = {}; R.st.ptrS = {}; R.st.cs = {}; R.st.tailsS = "plain"; };
+  fin(); tops.forEach(i => R.st.cardS[i] = "cur");
+  R.snap("Claim 1: each top is the best end for its length so far.", null); R.frames[R.frames.length - 1].extra = H.claims(claims, 0);
+  fin(); R.st.tailsS = "cur";
+  R.snap("Claim 2: the tops are sorted, which is what makes lower_bound legal.", null); R.frames[R.frames.length - 1].extra = H.claims(claims, 1);
+  /* claim 3: replay step 8 on a fresh recorder */
+  const Q = Recorder(A); for (let t = 0; t < 8; t++) Q.step(t, false); for (const key in Q.st.cs) Q.st.cs[key] = "idle"; Q.st.cardS = {}; Q.st.ptrS = {};
+  const tq = Q.G.S; const topsNow = [1, 4, 5, 7];
+  Q.st.cardS[topsNow[0]] = "done"; Q.st.cardS[topsNow[1]] = "done"; Q.st.cardS[topsNow[2]] = "active"; Q.st.cardS[topsNow[3]] = "bad"; Q.st.cs[8] = "cur"; Q.st.ghost = { i: 8, k: 2, j: 1 };
+  Q.snap("Claim 3: x = 4 extends the green tops (&lt; 4). The first top &ge; 4 (amber 6) is beaten by 4. The red top 7 stays: a length-4 run ending at 4 would need a length-3 run ending below 4, and the best one ends at 6.", LN.lb);
+  Q.frames[Q.frames.length - 1].extra = H.claims(claims, 2);
+  s5.push(R.frames[0], R.frames[1], Q.frames[0]);
+  fin(); G.S.lis.forEach(i => { R.st.cardS[i] = "done"; R.st.cs[i] = "done"; if (G.S.par[i] >= 0) R.st.ptrS[i] = "done"; });
+  R.snap("Claim 4: the green chain is one card per pile, linked right to left by pointers.", LN.walk); R.frames[R.frames.length - 1].extra = H.claims(claims, 3);
+  R.snap("All four hold, so the pile count is the LIS length and the pointer chain is a witness.", LN.walk); R.frames[R.frames.length - 1].extra = H.claims(claims, 4);
+  s5.push(R.frames[2], R.frames[3]);
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A); R.all(false); R.st.cardS = {}; R.st.cs = {};
+  const probes = R.S.steps.reduce((s, x) => s + x.probes.length, 0);
+  R.snap(`Each element does one binary search over at most (current LIS) tops. On this array: <b>${probes}</b> comparisons in total, against ${A.length * (A.length - 1) / 2} for the quadratic DP.`, LN.lb,
+    [{ t: "counter", id: "cnt", x: 640, y: 150, size: 20, prefix: "comparisons = ", from: 0, value: probes, s: "cur" }]);
+  R.snap("For n = 2&middot;10<sup>5</sup>: about n&middot;log₂n ≈ 3.5&middot;10<sup>6</sup> comparisons instead of 2&middot;10<sup>10</sup>.", LN.lb,
+    [{ t: "counter", id: "cnt", x: 640, y: 150, size: 20, prefix: "≈ ", from: probes, value: 3500000, s: "done" }]);
+  R.snap("Arrays tails, top and par are O(n). Reconstruction walks at most LIS pointers.", LN.walk,
+    [{ t: "counter", id: "cnt", x: 640, y: 150, size: 20, prefix: "≈ ", from: 3500000, value: 3500000, s: "done" },
+     { t: "badge", id: "b1", x: 130, y: 150, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 130, y: 185, label: "memory O(n)", s: "cur" }]);
+  R.frames.forEach(f => s6.push(f));
+}
+
+/* scene 7: code synced on a small input */
+const s7 = [];
+{
+  const B = [3, 1, 2, 1, 4];
+  const R = Recorder(B);
+  R.snap("A tiny array, every step on its line: <code>3 1 2 1 4</code>.", LN.loop);
+  R.all(true); R.rebuild(true);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Strict vs non-decreasing.</b> lower_bound gives strictly increasing. For non-decreasing use upper_bound, so an equal x goes to the next pile.",
+  "<b>tails is not an LIS.</b> Here tails = [2, 3, 4, 7, 8], but 4 (a[8]) comes after 7 (a[7]). Only the length is right; rebuild with pointers.",
+  "<b>Point at the top at insertion time.</b> Tops change later. Store par[i] = top[k&minus;1] when x is placed, not at the end."
+];
+const trig = [
+  "Longest increasing / chain / nested anything with n up to 2&middot;10<sup>5</sup>",
+  "2D chains (boxes, envelopes): sort by the first key ascending, ties by the second descending, then LIS on the second key",
+  "Fewest decreasing (non-increasing) sequences to cover an array: it equals the LIS length, the pile count"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for patience piles when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Up to 12 integers between -999 and 999, separated by spaces. The run places every element and rebuilds one LIS.",
+  value: "3 10 2 1 20 4 6 7 5 8",
+  tests: ["7", "1 2 3 4 5 6 7 8 9 10 11 12", "12 11 10 9 8 7 6 5 4 3 2 1", "2 2 2 2", "-5 0 -3 4 4 1"],
+  run(text) {
+    const a = text.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Use integers between -999 and 999.");
+    if (a.length > 12) throw new Error("Use at most 12 numbers so the piles fit on screen.");
+    const R = Recorder(a);
+    R.snap("Your array. Placing elements one by one…", LN.loop);
+    R.all(true); R.rebuild(true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Increasing Subsequence", url: "https://cses.fi/problemset/task/1145", judge: "CSES", level: "easy", note: "exactly this, n = 2·10^5" },
+  { name: "Towers", url: "https://cses.fi/problemset/task/1073", judge: "CSES", level: "easy", note: "pile count of the dual (non-increasing piles)" },
+  { name: "Bubble Sort Graph (340D)", url: "https://codeforces.com/problemset/problem/340/D", judge: "Codeforces", level: "medium", note: "max independent set = LIS" },
+  { name: "LIS of Sequence (486E)", url: "https://codeforces.com/problemset/problem/486/E", judge: "Codeforces", level: "hard", note: "LIS ending at i and starting at i, both O(n log n)" }
+];
+const fullR = Recorder(A); fullR.all(false); fullR.st.cardS = {};
+const s10 = [{ say: "Practice, easy to hard. The last one runs the piles from both ends.", extra: H.practice(practice), els: draw(fullR.G, { ...fullR.st, cs: {} }) }];
+
+const TOPIC = {
+  title: "LIS in O(n log n): the patience piles",
+  subtitle: "For each length keep only the smallest possible end. Those ends stay sorted, so every element is one lower_bound, and back-pointers rebuild an actual LIS.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current element"], ["active", "pile top = tails[k]"], ["acc", "compared by lower_bound"], ["idle", "buried card"], ["done", "LIS / finished"], ["bad", "dominated"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,439 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Treap (random priorities, split and merge) · CP Atlas</title>
+<meta name="description" content="A BST on keys that is also a heap on random priorities: the shape is the one a random-pivot quicksort would build, so depth is O(log n) in expectation, and split / merge along one path do every operation.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;treap&quot;,&quot;balanced bst&quot;,&quot;split&quot;,&quot;merge&quot;,&quot;randomized&quot;,&quot;order statistics&quot;,&quot;cartesian tree&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Treap (random priorities, split and merge)
+// @blurb A BST on keys that is also a heap on random priorities: the shape is the one a random-pivot quicksort would build, so depth is O(log n) in expectation, and split / merge along one path do every operation.
+// @tags treap, balanced bst, split, merge, randomized, order statistics, cartesian tree
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+mt19937 rng(20261215);
+struct Node { int key, pri, sz, l, r; };
+vector<Node> t(1, {0, 0, 0, 0, 0});            // t[0] = empty tree (size 0)
+int root = 0;
+
+int sz(int v) { return v ? t[v].sz : 0; }
+void pull(int v) { t[v].sz = 1 + sz(t[v].l) + sz(t[v].r); }
+int newNode(int key) { t.push_back({key, (int)(rng() >> 1), 1, 0, 0}); return t.size() - 1; }
+
+// split v into a = keys < k and b = keys >= k
+void split(int v, int k, int& a, int& b) {
+    if (!v) { a = b = 0; return; }
+    if (t[v].key < k) { split(t[v].r, k, t[v].r, b); a = v; }  // v goes left: split its right side
+    else              { split(t[v].l, k, a, t[v].l); b = v; }  // v goes right: split its left side
+    pull(v);
+}
+// all keys in a <= all keys in b; the higher priority becomes the root
+int merge(int a, int b) {
+    if (!a || !b) return a ? a : b;
+    if (t[a].pri > t[b].pri) { t[a].r = merge(t[a].r, b); pull(a); return a; }
+    else                     { t[b].l = merge(a, t[b].l); pull(b); return b; }
+}
+void insert(int key) {
+    int a, b;
+    split(root, key, a, b);                    // a < key <= b
+    root = merge(merge(a, newNode(key)), b);
+}
+void erase(int key) {                          // remove one copy, if any
+    int a, b, c;
+    split(root, key, a, b);                    // a: keys < key
+    split(b, key + 1, b, c);                   // b = all copies of key
+    if (b) b = merge(t[b].l, t[b].r);          // drop b's root: exactly one copy
+    root = merge(merge(a, b), c);
+}
+int countLess(int key) {                       // how many keys < key
+    int v = root, res = 0;
+    while (v) {
+        if (t[v].key < key) { res += sz(t[v].l) + 1; v = t[v].r; }
+        else v = t[v].l;
+    }
+    return res;
+}
+int kth(int k) {                               // k-th smallest, 1-based
+    int v = root;
+    while (true) {
+        int ls = sz(t[v].l);
+        if (k <= ls) v = t[v].l;
+        else if (k == ls + 1) return t[v].key;
+        else { k -= ls + 1; v = t[v].r; }
+    }
+}
+
+int main() {
+    int q; cin >> q;
+    while (q--) {
+        int type, x; cin >> type >> x;
+        if (type == 1) insert(x);
+        else if (type == 2) erase(x);
+        else if (type == 3) cout << countLess(x) << "\\n";
+        else cout << (1 <= x && x <= sz(root) ? kth(x) : -1) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  sNull: L("if (!v) { a = b = 0; return; }"), sLeft: L("if (t[v].key < k) { split(t[v].r"), sRight: L("else              { split(t[v].l"), sPull: L("    pull(v);"),
+  mHead: L("int merge(int a, int b)"), mNull: L("if (!a || !b)"), mA: L("if (t[a].pri > t[b].pri)"), mB: L("else                     { t[b].l = merge"),
+  iHead: L("void insert(int key)"), iSplit: L("split(root, key, a, b);"), iMerge: L("root = merge(merge(a, newNode(key)), b);"),
+  eHead: L("void erase(int key)"), eSplit1: L("// a: keys < key"), eSplit2: L("split(b, key + 1, b, c);"), eDrop: L("if (b) b = merge(t[b].l, t[b].r);"), eMerge: L("root = merge(merge(a, b), c);"),
+  cHead: L("int countLess("), cR: L("res += sz(t[v].l) + 1"), cL: L("else v = t[v].l;"),
+  kHead: L("int kth(int k)"), kL: L("if (k <= ls) v = t[v].l;"), kHit: L("else if (k == ls + 1)"), kR: L("else { k -= ls + 1; v = t[v].r; }")
+};
+
+/* ---------- geometry: x = rank of the key, y = priority (high on top) ---------- */
+const py = p => 52 + (100 - p) * 3.3;
+function layoutX(nodes) {   // nodes: array of {id,key}; returns id -> x
+  const ord = nodes.slice().sort((a, b) => a.key - b.key || b.id - a.id), m = ord.length;
+  const slot = Math.min(80, 715 / Math.max(1, m)), x0 = 432 - slot * m / 2 + slot / 2, X = {};
+  ord.forEach((nd, i) => X[nd.id] = x0 + i * slot);
+  return { X, ord, slot };
+}
+function axis() {
+  return [{ t: "poly", id: "ax", pts: [[42, py(98)], [42, py(2)]], closed: false, s: "idle" },
+    { t: "text", id: "axh", x: 42, y: 36, size: 12, label: "high pri", s: "idle" }, { t: "text", id: "axl", x: 42, y: py(2) + 22, size: 12, label: "low pri", s: "idle" }];
+}
+
+/* state -> element list */
+function draw(st, more) {
+  const els = axis(), alive = [...st.alive].map(id => st.T[id]);
+  const { X, ord, slot } = layoutX(alive);
+  (st.cuts || []).forEach((k, j) => {
+    const lo = ord.filter(n => n.key < k), hi = ord.filter(n => n.key >= k);
+    const x = lo.length && hi.length ? (X[lo[lo.length - 1].id] + X[hi[0].id]) / 2 : lo.length ? X[lo[lo.length - 1].id] + slot / 2 : X[hi[0].id] - slot / 2;
+    els.push({ t: "poly", id: "cut" + j, pts: [[x, 48], [x, py(2) + 8]], closed: false, dash: true, s: "hi" });
+    els.push({ t: "text", id: "cutl" + j, x: x + (j ? 6 : -6), y: 44 + j * 16, anchor: j ? "start" : "end", size: 13, label: "k = " + k, s: "hi" });
+  });
+  alive.forEach(nd => [nd.l, nd.r].forEach(c => { if (c) els.push({ t: "edge", id: "e" + c, x1: X[nd.id], y1: py(nd.pri), x2: X[c], y2: py(st.T[c].pri), r1: 18, r2: 18, s: (st.es && st.es[c]) || "idle" }); }));
+  alive.forEach(nd => els.push({ t: "node", id: "n" + nd.id, x: X[nd.id], y: py(nd.pri), r: 18, label: String(nd.key), s: (st.ns && st.ns[nd.id]) || st.def || "done", sub: (st.sub && st.sub[nd.id]) != null ? st.sub[nd.id] : (st.noPri ? "" : "p" + nd.pri) }));
+  if (st.eq) els.push({ t: "text", id: "eq", x: 430, y: 438, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(typeof e === "function" ? e(X, st) : e));
+  return els;
+}
+
+/* the real treap, recording frames */
+function Recorder(items, opt = {}) {
+  const T = {}; let nid = 0, root = 0;
+  const st = { T, alive: new Set(), ns: {}, es: {}, sub: {}, cuts: [], eq: null };
+  const frames = []; let quiet = true;
+  const copy = () => ({ ...st, T: Object.fromEntries(Object.entries(T).map(([k, v]) => [k, { ...v }])), alive: new Set(st.alive), ns: { ...st.ns }, es: { ...st.es }, sub: { ...st.sub }, cuts: st.cuts.slice() });
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(copy(), more) }); };
+  const K = v => T[v].key, P = v => T[v].pri, sz = v => v ? T[v].sz : 0, pull = v => { T[v].sz = 1 + sz(T[v].l) + sz(T[v].r); };
+  const sub = v => { const out = []; (function go(x) { if (!x) return; out.push(x); go(T[x].l); go(T[x].r); })(v); return out; };
+  const paint = (v, s) => sub(v).forEach(x => st.ns[x] = s);
+  const dot = (a, b) => (X) => ({ t: "dot", id: "dot", path: [[X[a], py(P(a))], [X[b], py(P(b))]] });
+  const clear = () => { st.def = null; st.ns = {}; st.es = {}; st.sub = {}; st.cuts = []; st.eq = null; st.eqS = null; };
+  function split(v, k, from) {
+    if (!v) return [0, 0];
+    if (K(v) < k) {
+      st.ns[v] = "cur";
+      snap(`At <b>${K(v)}</b>: ${K(v)} &lt; ${k}, so ${K(v)} and its whole left subtree belong to the left part. Only its right subtree still straddles the line: split it.`, LN.sLeft, from ? [dot(from, v)] : []);
+      paint(T[v].l, "acc"); st.ns[v] = "acc";
+      const old = T[v].r, [a, b] = split(T[v].r, k, v);
+      T[v].r = a; pull(v);
+      if (a !== old) { st.es = {}; if (a) st.es[a] = "cur"; st.ns[v] = "acc";
+        snap(`Back at <b>${K(v)}</b>: its right child becomes ${a ? `<b>${K(a)}</b>, the &lt; ${k} piece from below` : "empty"}. The edge that crossed the line is gone.`, [LN.sLeft, LN.sPull]); }
+      return [v, b];
+    } else {
+      st.ns[v] = "cur";
+      snap(`At <b>${K(v)}</b>: ${K(v)} ≥ ${k}, so ${K(v)} and its whole right subtree belong to the right part. Split its left subtree.`, LN.sRight, from ? [dot(from, v)] : []);
+      paint(T[v].r, "active"); st.ns[v] = "active";
+      const old = T[v].l, [a, b] = split(T[v].l, k, v);
+      T[v].l = b; pull(v);
+      if (b !== old) { st.es = {}; if (b) st.es[b] = "cur"; st.ns[v] = "active";
+        snap(`Back at <b>${K(v)}</b>: its left child becomes ${b ? `<b>${K(b)}</b>, the ≥ ${k} piece from below` : "empty"}.`, [LN.sRight, LN.sPull]); }
+      return [a, v];
+    }
+  }
+  function merge(a, b) {
+    if (!a || !b) return a || b;
+    if (P(a) > P(b)) {
+      st.ns[a] = "cur";
+      snap(`Merge: roots <b>${K(a)}</b> (p${P(a)}) and <b>${K(b)}</b> (p${P(b)}). ${K(a)} has the higher priority, so it stays on top with its left subtree; merge its right subtree with ${K(b)}'s tree.`, LN.mA);
+      st.ns[a] = "done";
+      const old = T[a].r; T[a].r = 0; const r = merge(old, b); T[a].r = r; pull(a);   // lift the right subtree out, merge, re-hang
+      if (r !== old) { st.es = { [r]: "cur" }; snap(`Hang the merged result <b>${K(r)}</b> as the right child of ${K(a)}.`, LN.mA); }
+      return a;
+    } else {
+      st.ns[b] = "cur";
+      snap(`Merge: roots <b>${K(a)}</b> (p${P(a)}) and <b>${K(b)}</b> (p${P(b)}). ${K(b)} wins${P(a) === P(b) ? " the tie" : ""}, so it stays on top with its right subtree; merge ${K(a)}'s tree into its left subtree.`, LN.mB);
+      st.ns[b] = "done";
+      const old = T[b].l; T[b].l = 0; const l = merge(a, old); T[b].l = l; pull(b);
+      if (l !== old) { st.es = { [l]: "cur" }; snap(`Hang the merged result <b>${K(l)}</b> as the left child of ${K(b)}.`, LN.mB); }
+      return b;
+    }
+  }
+  const R = {
+    st, frames, snap, clear, T, get root() { return root; },
+    loud(on) { quiet = !on; },
+    insert(key, pri) {
+      clear(); st.def = "idle"; st.cuts = [key]; st.eq = `insert(${key}), priority ${pri}`;
+      snap(`<code>insert(${key})</code>: split the treap at ${key} into keys &lt; ${key} and keys ≥ ${key}.`, LN.iSplit);
+      const [a, b] = split(root, key, 0);
+      paint(a, "acc"); paint(b, "active"); st.es = {};
+      const v = ++nid; T[v] = { id: v, key, pri, sz: 1, l: 0, r: 0 }; st.alive.add(v); st.ns[v] = "cur";
+      snap(`Two treaps: purple keys &lt; ${key}, amber keys ≥ ${key}. The new node <b>${key}</b> (p${pri}) fits exactly between them as a one-node treap.`, LN.iMerge);
+      st.cuts = [];
+      const m = merge(a, v); root = merge(m, b);
+      clear();
+      snap(`Done: ${key} sits where its priority puts it — ${root === v ? "the new root" : "depth " + depthOf(v)} — and the tree is again a BST on keys and a heap on priorities.`, LN.iMerge, [] );
+      return v;
+    },
+    erase(key) {
+      clear(); st.def = "idle"; st.cuts = [key, key + 1]; st.eq = `erase(${key})`;
+      snap(`<code>erase(${key})</code>: two splits cut out the keys equal to ${key}: at ${key}, then at ${key + 1}.`, LN.eSplit1);
+      let [a, b] = split(root, key, 0);
+      paint(a, "acc"); paint(b, "active"); st.es = {};
+      let c; [b, c] = split(b, key + 1, 0);
+      paint(a, "acc"); paint(c, "active"); paint(b, "cur"); st.es = {};
+      snap(b ? `The middle treap holds the copies of ${key}.` : `No key equals ${key}: the middle part is empty.`, LN.eSplit2);
+      if (b) {
+        st.ns[b] = "bad"; snap(`Drop its root <b>${K(b)}</b> (one copy) and merge its two children.`, LN.eDrop);
+        const l = T[b].l, r = T[b].r; st.alive.delete(b); delete st.ns[b];
+        b = merge(l, r);
+      }
+      st.cuts = [];
+      root = merge(merge(a, b), c);
+      clear(); snap(`Done: ${key} is gone, and the rest was glued back with merges.`, LN.eMerge);
+    },
+    countLess(key) {
+      clear(); st.cuts = [key]; st.def = "idle"; let v = root, res = 0, prev = 0; st.eq = `countLess(${key}) = 0`;
+      snap(`<code>countLess(${key})</code>: walk down like a search; every time we go right, the node and its left subtree are all &lt; ${key}.`, LN.cHead);
+      while (v) {
+        if (K(v) < key) { res += sz(T[v].l) + 1; paint(T[v].l, "acc"); st.ns[v] = "acc"; st.eq = `countLess(${key}) = ${res}`;
+          snap(`${K(v)} &lt; ${key}: add ${sz(T[v].l)} (left subtree) + 1 (itself). Total <b>${res}</b>. Go right.`, LN.cR, prev ? [dot(prev, v)] : []); prev = v; v = T[v].r; }
+        else { st.ns[v] = "active"; snap(`${K(v)} ≥ ${key}: nothing here counts. Go left.`, LN.cL, prev ? [dot(prev, v)] : []); prev = v; v = T[v].l; }
+      }
+      st.eqS = "done"; snap(`Fell off the tree: exactly <b>${res}</b> keys are &lt; ${key}, found in O(depth).`, LN.cHead);
+      st.def = "done"; return res;
+    },
+    kth(k) {
+      clear(); st.def = "idle"; let v = root, prev = 0; const k0 = k; st.eq = `kth(${k0})`;
+      snap(`<code>kth(${k0})</code>: use subtree sizes. At each node, the left subtree holds the smaller keys.`, LN.kHead);
+      while (v) {
+        const ls = sz(T[v].l);
+        paint(T[v].l, "acc"); st.sub = { [v]: "left " + ls };
+        if (k <= ls) { st.ns[v] = "active"; snap(`At ${K(v)}: left subtree has ${ls} ≥ ${k} keys, so the answer is inside it. Go left.`, LN.kL, prev ? [dot(prev, v)] : []); prev = v; v = T[v].l; }
+        else if (k === ls + 1) { st.ns[v] = "cur"; st.eq = `kth(${k0}) = ${K(v)}`; st.eqS = "done"; snap(`At ${K(v)}: exactly ${ls} smaller key${ls === 1 ? "" : "s"} in the left subtree, so ${K(v)} is number ${k} here: <b>kth(${k0}) = ${K(v)}</b>.`, LN.kHit, prev ? [dot(prev, v)] : []); st.def = "done"; return K(v); }
+        else { st.ns[v] = "acc"; snap(`At ${K(v)}: ${ls} on the left + 1 for ${K(v)} are all smaller than what we want: k = ${k} − ${ls + 1} = ${k - ls - 1}. Go right.`, LN.kR, prev ? [dot(prev, v)] : []); k -= ls + 1; prev = v; v = T[v].r; }
+      }
+      st.def = "done"; return null;
+    },
+    size: () => sz(root),
+    cutAt(k, say) {   // split only (used to show the two halves)
+      clear(); const was = quiet; quiet = true; const [a, b] = split(root, k, 0); quiet = was;
+      clear(); paint(a, "acc"); paint(b, "active"); st.cuts = [k]; snap(say, LN.sLeft); return [a, b];
+    }
+  };
+  function depthOf(v) { const par = {}; st.alive.forEach(x => { if (T[x].l) par[T[x].l] = x; if (T[x].r) par[T[x].r] = x; }); let d = 0; while (par[v]) { v = par[v]; d++; } return d; }
+  items.forEach(it => R.insert(it.key, it.pri));
+  R.clear(); quiet = false;
+  return R;
+}
+
+/* ---------- example ---------- */
+const BASE = [[40, 95], [20, 72], [70, 80], [50, 60], [30, 48], [80, 55], [10, 35], [90, 30]].map(([key, pri]) => ({ key, pri }));
+const baseR = () => Recorder(BASE);
+const pic = (R, o = {}, more) => draw({ ...R.st, ns: o.ns || {}, es: o.es || {}, sub: o.sub || {}, cuts: o.cuts || [], eq: o.eq, eqS: o.eqS, def: o.def, noPri: o.noPri, alive: o.alive || R.st.alive }, more);
+const idOf = (R, key) => +Object.keys(R.T).find(id => R.T[id].key === key && R.st.alive.has(+id));
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = baseR();
+  s1.push({ say: "Keep a dynamic set (or multiset) of keys with <b>insert</b>, <b>erase</b>, <b>how many keys &lt; x</b> and <b>k-th smallest</b>, all in O(log n).",
+    els: pic(R, { noPri: true }).filter(e => e.t === "node").map(e => ({ ...e, y: 220, s: "idle" })) });
+  s1.push({ say: "Bonus: whole treaps can be <b>split</b> at a key and <b>merged</b> back. That is what makes treaps the contest workhorse (and, keyed by position, the base of the implicit treap).",
+    els: pic(R, { noPri: true, def: "idle" }) });
+}
+
+/* scene 2 */
+const s2 = [];
+{
+  // a plain BST fed sorted keys degenerates into a path
+  const keys = [10, 20, 30, 40, 50, 60, 70];
+  for (let m = 1; m <= keys.length; m++) {
+    const els = [];
+    for (let i = 0; i < m; i++) {
+      const x = 90 + i * 95, y = 60 + i * 52;
+      if (i) els.push({ t: "edge", id: "be" + i, x1: 90 + (i - 1) * 95, y1: 60 + (i - 1) * 52, x2: x, y2: y, r1: 18, r2: 18, s: i === m - 1 ? "cur" : "idle" });
+      els.push({ t: "node", id: "b" + i, x, y, r: 18, label: String(keys[i]), s: i === m - 1 ? "cur" : "idle" });
+    }
+    els.push({ t: "counter", id: "dep", x: 620, y: 120, size: 22, prefix: "depth: ", value: m - 1, s: "active" });
+    s2.push({ say: m === 1 ? "A plain BST is only as good as its insertion order. Feed it sorted keys…" : `Insert ${keys[m - 1]}: it walks past ${m === 2 ? "the earlier key" : "all " + (m - 1) + " earlier keys"} and hangs at the bottom.`, hold: 750, els });
+  }
+  s2.push({ say: "…and it is a linked list: every operation O(n), total O(n²) for 2·10<sup>5</sup> keys ≈ 2·10<sup>10</sup>. AVL / red-black trees fix this with rotation case analysis; a treap fixes it with one random number per node.",
+    els: s2[s2.length - 1].els.filter(e => e.t !== "counter").map(e => ({ ...e, s: "bad" })).concat([{ t: "counter", id: "dep", x: 620, y: 120, size: 22, prefix: "≈ ", from: 6, value: 20000000000, dur: 1400, s: "bad" }, { t: "badge", id: "bb", x: 620, y: 170, label: "O(n) per operation", s: "bad" }]) });
+}
+
+/* scene 3 */
+const s3 = [];
+{
+  const R = baseR();
+  s3.push({ say: "Give every key a <b>random priority</b> and plot it: x = key, y = priority. That is all a treap stores.",
+    els: pic(R).filter(e => e.t !== "edge").map(e => e.t === "node" ? { ...e, s: "idle" } : e) });
+  s3.push({ say: "Rule: BST on keys, max-heap on priorities. Then the tree is <b>forced</b>: the highest point (40) is the root, the points left of it form the left subtree, right of it the right subtree, recursively.",
+    els: pic(R, { ns: { [idOf(R, 40)]: "cur" } }) });
+  s3.push({ say: "So the root is a uniformly random key, then the same on each side: exactly <b>quicksort with a random pivot</b>. Expected depth is O(log n), no matter in which order keys were inserted.",
+    els: pic(R, { ns: { [idOf(R, 40)]: "cur", [idOf(R, 20)]: "active", [idOf(R, 70)]: "active" } }) });
+  // split = vertical cut
+  const crossing = [idOf(R, 70), idOf(R, 50)];
+  s3.push({ say: "<b>split(k = 55)</b> is a vertical cut. Only edges that <b>cross the line</b> change, and they all lie on the search path for 55 (here 40 → 70 → 50).",
+    els: pic(R, { cuts: [55], es: Object.fromEntries(crossing.map(c => [c, "bad"])), ns: { [idOf(R, 40)]: "cur", [idOf(R, 70)]: "cur", [idOf(R, 50)]: "cur" } }) });
+  const Q = baseR(); Q.cutAt(55, "x");
+  s3.push({ say: "Each side is again a treap: purple keys &lt; 55, amber keys ≥ 55. The two crossing edges were replaced by one re-hung edge (50 now hangs under 40). Cost: one root-to-leaf path.",
+    els: Q.frames[Q.frames.length - 1].els });
+  s3.push({ say: "<b>merge(A, B)</b> (all of A ≤ all of B) is the reverse zip: compare the two roots, the higher one stays on top, recurse into its inner side. Also one path.",
+    els: pic(R, { ns: { [idOf(R, 40)]: "done", [idOf(R, 70)]: "done", [idOf(R, 50)]: "done" }, es: Object.fromEntries(crossing.map(c => [c, "cur"])) }) });
+  s3.push({ say: "Everything else is built from these two: insert = split + 2 merges, erase = 2 splits + merges, range ops = cut a piece out, work on it, glue it back.",
+    els: pic(R, {}).concat([{ t: "para", id: "alt", x: 470, y: 300, w: 320, h: 105, s: "acc", html: "<b>Other ways:</b> rotation-based insert (add as a leaf, rotate up while its priority beats its parent); <b>implicit treap</b>: no keys, split by subtree size = by position." }]) });
+}
+
+/* scene 4 */
+const s4 = [];
+{
+  const R = baseR();
+  R.snap("Start: 8 keys with their priorities. Insert 55 with priority 88 — higher than most, so it must end up near the top.", LN.iHead);
+  R.insert(55, 88);
+  R.countLess(75);
+  R.kth(6);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Uniqueness.</b> With distinct priorities, the BST + heap rule forces the tree: the max priority is the root, and the two sides recurse. So the shape does not depend on insertion order.",
+    "<b>Ancestor lemma.</b> In key order, j is an ancestor of i iff j has the highest priority among all keys between i and j (inclusive). Until such a key is chosen as a root, i and j stay on the same side.",
+    "<b>Expected depth.</b> With random priorities that event has probability 1 / (|i − j| + 1), so E[depth(i)] = Σ<sub>j≠i</sub> 1/(|i−j|+1) < 2 ln n.",
+    "<b>split / merge are exact.</b> split keeps every node with a subset of its old descendants as children, so both orders survive, and it walks one search path. merge needs max(A) ≤ min(B) and walks the right spine of A and left spine of B."
+  ];
+  const R = baseR();
+  s5.push({ say: "Claim 1: highest point = root, then recurse. Any insertion order gives this same picture.", extra: H.claims(claims, 0), els: pic(R, { ns: { [idOf(R, 40)]: "cur" } }) });
+  const i = idOf(R, 30), anc = [40, 20].map(k => idOf(R, k));
+  s5.push({ say: "Claim 2: ancestors of 30 are 20 (highest in 20..30) and 40 (highest in 30..40). 10 is not: 20 beats it in the range 10..30.", extra: H.claims(claims, 1),
+    els: (function () { const X = layoutX([...R.st.alive].map(id => R.T[id])).X; const a = X[idOf(R, 20)], b = X[idOf(R, 40)];
+      return [{ t: "box", id: "rg1", x: a - 34, y: 40, w: b - a + 68, h: 350, s: "acc", dash: true, label: "keys 20..40" }].concat(pic(R, { ns: { [i]: "cur", [anc[0]]: "acc", [anc[1]]: "acc", [idOf(R, 10)]: "bad" } })); })() });
+  s5.push({ say: "Claim 3: summing 1/(d+1) over distances d on both sides gives about 2 ln n, so a node is expected O(log n) deep.", extra: H.claims(claims, 2), els: pic(R, {}, [{ t: "badge", id: "hb", x: 600, y: 410, label: "E[depth] = Σ 1/(d+1) < 2 ln n", s: "done" }]) });
+  s5.push({ say: "Claim 4: split and merge touch one path each and never break the BST or heap order.", extra: H.claims(claims, 3), els: pic(R, { cuts: [55], es: { [idOf(R, 70)]: "bad", [idOf(R, 50)]: "bad" } }) });
+  s5.push({ say: "So every operation costs O(depth) = O(log n) in expectation, for any input order.", extra: H.claims(claims, 4), els: pic(R, {}) });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  const R = baseR(); R.loud(false); R.insert(55, 88);
+  const n = 200000; let e = 0; for (let d = 1; d < n / 2; d++) e += 2 / (d + 1);
+  s6.push({ say: "Depth here: at most 4 for 9 keys. For n = 2·10<sup>5</sup> random priorities, the middle key's expected depth is Σ 2/(d+1):",
+    els: pic(R, {}, [{ t: "counter", id: "c6", x: 620, y: 410, size: 20, prefix: "E[depth] ≈ ", from: 0, value: e, fixed: 1, dur: 1500, s: "cur" }]) });
+  s6.push({ say: `≈ ${e.toFixed(1)}, below 2 ln n ≈ 24.4 = 1.39·log₂ n (log₂ n ≈ 17.6). Each operation is a constant number of paths, so O(log n) expected, with recursion depth O(log n).`,
+    els: pic(R, {}, [{ t: "counter", id: "c6", x: 620, y: 410, size: 20, prefix: "E[depth] ≈ ", from: e, value: e, fixed: 1, s: "done" }]) });
+  s6.push({ say: "Final bounds. The randomness is in the priorities, not the input, so no adversarial order can hurt (as long as the seed is not predictable).",
+    els: pic(R, { def: "idle" }, [{ t: "badge", id: "b1", x: 620, y: 300, label: "split / merge O(log n) exp.", s: "done" }, { t: "badge", id: "b2", x: 620, y: 335, label: "insert / erase O(log n) exp.", s: "done" },
+      { t: "badge", id: "b3", x: 620, y: 370, label: "rank / kth O(log n) exp.", s: "done" }, { t: "badge", id: "b4", x: 620, y: 405, label: "memory n nodes", s: "cur" }]) });
+}
+
+/* scene 7 */
+const s7 = [];
+{
+  const R = baseR(); R.loud(false); R.insert(55, 88); R.loud(true);
+  R.snap("Follow the code: <code>erase(70)</code> on the treap from scene 4.", LN.eHead);
+  R.erase(70);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>One split convention.</b> Here split gives (&lt; k, ≥ k). erase then needs split(k) and split(k + 1); mixing in a ≤ k version silently loses or duplicates keys.",
+  "<b>pull after every child change</b>, in split and merge. A stale size breaks kth and countLess, and only shows up on large tests.",
+  "<b>Real randomness.</b> Use mt19937 (rand() on some judges is 15 bits: many ties). Never derive priority from the key, and merge only when max(A) ≤ min(B)."
+];
+const trig = [
+  "Ordered multiset with rank / k-th, plus moving whole key ranges between sets",
+  "Sequence edits: insert or delete at a position, cut a block and paste it elsewhere, reverse a range (implicit treap + lazy tags)",
+  "Need a balanced BST you can write from memory in 30 lines"
+];
+const sib = [
+  "<b>Only rank / k-th, no split?</b> __gnu_pbds tree or a Fenwick tree over compressed values (offline) is shorter.",
+  "<b>Only ordered set ops?</b> std::set / multiset.",
+  "<b>Sequence with range reverse / rotate?</b> Implicit treap (split by size). Splay trees and ropes also work but are harder to get right."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 230, html: p, s: "bad" })) },
+  { say: "Use a treap when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 230, html: p, s: "done" })) },
+  { say: "When a sibling is simpler.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 230, html: p, s: "acc" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>keys | op ; op ; …</code>. Start keys 0..999 (priorities are random 1..99). Ops: <code>+ x</code> insert, <code>- x</code> erase, <code>&lt; x</code> count keys below x, <code>k i</code> i-th smallest. At most 12 keys in the tree and 6 ops.",
+  value: "50 20 80 10 30 60 90 | + 40 ; < 55 ; k 3 ; - 50",
+  tests: ["7 | k 1", "5 5 5 | - 5 ; < 6 ; k 2", "1 2 3 4 5 6 7 8 9 | + 10 ; - 1 ; k 5 ; < 4 ; + 0 ; - 9"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length > 2) throw new Error("Use at most one | between the keys and the operations.");
+    const keys = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (keys.some(x => !Number.isInteger(x) || x < 0 || x > 999)) throw new Error("Keys must be integers from 0 to 999.");
+    const ops = (parts[1] || "").split(";").map(s => s.trim()).filter(Boolean).map(s => {
+      const m = s.match(/^([+\-<k])\s*(\d+)$/);
+      if (!m) throw new Error(`Cannot read "${s}". Use + x, - x, < x or k i.`);
+      const x = +m[2]; if (x > 999) throw new Error("Numbers must be at most 999.");
+      return { op: m[1], x };
+    });
+    if (ops.length > 6) throw new Error("Use at most 6 operations.");
+    if (keys.length + ops.filter(o => o.op === "+").length > 12) throw new Error("At most 12 keys can be in the tree at once.");
+    let seed = 1 + keys.reduce((s, x) => (s * 31 + x) % 100003, 7);
+    const rnd = () => { seed = (seed * 48271) % 2147483647; return 1 + seed % 99; };
+    const R = Recorder(keys.map(key => ({ key, pri: rnd() })));
+    R.snap(keys.length ? "Your keys, inserted with random priorities." : "An empty treap.", LN.iHead);
+    ops.forEach(o => {
+      if (o.op === "+") R.insert(o.x, rnd());
+      else if (o.op === "-") R.erase(o.x);
+      else if (o.op === "<") R.countLess(o.x);
+      else { if (o.x < 1 || o.x > R.size()) { R.clear(); R.st.eq = `kth(${o.x}): no such key`; R.st.eqS = "bad"; R.snap(`The treap has ${R.size()} keys, so there is no ${o.x}-th smallest (the program prints -1).`, LN.kHead); R.clear(); } else R.kth(o.x); }
+    });
+    R.clear(); R.snap("Final treap.", LN.iMerge);
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "ORDERSET", url: "https://www.spoj.com/problems/ORDERSET/", judge: "SPOJ", level: "easy", note: "insert, delete, k-th, count below" },
+  { name: "Josephus Problem II", url: "https://cses.fi/problemset/task/2163", judge: "CSES", level: "easy", note: "delete the k-th repeatedly" },
+  { name: "Cut and Paste", url: "https://cses.fi/problemset/task/2072", judge: "CSES", level: "medium", note: "implicit treap: split by size" },
+  { name: "Reversals and Sums", url: "https://cses.fi/problemset/task/2074", judge: "CSES", level: "medium", note: "implicit treap + lazy reverse" },
+  { name: "T-Shirts (702F)", url: "https://codeforces.com/problemset/problem/702/F", judge: "Codeforces", level: "hard", note: "split by key, lazy tags, re-insert the overlap" }
+];
+const s10 = [{ say: "Practice, easy to hard. The CSES pair uses the implicit treap: same split and merge, keyed by position.", extra: H.practice(practice), els: pic(baseR(), {}) }];
+
+const TOPIC = {
+  title: "Treap: split and merge",
+  subtitle: "Each node has a key and a random priority. Keys are in BST order, priorities in heap order, so the tree is the one a random-pivot quicksort builds: expected depth O(log n). Every operation is a few splits and merges along one path.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "settled tree"], ["acc", "left part / counted"], ["active", "right part"], ["cur", "current node"], ["hi", "split line"], ["bad", "crossing edge / removed"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

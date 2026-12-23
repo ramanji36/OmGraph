@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kosaraju SCC (finish order, reversed graph) · CP Atlas</title>
+<meta name="description" content="The vertex that finishes last lies in a source component; in the reversed graph that component is a sink, so a DFS from it collects exactly that SCC and nothing else.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;scc&quot;,&quot;kosaraju&quot;,&quot;finish order&quot;,&quot;transpose graph&quot;,&quot;strongly connected components&quot;,&quot;condensation&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Kosaraju SCC (finish order, reversed graph)
+// @blurb The vertex that finishes last lies in a source component; in the reversed graph that component is a sink, so a DFS from it collects exactly that SCC and nothing else.
+// @tags scc, kosaraju, finish order, transpose graph, strongly connected components, condensation
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, m, ncomp = 0;
+vector<vector<int>> adj, radj;           // graph and its reverse
+vector<int> order, comp;
+vector<bool> vis;
+
+void dfs1(int u) {                       // pass 1 on G: record finish order
+    vis[u] = true;
+    for (int v : adj[u])
+        if (!vis[v]) dfs1(v);
+    order.push_back(u);                  // u finishes after everything it reaches
+}
+
+void dfs2(int u) {                       // pass 2 on reversed G: collect one SCC
+    comp[u] = ncomp;
+    for (int v : radj[u])
+        if (comp[v] == -1) dfs2(v);      // only unclaimed vertices
+}
+
+int main() {
+    cin >> n >> m;
+    adj.assign(n, {}); radj.assign(n, {}); vis.assign(n, false); comp.assign(n, -1);
+    for (int i = 0; i < m; i++) {
+        int u, v; cin >> u >> v;
+        adj[u].push_back(v); radj[v].push_back(u);
+    }
+    for (int s = 0; s < n; s++)
+        if (!vis[s]) dfs1(s);
+    for (int i = n - 1; i >= 0; i--) {   // latest finisher first: it lies in a source SCC
+        int u = order[i];
+        if (comp[u] == -1) { dfs2(u); ncomp++; }
+    }
+    cout << ncomp << "\\n";               // SCCs come out in topological order
+    for (int v = 0; v < n; v++) cout << comp[v] << " \\n"[v == n - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  d1: L("void dfs1(int u)"), vis: L("vis[u] = true;"), rec1: L("if (!vis[v]) dfs1(v);"), fin: L("order.push_back(u);"),
+  d2: L("comp[u] = ncomp;"), rec2: L("if (comp[v] == -1) dfs2(v);"), loop2: L("for (int i = n - 1; i >= 0; i--)"), start2: L("if (comp[u] == -1) { dfs2(u); ncomp++; }"),
+  read: L("adj[u].push_back(v); radj[v].push_back(u);"), loop1: L("if (!vis[s]) dfs1(s);"), out: L("cout << ncomp")
+};
+
+function layout(n, E, fixed) {
+  const pos = fixed || [...Array(n).keys()].map(v => { const th = -Math.PI / 2 - Math.PI / n + 2 * Math.PI * v / n;
+    return n === 1 ? [290, 150] : [290 + 235 * Math.cos(th), 150 + 118 * Math.sin(th)]; });
+  const bends = [];
+  E.forEach(([u, v], k) => {
+    const twin = E.findIndex(([a, b], q) => q < k && ((a === v && b === u) || (a === u && b === v)));
+    if (twin >= 0) { if (!bends[twin]) bends[twin] = 22; bends[k] = E[twin][0] === u ? bends[twin] * 1.9 : bends[twin]; }
+    else bends[k] = 0;
+  });
+  return { n, E, pos, bends, R: 19 };
+}
+const curve = (G, k, rev) => { let [u, v] = G.E[k]; let b = G.bends[k]; if (rev) { [u, v] = [v, u]; b = -b; }
+  const [ax, ay] = G.pos[u], [bx, by] = G.pos[v];
+  const dx = bx - ax, dy = by - ay, Ln = Math.hypot(dx, dy) || 1, qx = (ax + bx) / 2 - dy / Ln * b * 2, qy = (ay + by) / 2 + dx / Ln * b * 2;
+  return [0, .25, .5, .75, 1].map(t => [(1 - t) * (1 - t) * ax + 2 * t * (1 - t) * qx + t * t * bx, (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * qy + t * t * by]); };
+function sccBox(G, S, k, others) {
+  const xs = S.map(v => G.pos[v][0]), ys = S.map(v => G.pos[v][1]);
+  const x0 = Math.min(...xs) - 30, x1 = Math.max(...xs) + 30, y0 = Math.min(...ys) - 28, y1 = Math.max(...ys) + 40;
+  const inside = G.pos.some((p, w) => !S.includes(w) && p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1);
+  const hit = (others || []).some(b => x0 < b.x + b.w && b.x < x1 && y0 < b.y + b.h && b.y < y1);
+  return inside || hit ? null : { t: "box", id: "bx" + k, x: x0, y: y0, w: x1 - x0, h: y1 - y0, s: "done", dash: true, label: "SCC " + k };
+}
+
+function draw(G, st) {
+  const els = [];
+  (st.boxes || []).forEach(b => els.push(b));
+  G.E.forEach(([u, v], k) => {
+    const rev = st.rev; const a = rev ? v : u, b = rev ? u : v;
+    els.push({ t: "edge", id: "e" + k, x1: G.pos[a][0], y1: G.pos[a][1], x2: G.pos[b][0], y2: G.pos[b][1], r1: G.R, r2: G.R, dir: true, bend: rev ? -G.bends[k] : G.bends[k], s: st.es[k] || "idle", w: st.es[k] === "acc" || st.es[k] === "done" ? 2.8 : 2 });
+  });
+  G.pos.forEach((p, v) => {
+    let s = "idle", sub = "";
+    if (st.comp[v] >= 0) { s = "done"; sub = "SCC " + st.comp[v]; }
+    else if (st.f[v] >= 0) { s = "acc"; sub = "f = " + st.f[v]; }
+    else if (st.vis[v]) { s = "active"; sub = "visiting"; }
+    els.push({ t: "node", id: "n" + v, x: p[0], y: p[1], r: G.R, label: String(v), s: st.ns[v] || s, sub });
+  });
+  if (st.order) {
+    const w = Math.min(46, 520 / Math.max(1, G.n)), x0 = 40;
+    els.push({ t: "text", id: "oh", x: x0, y: 318, anchor: "start", size: 12, label: st.rev ? "finish order, read right to left in pass 2:" : "finish order (pass 1 appends):", s: "idle" });
+    st.order.forEach((v, i) => els.push({ t: "cell", id: "o" + v, x: x0 + i * (w + 4) + w / 2, y: 352, w, h: 34, label: String(v), sub: "f=" + i, s: (st.os && st.os[i]) || (st.comp[v] >= 0 ? "done" : "acc") }));
+  }
+  if (st.found && st.found.length) {
+    let x = 40;
+    st.found.forEach((S, k) => { const lab = "SCC " + k + ": {" + S.join(",") + "}"; const w = lab.length * 7.4 + 20;
+      els.push({ t: "badge", id: "sc" + k, x: x + w / 2, y: 412, label: lab, s: "done" }); x += w + 10; });
+  }
+  if (st.phase) els.push({ t: "text", id: "ph", x: 790, y: 24, anchor: "end", size: 14, bold: true, label: st.phase, s: st.rev ? "hi" : "acc" });
+  (st.extra || []).forEach(x => els.push(x));
+  return els;
+}
+
+function Recorder(n, E, fixed) {
+  const G = layout(n, E, fixed);
+  const adj = [...Array(n)].map(() => []), radj = [...Array(n)].map(() => []);
+  E.forEach(([u, v], k) => { adj[u].push([v, k]); radj[v].push([u, k]); });
+  const st = { vis: Array(n).fill(false), f: Array(n).fill(-1), comp: Array(n).fill(-1), order: [], found: [], boxes: [], es: {}, ns: {}, rev: false, phase: "pass 1: DFS on G", extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, vis: st.vis.slice(), f: st.f.slice(), comp: st.comp.slice(), order: st.order.slice(), found: st.found.map(x => x.slice()), boxes: st.boxes.slice(), es: { ...st.es }, ns: { ...st.ns }, os: st.os ? { ...st.os } : null, extra: (st.extra || []).concat(more || []) }) });
+  const keep = {};
+  const dot = (k, rev, s) => [{ t: "dot", id: "dot", path: curve(G, k, rev), s: s || "cur" }];
+  const dfs1 = (u, viaK) => {
+    st.vis[u] = true; st.es = { ...keep }; st.ns = { [u]: "cur" };
+    snap(`Pass 1: enter <b>${u}</b>.`, LN.vis, viaK != null ? dot(viaK) : [], 1000);
+    for (const [v, k] of adj[u]) {
+      st.es = { ...keep }; st.ns = { [u]: "cur" };
+      if (!st.vis[v]) { keep[k] = "acc"; st.es[k] = "cur"; dfs1(v, k); }
+      else { st.es[k] = "bad"; st.ns[v] = "bad"; snap(`${u} → ${v}: ${v} was already visited, skip.`, LN.rec1, dot(k, false, "bad"), 800); }
+    }
+    st.f[u] = st.order.length; st.order.push(u); st.es = { ...keep }; st.ns = { [u]: "cur" };
+    snap(`All of ${u}'s edges done: <b>${u} finishes</b> with f = ${st.f[u]}. Append it to the order.`, LN.fin, [], 1300);
+  };
+  let ncomp = 0;
+  const dfs2 = (u, viaK) => {
+    st.comp[u] = ncomp; st.ns = { [u]: "cur" };
+    snap(`Pass 2: ${u} joins <b>SCC ${ncomp}</b>.`, LN.d2, viaK != null ? dot(viaK, true, "done") : [], 1100);
+    for (const [v, k] of radj[u]) {
+      st.ns = { [u]: "cur" };
+      if (st.comp[v] === -1) { keep2[k] = "done"; st.es = { ...keep2, [k]: "cur" }; dfs2(v, k); st.es = { ...keep2 }; }
+      else if (st.comp[v] !== ncomp) { st.es = { ...keep2, [k]: "bad" }; st.ns[v] = "bad";
+        snap(`Reversed edge ${u} → ${v} leads into SCC ${st.comp[v]}, which is already claimed. The DFS cannot leave through it.`, LN.rec2, dot(k, true, "bad"), 1500);
+        st.es = { ...keep2 }; }
+      else { st.es = { ...keep2, [k]: "cur" }; snap(`Reversed edge ${u} → ${v}: ${v} is already in this SCC.`, LN.rec2, dot(k, true), 800); st.es = { ...keep2 }; }
+    }
+  };
+  const keep2 = {};
+  return {
+    G, st, frames, snap,
+    run(o = {}) {
+      for (let s = 0; s < n; s++) if (!st.vis[s]) {
+        if (s > 0) { st.es = { ...keep }; st.ns = { [s]: "cur" }; snap(`Vertex ${s} is unvisited: start another DFS.`, LN.loop1, [], 1000); }
+        dfs1(s, null);
+      }
+      st.ns = {}; st.es = {};
+      snap(`Pass 1 done. Finish order: ${st.order.join(", ")}. The last to finish, <b>${st.order[n - 1]}</b>, lies in a <b>source</b> component.`, LN.loop1, [], 1900);
+      st.rev = true; st.phase = "pass 2: DFS on Gᵀ (reversed)";
+      snap(`Reverse every edge (we built <code>radj</code> while reading). Sources of G become sinks of Gᵀ.`, LN.read, [], 1900);
+      for (let i = n - 1; i >= 0; i--) {
+        const u = st.order[i]; st.os = { [i]: "cur" }; st.ns = { [u]: "cur" }; st.es = { ...keep2 };
+        if (st.comp[u] !== -1) { snap(`Next in order: ${u} (f = ${i}). Already in SCC ${st.comp[u]}, skip.`, LN.start2, [], 800); continue; }
+        snap(`Next in order: <b>${u}</b> (f = ${i}), the latest finisher not yet claimed. Start SCC ${ncomp} here in Gᵀ.`, LN.loop2, [], 1500);
+        st.os = null;
+        const before = st.comp.slice(); dfs2(u, null);
+        const S = []; for (let v = 0; v < n; v++) if (st.comp[v] === ncomp && before[v] === -1) S.push(v);
+        st.found.push(S); const b = sccBox(G, S, ncomp, st.boxes); if (b) st.boxes.push(b);
+        st.ns = {}; st.es = { ...keep2 };
+        snap(`DFS in Gᵀ is stuck: <b>SCC ${ncomp} = {${S.join(", ")}}</b>. It could not leak, because every reversed edge out of it hits a claimed vertex.`, LN.start2, [], 1700);
+        ncomp++;
+      }
+      st.os = null; st.ns = {};
+      snap(`Done: ${ncomp} components, numbered in <b>topological order</b> of the condensation (sources first).`, LN.out, [], 2400);
+      return st.comp.slice();
+    }
+  };
+}
+
+/* ---------- example (same graph as the Tarjan page) ---------- */
+const N0 = 9;
+const E0 = [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 5], [5, 3], [4, 8], [1, 6], [6, 7], [7, 6], [7, 5]];
+const P0 = [[70, 75], [190, 50], [130, 155], [254, 262], [385, 272], [340, 202], [330, 50], [460, 82], [505, 245]];
+const G0 = layout(N0, E0, P0);
+const RF = Recorder(N0, E0, P0); RF.run();
+const F = RF.st; // final state: f[], comp[], order, found, boxes
+const blank = { vis: Array(N0).fill(false), f: Array(N0).fill(-1), comp: Array(N0).fill(-1), es: {}, ns: {} };
+const fOnly = o => ({ vis: Array(N0).fill(true), f: F.f.slice(), comp: Array(N0).fill(-1), order: F.order.slice(), es: {}, ns: {}, ...o });
+
+/* scene 1 */
+const s1 = [
+  { say: "A directed graph. u and v are strongly connected when each reaches the other.", els: draw(G0, blank) },
+  { say: "Goal: split it into <b>strongly connected components</b>, ideally numbered so that the contracted DAG comes out in topological order.", els: draw(G0, { ...blank, comp: F.comp.slice(), boxes: F.boxes.slice() }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const reach = (s, rv) => { const seen = Array(N0).fill(false), q = [s]; seen[s] = true; while (q.length) { const u = q.shift(); E0.forEach(([a, b]) => { const [x, y] = rv ? [b, a] : [a, b]; if (x === u && !seen[y]) { seen[y] = true; q.push(y); } }); } return seen; };
+  const fw = reach(3), bw = reach(3, true);
+  const ns1 = {}; fw.forEach((x, v) => { if (x) ns1[v] = "active"; }); ns1[3] = "cur";
+  s2.push({ say: "Naive: the SCC of 3 = (vertices 3 reaches) ∩ (vertices that reach 3). Forward search from 3 finds 3, 4, 5, 8…", hold: 1300, els: draw(G0, { ...blank, ns: ns1 }).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "searches: ", value: 1, s: "active" }]) });
+  const ns2 = {}; bw.forEach((x, v) => { if (x) ns2[v] = "acc"; }); ns2[3] = "cur";
+  s2.push({ say: "…a backward search finds everything that reaches 3: 0, 1, 2, 3, 4, 5, 6, 7.", hold: 1300, els: draw(G0, { ...blank, ns: ns2, rev: true }).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "searches: ", value: 2, s: "active" }]) });
+  const ns3 = {}; fw.forEach((x, v) => { if (x && bw[v]) ns3[v] = "done"; });
+  s2.push({ say: "The intersection {3, 4, 5} is one SCC. Doing this for every component costs up to n pairs of searches: O(n·(n + m)).",
+    els: draw(G0, { ...blank, ns: ns3 }).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "steps ≈ ", from: 2, value: 80000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 680, y: 170, label: "O(n·(n + m))", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const mx = F.found.map(S => Math.max(...S.map(v => F.f[v])));
+  const boxes = F.boxes.map((b, k) => ({ ...b, label: "max f = " + mx[k], s: "acc" }));
+  s3.push({ say: "Run one DFS and record finish times f. Per component take the <b>largest</b> f. Along every edge between components (2 → 3, 1 → 6, 7 → 5, 4 → 8) that maximum <b>drops</b>: 8 → 3, 8 → 6, 6 → 3, 3 → 1.",
+    els: draw(G0, fOnly({ boxes, es: { 3: "hi", 8: "hi", 11: "hi", 7: "hi" } })) });
+  s3.push({ say: "So the very last finisher, 0, sits in a <b>source</b> component: nothing enters it. Now reverse every edge…",
+    els: draw(G0, fOnly({ boxes: boxes.map((b, k) => ({ ...b, s: k === 0 ? "cur" : "idle" })), ns: { 0: "cur" } })) });
+  s3.push({ say: "…in Gᵀ that component is a <b>sink</b>. A DFS from 0 in Gᵀ can wander around {0, 1, 2} but has no edge leading out: it collects exactly one SCC.",
+    els: draw(G0, fOnly({ rev: true, boxes: boxes.map((b, k) => ({ ...b, s: k === 0 ? "done" : "idle" })), ns: { 0: "done", 1: "done", 2: "done" }, es: { 2: "done", 1: "done", 0: "done" },
+      extra: [{ t: "dot", id: "kd", path: [G0.pos[0], G0.pos[2], G0.pos[1], G0.pos[0]], s: "done", loop: true }] })) });
+  s3.push({ say: "Remove it. The latest unclaimed finisher (6) is again in a source of what is left, so Gᵀ traps the DFS in {6, 7}. Repeat in decreasing f.",
+    els: draw(G0, fOnly({ rev: true, comp: [0, 0, 0, -1, -1, -1, -1, -1, -1], boxes: boxes.map((b, k) => ({ ...b, s: k === 0 ? "done" : k === 1 ? "cur" : "idle" })), ns: { 6: "cur", 7: "cur" }, es: { 9: "done", 8: "bad" } })) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(N0, E0, P0); R.snap("Pass 1 runs a plain DFS on G and appends each vertex when it <b>finishes</b>.", LN.d1); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Edge C → C' ⇒ max f(C) &gt; max f(C').</b> If DFS enters C first at x, all of C ∪ C' is white and reachable from x, so it finishes inside x's call: f(x) is larger. If it enters C' first, C' finishes completely before C is touched, since C' cannot reach C.",
+    "<b>The latest unclaimed finisher is in a source</b> of the unclaimed part: an edge into its component would come from a component with an even larger f.",
+    "<b>In Gᵀ that component is a sink.</b> All its outgoing reversed edges go to already claimed vertices, and reversing edges keeps an SCC strongly connected, so dfs2 reaches all of it and nothing else.",
+    "<b>Induction.</b> Remove the claimed component and repeat: every dfs2 tree is exactly one SCC, produced in topological order of the condensation."
+  ];
+  const mx = F.found.map(S => Math.max(...S.map(v => F.f[v])));
+  const boxes = F.boxes.map((b, k) => ({ ...b, label: "max f = " + mx[k], s: "acc" }));
+  s5.push({ say: "Claim 1 on edge 7 → 5: DFS entered {3, 4, 5} first (from 2) and finished all of it before 6 was even visited, so its max f (3) is below that of {6, 7} (6).", extra: H.claims(claims, 0), els: draw(G0, fOnly({ boxes: boxes.map((b, k) => ({ ...b, s: k === 1 || k === 2 ? "cur" : "idle" })), es: { 11: "hi" } })) });
+  s5.push({ say: "Claim 2: among the unclaimed, 0 has the largest f, and no edge enters {0, 1, 2}.", extra: H.claims(claims, 1), els: draw(G0, fOnly({ boxes: boxes.map((b, k) => ({ ...b, s: k === 0 ? "cur" : "idle" })), ns: { 0: "cur" } })) });
+  const R = Recorder(N0, E0, P0); R.run(); const f3 = R.frames.find(f => /Reversed edge 5 → 7/.test(f.say));
+  s5.push({ say: "Claim 3: from {3, 4, 5}, the reversed edges lead only into claimed components. The DFS cannot escape.", extra: H.claims(claims, 2), els: f3.els });
+  s5.push({ say: "Claim 4: repeating gives {0,1,2}, {6,7}, {3,4,5}, {8}: each edge between them goes from a smaller id to a larger one.", extra: H.claims(claims, 3), els: R.frames[R.frames.length - 1].els });
+  s5.push({ say: "Finish order plus the transpose is all it takes.", extra: H.claims(claims, 4), els: R.frames[R.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = RF.frames[RF.frames.length - 1].els;
+  s6.push({ say: "Pass 1 visits every vertex and edge of G once.", els: fin.concat([{ t: "counter", id: "cv", x: 680, y: 100, size: 16, prefix: "pass 1: ", from: 0, value: N0 + E0.length, s: "cur", suffix: " steps" }]) });
+  s6.push({ say: "Pass 2 does the same on Gᵀ. Building Gᵀ is one more sweep over the edges.", els: fin.concat([{ t: "counter", id: "cv", x: 680, y: 100, size: 16, prefix: "pass 1: ", value: N0 + E0.length, s: "done", suffix: " steps" }, { t: "counter", id: "cm", x: 680, y: 130, size: 16, prefix: "pass 2: ", from: 0, value: N0 + E0.length, s: "cur", suffix: " steps" }]) });
+  s6.push({ say: "Linear overall; it stores the graph twice. Both passes are plain DFS, easy to make iterative.", els: fin.concat([{ t: "badge", id: "b1", x: 680, y: 100, label: "time O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 135, label: "memory 2·(n + m)", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{ const E7 = [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 3], [0, 4]];
+  const P7 = [[110, 90], [270, 70], [200, 220], [380, 230], [470, 100]];
+  const R = Recorder(5, E7, P7); R.snap("Read edges into <code>adj</code> and the reversed <code>radj</code> at the same time.", LN.read); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Wrong order.</b> Pass 2 must take vertices by <b>decreasing</b> finish time. By vertex id or increasing f, the DFS can start in a sink-side component of Gᵀ and swallow several SCCs.",
+  "<b>Wrong graph.</b> Pass 2 runs on the <b>reversed</b> graph. On G itself the last finisher is a source and its DFS leaks into everything downstream.",
+  "<b>Finish, not entry.</b> Order by when a vertex finishes (post-order), not when it is discovered. Entry order breaks claim 1."
+];
+const trig = [
+  "\"Can every city reach every other?\" Pass 1 from 0, then pass 2: one tree in each pass means yes",
+  "DP on the condensation: Kosaraju ids are already a topological order, so loop ids upwards",
+  "2-SAT, sources and sinks of the condensation, \"add the fewest edges to make it strongly connected\""
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for Kosaraju when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v, u v, …</code> for directed edges u → v (vertices 0..n−1, n ≤ 9, at most 16 edges, no self-loops). Adjacency keeps your order.",
+  value: "7 | 0 1, 1 2, 2 0, 1 3, 3 4, 4 5, 5 3, 5 6, 6 4, 2 5",
+  tests: ["1 |", "4 | 0 1, 1 2, 2 3", "4 | 0 1, 1 2, 2 3, 3 0", "6 | 5 4, 4 3, 3 5, 2 1, 1 0, 0 2, 0 3"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Use the form: n | u v, u v, …");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error("n must be an integer from 1 to 9.");
+    const E = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (E.length > 16) throw new Error("Use at most 16 edges so the picture stays readable.");
+    for (const e of E) {
+      if (e.length !== 2 || e.some(v => !Number.isInteger(v) || v < 0 || v >= n)) throw new Error(`Each edge is two vertices between 0 and ${n - 1}.`);
+      if (e[0] === e[1]) throw new Error("Leave out self-loops: they never change a component.");
+    }
+    const R = Recorder(n, E); R.snap("Your graph. Pass 1 will record finish times.", LN.d1); R.run();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Flight Routes Check", url: "https://cses.fi/problemset/task/1682", judge: "CSES", level: "easy", note: "one DFS on G and one on Gᵀ from vertex 1" },
+  { name: "Planets and Kingdoms", url: "https://cses.fi/problemset/task/1683", judge: "CSES", level: "easy", note: "label the SCCs" },
+  { name: "Reachability from the Capital (999E)", url: "https://codeforces.com/problemset/problem/999/E", judge: "Codeforces", level: "medium", note: "count source components" },
+  { name: "Coin Collector", url: "https://cses.fi/problemset/task/1686", judge: "CSES", level: "medium", note: "DP in topological id order" },
+  { name: "Catowice City (1239D)", url: "https://codeforces.com/problemset/problem/1239/D", judge: "Codeforces", level: "hard", note: "pick a sink SCC" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(G0, { ...blank, comp: F.comp.slice(), boxes: F.boxes.slice() }) }];
+
+const TOPIC = {
+  title: "Kosaraju: finish order and the reversed graph",
+  subtitle: "DFS once to get finish times. The latest finisher is in a source component, which becomes a sink once every edge is reversed, so a second DFS in decreasing finish order peels off one SCC at a time.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "assigned to an SCC (pass 2)"], ["acc", "finished in pass 1 / pass-1 tree edge"], ["active", "on the recursion"], ["cur", "current"], ["bad", "already visited / claimed"], ["hi", "edge between components"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

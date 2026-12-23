@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Half-plane intersection (sort by angle + deque) · CP Atlas</title>
+<meta name="description" content="Sorted by angle, the answer's edges appear in cyclic order, so a deque keeps the boundary chain: a new half-plane can only cut vertices off its back or, wrapping around, off its front.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;half-plane intersection&quot;,&quot;deque&quot;,&quot;angle sort&quot;,&quot;polygon kernel&quot;,&quot;linear programming&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Half-plane intersection (sort by angle + deque)
+// @blurb Sorted by angle, the answer's edges appear in cyclic order, so a deque keeps the boundary chain: a new half-plane can only cut vertices off its back or, wrapping around, off its front.
+// @tags geometry, half-plane intersection, deque, angle sort, polygon kernel, linear programming
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+typedef __int128 LL;
+
+struct P { ll x, y; };
+P operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }
+ll cross(P a, P b) { return a.x * b.y - a.y * b.x; }
+
+// half-plane = the points r LEFT of the directed line p -> p + d:  cross(d, r - p) >= 0
+struct Line {
+    P p, d;
+    int half() const { return d.y < 0 || (d.y == 0 && d.x < 0); }
+};
+bool sameDir(const Line& a, const Line& b) { return a.half() == b.half() && cross(a.d, b.d) == 0; }
+bool byAngle(const Line& a, const Line& b) {
+    if (sameDir(a, b)) return cross(a.d, a.p - b.p) > 0;  // same direction: inner (tighter) one first
+    if (a.half() != b.half()) return a.half() < b.half();  // exact angle sort: upper half first
+    return cross(a.d, b.d) > 0;                            // then counterclockwise
+}
+// Is X = (intersection of lines a and b) strictly outside half-plane h ?  Exact with __int128.
+bool outside(const Line& h, const Line& a, const Line& b) {
+    LL den = cross(a.d, b.d);                             // a, b are never parallel here
+    LL num = cross(b.p - a.p, b.d);                       // X = a.p + a.d * num / den
+    LL vx = (LL)(a.p.x - h.p.x) * den + (LL)a.d.x * num;  // (X - h.p) * den
+    LL vy = (LL)(a.p.y - h.p.y) * den + (LL)a.d.y * num;
+    LL s = (LL)h.d.x * vy - (LL)h.d.y * vx;               // cross(h.d, X - h.p) * den
+    return den > 0 ? s < 0 : s > 0;
+}
+pair<long double, long double> meet(const Line& a, const Line& b) {
+    long double t = (long double)cross(b.p - a.p, b.d) / cross(a.d, b.d);
+    return {a.p.x + a.d.x * t, a.p.y + a.d.y * t};
+}
+
+long double hpiArea(vector<Line> H, ll B) {
+    H.push_back({{-B, -B}, {1, 0}});  H.push_back({{B, -B}, {0, 1}});   // bounding box keeps
+    H.push_back({{B, B}, {-1, 0}});   H.push_back({{-B, B}, {0, -1}});  // the answer bounded
+    sort(H.begin(), H.end(), byAngle);
+    deque<Line> dq;
+    for (int i = 0; i < (int)H.size(); i++) {
+        if (i > 0 && sameDir(H[i], H[i - 1])) continue;                     // looser parallel copy
+        while (dq.size() >= 2 && outside(H[i], dq[dq.size() - 2], dq.back()))
+            dq.pop_back();                                                  // last vertex cut off
+        while (dq.size() >= 2 && outside(H[i], dq[0], dq[1]))
+            dq.pop_front();                                                 // first vertex cut off
+        if (!dq.empty() && cross(dq.back().d, H[i].d) == 0) return 0;       // opposite: empty
+        dq.push_back(H[i]);
+    }
+    while (dq.size() >= 3 && outside(dq[0], dq[dq.size() - 2], dq.back())) dq.pop_back();
+    while (dq.size() >= 3 && outside(dq.back(), dq[0], dq[1])) dq.pop_front();
+    int k = dq.size();
+    if (k < 3) return 0;
+    long double area = 0;
+    for (int i = 0; i < k; i++) {
+        const Line &a = dq[i], &b = dq[(i + 1) % k], &c = dq[(i + 2) % k];
+        if (cross(a.d, b.d) == 0 || cross(b.d, c.d) == 0) return 0;
+        auto [x1, y1] = meet(a, b);
+        auto [x2, y2] = meet(b, c);
+        area += x1 * y2 - x2 * y1;                                          // shoelace
+    }
+    return max((long double)0, area / 2);
+}
+
+int main() {
+    int n; ll B;
+    cin >> n >> B;                          // |coordinates| <= 1e9, box [-B, B]^2
+    vector<Line> H(n);
+    for (auto& h : H) {
+        ll x1, y1, x2, y2; cin >> x1 >> y1 >> x2 >> y2;   // keep the left side of (x1,y1)->(x2,y2)
+        h = {{x1, y1}, {x2 - x1, y2 - y1}};
+    }
+    printf("%.6Lf\\n", hpiArea(H, B));
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  out: L("bool outside(const Line& h"), byAng: L("bool byAngle("), box: L("H.push_back({{-B, -B}"), sort: L("sort(H.begin(), H.end(), byAngle)"),
+  loop: L("for (int i = 0; i < (int)H.size(); i++) {"), skip: L("// looser parallel copy"),
+  wBack: L("while (dq.size() >= 2 && outside(H[i], dq[dq.size() - 2]"), pBack: L("// last vertex cut off"),
+  wFront: L("while (dq.size() >= 2 && outside(H[i], dq[0], dq[1])"), pFront: L("// first vertex cut off"),
+  opp: L("// opposite: empty"), push: L("dq.push_back(H[i]);"),
+  fBack: L("while (dq.size() >= 3 && outside(dq[0]"), fFront: L("while (dq.size() >= 3 && outside(dq.back()"),
+  small: L("if (k < 3) return 0;"), area: L("area += x1 * y2 - x2 * y1;"), ret: L("return max((long double)0, area / 2);")
+};
+
+/* ---------- exact predicates (identical to the C++; inputs are small so doubles are exact) ---------- */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const half = d => (d[1] < 0 || (d[1] === 0 && d[0] < 0)) ? 1 : 0;
+const sameDir = (a, b) => half(a.d) === half(b.d) && cross(a.d, b.d) === 0;
+function byAngle(a, b) {
+  if (sameDir(a, b)) return cross(a.d, sub(a.p, b.p)) > 0;
+  if (half(a.d) !== half(b.d)) return half(a.d) < half(b.d);
+  return cross(a.d, b.d) > 0;
+}
+function outside(h, a, b) {
+  const den = cross(a.d, b.d), num = cross(sub(b.p, a.p), b.d);
+  const vx = (a.p[0] - h.p[0]) * den + a.d[0] * num, vy = (a.p[1] - h.p[1]) * den + a.d[1] * num;
+  const s = h.d[0] * vy - h.d[1] * vx;
+  return den > 0 ? s < 0 : s > 0;
+}
+const tOn = (a, b) => cross(sub(b.p, a.p), b.d) / cross(a.d, b.d);          // parameter of a∩b on a
+const meet = (a, b) => { const t = tOn(a, b); return [a.p[0] + a.d[0] * t, a.p[1] + a.d[1] * t]; };
+const deg = d => { let a = Math.atan2(d[1], d[0]) * 180 / Math.PI; if (a < 0) a += 360; return Math.round(a); };
+const fmt = v => { const r = Math.round(v * 100) / 100; return String(Object.is(r, -0) ? 0 : r); };
+const ptS = v => `(${fmt(v[0])}, ${fmt(v[1])})`;
+
+/* ---------- drawing ---------- */
+function view(B) {
+  const W = B * 1.12 + 0.6, S = 205 / W, cx = 238, cy = 225;
+  return { W, S, P: p => [cx + p[0] * S, cy - p[1] * S], rect: [cx - 205, cy - 205, cx + 205, cy + 205] };
+}
+function clipT(V, p, d, t0 = -1e9, t1 = 1e9) {     // Liang-Barsky on the world square [-W, W]^2
+  for (const [o, v] of [[p[0], d[0]], [p[1], d[1]]]) {
+    if (v === 0) { if (o < -V.W || o > V.W) return null; continue; }
+    let u0 = (-V.W - o) / v, u1 = (V.W - o) / v; if (u0 > u1) [u0, u1] = [u1, u0];
+    t0 = Math.max(t0, u0); t1 = Math.min(t1, u1);
+  }
+  return t0 < t1 - 1e-9 ? [t0, t1] : null;
+}
+const at = (l, t) => [l.p[0] + l.d[0] * t, l.p[1] + l.d[1] * t];
+function halfPoly(V, l) {                          // the kept side of l, clipped to the view square
+  let poly = [[-V.W, -V.W], [V.W, -V.W], [V.W, V.W], [-V.W, V.W]];
+  const side = q => cross(l.d, sub(q, l.p)), out = [];
+  for (let j = 0; j < poly.length; j++) {
+    const a = poly[j], b = poly[(j + 1) % poly.length], sa = side(a), sb = side(b);
+    if (sa >= 0) out.push(a);
+    if ((sa > 0 && sb < 0) || (sa < 0 && sb > 0)) { const t = sa / (sa - sb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+  }
+  return out;
+}
+const STL = { idle: "idle", cur: "cur", deq: "idle", pop: "bad", skip: "bad" };
+const STT = { idle: "idle", cur: "cur", deq: "done", pop: "bad", skip: "bad" };
+
+function Recorder(user, B) {
+  const V = view(B), frames = [];
+  const all = user.map((l, i) => ({ p: [l[0], l[1]], d: [l[2] - l[0], l[3] - l[1]], id: "h" + i }));
+  all.push({ p: [-B, -B], d: [1, 0], id: "b0" }, { p: [B, -B], d: [0, 1], id: "b1" }, { p: [B, B], d: [-1, 0], id: "b2" }, { p: [-B, B], d: [0, -1], id: "b3" });
+  const sorted = all.slice().sort((a, b) => byAngle(a, b) ? -1 : byAngle(b, a) ? 1 : 0);
+  const st = { status: {}, dq: [], test: null, shade: null, final: null, pushes: 0, pops: 0, k: -1, info: [], ray: null };
+  all.forEach(l => st.status[l.id] = "idle");
+  function draw(more) {
+    const els = [];
+    if (st.final) els.push({ t: "poly", id: "final", pts: st.final.map(V.P), s: "done", filled: true });
+    if (st.shade) els.push({ t: "poly", id: "S" + st.shade.id, pts: halfPoly(V, st.shade).map(V.P), s: "cur", filled: true });
+    const placed = [];
+    all.forEach(l => {                                       // every line, full length
+      const s = st.status[l.id]; if (s === "gone") return;
+      const tt = clipT(V, l.p, l.d); if (!tt) return;
+      const A = V.P(at(l, tt[0])), Bp = V.P(at(l, tt[1]));
+      els.push({ t: "edge", id: "L" + l.id, x1: A[0], y1: A[1], x2: Bp[0], y2: Bp[1], s: STL[s], dir: true, w: s === "cur" ? 2.6 : 1.6 });
+      const len = Math.hypot(Bp[0] - A[0], Bp[1] - A[1]) || 1, nx = -(Bp[1] - A[1]) / len, ny = (Bp[0] - A[0]) / len;
+      let lx = 0, ly = 0;                                   // label near the arrow head, slid back along the line if it would sit on another label
+      for (const fr of [0.86, 0.76, 0.66, 0.56, 0.96]) {
+        lx = Math.min(445, Math.max(20, A[0] + (Bp[0] - A[0]) * fr + nx * 13)); ly = Math.min(440, Math.max(12, A[1] + (Bp[1] - A[1]) * fr + ny * 13));
+        if (!placed.some(q => Math.abs(q[0] - lx) < 18 && Math.abs(q[1] - ly) < 13)) break;
+      }
+      placed.push([lx, ly]);
+      els.push({ t: "text", id: "T" + l.id, x: lx, y: ly, label: l.id, size: 12, s: STT[s], bold: s === "cur" });
+    });
+    const dq = st.dq;                                        // the chain: each deque line between its two vertices
+    dq.forEach((l, i) => {
+      const t0 = i > 0 ? tOn(l, dq[i - 1]) : -1e9, t1 = i + 1 < dq.length ? tOn(l, dq[i + 1]) : 1e9;
+      const tt = clipT(V, l.p, l.d, t0, t1); if (!tt) return;
+      const A = V.P(at(l, tt[0])), Bp = V.P(at(l, tt[1]));
+      els.push({ t: "edge", id: "C" + l.id, x1: A[0], y1: A[1], x2: Bp[0], y2: Bp[1], s: st.status[l.id] === "pop" ? "bad" : "done", w: 4 });
+    });
+    if (st.ray) st.ray.forEach(r => els.push(r));
+    for (let i = 0; i + 1 < dq.length; i++) {
+      const v = meet(dq[i], dq[i + 1]), [x, y] = V.P(v);
+      if (Math.abs(v[0]) > V.W || Math.abs(v[1]) > V.W) continue;
+      const tk = st.test && st.test.a === dq[i] && st.test.b === dq[i + 1];
+      els.push({ t: "node", id: "V" + dq[i].id + dq[i + 1].id, x, y, r: tk ? 7 : 5, label: "", s: tk ? st.test.s : "done" });
+    }
+    /* right panel: angle order and the deque */
+    els.push({ t: "text", id: "hdr1", x: 462, y: 30, label: "sorted by angle", size: 13, anchor: "start", s: "idle" });
+    const m = sorted.length, w1 = Math.min(30, (330 - 3 * (m - 1)) / m);
+    sorted.forEach((l, k) => {
+      const s = k === st.k ? "cur" : k < st.k ? (st.status[l.id] === "skip" ? "bad" : "done") : "idle";
+      els.push({ t: "cell", id: "o" + l.id, x: 462 + k * (w1 + 3) + w1 / 2, y: 60, w: w1, h: 28, label: l.id, size: 11.5, s });
+    });
+    els.push({ t: "text", id: "hdr2", x: 462, y: 112, label: "deque (the current chain)", size: 13, anchor: "start", s: "idle" });
+    const k2 = Math.max(7, dq.length), w2 = Math.min(40, (330 - 4 * (k2 - 1)) / k2);
+    dq.forEach((l, i) => els.push({ t: "cell", id: "q" + l.id, x: 462 + i * (w2 + 4) + w2 / 2, y: 145, w: w2, h: 32, label: l.id, size: 12.5, s: st.status[l.id] === "pop" ? "bad" : "done" }));
+    if (dq.length) {
+      els.push({ t: "text", id: "fr", x: 462 + w2 / 2, y: 175, label: "front", size: 11.5, s: "idle" });
+      if (dq.length > 1) els.push({ t: "text", id: "bk", x: 462 + (dq.length - 1) * (w2 + 4) + w2 / 2, y: 175, label: "back", size: 11.5, s: "idle" });
+    }
+    st.info.forEach((ln, i) => els.push({ t: "text", id: "i" + i, x: 462, y: 215 + i * 24, label: ln[0], size: 13, anchor: "start", s: ln[1] || "plain" }));
+    els.push({ t: "text", id: "cnt", x: 462, y: 425, label: `pushes = ${st.pushes}   pops = ${st.pops}`, size: 13, anchor: "start", s: "acc" });
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  const vname = (a, b) => `${a.id}∩${b.id}`;
+  function rays(L, a, H) {   // claim picture: L's useful part (after a) vs the part kept by H (before L∩H)
+    const ta = tOn(L, a), th = tOn(L, H), r = [];
+    const t1 = cross(a.d, L.d) > 0 ? clipT(V, L.p, L.d, ta, 1e9) : clipT(V, L.p, L.d, -1e9, ta);
+    const t2 = cross(H.d, L.d) > 0 ? clipT(V, L.p, L.d, th, 1e9) : clipT(V, L.p, L.d, -1e9, th);
+    if (t1) { const A = V.P(at(L, t1[0])), Bp = V.P(at(L, t1[1])); r.push({ t: "edge", id: "R1", x1: A[0], y1: A[1], x2: Bp[0], y2: Bp[1], s: "acc", w: 7 }); }
+    if (t2) { const A = V.P(at(L, t2[0])), Bp = V.P(at(L, t2[1])); r.push({ t: "edge", id: "R2", x1: A[0], y1: A[1], x2: Bp[0], y2: Bp[1], s: "hi", w: 7 }); }
+    return r;
+  }
+  return {
+    V, all, sorted, st, frames, snap,
+    run(opt = {}) {
+      const verbose = opt.verbose !== false, dq = st.dq;
+      snap(`${user.length} half-planes plus the 4 sides of the box [−${B}, ${B}]², each kept on the <b>left</b> of its arrow. Sort all ${all.length} by the angle of their direction.`, [LN.box, LN.sort]);
+      for (let k = 0; k < sorted.length; k++) {
+        const h = sorted[k]; st.k = k; st.shade = h; st.status[h.id] = "cur"; st.test = null;
+        if (k > 0 && sameDir(h, sorted[k - 1])) {
+          st.status[h.id] = "skip"; st.info = [[`${h.id} ∥ ${sorted[k - 1].id}, same direction`, "bad"], ["looser one: skip", "bad"]];
+          snap(`<b>${h.id}</b> points the same way as ${sorted[k - 1].id} (${deg(h.d)}°) but lies farther out, so it can never be tighter: skip it. (The sort put the tighter copy first.)`, LN.skip);
+          st.status[h.id] = "gone"; st.shade = null; continue;
+        }
+        st.info = [[`add ${h.id}: direction ${deg(h.d)}°`, "cur"]];
+        if (verbose) snap(`Next in angle order: <b>${h.id}</b> (${deg(h.d)}°). Its half-plane is the shaded side.${dq.length >= 2 ? " First test the newest vertex of the chain." : ""}`, LN.loop, [{ t: "dot", id: "dot", path: (() => { const tt = clipT(V, h.p, h.d); return tt ? [V.P(at(h, tt[0])), V.P(at(h, tt[1]))] : [[0, 0], [1, 1]]; })() }]);
+        while (dq.length >= 2 && outside(h, dq[dq.length - 2], dq[dq.length - 1])) {
+          const a = dq[dq.length - 2], b = dq[dq.length - 1], v = meet(a, b);
+          st.test = { a, b, s: "bad" }; st.status[b.id] = "pop"; st.ray = opt.rays ? rays(b, a, h) : null;
+          st.info = [[`add ${h.id}: direction ${deg(h.d)}°`, "cur"], [`back vertex ${vname(a, b)} = ${ptS(v)}`, "bad"], [`outside ${h.id}  →  pop ${b.id} from the back`, "bad"]];
+          snap(`Back vertex <code>${vname(a, b)}</code> = ${ptS(v)} is outside ${h.id}. Then no point of ${b.id} lies in both ${a.id} and ${h.id}: ${b.id} cannot carry an edge. <b>Pop it from the back.</b>`, [LN.wBack, LN.pBack]);
+          st.ray = null; dq.pop(); st.status[b.id] = "gone"; st.pops++; st.test = null;
+        }
+        while (dq.length >= 2 && outside(h, dq[0], dq[1])) {
+          const a = dq[0], b = dq[1], v = meet(a, b);
+          st.test = { a, b, s: "bad" }; st.status[a.id] = "pop";
+          st.info = [[`add ${h.id}: direction ${deg(h.d)}°`, "cur"], [`front vertex ${vname(a, b)} = ${ptS(v)}`, "bad"], [`outside ${h.id}  →  pop ${a.id} from the front`, "bad"]];
+          snap(`The order is cyclic, so ${h.id} also faces the <b>oldest</b> lines. Front vertex <code>${vname(a, b)}</code> = ${ptS(v)} is outside ${h.id}: <b>pop ${a.id} from the front.</b>`, [LN.wFront, LN.pFront]);
+          dq.shift(); st.status[a.id] = "gone"; st.pops++; st.test = null;
+        }
+        if (dq.length && cross(dq[dq.length - 1].d, h.d) === 0) {
+          st.info = [[`${h.id} is opposite to ${dq[dq.length - 1].id}`, "bad"], ["the intersection is empty", "bad"]];
+          snap(`${h.id} is exactly opposite to the back line ${dq[dq.length - 1].id} and they ended up adjacent: everything between them was cut away, so the intersection is <b>empty</b>. Area 0.`, LN.opp);
+          st.result = 0; return 0;
+        }
+        const prev = dq[dq.length - 1];
+        dq.push(h); st.status[h.id] = "deq"; st.pushes++; st.shade = null;
+        st.info = [[`push ${h.id} at the back`, "done"]].concat(prev ? [[`new vertex ${vname(prev, h)} = ${ptS(meet(prev, h))}`, "done"]] : []);
+        snap(dq.length === 1 ? `The deque is empty: push <b>${h.id}</b>.` : `No vertex of the chain is cut${dq.length > 2 ? " (back and front vertices both inside)" : ""}: push <b>${h.id}</b>. New vertex <code>${vname(prev, h)}</code> = ${ptS(meet(prev, h))}.`, LN.push);
+      }
+      st.k = sorted.length; st.shade = null;
+      st.info = [["all lines processed", "plain"], ["now close the cycle", "cur"]];
+      snap("Every line is processed. The chain is open: its last line still has to be checked against its first one, because the polygon closes there.", LN.fBack);
+      while (dq.length >= 3 && outside(dq[0], dq[dq.length - 2], dq[dq.length - 1])) {
+        const a = dq[dq.length - 2], b = dq[dq.length - 1]; st.test = { a, b, s: "bad" }; st.status[b.id] = "pop";
+        st.info = [[`back vertex ${vname(a, b)} = ${ptS(meet(a, b))}`, "bad"], [`outside front line ${dq[0].id}  →  pop ${b.id}`, "bad"]];
+        snap(`Wrap-around: back vertex <code>${vname(a, b)}</code> is outside the <b>front</b> line ${dq[0].id}. Pop ${b.id}.`, LN.fBack);
+        dq.pop(); st.status[b.id] = "gone"; st.pops++; st.test = null;
+      }
+      while (dq.length >= 3 && outside(dq[dq.length - 1], dq[0], dq[1])) {
+        const a = dq[0], b = dq[1]; st.test = { a, b, s: "bad" }; st.status[a.id] = "pop";
+        st.info = [[`front vertex ${vname(a, b)} = ${ptS(meet(a, b))}`, "bad"], [`outside back line ${dq[dq.length - 1].id}  →  pop ${a.id}`, "bad"]];
+        snap(`Wrap-around: front vertex <code>${vname(a, b)}</code> is outside the <b>back</b> line ${dq[dq.length - 1].id}. Pop ${a.id}.`, LN.fFront);
+        dq.shift(); st.status[a.id] = "gone"; st.pops++; st.test = null;
+      }
+      if (dq.length < 3) { st.info = [["fewer than 3 lines left", "bad"], ["area = 0", "bad"]]; snap("Fewer than 3 lines survive: the intersection is empty (or degenerate). Area 0.", LN.small); st.result = 0; return 0; }
+      const k = dq.length;
+      if (dq.some((l, i) => cross(l.d, dq[(i + 1) % k].d) === 0)) { st.info = [["two neighbours are parallel", "bad"], ["degenerate: area = 0", "bad"]]; snap("Two neighbouring lines are parallel: the region has no area. Area 0.", LN.small); st.result = 0; return 0; }
+      const pts = dq.map((l, i) => meet(l, dq[(i + 1) % k]));
+      let ar = 0; pts.forEach((p, i) => { const q = pts[(i + 1) % k]; ar += p[0] * q[1] - q[0] * p[1]; }); ar = Math.max(0, ar / 2);
+      st.final = pts; st.dq = dq.concat([]); st.result = ar;
+      st.info = [[`${k} lines survive → ${k} vertices`, "done"], [`area = ${fmt(ar)}`, "done"]];
+      snap(`Closed: the ${k} surviving lines, in deque order, are the polygon's edges and consecutive lines meet at its vertices. Shoelace area = <b>${fmt(ar)}</b>.`, [LN.area, LN.ret],
+        [{ t: "counter", id: "ar", x: 600, y: 330, size: 22, prefix: "area = ", from: 0, value: ar, fixed: 2, s: "done" }]);
+      return ar;
+    }
+  };
+}
+
+/* ---------- main example (box [-6, 6]^2) ---------- */
+const B0 = 6;
+const EX = [[-5, -1, -1, -5], [5, 1, 1, 5], [-4, -4, 4, -3], [2, 4, -4, 3], [6, -3, 5, 5], [3, -4, 5, 2], [6, 2, 2, 6], [-4, 4, -5, -2]];
+const R0 = Recorder(EX, B0); R0.run();
+const FIN = R0.frames[R0.frames.length - 1];
+const V0 = R0.V;
+const noPanel = els => els.filter(e => !/^(o|q|i\d|hdr|fr$|bk$|cnt$|ar$)/.test(e.id));
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(EX, B0);
+  R.snap(`${EX.length} half-planes, each given as a directed line: keep the points to its <b>left</b>. Coordinates are integers.`, null);
+  s1.push({ ...R.frames[0], els: noPanel(R.frames[0].els) });
+  s1.push({ say: `Find their common intersection: a convex polygon (or nothing). Here it is a hexagon of area <b>${fmt(R0.st.result)}</b>, found in O(n log n).`, line: LN.ret,
+    els: noPanel(FIN.els).concat([{ t: "badge", id: "b1", x: 620, y: 200, label: `area = ${fmt(R0.st.result)}`, s: "done" }]) });
+}
+
+/* scene 2: naive = clip a polygon by every half-plane, O(n) each */
+const s2 = [];
+{
+  const V = V0, all = R0.all.filter(l => l.id[0] === "h");
+  let poly = [[-B0, -B0], [B0, -B0], [B0, B0], [-B0, B0]], ops = 0;
+  const lineEls = l => { const tt = clipT(V, l.p, l.d); const A = V.P(at(l, tt[0])), Bp = V.P(at(l, tt[1])); return { t: "edge", id: "L" + l.id, x1: A[0], y1: A[1], x2: Bp[0], y2: Bp[1], s: "cur", dir: true, w: 2.4 }; };
+  s2.push({ say: "The direct way: start from the box and clip it by each half-plane in turn, walking every vertex of the current polygon.", hold: 1200,
+    els: [{ t: "poly", id: "cp", pts: poly.map(V.P), s: "active", filled: true }, { t: "counter", id: "ops", x: 620, y: 150, size: 22, prefix: "vertex visits: ", value: 0, s: "active" }] });
+  all.forEach((l, i) => {
+    ops += poly.length;
+    const side = q => cross(l.d, sub(q, l.p)), out = [];
+    for (let j = 0; j < poly.length; j++) {
+      const a = poly[j], b = poly[(j + 1) % poly.length], sa = side(a), sb = side(b);
+      if (sa >= 0) out.push(a);
+      if ((sa > 0 && sb < 0) || (sa < 0 && sb > 0)) { const t = sa / (sa - sb); out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    poly = out;
+    if (i < 4 || i === all.length - 1) s2.push({ say: i === 0 ? `Clip by ${l.id}: visit all ${4} box corners, keep the inner part.` : `Clip by ${l.id}: again one full pass over the polygon's vertices.`, hold: 900,
+      els: [{ t: "poly", id: "cp", pts: poly.map(V.P), s: "active", filled: true }, lineEls(l), { t: "counter", id: "ops", x: 620, y: 150, size: 22, prefix: "vertex visits: ", value: ops, s: "active" }] });
+  });
+  s2.push({ say: "Each clip costs the current vertex count, which can grow to Θ(n). With n = 10<sup>5</sup> half-planes that is about 10<sup>10</sup> steps.",
+    els: [{ t: "poly", id: "cp", pts: poly.map(V.P), s: "bad", filled: true }, { t: "counter", id: "ops", x: 620, y: 150, size: 22, prefix: "visits ≈ ", from: ops, value: 10000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 620, y: 210, label: "incremental clipping: O(n²)", s: "bad" }, { t: "badge", id: "b2", x: 620, y: 250, label: "goal: O(n log n)", s: "cur" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const dq = R0.st.dq, k = dq.length, pts = R0.st.final.map(V0.P), C = [640, 250], RAD = 92;
+  const arrowsOnPoly = dq.map((l, i) => ({ t: "edge", id: "A" + l.id, x1: pts[(i + k - 1) % k][0], y1: pts[(i + k - 1) % k][1], x2: pts[i][0], y2: pts[i][1], s: "cur", dir: true, w: 3 }));
+  const fan = dq.map(l => { const n = Math.hypot(l.d[0], l.d[1]); return { t: "edge", id: "A" + l.id, x1: C[0], y1: C[1], x2: C[0] + RAD * l.d[0] / n, y2: C[1] - RAD * l.d[1] / n, s: "cur", dir: true, w: 3 }; });
+  const fanLab = dq.map(l => { const n = Math.hypot(l.d[0], l.d[1]); return { t: "text", id: "F" + l.id, x: C[0] + (RAD + 22) * l.d[0] / n, y: C[1] - (RAD + 22) * l.d[1] / n, label: `${l.id} ${deg(l.d)}°`, size: 12, s: "cur" }; });
+  const polyLab = dq.map((l, i) => { const a = pts[(i + k - 1) % k], b = pts[i]; const len = Math.hypot(b[0] - a[0], b[1] - a[1]); return { t: "text", id: "F" + l.id, x: (a[0] + b[0]) / 2 - (b[1] - a[1]) / len * 16, y: (a[1] + b[1]) / 2 + (b[0] - a[0]) / len * 16, label: l.id, size: 12, s: "cur" }; });
+  const poly = { t: "poly", id: "final", pts, s: "done", filled: true };
+  s3.push({ say: "Walk the answer's boundary counterclockwise. Every edge lies on one input line, and at every vertex the direction turns <b>left</b>.", els: [poly].concat(arrowsOnPoly, polyLab) });
+  s3.push({ say: "Move the edge directions to one point: going around the polygon, their angles <b>increase</b>. So if we sort all half-planes by angle, the answer's edges are a cyclic subsequence of that sorted list.", els: [poly].concat(fan, fanLab, [{ t: "dot", id: "dot", path: dq.map(l => { const n = Math.hypot(l.d[0], l.d[1]); return [C[0] + 60 * l.d[0] / n, C[1] - 60 * l.d[1] / n]; }) }]) });
+  const fb = R0.frames.find(f => /h4 cannot carry/.test(f.say)) || R0.frames.find(f => /Pop it from the back/.test(f.say)), ff = R0.frames.find(f => /pop [a-z0-9]+ from the front/.test(f.say));
+  s3.push({ say: "So scan in angle order and keep the boundary-so-far as a chain of lines in a <b>deque</b>. A new line can make the newest vertex useless: <b>pop from the back</b> while the last vertex is outside it.", line: fb.line, els: fb.els });
+  s3.push({ say: "Because angles wrap around, the last lines also face the first ones: they can cut the <b>oldest</b> vertex, so also <b>pop from the front</b>. Every line is pushed once and popped at most once.", line: ff.line, els: ff.els });
+}
+
+/* scene 4: the run */
+const s4 = R0.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Edges come in angle order.</b> A convex polygon's edge directions strictly increase (turning left) around it, so the answer's edges form a cyclic subsequence of the angle-sorted lines.",
+    "<b>Popping the back is safe.</b> Let a, b be the last two lines and h the new one, with angle(a) &lt; angle(b) &lt; angle(h), turns under 180°. Inside a, line b is the ray <i>after</i> v = a∩b (purple); inside h it is the ray <i>before</i> b∩h (pink). If v is outside h these rays are disjoint, so b touches the final region in no point: drop it.",
+    "<b>Popping the front is the same argument</b> mirrored: angles are cyclic, so h comes just <i>before</i> the first line of the deque; if the first vertex is outside h, the first line has no point inside both h and its successor.",
+    "<b>Parallel lines.</b> Same direction: only the tighter one can matter, the sort puts it first and the rest are skipped. Opposite and adjacent in the deque: all lines turning between them were cut away, so the region is empty.",
+    "<b>Closing the cycle.</b> After the scan, the back lines are tested against the front line and vice versa (the same two tests across the wrap). The box keeps the region bounded, so no two neighbours are parallel and consecutive lines meet at the polygon's vertices."
+  ];
+  const fb = R0.frames.find(f => /Pop it from the back/.test(f.say));
+  const ff = R0.frames.find(f => /pop [a-z0-9]+ from the front/.test(f.say));
+  const fs = R0.frames.find(f => /skip it/.test(f.say));
+  const fc = R0.frames.find(f => /Every line is processed/.test(f.say));
+  // claim 2 picture: re-run until the first back pop, with the two rays drawn
+  const R = Recorder(EX, B0); R.run({ rays: true });
+  const fr = R.frames.find(f => /h4 cannot carry/.test(f.say)) || R.frames.find(f => /Pop it from the back/.test(f.say));
+  const dq = R0.st.dq, k = dq.length, pts = R0.st.final.map(V0.P);
+  const ord = dq.map((l, i) => ({ t: "text", id: "ord" + i, x: (pts[(i + k - 1) % k][0] + pts[i][0]) / 2, y: (pts[(i + k - 1) % k][1] + pts[i][1]) / 2, label: String(i + 1), size: 15, bold: true, s: "cur" }));
+  s5.push({ say: "Claim 1: the hexagon's edges, numbered counterclockwise, have increasing angles (see the deque on the right: same order).", line: LN.byAng, extra: H.claims(claims, 0), els: FIN.els.filter(e => e.id !== "ar").concat(ord) });
+  s5.push({ say: "Claim 2: purple is where b can still be inside a, pink where it can be inside h. They do not overlap, so b is useless.", line: [LN.wBack, LN.pBack], extra: H.claims(claims, 1), els: fr.els });
+  s5.push({ say: "Claim 3: the same picture at the front of the deque.", line: [LN.wFront, LN.pFront], extra: H.claims(claims, 2), els: ff.els });
+  s5.push({ say: "Claim 4: a parallel copy that is looser is never needed.", line: LN.skip, extra: H.claims(claims, 3), els: fs.els });
+  s5.push({ say: "Claim 5: after the scan, check the wrap-around in both directions; then every consecutive pair of deque lines is a real vertex.", line: [LN.fBack, LN.fFront], extra: H.claims(claims, 4), els: fc.els });
+  s5.push({ say: "All five hold, so the deque ends as exactly the polygon's edges in order.", line: LN.area, extra: H.claims(claims, 5), els: FIN.els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const st = R0.st, base = noPanel(FIN.els);
+  s6.push({ say: `Count the deque operations of the run: ${st.pushes} pushes and ${st.pops} pops for ${R0.all.length} lines. A line is pushed at most once and popped at most once.`,
+    els: base.concat([{ t: "counter", id: "c1", x: 640, y: 120, size: 22, prefix: "pushes = ", from: 0, value: st.pushes, s: "done" }, { t: "counter", id: "c2", x: 640, y: 165, size: 22, prefix: "pops = ", from: 0, value: st.pops, s: "bad" },
+      { t: "counter", id: "c3", x: 640, y: 210, size: 22, prefix: "lines = ", from: 0, value: R0.all.length, s: "cur" }]) });
+  s6.push({ say: "So the scan is O(n) amortised: each while-iteration either pops (paid by that line's push) or ends the loop (twice per line). Each test is O(1) exact arithmetic.",
+    els: base.concat([{ t: "counter", id: "c1", x: 640, y: 120, size: 22, prefix: "pushes ≤ ", from: st.pushes, value: R0.all.length, s: "done" }, { t: "counter", id: "c2", x: 640, y: 165, size: 22, prefix: "pops ≤ ", from: st.pops, value: R0.all.length, s: "bad" },
+      { t: "badge", id: "bs", x: 640, y: 215, label: "scan O(n) amortised", s: "done" }]) });
+  s6.push({ say: "The angle sort dominates: O(n log n) time and O(n) memory, against O(n²) for clipping one half-plane at a time.",
+    els: base.concat([{ t: "badge", id: "b1", x: 640, y: 140, label: "sort O(n log n)", s: "done" }, { t: "badge", id: "bs", x: 640, y: 180, label: "scan O(n)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 220, label: "memory O(n)", s: "cur" }, { t: "badge", id: "b4", x: 640, y: 260, label: "vs O(n²) clipping", s: "bad" }]) });
+}
+
+/* scene 7: code synced on a triangle */
+const TRI = [[-5, -4, 5, -4], [4, -4, 0, 5], [0, 5, -4, -4]];
+const s7 = [];
+{
+  const R = Recorder(TRI, B0);
+  R.snap("Three half-planes forming a triangle, plus the box. The exact test <code>outside()</code> is the only geometry the loop needs.", LN.out);
+  R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Forgetting the wrap-around.</b> Without the two final while-loops the back lines are never checked against the front: you get an extra bogus vertex or a wrong area.",
+  "<b>Unbounded or empty input.</b> Add a big bounding box so the answer is a polygon. Opposite parallel lines that become neighbours mean empty; a deque with &lt; 3 lines means empty.",
+  "<b>Precision and parallels.</b> The pop test is a sign test on an intersection point. Do it exactly (__int128 as here) or with one consistent eps; dedupe same-direction lines first or intersecting parallels divides by zero."
+];
+const trig = [
+  "Kernel of a polygon (points that see the whole polygon), \"is there a point satisfying all these linear constraints\"",
+  "Binary search on the answer + feasibility: largest circle inside a convex polygon (push every edge inward by r)",
+  "Voronoi cell of one site, 2D LP. For a single LP objective, Seidel's randomized O(n) is simpler; for n ≤ 2000, O(n²) clipping is fine"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for half-plane intersection when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>B | x1 y1 x2 y2, x1 y1 x2 y2, …</code>. Each line keeps its left side; the box is [−B, B]². B from 1 to 20, coordinates from −20 to 20, up to 8 lines.",
+  value: "5 | -4 -3 4 -3, 3 -4 2 5, 4 2 -3 3, -2 4 -3 -4, -4 -1 0 -5",
+  tests: ["4 | 0 0 1 0", "6 | 0 0 1 0, 1 1 0 1", "6 | 0 0 4 0, 4 0 4 4, 4 4 0 4, 0 4 0 0, 0 1 4 1", "10 | 0 0 1 1, 0 0 -1 -1", "20 | -20 -20 20 -19, 20 20 -20 19"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Write the box size, a bar, then the lines: 5 | 0 0 1 0, 1 1 0 1");
+    const B = Number(parts[0].trim());
+    if (!Number.isInteger(B) || B < 1 || B > 20) throw new Error("B must be an integer from 1 to 20.");
+    const ls = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => {
+      const v = s.split(/\s+/).map(Number);
+      if (v.length !== 4 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 20)) throw new Error(`"${s}" must be four integers between -20 and 20.`);
+      if (v[0] === v[2] && v[1] === v[3]) throw new Error(`"${s}": the two points must differ.`);
+      return v;
+    });
+    if (!ls.length) throw new Error("Give at least one line.");
+    if (ls.length > 8) throw new Error("Use at most 8 lines so the picture stays readable.");
+    const R = Recorder(ls, B); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "How I Mathematician Wonder What You Are! (POJ 3130)", url: "http://poj.org/problem?id=3130", judge: "POJ", level: "easy", note: "does a polygon's kernel exist" },
+  { name: "Art Gallery (POJ 1279)", url: "http://poj.org/problem?id=1279", judge: "POJ", level: "easy", note: "area of the kernel" },
+  { name: "Uyuw's Concert (POJ 2451)", url: "http://poj.org/problem?id=2451", judge: "POJ", level: "medium", note: "20000 half-planes in a box: exactly this code" },
+  { name: "Most Distant Point from the Sea (POJ 3525)", url: "http://poj.org/problem?id=3525", judge: "POJ", level: "hard", note: "binary search r, shift edges inward, test non-empty" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one turns an optimisation into a yes/no half-plane question.", extra: H.practice(practice), els: noPanel(FIN.els) }];
+
+const TOPIC = {
+  title: "Half-plane intersection: sort by angle, deque of lines",
+  subtitle: "Sort the half-planes by direction; the answer's edges then appear in cyclic order, so a deque holding the boundary chain only ever loses lines at its back or, wrapping around, at its front.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "line being added (kept side shaded)"], ["done", "deque chain / answer"], ["bad", "vertex cut off, line popped"], ["idle", "not processed yet"], ["acc", "ray of b inside a (claim 2)"], ["hi", "ray of b inside h (claim 2)"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

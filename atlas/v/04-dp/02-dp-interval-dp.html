@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Interval DP (fill by length, split point) · CP Atlas</title>
+<meta name="description" content="Look at the last operation on [l, r]: it splits the interval into two independent shorter intervals, so fill dp by length and try every split.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;interval dp&quot;,&quot;range dp&quot;,&quot;merging&quot;,&quot;split point&quot;,&quot;slimes&quot;,&quot;matrix chain&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Interval DP (fill by length, split point)
+// @blurb Look at the last operation on [l, r]: it splits the interval into two independent shorter intervals, so fill dp by length and try every split.
+// @tags interval dp, range dp, merging, split point, slimes, matrix chain
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n; cin >> n;
+    vector<long long> a(n), pre(n + 1, 0);
+    for (int i = 0; i < n; i++) { cin >> a[i]; pre[i + 1] = pre[i] + a[i]; }
+    auto sum = [&](int l, int r) { return pre[r + 1] - pre[l]; };
+    const long long INF = LLONG_MAX / 4;
+    vector<vector<long long>> dp(n, vector<long long>(n, 0));  // dp[l][r]: merge a[l..r] into one
+    vector<vector<int>> cut(n, vector<int>(n, -1));           // best split, to rebuild the tree
+    for (int len = 2; len <= n; len++) {                      // shorter intervals first
+        for (int l = 0; l + len - 1 < n; l++) {
+            int r = l + len - 1;
+            dp[l][r] = INF;
+            for (int k = l; k < r; k++) {                     // last merge: [l..k] + [k+1..r]
+                long long c = dp[l][k] + dp[k + 1][r] + sum(l, r);
+                if (c < dp[l][r]) { dp[l][r] = c; cut[l][r] = k; }
+            }
+        }
+    }
+    function<string(int, int)> tree = [&](int l, int r) -> string {
+        if (l == r) return to_string(a[l]);
+        return "(" + tree(l, cut[l][r]) + " " + tree(cut[l][r] + 1, r) + ")";
+    };
+    cout << dp[0][n - 1] << "\\n" << tree(0, n - 1) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  len: L("shorter intervals first"), init: L("dp[l][r] = INF"), k: L("last merge:"), c: L("long long c = dp[l][k]"),
+  upd: L("if (c < dp[l][r])"), tree: L("function<string(int, int)> tree"), out: L("cout << dp[0][n - 1]"), base: L("dp(n, vector<long long>(n, 0))")
+};
+
+function layout(a) {
+  const n = a.length, CW = 56, X0 = 790 - n * CW;
+  const tx = i => X0 + i * CW + CW / 2, ty = l => 132 + l * 42;
+  return { n, a, CW, X0, tx, ty, arrY: 54, PX0: 34, PX1: X0 - 74, pre: a.reduce((p, v) => (p.push(p[p.length - 1] + v), p), [0]) };
+}
+const sumOf = (G, l, r) => G.pre[r + 1] - G.pre[l];
+
+/* merge tree from cut[][] -> elements in the left panel */
+function treeEls(G, cut, hl) {
+  const els = [], pos = {};
+  const n = G.n, step = n > 1 ? (G.PX1 - G.PX0) / (n - 1) : 0;
+  const height = (l, r) => l === r ? 0 : 1 + Math.max(height(l, cut[l][r]), height(cut[l][r] + 1, r));
+  const H0 = height(0, n - 1), dy = Math.min(52, 186 / Math.max(1, H0));
+  const place = (l, r) => {
+    if (l === r) return (pos[l + "_" + r] = [G.PX0 + l * step, 404]);
+    const k = cut[l][r], A = place(l, k), B = place(k + 1, r);
+    return (pos[l + "_" + r] = [(A[0] + B[0]) / 2, 404 - height(l, r) * dy]);
+  };
+  place(0, n - 1);
+  const st = (l, r) => (hl && hl(l, r)) || (l === r ? "idle" : "done");
+  const rec = (l, r) => {
+    if (l < r) {
+      const k = cut[l][r];
+      [[l, k], [k + 1, r]].forEach(([x, y]) => els.push({ t: "edge", id: "te" + x + "_" + y, x1: pos[l + "_" + r][0], y1: pos[l + "_" + r][1], x2: pos[x + "_" + y][0], y2: pos[x + "_" + y][1], r1: 17, r2: 17, s: st(x, y) === "idle" ? "idle" : st(x, y) }));
+      rec(l, k); rec(k + 1, r);
+    }
+    els.push({ t: "node", id: "tn" + l + "_" + r, x: pos[l + "_" + r][0], y: pos[l + "_" + r][1], r: 17, label: String(l === r ? G.a[l] : sumOf(G, l, r)), s: st(l, r) });
+  };
+  rec(0, n - 1);
+  return els;
+}
+
+/* st = { dp:[[...]], cellS:{}, cand:[{txt,s}], hd, res, seg:[l,r], k, dots:[], extra, noFormula, noTable } */
+function draw(G, st) {
+  const els = [];
+  G.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.tx(i), y: G.arrY, w: 46, h: 36, label: String(v), s: (st.arrS && st.arrS[i]) || "idle" }, { t: "text", id: "ix" + i, x: G.tx(i), y: 13, size: 12, label: "a[" + i + "]", s: "idle" }));
+  if (st.seg) {
+    const [l, r] = st.seg, xL = i => G.tx(i) - G.CW / 2, xR = i => G.tx(i) + G.CW / 2;
+    els.push({ t: "box", id: "seg", x: xL(l) + 1, y: G.arrY - 25, w: xR(r) - xL(l) - 2, h: 50, s: "cur", dash: true });
+    if (st.k != null) {
+      els.push({ t: "box", id: "segL", x: xL(l) + 4, y: G.arrY - 21, w: xR(st.k) - xL(l) - 8, h: 42, s: "acc" });
+      els.push({ t: "box", id: "segR", x: xL(st.k + 1) + 4, y: G.arrY - 21, w: xR(r) - xL(st.k + 1) - 8, h: 42, s: "hi" });
+      els.push({ t: "box", id: "split", x: xR(st.k) - 2, y: G.arrY - 31, w: 4, h: 62, s: "active" });
+    }
+  }
+  if (!st.noTable) {
+    els.push({ t: "text", id: "cap", x: 790, y: 100, anchor: "end", size: 13, label: "dp[l][r]: row l, column r (a[r] above)", s: "idle" });
+    for (let l = 0; l < G.n; l++) {
+      els.push({ t: "text", id: "rl" + l, x: G.X0 - 6, y: G.ty(l), anchor: "end", size: 12, label: "l=" + l, s: "idle" });
+      for (let r = l; r < G.n; r++) {
+        const v = st.dp[l][r];
+        els.push({ t: "cell", id: "d" + l + "_" + r, x: G.tx(r), y: G.ty(l), w: 50, h: 36, label: v == null ? "" : String(v), s: st.cellS[l + "_" + r] || (v == null ? "idle" : "done") });
+      }
+    }
+  }
+  if (!st.noFormula) {
+    els.push({ t: "text", id: "f1", x: G.PX0 - 10, y: 116, anchor: "start", size: 13, mono: true, label: "dp[l][r] = min over l<=k<r of", s: "plain" });
+    els.push({ t: "text", id: "f2", x: G.PX0 - 10, y: 136, anchor: "start", size: 13, mono: true, label: "  dp[l][k] + dp[k+1][r] + sum(l..r)", s: "plain" });
+  }
+  if (st.hd) els.push({ t: "text", id: "hd", x: G.PX0 - 10, y: 176, anchor: "start", size: 14, label: st.hd, s: "cur" });
+  (st.cand || []).forEach((c, j) => els.push({ t: "text", id: "k" + j, x: G.PX0 - 10, y: 208 + j * 26, anchor: "start", size: 14, mono: true, label: c.txt, s: c.s }));
+  if (st.res) els.push({ t: "text", id: "res", x: G.PX0 - 10, y: 400, anchor: "start", size: 17, label: st.res, s: "done" });
+  (st.dots || []).forEach(d => els.push(d));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(a) {
+  const G = layout(a), n = a.length;
+  const st = { dp: [], cut: [], cellS: {}, cand: [], extra: [] };
+  for (let l = 0; l < n; l++) { st.dp.push(Array(n).fill(null)); st.cut.push(Array(n).fill(-1)); st.dp[l][l] = 0; }
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, dp: st.dp.map(r => r.slice()), cellS: { ...st.cellS }, cand: st.cand.map(c => ({ ...c })), extra: (st.extra || []).concat(more || []) }) });
+  const reset = () => { st.cellS = {}; st.cand = []; st.hd = null; st.res = null; st.seg = null; st.k = null; st.dots = []; };
+  const dotsFor = (l, k, r) => [
+    { t: "dot", id: "dotL", path: [[G.tx(k), G.ty(l)], [G.tx(r), G.ty(l)]] },
+    { t: "dot", id: "dotR", path: [[G.tx(r), G.ty(k + 1)], [G.tx(r), G.ty(l)]] }];
+  return {
+    G, st, frames, snap, reset,
+    cell(l, r, mode, sayK, sayEnd) {
+      const S = sumOf(G, l, r); let best = Infinity, bk = -1; const vals = [];
+      for (let k = l; k < r; k++) { const c = st.dp[l][k] + st.dp[k + 1][r] + S; vals.push(c); if (c < best) { best = c; bk = k; } }
+      reset(); st.seg = [l, r]; st.hd = `cell [${l}, ${r}]   len ${r - l + 1}   sum = ${S}`;
+      const txt = k => `k=${k}: ${st.dp[l][k]} + ${st.dp[k + 1][r]} + ${S} = ${vals[k - l]}`;
+      if (mode === "ks") {
+        let run = Infinity;
+        for (let k = l; k < r; k++) {
+          st.cellS = { [l + "_" + r]: "cur", [l + "_" + k]: "acc", [(k + 1) + "_" + r]: "hi" }; st.k = k;
+          st.cand = []; for (let q = l; q <= k; q++) st.cand.push({ txt: txt(q), s: q === k ? "cur" : "idle" });
+          st.dots = dotsFor(l, k, r);
+          const better = vals[k - l] < run; run = Math.min(run, vals[k - l]);
+          snap(sayK ? sayK(l, r, k, vals[k - l]) : `Split after <code>a[${k}]</code>: left <code>dp[${l}][${k}] = ${st.dp[l][k]}</code> (purple), right <code>dp[${k + 1}][${r}] = ${st.dp[k + 1][r]}</code> (pink), plus the final merge ${S}: <b>${vals[k - l]}</b>${better && k > l ? ", a new best" : ""}.`, [LN.c, LN.upd], null, 1500);
+        }
+      }
+      st.dp[l][r] = best; st.cut[l][r] = bk;
+      if (mode === "silent") { reset(); return; }
+      st.cellS = { [l + "_" + r]: "cur", [l + "_" + bk]: "acc", [(bk + 1) + "_" + r]: "hi" }; st.k = bk; st.dots = mode === "ks" ? [] : dotsFor(l, bk, r);
+      st.cand = []; for (let k = l; k < r; k++) st.cand.push({ txt: txt(k), s: k === bk ? "done" : "idle" });
+      st.res = `dp[${l}][${r}] = ${best}`;
+      snap(sayEnd ? sayEnd(l, r, bk, best) : (r - l === 1 ? `Length 2 has one split: <code>dp[${l}][${r}] = ${S}</code>, just the merge itself.` :
+        `<code>dp[${l}][${r}] = ${best}</code>: best last merge splits after <code>a[${bk}]</code>. ${mode === "ks" ? "" : `It read row ${l} to the left and column ${r} below: both shorter.`}`), mode === "ks" ? LN.upd : [LN.k, LN.c, LN.upd]);
+      st.cellS = {};
+    },
+    run(policy) { for (let len = 2; len <= n; len++) for (let l = 0; l + len - 1 < n; l++) { const m = policy(l, l + len - 1, len); if (m !== "skip") this.cell(l, l + len - 1, m); } reset(); },
+    tree(sayA, sayB) {
+      reset(); st.noFormula = true;
+      snap(sayA || `Answer <code>dp[0][${n - 1}] = ${st.dp[0][n - 1]}</code>. Following <code>cut</code> from the top gives the merge tree; each inner node costs its sum.`, LN.out,
+        treeEls(G, st.cut).concat([{ t: "text", id: "tt", x: G.PX0 - 10, y: 166, anchor: "start", size: 15, label: `optimal merge tree, total ${st.dp[0][n - 1]}`, s: "cur" }, { t: "text", id: "tt2", x: G.PX0 - 10, y: 186, anchor: "start", size: 12, label: "inner node = cost of that merge", s: "idle" }]));
+      st.cellS = { ["0_" + (n - 1)]: "cur" };
+      const inner = []; const walk = (l, r) => { if (l < r) { inner.push(sumOf(G, l, r)); walk(l, st.cut[l][r]); walk(st.cut[l][r] + 1, r); } }; walk(0, n - 1);
+      snap(sayB || `Inner nodes add up: ${inner.join(" + ")} = <b>${st.dp[0][n - 1]}</b>. Printed as brackets by <code>tree(0, n-1)</code>.`, LN.tree,
+        treeEls(G, st.cut).concat([{ t: "text", id: "tt", x: G.PX0 - 10, y: 166, anchor: "start", size: 15, label: `optimal merge tree, total ${st.dp[0][n - 1]}`, s: "cur" }, { t: "text", id: "tt2", x: G.PX0 - 10, y: 186, anchor: "start", size: 12, label: "inner node = cost of that merge", s: "idle" }]));
+      st.noFormula = false; st.cellS = {};
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [6, 1, 4, 2, 5, 3];
+const G0 = layout(A), N = A.length;
+const full = Recorder(A); full.run(() => "silent");
+const CUT = full.st.cut, DP = full.st.dp;
+
+/* scene 1 */
+const s1 = [
+  { say: "A row of slimes. Merging two <b>adjacent</b> slimes of sizes x and y costs x + y and leaves one slime of size x + y.",
+    els: draw(G0, { dp: DP, cellS: {}, noTable: true, noFormula: true, extra: [{ t: "text", id: "q1", x: 400, y: 200, size: 18, label: "merge adjacent: cost = x + y", s: "cur" }] }) },
+  { say: `Find the cheapest way to merge all of them into one. Here the best total is <b>${DP[0][N - 1]}</b>.`,
+    els: draw(G0, { dp: DP, cellS: {}, noTable: true, noFormula: true, seg: [0, N - 1], extra: [{ t: "text", id: "q1", x: 400, y: 200, size: 18, label: "min total cost = " + DP[0][N - 1], s: "done" }] }) }
+];
+
+/* scene 2: greedy trap + brute force count */
+const s2 = [];
+{
+  const B = [3, 2, 2, 3], cx = i => 310 + i * 60;
+  const row = (labels, st) => labels.map((v, i) => ({ t: "cell", id: "g" + i, x: cx(i) + (4 - labels.length) * 30, y: 120, w: 50, h: 40, label: String(v), s: st[i] || "idle" }));
+  s2.push({ say: "Tempting greedy: always merge the cheapest adjacent pair. On <code>3 2 2 3</code> it merges the two 2s first (cost 4)…", hold: 2000,
+    els: row(B, { 1: "active", 2: "active" }).concat([{ t: "text", id: "gt", x: 400, y: 200, size: 17, label: "greedy: 4", s: "active" }]) });
+  s2.push({ say: "…then 3 + 4 = 7, then 7 + 3 = 10: total <b>21</b>. But <code>(3 2)(2 3)</code> costs 5 + 5 + 10 = <b>20</b>. Local choices are not enough.", hold: 2400,
+    els: row([10], { 0: "bad" }).concat([{ t: "text", id: "gt", x: 400, y: 200, size: 17, label: "greedy: 4 + 7 + 10 = 21", s: "bad" },
+      { t: "text", id: "gb", x: 400, y: 236, size: 17, label: "best:   5 + 5 + 10 = 20", s: "done" }]) });
+  const cat = [[4, 5], [6, 42], [10, 4862], [15, 2674440], [20, 1767263190]];
+  cat.forEach(([n, c], i) => s2.push({ say: i === 0 ? "Brute force tries every merge tree. Their number is the Catalan number C(n&minus;1)." : `n = ${n}: ${c.toLocaleString("en-US")} different merge trees.`, hold: 900,
+    els: [{ t: "counter", id: "cc", x: 400, y: 190, size: 28, prefix: "merge trees: ", from: i ? cat[i - 1][1] : 0, value: c, s: i < 3 ? "active" : "bad" },
+      { t: "text", id: "cn", x: 400, y: 140, size: 18, label: "n = " + n, s: "plain" }] }));
+  s2.push({ say: "Roughly 4<sup>n</sup>: hopeless for n = 400. Yet different trees share the same sub-intervals, which is where DP comes in.",
+    els: [{ t: "counter", id: "cc", x: 400, y: 190, size: 28, prefix: "merge trees: ", from: 1767263190, value: 1767263190, s: "bad" },
+      { t: "text", id: "cn", x: 400, y: 140, size: 18, label: "n = 20", s: "plain" }, { t: "badge", id: "cb", x: 400, y: 250, label: "exponential: about 4^n / n^1.5", s: "bad" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const k0 = CUT[0][N - 1];
+  const hlTree = (l, r) => (r <= k0 ? (l === r ? "acc" : "acc") : (l > k0 ? "hi" : "cur"));
+  s3.push({ say: "Take <b>any</b> way to merge everything and look at its <b>last</b> merge. Blobs are always contiguous, so it joins a prefix blob <code>[0..k]</code> with a suffix blob <code>[k+1..5]</code>.",
+    els: draw(G0, { dp: DP, cellS: {}, noTable: true, noFormula: true, seg: [0, N - 1], k: k0, extra: treeEls(G0, CUT, hlTree) }) });
+  s3.push({ say: `That last merge always costs <code>sum(0..5) = ${sumOf(G0, 0, N - 1)}</code>. The two sides never touch before it, so each side is its own smaller problem: build it optimally.`,
+    els: draw(G0, { dp: DP, cellS: {}, noTable: true, noFormula: true, seg: [0, N - 1], k: k0, extra: treeEls(G0, CUT, hlTree).concat([{ t: "badge", id: "kb", x: (G0.PX0 + G0.PX1) / 2, y: 160, label: "last merge = sum(l..r), fixed", s: "cur" }]) }) });
+  const R = Recorder(A); R.run((l, r) => (l === 0 && r === N - 1) ? "skip" : "silent");
+  R.cell(0, N - 1, "ks", (l, r, k, v) => k === 0 ? `So <code>dp[l][r]</code> = best over the split k. In the table the candidates are <b>row l to the left</b> (purple) and <b>column r below</b> (pink): k = 0 gives ${v}.`
+    : `Slide the split: k = ${k} reads <code>dp[0][${k}]</code> and <code>dp[${k + 1}][5]</code>, total ${v}.`,
+    (l, r, bk, best) => `Minimum ${best} at k = ${bk}. Every cell reads only <b>shorter</b> intervals, so fill the table by length: diagonal after diagonal.`);
+  R.frames.forEach(f => s3.push(f));
+  const order = []; for (let len = 1; len <= N; len++) for (let l = 0; l + len - 1 < N; l++) order.push([G0.tx(l + len - 1), G0.ty(l)]);
+  s3.push({ say: "Fill order: length 1 (all zeros), then length 2, 3, … The top-right cell, the whole array, comes last.", hold: 3200,
+    els: draw(G0, { dp: DP, cellS: { ["0_" + (N - 1)]: "cur" }, extra: [{ t: "dot", id: "ord", path: order, dur: 2800 }] }) });
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.snap("Base: a single slime needs no merge, so the diagonal <code>dp[i][i]</code> is 0. Then lengths 2, 3, … in order.", LN.base);
+  R.run((l, r, len) => (l === 0 && r === 2) || (l === 0 && r === N - 1) ? "ks" : "one");
+  R.tree();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Last merge splits.</b> A merge only joins neighbouring blobs, so blobs are always contiguous. Just before the final merge there are exactly two: [l..k] and [k+1..r] for some k.",
+    "<b>Costs add independently.</b> Every earlier merge happens inside one side. Total = (cost inside left) + (cost inside right) + sum(l..r) &ge; dp[l][k] + dp[k+1][r] + sum(l..r), and doing both sides optimally achieves it. So dp[l][r] = min over k.",
+    "<b>Fill order is safe.</b> [l..k] and [k+1..r] are strictly shorter than [l..r], so by increasing length both are final when [l..r] is computed.",
+    "<b>Base and answer.</b> dp[i][i] = 0 (nothing to merge). The whole row is dp[0][n&minus;1]; cut[][] records an optimal k for the tree."
+  ];
+  const k0 = CUT[0][N - 1];
+  const hl = (l, r) => (l === 0 && r === N - 1) ? "cur" : null;
+  s5.push({ say: "Claim 1: whatever the order, the root of the merge tree splits the row in two.", extra: H.claims(claims, 0),
+    els: draw(G0, { dp: DP, cellS: {}, noTable: true, noFormula: true, seg: [0, N - 1], k: k0, extra: treeEls(G0, CUT, hl) }) });
+  s5.push({ say: "Claim 2: the purple subtree and the pink subtree are optimised separately.", extra: H.claims(claims, 1),
+    els: draw(G0, { dp: DP, cellS: {}, noTable: true, noFormula: true, seg: [0, N - 1], k: k0, extra: treeEls(G0, CUT, (l, r) => r <= k0 ? "acc" : l > k0 ? "hi" : "cur") }) });
+  const cs = { ["0_" + (N - 1)]: "cur" }; for (let k = 0; k < N - 1; k++) { cs["0_" + k] = "acc"; cs[(k + 1) + "_" + (N - 1)] = "hi"; }
+  s5.push({ say: "Claim 3: the top-right cell reads only its row (purple) and column (pink), all shorter intervals.", extra: H.claims(claims, 2), els: draw(G0, { dp: DP, cellS: cs }) });
+  const cs2 = { ["0_" + (N - 1)]: "done" }; for (let i = 0; i < N; i++) cs2[i + "_" + i] = "cur";
+  s5.push({ say: "Claim 4: zeros on the diagonal, the answer in the corner.", extra: H.claims(claims, 3), els: draw(G0, { dp: DP, cellS: cs2 }) });
+  s5.push({ say: "All four hold, so the table computes the true optimum for every interval.", extra: H.claims(claims, 4), els: draw(G0, { dp: DP, cellS: {} }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  let ops = 0; const cnt = []; for (let len = 2; len <= N; len++) { ops += (N - len + 1) * (len - 1); cnt.push(ops); }
+  const cs = {}; for (let l = 0; l < N; l++) for (let r = l; r < N; r++) cs[l + "_" + r] = "active";
+  s6.push({ say: `There are n(n+1)/2 cells, and a cell of length len tries len &minus; 1 splits. On n = ${N}: <b>${ops}</b> split evaluations, (n&sup3; &minus; n)/6.`, line: LN.k,
+    els: draw(G0, { dp: DP, cellS: cs, noFormula: true, extra: [{ t: "counter", id: "oc", x: 200, y: 200, size: 22, prefix: "splits = ", from: 0, value: ops, s: "cur" }] }) });
+  s6.push({ say: "For n = 400 that is about 1.07&middot;10<sup>7</sup> cheap steps, instant. n = 2000 would be 1.3&middot;10<sup>9</sup>: too slow without Knuth's optimisation.", line: LN.k,
+    els: draw(G0, { dp: DP, cellS: {}, noFormula: true, extra: [{ t: "counter", id: "oc", x: 200, y: 200, size: 22, prefix: "n = 400: ", from: ops, value: 10666600, s: "done" }] }) });
+  s6.push({ say: "Prefix sums make <code>sum(l, r)</code> O(1). Knuth: for this cost, cut[l][r&minus;1] &le; cut[l][r] &le; cut[l+1][r], which brings it to O(n&sup2;).", line: LN.c,
+    els: draw(G0, { dp: DP, cellS: {}, noFormula: true, extra: [{ t: "counter", id: "oc", x: 200, y: 200, size: 22, prefix: "n = 400: ", from: 10666600, value: 10666600, s: "done" },
+      { t: "badge", id: "b1", x: 200, y: 260, label: "time O(n³)", s: "done" }, { t: "badge", id: "b2", x: 200, y: 295, label: "memory O(n²)", s: "done" }, { t: "badge", id: "b3", x: 200, y: 330, label: "Knuth: O(n²)", s: "cur" }] }) });
+}
+
+/* scene 7: code synced, every split on a small row */
+const s7 = [];
+{
+  const B = [3, 2, 2, 3];
+  const R = Recorder(B);
+  R.snap("The greedy trap <code>3 2 2 3</code>, every split on its line. The outer loop is the length.", LN.len);
+  R.run(() => "ks"); R.tree();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Wrong loop order.</b> for l ascending, r ascending reads dp[k+1][r] before it exists. Loop by length, or l from n&minus;1 down and r from l up.",
+  "<b>Split vs peel.</b> Some interval DPs remove one end (dp[l+1][r], dp[l][r&minus;1]: games, palindromes); others need a middle split. Ask what the LAST operation is.",
+  "<b>O(n&sup3;) has a ceiling.</b> Fine to n &asymp; 500. Larger needs Knuth (opt monotone) or a different idea."
+];
+const trig = [
+  "Merge or remove adjacent things and the neighbours close up: slimes, Zuma, clear the string",
+  "Optimal bracketing: matrix chain, polygon triangulation, cutting a stick, optimal BST",
+  "Two players take from the ends of a row: dp over the remaining interval"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Think interval DP when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Up to 7 slime sizes (integers 1 to 99). The run fills the table length by length and draws the optimal merge tree.",
+  value: "4 3 5 1 2",
+  tests: ["7", "1 1", "10 1 10 1 10 1 10", "99 99 99", "1 2 3 4 5 6 7"],
+  run(text) {
+    const a = text.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 1 || x > 99)) throw new Error("Use integers from 1 to 99.");
+    if (a.length > 7) throw new Error("Use at most 7 slimes so the table fits.");
+    const R = Recorder(a);
+    R.snap("Your row. Diagonal = 0, then lengths 2, 3, …", LN.base);
+    if (a.length === 1) { R.snap("One slime: nothing to merge, the answer is 0.", LN.out); return R.frames; }
+    R.run(() => "one"); R.tree();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Removal Game", url: "https://cses.fi/problemset/task/1097", judge: "CSES", level: "easy", note: "peel an end, two players" },
+  { name: "Slimes (DP N)", url: "https://atcoder.jp/contests/dp/tasks/dp_n", judge: "AtCoder", level: "easy", note: "exactly this scene" },
+  { name: "Clear the String (1132F)", url: "https://codeforces.com/problemset/problem/1132/F", judge: "Codeforces", level: "medium", note: "merge a[l] with an equal a[k]" },
+  { name: "Zuma (607B)", url: "https://codeforces.com/problemset/problem/607/B", judge: "Codeforces", level: "hard", note: "palindromes, ends that match" }
+];
+const s10 = [{ say: "Practice, easy to hard. In each, first ask: what is the last operation on [l, r]?", extra: H.practice(practice), els: draw(G0, { dp: DP, cellS: {} }) }];
+
+const TOPIC = {
+  title: "Interval DP: fill by length, try every split",
+  subtitle: "The last merge of [l, r] joins [l, k] and [k+1, r], which never interacted before. So dp[l][r] is a minimum over split points of two shorter answers, filled diagonal by diagonal.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current interval"], ["acc", "left part [l, k]"], ["hi", "right part [k+1, r]"], ["active", "split point"], ["done", "computed"], ["idle", "not yet"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

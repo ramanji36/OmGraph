@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stirling numbers of the 1st and 2nd kind · CP Atlas</title>
+<meta name="description" content="Ask where the newest element n went: alone (k-1 before) or joined in, k ways for blocks, n-1 ways for cycles; that is the whole recurrence.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;combinatorics&quot;,&quot;stirling numbers&quot;,&quot;set partitions&quot;,&quot;cycles&quot;,&quot;permutations&quot;,&quot;dp&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Stirling numbers of the 1st and 2nd kind
+// @blurb Ask where the newest element n went: alone (k-1 before) or joined in, k ways for blocks, n-1 ways for cycles; that is the whole recurrence.
+// @tags combinatorics, stirling numbers, set partitions, cycles, permutations, dp
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1'000'000'007;
+
+// Queries "t n k" (n <= 2000): t = 1 -> c(n,k), permutations of n with k cycles
+//                               t = 2 -> S(n,k), partitions of n items into k blocks
+int main() {
+    int q; cin >> q;
+    vector<array<int, 3>> qs(q);
+    int N = 0;
+    for (auto& [t, n, k] : qs) { cin >> t >> n >> k; N = max(N, n); }
+    vector<vector<long long>> c(N + 2, vector<long long>(N + 2, 0)), S = c;
+    c[0][0] = S[0][0] = 1;                                  // the empty arrangement
+    for (int n = 1; n <= N; n++)
+        for (int k = 1; k <= n; k++) {
+            // element n alone (new cycle) | n spliced in after one of n-1 elements
+            c[n][k] = (c[n - 1][k - 1] + (n - 1) * c[n - 1][k]) % MOD;
+            // element n alone (new block) | n joins one of the k existing blocks
+            S[n][k] = (S[n - 1][k - 1] + k * S[n - 1][k]) % MOD;
+        }
+    for (auto [t, n, k] : qs)
+        cout << (k > n ? 0 : t == 1 ? c[n][k] : S[n][k]) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  base: L("c[0][0] = S[0][0] = 1;"), loopN: L("for (int n = 1; n <= N; n++)"), loopK: L("for (int k = 1; k <= n; k++) {"),
+  cRec: L("c[n][k] = (c[n - 1][k - 1]"), sRec: L("S[n][k] = (S[n - 1][k - 1]"), cCom: L("// element n alone (new cycle)"), sCom: L("// element n alone (new block)"),
+  out: L("cout << (k > n ? 0")
+};
+
+/* ================= the real recurrences ================= */
+function tables(N) {
+  const c = [], S = [];
+  for (let n = 0; n <= N; n++) { c.push(Array(N + 2).fill(0)); S.push(Array(N + 2).fill(0)); }
+  c[0][0] = S[0][0] = 1;
+  for (let n = 1; n <= N; n++) for (let k = 1; k <= n; k++) {
+    c[n][k] = c[n - 1][k - 1] + (n - 1) * c[n - 1][k];
+    S[n][k] = S[n - 1][k - 1] + k * S[n - 1][k];
+  }
+  return { c, S };
+}
+/* real enumerations (used for the pictures) */
+function setPartitions(n, k) {          // blocks sorted by minimum
+  const out = [], a = [];
+  (function rec(i, m) {
+    if (i > n) { if (m === k) { const B = []; a.forEach((b, j) => { (B[b] = B[b] || []).push(j + 1); }); out.push(B); } return; }
+    for (let b = 0; b <= m && b < k; b++) { a[i - 1] = b; rec(i + 1, Math.max(m, b + 1)); }
+  })(1, 0);
+  return out;
+}
+function permsByCycles(n, k) {          // cycles written from their minimum, sorted by minimum
+  const out = [], p = [...Array(n)].map((_, i) => i + 1);
+  const all = []; (function perm(arr, l) { if (l === arr.length) { all.push(arr.slice()); return; } for (let i = l; i < arr.length; i++) { [arr[l], arr[i]] = [arr[i], arr[l]]; perm(arr, l + 1); [arr[l], arr[i]] = [arr[i], arr[l]]; } })(p, 0);
+  all.forEach(q => { const seen = {}, cyc = []; for (let i = 1; i <= n; i++) if (!seen[i]) { const c = []; let j = i; while (!seen[j]) { seen[j] = 1; c.push(j); j = q[j - 1]; } cyc.push(c); } if (cyc.length === k) out.push(cyc); });
+  out.sort((A, B) => JSON.stringify(A) < JSON.stringify(B) ? -1 : 1);
+  return out;
+}
+const fmtPart = P => P.map(b => "{" + b.join(",") + "}").join(" ");
+const fmtCyc = C => C.map(c => "(" + c.join(" ") + ")").join("");
+
+/* ================= drawing: partitions and cycles ================= */
+/* a partition as a row of blocks; node ids pre+"v"+element, box ids pre+"b"+index */
+function drawPart(P, x, y, pre, o = {}) {
+  const els = []; let cx = x;
+  P.forEach((b, bi) => {
+    const w = b.length * 26 + 8;
+    els.push({ t: "box", id: pre + "b" + bi, x: cx, y: y - 16, w, h: 32, s: (o.boxS && o.boxS[bi]) || "acc", label: "" });
+    b.forEach((v, j) => els.push({ t: "node", id: pre + "v" + v, x: cx + 17 + j * 26, y, r: 11, label: String(v), s: (o.hl && o.hl[v]) || "idle" }));
+    cx += w + 10;
+  });
+  return els;
+}
+/* a permutation as cycles on rings */
+function cycleGeom(len) { return len === 1 ? 0 : len === 2 ? 34 : 18 + len * 8; }
+function drawCycles(C, x, y, pre, o = {}) {
+  const els = []; let cx = x;
+  C.forEach((c, ci) => {
+    const R = cycleGeom(c.length), ringR = R + 22, mid = cx + ringR;
+    const pts = []; for (let a = 0; a < 24; a++) pts.push([mid + ringR * Math.cos(a * Math.PI / 12), y + ringR * Math.sin(a * Math.PI / 12)]);
+    els.push({ t: "poly", id: pre + "r" + c[0], pts, s: (o.ringS && o.ringS[ci]) || "acc", dash: true });
+    const P = c.map((v, j) => { const ang = -Math.PI / 2 + 2 * Math.PI * j / c.length; return [mid + R * Math.cos(ang), y + R * Math.sin(ang)]; });
+    if (c.length > 1) c.forEach((v, j) => { const w = c[(j + 1) % c.length]; els.push({ t: "edge", id: pre + "e" + v + "-" + w, x1: P[j][0], y1: P[j][1], x2: P[(j + 1) % c.length][0], y2: P[(j + 1) % c.length][1], r1: 13, r2: 13, dir: true, bend: c.length === 2 ? 12 : 6, s: (o.edgeS && o.edgeS[v + "-" + w]) || "idle" }); });
+    c.forEach((v, j) => els.push({ t: "node", id: pre + "v" + v, x: P[j][0], y: P[j][1], r: 13, label: String(v), s: (o.hl && o.hl[v]) || "idle" }));
+    cx += 2 * ringR + 16;
+  });
+  return { els, width: cx - x - 16 };
+}
+function cyclesWidth(C) { return C.reduce((s, c) => s + 2 * (cycleGeom(c.length) + 22) + 16, -16); }
+
+/* ================= drawing: the DP tables ================= */
+/* T = {x0, y0, step, N, kind}; vals = table (numbers) ; known(n,k) -> bool ; st = {"n,k": state} */
+function drawTable(T, vals, known, st, title) {
+  const els = [], id = T.kind;
+  els.push({ t: "text", id: id + "ttl", x: T.x0 + (T.N + 1) * T.step / 2 - 10, y: T.y0 - 62, size: 14, label: title, s: T.kind === "S" ? "active" : "acc" });
+  for (let k = 0; k <= T.N; k++) els.push({ t: "text", id: id + "hk" + k, x: T.x0 + k * T.step, y: T.y0 - 34, size: 12, label: "k=" + k, s: "idle" });
+  for (let n = 0; n <= T.N; n++) {
+    els.push({ t: "text", id: id + "hn" + n, x: T.x0 - T.step / 2 - 4, y: T.y0 + n * T.rowH, size: 12, label: "n=" + n, s: "idle", anchor: "end" });
+    for (let k = 0; k <= n; k++) {
+      const kn = known(n, k);
+      els.push({ t: "cell", id: id + "c" + n + "_" + k, x: T.x0 + k * T.step, y: T.y0 + n * T.rowH, w: T.step - 5, h: T.rowH - 6, label: kn ? String(vals[n][k]) : "", s: st[n + "," + k] || (kn ? (vals[n][k] ? "done" : "idle") : "ghost") });
+    }
+  }
+  return els;
+}
+const cellXY = (T, n, k) => [T.x0 + k * T.step, T.y0 + n * T.rowH];
+
+/* ================= recorder: fills a table with the real recurrence ================= */
+function Recorder(N) {
+  const V = tables(N), frames = [];
+  const TS = { kind: "S", N, x0: 70, y0: 120, step: 50, rowH: 40 }, TC = { kind: "c", N, x0: 465, y0: 120, step: 50, rowH: 40 };
+  const knownS = {}, knownC = {};
+  const mark = (K, n, k) => K[n + "," + k] = 1;
+  [knownS, knownC].forEach(K => { mark(K, 0, 0); for (let n = 1; n <= N; n++) mark(K, n, 0); });
+  const kfn = K => (n, k) => !!K[n + "," + k];
+  const TITLE = { S: "S(n,k): n items into k blocks", c: "c(n,k): n items into k cycles" };
+  function both(stS, stC, extra) {
+    return drawTable(TS, V.S, kfn(knownS), stS || {}, TITLE.S).concat(drawTable(TC, V.c, kfn(knownC), stC || {}, TITLE.c)).concat(extra || []);
+  }
+  function single(T, K, st, extra) { return drawTable(T, T.kind === "S" ? V.S : V.c, kfn(K), st, TITLE[T.kind]).concat(extra || []); }
+  function stepEls(T, n, k) {          // states, dots, formula text for computing cell (n,k)
+    const tab = T.kind === "S" ? V.S : V.c, mult = T.kind === "S" ? k : n - 1, nm = T.kind;
+    const st = { [n + "," + k]: "cur" }; st[(n - 1) + "," + (k - 1)] = "acc"; if (k <= n - 1) st[(n - 1) + "," + k] = "active";
+    const [ax, ay] = cellXY(T, n - 1, k - 1), [bx, by] = cellXY(T, n - 1, k), [tx, ty] = cellXY(T, n, k);
+    const extra = [{ t: "dot", id: nm + "dA", path: [[ax, ay], [tx, ty]], s: "acc" }];
+    extra.unshift({ t: "edge", id: nm + "eA", x1: ax, y1: ay, x2: tx, y2: ty, r1: 14, r2: 14, dir: true, s: "acc" });
+    if (k <= n - 1) extra.push({ t: "dot", id: nm + "dB", path: [[bx, by], [tx, ty]], s: "active" }, { t: "edge", id: nm + "eB", x1: bx, y1: by, x2: tx, y2: ty, r1: 10, r2: 10, dir: true, s: "active", label: "×" + mult });
+    const f = `${nm}(${n},${k}) = ${nm}(${n - 1},${k - 1}) + ${mult}·${nm}(${n - 1},${k}) = ${tab[n - 1][k - 1]} + ${mult}·${tab[n - 1][k]} = ${tab[n][k]}`;
+    extra.push({ t: "text", id: "fml", x: Math.max(195, Math.min(605, T.x0 + T.N * T.step / 2)), y: Math.min(436, T.y0 + (T.N + 1) * T.rowH + 6), size: 14, mono: true, label: f, s: "cur" });
+    return { st, extra, f, mult, tab };
+  }
+  return {
+    V, TS, TC, frames, knownS, knownC, both, single, kfn,
+    push(say, line, els, hold) { frames.push({ say, line, els, hold }); },
+    /* fill one table (kind "S" or "c") up to row upto, one frame per cell */
+    fill(kind, upto, opts = {}) {
+      const T = opts.T || (kind === "S" ? TS : TC), K = kind === "S" ? knownS : knownC;
+      for (let n = 1; n <= upto; n++) for (let k = 1; k <= n; k++) {
+        mark(K, n, k);
+        if (opts.quietRow && n === opts.quietRow) continue;
+        const { st, extra, mult, tab } = stepEls(T, n, k);
+        const why = kind === "S"
+          ? `Element <b>${n}</b> alone: <code>S(${n - 1},${k - 1}) = ${tab[n - 1][k - 1]}</code>.` + (k <= n - 1 ? ` Or it joins one of <b>${k}</b> blocks: <code>${k}·S(${n - 1},${k}) = ${k * tab[n - 1][k]}</code>.` : " It cannot join anything: k = n means all singletons.")
+          : `Element <b>${n}</b> as a 1-cycle: <code>c(${n - 1},${k - 1}) = ${tab[n - 1][k - 1]}</code>.` + (k <= n - 1 ? ` Or spliced in after one of <b>${n - 1}</b> elements: <code>${n - 1}·c(${n - 1},${k}) = ${(n - 1) * tab[n - 1][k]}</code>.` : " It cannot be spliced: k = n means all fixed points.");
+        const els = opts.single ? single(T, K, st, extra) : (kind === "S" ? both(st, {}, extra) : both({}, st, extra));
+        this.push(why + ` Total <b>${tab[n][k]}</b>.`, kind === "S" ? LN.sRec : LN.cRec, els);
+      }
+      if (opts.quietRow) {
+        const st = {}; for (let k = 1; k <= opts.quietRow; k++) st[opts.quietRow + "," + k] = "cur";
+        this.push(`Row ${opts.quietRow} is filled the same way, left to right.`, kind === "S" ? LN.sRec : LN.cRec, kind === "S" ? both(st, {}) : both({}, st));
+      }
+    }
+  };
+}
+
+/* ================= scenes ================= */
+/* scene 1 */
+const s1 = [];
+{
+  const P = [[1, 4], [2, 5, 6], [3]];
+  s1.push({ say: "<b>S(n,k)</b>, 2nd kind: the number of ways to split n labelled items into k non-empty, unlabelled groups. Here {1..6} into 3 blocks is one of S(6,3) = 90.",
+    els: drawPart(P, 300, 150, "a").concat([{ t: "text", id: "t1", x: 400, y: 90, size: 16, label: "a set partition: " + fmtPart(P), s: "active", mono: true }]) });
+  const C = [[1, 4, 2], [3, 6], [5]], w = cyclesWidth(C);
+  s1.push({ say: "<b>c(n,k)</b>, unsigned 1st kind: the number of permutations of n with exactly k cycles. Here 1→4→2→1, 3↔6, 5 fixed: one of c(6,3) = 225.",
+    els: drawPart(P, 300, 150, "a").concat(drawCycles(C, 400 - w / 2, 300, "p").els).concat([{ t: "text", id: "t1", x: 400, y: 90, size: 16, label: "a set partition: " + fmtPart(P), s: "active", mono: true }, { t: "text", id: "t2", x: 400, y: 222, size: 16, label: "a permutation in cycles: " + fmtCyc(C), s: "acc", mono: true }]) });
+}
+
+/* scene 2: naive enumeration */
+const s2 = [];
+{
+  const order = []; for (let k = 1; k <= 4; k++) permsByCycles(4, k).forEach(p => order.push(p));
+  const tally = [0, 0, 0, 0, 0]; let seen = 0;
+  const pick = [0, 5, 11, 17, 23];
+  for (let step = 0; step < order.length; step++) {
+    tally[order[step].length]++; seen++;
+    if (!pick.includes(step)) continue;
+    const C = order[step], w = cyclesWidth(C);
+    s2.push({ say: step === 0 ? "Brute force: list every permutation of 4, count its cycles, add to a tally." : `Permutation #${seen}: ${fmtCyc(C)} has ${C.length} cycle${C.length > 1 ? "s" : ""}.`, hold: 1100,
+      els: drawCycles(C, 400 - w / 2, 190, "q").els.concat(H.arr("t", tally.slice(1), { x: 270, y: 340, w: 56, gap: 10, subs: ["k=1", "k=2", "k=3", "k=4"], states: tally.slice(1).map((_, i) => i + 1 === C.length ? "cur" : "idle") }),
+        [{ t: "counter", id: "cnt", x: 400, y: 60, size: 22, prefix: "permutations listed: ", value: seen, s: "active" }]) });
+  }
+  s2.push({ say: "Tally done: c(4,·) = 6, 11, 6, 1. But the list has n! entries (and set partitions number Bell(n)): n = 20 already gives 2.4·10<sup>18</sup>.",
+    els: H.arr("t", tally.slice(1), { x: 270, y: 340, w: 56, gap: 10, subs: ["k=1", "k=2", "k=3", "k=4"], s: "done" }).concat([
+      { t: "counter", id: "cnt", x: 400, y: 60, size: 22, prefix: "permutations listed: ", from: 24, value: 2432902008176640000, dur: 1600, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 200, label: "brute force: O(n! · n)", s: "bad" },
+      { t: "badge", id: "b2", x: 400, y: 240, label: "goal: O(n·k) table, any modulus", s: "cur" }]) });
+}
+
+/* scene 3: the key idea */
+const s3 = [];
+{
+  const A = setPartitions(3, 1), B = setPartitions(3, 2);         // [[1,2,3]] and 3 two-block partitions
+  const srcY = [130, 220, 280, 340];
+  const base = () => {
+    let els = [{ t: "text", id: "hl", x: 150, y: 74, size: 14, label: "partitions of {1,2,3}", s: "plain" },
+      { t: "text", id: "hr", x: 590, y: 74, size: 14, label: "partitions of {1,2,3,4} into 2 blocks", s: "plain" },
+      { t: "text", id: "la", x: 40, y: 104, size: 12, label: "1 block: S(3,1) = 1", s: "acc", anchor: "start" },
+      { t: "text", id: "lb", x: 40, y: 190, size: 12, label: "2 blocks: S(3,2) = 3", s: "active", anchor: "start" }];
+    els = els.concat(drawPart(A[0], 60, srcY[0], "sA"));
+    B.forEach((P, i) => els = els.concat(drawPart(P, 60, srcY[i + 1], "sB" + i)));
+    return els;
+  };
+  const four = { t: "node", id: "n4", x: 300, y: 40, r: 13, label: "4", s: "cur" };
+  s3.push({ say: "Build S(4,2) from smaller answers by asking one question: <b>where does element 4 go?</b>", els: base().concat([four]) });
+  const res = []; let ry = 120;
+  const resultEls = () => { let e = []; res.forEach(r => e = e.concat(drawPart(r.P, 470, r.y, r.id, { hl: { 4: "cur" }, boxS: r.P.map(() => r.s) }))); return e; };
+  res.push({ P: [...A[0], [4]], y: ry, id: "r0", s: "acc" });
+  s3.push({ say: "Option 1: <b>4 sits alone</b> in a new block. The other 3 elements must then form k − 1 = 1 block: <b>S(3,1) = 1</b> way.", line: LN.sCom,
+    els: base().concat(resultEls(), [{ t: "dot", id: "dot", path: [[300, 40], [420, 80], [583, 120]], s: "acc" }]) });
+  ry = 175;
+  B.forEach((P, i) => {
+    const made = [];
+    P.forEach((b, bi) => { const Q = P.map((bb, j) => j === bi ? bb.concat([4]).sort((x, y) => x - y) : bb.slice()); res.push({ P: Q, y: ry, id: "r" + (1 + i * 2 + bi), s: "active" }); made.push(ry); ry += 42; });
+    const sy = srcY[i + 1];
+    s3.push({ say: i === 0 ? "Option 2: <b>4 joins an existing block</b>. Take each partition of {1,2,3} into k = 2 blocks and drop 4 into either block: 2 choices each." : `Next partition ${fmtPart(P)}: again 2 choices.`, line: LN.sRec,
+      els: base().concat(resultEls(), [{ t: "dot", id: "dot", path: [[230, sy], [400, (sy + made[0]) / 2], [470, made[0]]], s: "active" }, { t: "dot", id: "dot2", path: [[230, sy], [400, (sy + made[1]) / 2], [470, made[1]]], s: "active" }],
+        [{ t: "box", id: "srcbox", x: 50, y: sy - 22, w: 200, h: 44, s: "cur", label: "" }]) });
+  });
+  s3.push({ say: "Nothing is counted twice and nothing is missed: <b>S(n,k) = S(n−1,k−1) + k·S(n−1,k)</b>. The factor is k because n can join any of the k blocks.", line: LN.sRec,
+    els: base().concat(resultEls(), [{ t: "badge", id: "f", x: 400, y: 430, label: "S(4,2) = S(3,1) + 2·S(3,2) = 1 + 2·3 = 7", s: "done" }]) });
+
+  /* cycles: insert 4 into (1 2)(3) */
+  const src = [[1, 2], [3]];
+  const cyc = (C, s, y, x) => drawCycles(C, x, y, "z", { hl: { 4: "cur" }, ringS: C.map(() => s) }).els;
+  s3.push({ say: "Cycles work the same way. Element 4 either forms its <b>own cycle</b> (from c(3,1) = 2 permutations: (1 2 3), (1 3 2))…", line: LN.cCom,
+    els: cyc([[1, 2, 3], [4]], "acc", 220, 400 - cyclesWidth([[1, 2, 3], [4]]) / 2).concat([{ t: "text", id: "tt", x: 400, y: 70, size: 16, mono: true, label: "(1 2 3) + (4)  →  (1 2 3)(4)", s: "acc" }]) });
+  s3.push({ say: "…or it is <b>spliced into an existing cycle</b>. Take (1 2)(3), one of c(3,2) = 3 permutations with 2 cycles. Where can 4 go?", line: LN.cRec,
+    els: cyc(src, "active", 220, 400 - cyclesWidth(src) / 2).concat([{ ...four, id: "zv4", x: 400, y: 380 }, { t: "text", id: "tt", x: 400, y: 70, size: 16, mono: true, label: "(1 2)(3)", s: "active" }]) });
+  [[[1, 4, 2], [3]], [[1, 2, 4], [3]], [[1, 2], [3, 4]]].forEach((C, j) => {
+    const after = [1, 2, 3][j];
+    s3.push({ say: `Put 4 <b>right after ${after}</b>: ${after} → 4 → (what ${after} pointed to). Every element is a different slot, so there are exactly <b>n − 1 = 3</b> slots.`, line: LN.cRec,
+      els: cyc(C, "active", 220, 400 - cyclesWidth(C) / 2).concat([{ t: "text", id: "tt", x: 400, y: 70, size: 16, mono: true, label: fmtCyc(src) + "  →  " + fmtCyc(C), s: "cur" }]) });
+  });
+  s3.push({ say: "Removing 4 undoes each splice, so <b>c(n,k) = c(n−1,k−1) + (n−1)·c(n−1,k)</b>. Only the multiplier differs: blocks have k places to join, cycles have n − 1 places to splice.", line: [LN.cRec, LN.sRec],
+    els: cyc([[1, 2], [3, 4]], "active", 220, 400 - cyclesWidth([[1, 2], [3, 4]]) / 2).concat([{ t: "badge", id: "f", x: 400, y: 380, label: "c(4,2) = c(3,1) + 3·c(3,2) = 2 + 3·3 = 11", s: "done" }, { t: "badge", id: "f2", x: 400, y: 415, label: "S: ×k (which block)   ·   c: ×(n−1) (after which element)", s: "cur" }]) });
+}
+
+/* scene 4: fill the tables */
+const s4 = [];
+{
+  const R = Recorder(6);
+  R.push("Both tables start from the empty arrangement: <code>S(0,0) = c(0,0) = 1</code>, and <code>k = 0</code> with n ≥ 1 is impossible (0).", LN.base, R.both({ "0,0": "cur" }, { "0,0": "cur" }));
+  R.fill("S", 6, { quietRow: 6 });
+  R.fill("c", 6, { quietRow: 6 });
+  R.push("Both triangles are complete. Check: row 4 of c sums to 24 = 4!, row 4 of S sums to 15 = Bell(4).", LN.out, R.both({ "4,1": "done", "4,2": "done", "4,3": "done", "4,4": "done" }, { "4,1": "cur", "4,2": "cur", "4,3": "cur", "4,4": "cur" }));
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Split by element n.</b> Either n is alone (its own block or 1-cycle) or it is not. The two cases are disjoint and cover everything.",
+    "<b>n alone.</b> Deleting {n} or (n) is a bijection onto arrangements of n − 1 elements with k − 1 parts: S(n−1,k−1), c(n−1,k−1).",
+    "<b>n in a block with others.</b> Deleting n keeps all k blocks non-empty; given the result, n could have been in any of its k blocks (they are distinguished by their elements): k·S(n−1,k).",
+    "<b>n inside a longer cycle.</b> Delete n by linking its predecessor straight to its successor: k cycles remain. Re-inserting n right after any of the n − 1 elements gives distinct permutations: (n−1)·c(n−1,k).",
+    "<b>Base and sanity.</b> S(0,0) = c(0,0) = 1, value 0 when k = 0 &lt; n or k &gt; n. Row sums: Σ<sub>k</sub> c(n,k) = n!, Σ<sub>k</sub> S(n,k) = Bell(n)."
+  ];
+  const P1 = [[1, 3], [2, 5], [4]], P2 = [[1, 3], [2], [4], [5]];
+  s5.push({ say: "Claim 1: look only at element 5. Left: it shares a block. Right: it is alone.", extra: H.claims(claims, 0),
+    els: drawPart(P1, 60, 200, "x", { hl: { 5: "cur" } }).concat(drawPart(P2, 440, 200, "y", { hl: { 5: "cur" } }), [{ t: "text", id: "a", x: 190, y: 150, size: 14, label: "5 not alone", s: "active" }, { t: "text", id: "b", x: 590, y: 150, size: 14, label: "5 alone", s: "acc" }]) });
+  s5.push({ say: "Claim 2: drop the singleton {5}: what remains is a partition of {1..4} into 3 blocks, and every such partition arises exactly once.", extra: H.claims(claims, 1),
+    els: drawPart(P1, 60, 200, "x", { hl: { 5: "cur" } }).concat(drawPart([[1, 3], [2], [4]], 440, 200, "y"), [{ t: "text", id: "a", x: 190, y: 150, size: 14, label: "5 not alone", s: "active" }, { t: "text", id: "b", x: 590, y: 150, size: 14, label: "removed: S(4,3) ways", s: "acc" }]) });
+  const centers = (P, x) => { let cx = x; return P.map(b => { const w = b.length * 26 + 8, m = cx + w / 2; cx += w + 10; return m; }); };
+  const ghosts = centers([[1, 3], [2], [4]], 60).map((m, i) => ({ t: "node", id: "g" + i, x: m, y: 262, r: 11, label: "5", s: "ghost" }))
+    .concat(centers([[1, 3], [2], [4]], 60).map((m, i) => ({ t: "edge", id: "ge" + i, x1: m, y1: 262, x2: m, y2: 200, r1: 12, r2: 17, dir: true, s: "active" })));
+  s5.push({ say: "Claim 3: remove 5 from {2,5}: still 3 non-empty blocks. Going back, 5 has exactly k = 3 blocks to choose from (ghosts).", extra: H.claims(claims, 2),
+    els: drawPart([[1, 3], [2], [4]], 60, 200, "x").concat(ghosts, [{ t: "text", id: "a", x: 190, y: 150, size: 14, label: "k = 3 places for 5", s: "active" }]) });
+  const C = [[1, 5, 3], [2, 4]], C2 = [[1, 3], [2, 4]];
+  s5.push({ say: "Claim 4: (1 5 3)(2 4) → link 1 straight to 3, giving (1 3)(2 4). Going back, 5 may follow any of the 4 elements: 4 different permutations.", extra: H.claims(claims, 3),
+    els: drawCycles(C, 120, 220, "w", { hl: { 5: "cur" }, edgeS: { "1-5": "cur", "5-3": "cur" } }).els.concat(drawCycles(C2, 470, 220, "u", { hl: { 1: "active", 2: "active", 3: "active", 4: "active" } }).els, [{ t: "text", id: "a", x: 400, y: 80, size: 15, label: "n − 1 = 4 slots: after 1, 2, 3 or 4", s: "active" }]) });
+  const R = Recorder(4); for (let n = 1; n <= 4; n++) for (let k = 1; k <= n; k++) { R.knownS[n + "," + k] = 1; R.knownC[n + "," + k] = 1; }
+  const row = { "4,1": "cur", "4,2": "cur", "4,3": "cur", "4,4": "cur" };
+  s5.push({ say: "Claim 5: the base row is the empty arrangement, and the row sums check out: 1 + 7 + 6 + 1 = 15 = Bell(4), 6 + 11 + 6 + 1 = 24 = 4!.", extra: H.claims(claims, 4),
+    els: R.both(row, row, [{ t: "badge", id: "bs", x: 200, y: 400, label: "Σ S(4,k) = 15 = Bell(4)", s: "done" }, { t: "badge", id: "bc", x: 600, y: 400, label: "Σ c(4,k) = 24 = 4!", s: "done" }]) });
+  s5.push({ say: "All claims hold, so both recurrences count exactly the right objects.", extra: H.claims(claims, 5),
+    els: R.both({}, {}, [{ t: "badge", id: "bs", x: 200, y: 400, label: "Σ S(4,k) = 15 = Bell(4)", s: "done" }, { t: "badge", id: "bc", x: 600, y: 400, label: "Σ c(4,k) = 24 = 4!", s: "done" }]) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(6); let cells = 0;
+  for (let n = 1; n <= 6; n++) {
+    for (let k = 1; k <= n; k++) { R.knownS[n + "," + k] = 1; R.knownC[n + "," + k] = 1; cells++; }
+    if (n % 2 === 0) { const st = {}; for (let k = 1; k <= n; k++) st[n + "," + k] = "cur";
+      s6.push({ say: n === 2 ? "Each cell is O(1) work from two cells of the row above." : `Rows up to ${n}: ${cells} cells per table.`, line: [LN.cRec, LN.sRec], hold: 1000,
+        els: R.both(st, st, [{ t: "counter", id: "cnt", x: 400, y: 425, size: 18, prefix: "cells computed: ", value: cells, s: "active" }]) }); }
+  }
+  s6.push({ say: "So all values up to N cost N²/2 cells: <b>O(N²)</b> time and memory (O(N) memory if you keep one row). For one huge n, a row of S comes from S(n,k) = (1/k!) Σ (−1)<sup>j</sup> C(k,j) (k−j)<sup>n</sup>, and a row of c from expanding x(x+1)…(x+n−1), with FFT.",
+    els: R.both({}, {}, [{ t: "badge", id: "b1", x: 200, y: 425, label: "table: O(N²) time", s: "done" }, { t: "badge", id: "b2", x: 420, y: 425, label: "one row: O(N) memory", s: "done" }, { t: "badge", id: "b3", x: 640, y: 425, label: "one row by FFT: O(n log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced (both tables in the same loop, n <= 4) */
+const s7 = [];
+{
+  const R = Recorder(4);
+  R.push("<code>c[0][0] = S[0][0] = 1</code>; everything else starts at 0.", LN.base, R.both({ "0,0": "cur" }, { "0,0": "cur" }));
+  for (let n = 1; n <= 4; n++) for (let k = 1; k <= n; k++) {
+    R.knownC[n + "," + k] = 1;
+    const a = R.V.c, b = R.V.S;
+    const stc = { [n + "," + k]: "cur", [(n - 1) + "," + (k - 1)]: "acc" }; if (k < n) stc[(n - 1) + "," + k] = "active";
+    R.push(`n = ${n}, k = ${k}: <code>c[${n}][${k}] = ${a[n - 1][k - 1]} + ${n - 1}·${a[n - 1][k]} = ${a[n][k]}</code>`, LN.cRec, R.both({}, stc, [{ t: "dot", id: "dA", path: [cellXY(R.TC, n - 1, k - 1), cellXY(R.TC, n, k)], s: "acc" }]));
+    R.knownS[n + "," + k] = 1;
+    const sts = { [n + "," + k]: "cur", [(n - 1) + "," + (k - 1)]: "acc" }; if (k < n) sts[(n - 1) + "," + k] = "active";
+    R.push(`Same iteration: <code>S[${n}][${k}] = ${b[n - 1][k - 1]} + ${k}·${b[n - 1][k]} = ${b[n][k]}</code>`, LN.sRec, R.both(sts, {}, [{ t: "dot", id: "dA", path: [cellXY(R.TS, n - 1, k - 1), cellXY(R.TS, n, k)], s: "acc" }]));
+  }
+  R.push("Queries just read the table; k > n prints 0.", LN.out, R.both({ "4,2": "done" }, { "4,2": "done" }));
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Swapped multipliers.</b> Blocks: k·S(n−1,k). Cycles: (n−1)·c(n−1,k). Writing k for cycles gives wrong numbers that still look plausible.",
+  "<b>Signed or unsigned?</b> x(x−1)…(x−n+1) = Σ s(n,k) x<sup>k</sup> with s(n,k) = (−1)<sup>n−k</sup> c(n,k). And x<sup>n</sup> = Σ S(n,k) x(x−1)…(x−k+1).",
+  "<b>Boxes labelled or empty?</b> S counts unlabelled, non-empty groups. Labelled boxes (surjections): k!·S(n,k). Empty boxes allowed: sum over j ≤ k."
+];
+const trig = [
+  "\"Split n distinct things into k non-empty groups\", or count onto functions",
+  "Permutations with exactly k cycles, or k records (prefix maxima: c(n,k) again)",
+  "E[X<sup>k</sup>] or Σ C(n,i)·i<sup>k</sup>: rewrite i<sup>k</sup> with S(k,j) and falling factorials"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for Stirling numbers when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>S n k</code> or <code>c n k</code> with 1 ≤ k ≤ n ≤ 8. The table is filled with the real recurrence and the answer cell is traced back to its two sources.",
+  value: "S 6 3",
+  tests: ["c 5 2", "S 1 1", "c 8 3", "S 8 8"],
+  run(text) {
+    const m = text.trim().match(/^([sScC])\s+(\d+)\s+(\d+)$/);
+    if (!m) throw new Error("Write e.g. \"S 6 3\" or \"c 5 2\".");
+    const kind = m[1] === "S" || m[1] === "s" ? "S" : "c", n = +m[2], k = +m[3];
+    if (n < 1 || n > 8) throw new Error("Use 1 ≤ n ≤ 8 so the table fits.");
+    if (k < 1 || k > n) throw new Error("Use 1 ≤ k ≤ n.");
+    const R = Recorder(n);
+    const T = { kind, N: n, x0: 400 - n * 52 / 2, y0: n > 6 ? 95 : 120, step: 52, rowH: n > 6 ? 34 : 40 };
+    const K = kind === "S" ? R.knownS : R.knownC;
+    R.push(`Filling ${kind === "S" ? "S" : "c"} up to n = ${n}.`, LN.base, R.single(T, K, { "0,0": "cur" }));
+    R.fill(kind, n, { T, single: true });
+    const st = { [n + "," + k]: "done" };
+    R.push(`Answer: <b>${kind}(${n},${k}) = ${(kind === "S" ? R.V.S : R.V.c)[n][k]}</b>.`, LN.out, R.single(T, K, st));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Placing Rooks (1342E)", url: "https://codeforces.com/problemset/problem/1342/E", judge: "Codeforces", level: "medium", note: "surjections: k!·S(n,k) via inclusion-exclusion" },
+  { name: "Bandit Blues (960G)", url: "https://codeforces.com/problemset/problem/960/G", judge: "Codeforces", level: "hard", note: "records are cycles: c(n−1, a+b−2)" },
+  { name: "Team Work (932E)", url: "https://codeforces.com/problemset/problem/932/E", judge: "Codeforces", level: "hard", note: "Σ C(n,i) i^k with S(k,j)" },
+  { name: "Cards (1278F)", url: "https://codeforces.com/problemset/problem/1278/F", judge: "Codeforces", level: "hard", note: "E[x^k] by falling factorials" },
+  { name: "Stirling Number of the Second Kind", url: "https://judge.yosupo.jp/problem/stirling_number_of_the_second_kind", judge: "Library Checker", level: "hard", note: "a whole row by convolution" }
+];
+const s10 = [{ say: "Practice, easier to harder. The last three replace powers by falling factorials using S.", extra: H.practice(practice), els: (() => { const R = Recorder(6); for (let n = 1; n <= 6; n++) for (let k = 1; k <= n; k++) { R.knownS[n + "," + k] = 1; R.knownC[n + "," + k] = 1; } return R.both({}, {}); })() }];
+
+const TOPIC = {
+  title: "Stirling numbers of the 1st and 2nd kind",
+  subtitle: "Follow the newest element: alone it adds a part, otherwise it joins one of k blocks or is spliced after one of n − 1 elements.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "cell being computed"], ["acc", "source: n alone"], ["active", "source: n joins"], ["done", "known value"], ["idle", "zero"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

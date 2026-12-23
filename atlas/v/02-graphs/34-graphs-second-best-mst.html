@@ -1,0 +1,587 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Second-best MST (strict) · CP Atlas</title>
+<meta name="description" content="The strictly second-best spanning tree is the MST with exactly one swap: add a non-tree edge and drop the heaviest tree-path edge that is strictly lighter, found with top-2 binary lifting.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;minimum spanning tree&quot;,&quot;second best mst&quot;,&quot;binary lifting&quot;,&quot;exchange argument&quot;,&quot;path maximum&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Second-best MST (strict)
+// @blurb The strictly second-best spanning tree is the MST with exactly one swap: add a non-tree edge and drop the heaviest tree-path edge that is strictly lighter, found with top-2 binary lifting.
+// @tags minimum spanning tree, second best mst, binary lifting, exchange argument, path maximum
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long NEG = LLONG_MIN;
+
+struct DSU {
+    vector<int> p;
+    DSU(int n) : p(n + 1) { iota(p.begin(), p.end(), 0); }
+    int find(int x) { return p[x] == x ? x : p[x] = find(p[x]); }
+    bool unite(int a, int b) { a = find(a); b = find(b); if (a == b) return false; p[b] = a; return true; }
+};
+
+struct Top2 { long long m1 = NEG, m2 = NEG; };      // largest, strictly second largest
+Top2 merge(Top2 a, Top2 b) {
+    Top2 r; long long v[4] = {a.m1, a.m2, b.m1, b.m2};
+    for (long long x : v) {
+        if (x > r.m1) { r.m2 = r.m1; r.m1 = x; }
+        else if (x < r.m1 && x > r.m2) r.m2 = x;    // equal to the max: not a second value
+    }
+    return r;
+}
+
+int main() {
+    int n, m; cin >> n >> m;                        // vertices 1..n, undirected edges
+    vector<array<long long, 3>> e(m);               // {w, a, b}
+    for (auto& [w, a, b] : e) cin >> a >> b >> w;
+    sort(e.begin(), e.end());
+    DSU dsu(n);
+    vector<vector<pair<int, long long>>> adj(n + 1);
+    vector<bool> inT(m, false);
+    long long mst = 0; int used = 0;
+    for (int i = 0; i < m; i++) {                   // Kruskal
+        auto [w, a, b] = e[i];
+        if (dsu.unite(a, b)) { inT[i] = true; mst += w; used++; adj[a].push_back({(int)b, w}); adj[b].push_back({(int)a, w}); }
+    }
+    if (used != n - 1) { cout << "IMPOSSIBLE\\n"; return 0; }
+    int LOG = 1; while ((1 << LOG) < n) LOG++;
+    vector<vector<int>> up(LOG, vector<int>(n + 1, 1));
+    vector<vector<Top2>> mx(LOG, vector<Top2>(n + 1));   // top-2 weights on the 2^j edges above v
+    vector<int> dep(n + 1, 0);
+    vector<int> st = {1}; vector<bool> seen(n + 1, false); seen[1] = true;
+    while (!st.empty()) {                           // iterative DFS from the root 1
+        int u = st.back(); st.pop_back();
+        for (auto [v, w] : adj[u]) if (!seen[v]) {
+            seen[v] = true; dep[v] = dep[u] + 1; up[0][v] = u; mx[0][v].m1 = w; st.push_back(v);
+        }
+    }
+    for (int j = 1; j < LOG; j++)
+        for (int v = 1; v <= n; v++) {
+            up[j][v] = up[j - 1][up[j - 1][v]];
+            mx[j][v] = merge(mx[j - 1][v], mx[j - 1][up[j - 1][v]]);
+        }
+    auto pathTop2 = [&](int a, int b) {             // top-2 weights on the tree path a - b
+        Top2 r;
+        if (dep[a] < dep[b]) swap(a, b);
+        for (int j = LOG - 1; j >= 0; j--)
+            if (dep[a] - (1 << j) >= dep[b]) { r = merge(r, mx[j][a]); a = up[j][a]; }
+        if (a == b) return r;
+        for (int j = LOG - 1; j >= 0; j--)
+            if (up[j][a] != up[j][b]) { r = merge(r, merge(mx[j][a], mx[j][b])); a = up[j][a]; b = up[j][b]; }
+        return merge(r, merge(mx[0][a], mx[0][b]));
+    };
+    long long best = LLONG_MAX;
+    for (int i = 0; i < m; i++) {
+        auto [w, a, b] = e[i];
+        if (inT[i] || a == b) continue;             // tree edge or self-loop: no swap
+        Top2 t = pathTop2(a, b);
+        if (t.m1 < w) best = min(best, mst - t.m1 + w);          // swap out the path maximum
+        else if (t.m2 != NEG) best = min(best, mst - t.m2 + w);  // max ties w: use the second one
+    }
+    cout << mst << " ";
+    if (best == LLONG_MAX) cout << "NONE\\n";        // every spanning tree weighs the same
+    else cout << best << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  top2: L("struct Top2"), mHead: L("Top2 merge(Top2 a, Top2 b)"), mBig: L("if (x > r.m1) { r.m2 = r.m1;"), mDup: L("else if (x < r.m1 && x > r.m2)"),
+  sort: L("sort(e.begin(), e.end());"), kr: L("// Kruskal"), imp: L("if (used != n - 1)"),
+  log: L("int LOG = 1;"), dfs: L("// iterative DFS"), par: L("up[0][v] = u; mx[0][v].m1 = w;"),
+  tUp: L("up[j][v] = up[j - 1][up[j - 1][v]];"), tMx: L("mx[j][v] = merge(mx[j - 1][v]"),
+  qHead: L("auto pathTop2 = [&](int a, int b)"), qSwap: L("if (dep[a] < dep[b]) swap(a, b);"),
+  qLift: L("if (dep[a] - (1 << j) >= dep[b])"), qMeet: L("if (a == b) return r;"),
+  qBoth: L("if (up[j][a] != up[j][b])"), qLast: L("return merge(r, merge(mx[0][a], mx[0][b]));"),
+  loop: L("Top2 t = pathTop2(a, b);"), skip: L("if (inT[i] || a == b) continue;"),
+  lt: L("if (t.m1 < w) best"), eq: L("else if (t.m2 != NEG)"), out: L("cout << mst << \" \";"), none: L("if (best == LLONG_MAX)")
+};
+
+/* ---------- top-2 values, exactly like the C++ ---------- */
+const NEG = -Infinity;
+const T2 = (m1 = NEG, m2 = NEG) => ({ m1, m2 });
+function merge(a, b) {
+  const r = T2();
+  for (const x of [a.m1, a.m2, b.m1, b.m2]) {
+    if (x > r.m1) { r.m2 = r.m1; r.m1 = x; }
+    else if (x < r.m1 && x > r.m2) r.m2 = x;
+  }
+  return r;
+}
+const fmt = x => x === NEG ? "–" : String(x);
+const fmt2 = t => t.m2 === NEG ? fmt(t.m1) : fmt(t.m1) + "," + fmt(t.m2);
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹";
+
+/* ---------- geometry ---------- */
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (g.length === 1 || e.a === e.b) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 34;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let q = 0; q <= 12; q++) { const t = q / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+function loopPts(P) { const [x, y] = P; const pts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * 0.5 + 2 * Math.PI * i / 14; pts.push([x + 15 * Math.cos(a), y - 33 + 15 * Math.sin(a)]); } return pts; }
+function walkEdge(P, i, x) { const e = P.edges[i]; if (e.a === e.b) return loopPts(P.pos[e.a]); const pts = edgePath(P.pos[e.a], P.pos[e.b], e.bend); return x === e.a ? pts : pts.slice().reverse(); }
+/* a curved jump arrow from u up to v; the bend side is the one that stays away from other vertices */
+function arc(P, id, u, v, label, s) {
+  const A = P.pos[u], B = P.pos[v], dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const mag = Math.min(60, 22 + Ln * 0.12);
+  let best = mag, bestD = -1;
+  for (const b of [mag, -mag]) {
+    const ax = (A[0] + B[0]) / 2 - uy * b, ay = (A[1] + B[1]) / 2 + ux * b;
+    let d = Infinity; for (const k in P.pos) { if (+k === u || +k === v) continue; d = Math.min(d, Math.hypot(P.pos[k][0] - ax, P.pos[k][1] - ay)); }
+    if (ax < 20 || ax > 540 || ay < 20 || ay > 390) d -= 1000;
+    if (d > bestD) { bestD = d; best = b; }
+  }
+  return { t: "edge", id, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 22, r2: 22, bend: best, dir: true, label, s, w: 2.4 };
+}
+
+/* ---------- the real algorithm (mirrors sol.cpp) ---------- */
+function solve(P) {
+  const n = P.n;
+  const ord = P.edges.map((e, i) => i).sort((x, y) => { const A = P.edges[x], B = P.edges[y]; return A.w - B.w || A.a - B.a || A.b - B.b; });
+  const p = []; for (let v = 0; v <= n; v++) p[v] = v;
+  const find = x => p[x] === x ? x : (p[x] = find(p[x]));
+  const inT = {}, adj = [...Array(n + 1)].map(() => []);
+  let mst = 0, used = 0;
+  for (const i of ord) {                                    // Kruskal
+    const e = P.edges[i], a = find(e.a), b = find(e.b);
+    if (a !== b) { p[b] = a; inT[i] = true; mst += e.w; used++; adj[e.a].push([e.b, i]); adj[e.b].push([e.a, i]); }
+  }
+  const S = { n, ord, inT, mst, used, ok: used === n - 1, merges: 0 };
+  if (!S.ok) return S;
+  let LOG = 1; while ((1 << LOG) < n) LOG++;
+  const up = [...Array(LOG)].map(() => Array(n + 1).fill(1)), mx = [...Array(LOG)].map(() => [...Array(n + 1)].map(() => T2()));
+  const dep = Array(n + 1).fill(0), pe = Array(n + 1).fill(-1), seen = Array(n + 1).fill(false); seen[1] = true;
+  const stk = [1];
+  while (stk.length) {
+    const u = stk.pop();
+    for (const [v, i] of adj[u]) if (!seen[v]) { seen[v] = true; dep[v] = dep[u] + 1; up[0][v] = u; mx[0][v] = T2(P.edges[i].w); pe[v] = i; stk.push(v); }
+  }
+  for (let j = 1; j < LOG; j++) for (let v = 1; v <= n; v++) { up[j][v] = up[j - 1][up[j - 1][v]]; mx[j][v] = merge(mx[j - 1][v], mx[j - 1][up[j - 1][v]]); }
+  Object.assign(S, { LOG, up, mx, dep, pe, tableMerges: (LOG - 1) * n });
+  S.climb = (x, k) => { const ids = []; for (let t = 0; t < k; t++) { ids.push(pe[x]); x = up[0][x]; } return ids; };
+  S.path = (a, b) => {                                      // tree path a -> b as [{i, from}]
+    const A = [], B = []; let x = a, y = b;
+    while (dep[x] > dep[y]) { A.push([pe[x], x]); x = up[0][x]; }
+    while (dep[y] > dep[x]) { B.push([pe[y], y]); y = up[0][y]; }
+    while (x !== y) { A.push([pe[x], x]); x = up[0][x]; B.push([pe[y], y]); y = up[0][y]; }
+    const res = A.map(([i, v]) => ({ i, from: v }));
+    for (let k = B.length - 1; k >= 0; k--) { const [i, v] = B[k]; res.push({ i, from: up[0][v] }); }
+    return res;
+  };
+  S.query = (a, b) => {                                     // pathTop2 with a trace of every step
+    let r = T2(); const steps = [];
+    if (dep[a] < dep[b]) [a, b] = [b, a];
+    steps.push({ k: "swap", a, b, r });
+    for (let j = LOG - 1; j >= 0; j--) if (dep[a] - (1 << j) >= dep[b]) {
+      const piece = mx[j][a]; r = merge(r, piece); S.merges++;
+      steps.push({ k: "lift", j, from: a, to: up[j][a], piece, r, ids: S.climb(a, 1 << j), b }); a = up[j][a];
+    }
+    if (a === b) { steps.push({ k: "meet", a, r }); return { r, steps }; }
+    for (let j = LOG - 1; j >= 0; j--) if (up[j][a] !== up[j][b]) {
+      r = merge(r, merge(mx[j][a], mx[j][b])); S.merges += 2;
+      steps.push({ k: "both", j, fa: a, ta: up[j][a], fb: b, tb: up[j][b], pa: mx[j][a], pb: mx[j][b], r, ids: S.climb(a, 1 << j).concat(S.climb(b, 1 << j)) }); a = up[j][a]; b = up[j][b];
+    }
+    r = merge(r, merge(mx[0][a], mx[0][b])); S.merges += 2;
+    steps.push({ k: "last", fa: a, ta: up[0][a], fb: b, tb: up[0][b], pa: mx[0][a], pb: mx[0][b], r, ids: [pe[a], pe[b]] });
+    return { r, steps };
+  };
+  S.cands = []; let best = Infinity, bestSwap = null;
+  for (const i of ord) {
+    if (inT[i]) continue;
+    const e = P.edges[i];
+    if (e.a === e.b) { S.cands.push({ i, loop: true, best }); continue; }
+    const q = S.query(e.a, e.b), t = q.r, path = S.path(e.a, e.b);
+    let c = null, val = null;
+    if (t.m1 < e.w) { val = t.m1; c = mst - t.m1 + e.w; }
+    else if (t.m2 !== NEG) { val = t.m2; c = mst - t.m2 + e.w; }
+    const f = val === null ? null : path.find(s => P.edges[s.i].w === val).i;
+    const improved = c !== null && c < best;
+    if (improved) { best = c; bestSwap = { add: i, drop: f }; }
+    S.cands.push({ i, q, t, path, c, val, f, best, improved });
+  }
+  S.best = best; S.bestSwap = bestSwap;
+  return S;
+}
+
+/* ---------- drawing ---------- */
+function draw(P, st, more) {
+  const els = [];
+  (st.under || []).forEach(e => els.push(e));
+  P.edges.forEach((e, i) => {
+    const s = (st.es && st.es[i]) || "idle";
+    if (e.a === e.b) { els.push({ t: "poly", id: "e" + i, pts: loopPts(P.pos[e.a]), closed: false, s }); els.push({ t: "text", id: "el" + i, x: P.pos[e.a][0] + 24, y: P.pos[e.a][1] - 46, size: 12, label: String(e.w), s: "idle" }); return; }
+    const A = P.pos[e.a], B = P.pos[e.b];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, bend: e.bend, label: String(e.w), s, w: s === "done" ? 3.5 : 2.2 });
+  });
+  (st.arcs || []).forEach(e => els.push(e));
+  for (let v = 1; v <= P.n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s: (st.ns && st.ns[v]) || "idle", sub: st.sub ? st.sub[v] : undefined });
+  if (st.panel) {
+    const pn = st.panel, rows = pn.rows || [], dy = Math.min(36, 300 / Math.max(1, rows.length));
+    els.push({ t: "text", id: "ph", x: 672, y: 30, size: 15, bold: true, label: pn.head, s: pn.headS || "done" });
+    if (pn.sub) els.push({ t: "text", id: "ps", x: 672, y: 52, size: 12.5, label: pn.sub, s: "idle" });
+    rows.forEach((r, k) => els.push({ t: "cell", id: "r" + k, x: 672, y: 80 + k * dy, w: 226, h: dy - 6, size: dy < 24 ? 11.5 : 12.5, label: r.label, s: r.s || "idle" }));
+    if (pn.foot) els.push({ t: "text", id: "pf", x: 672, y: 80 + rows.length * dy + 4, size: 15, bold: true, label: pn.foot, s: pn.footS || "cur" });
+  }
+  if (st.path) {
+    els.push({ t: "text", id: "pl", x: 22, y: 422, size: 13, anchor: "start", label: "path weights", s: "idle" });
+    st.path.forEach((c, k) => els.push({ t: "cell", id: "pc" + k, x: 150 + k * 48, y: 422, w: 40, h: 30, label: String(c.w), s: c.s || "hi" }));
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+const depthSubs = S => { const o = {}; for (let v = 1; v <= S.n; v++) o[v] = "d" + S.dep[v]; return o; };
+const ename = (P, i) => P.edges[i].a + "–" + P.edges[i].b;
+function cyclePts(P, S, i) {
+  const e = P.edges[i], path = S.path(e.a, e.b);
+  let pts = [P.pos[e.a]];
+  path.forEach(s => { pts = pts.concat(walkEdge(P, s.i, s.from).slice(1)); });
+  return pts.concat(walkEdge(P, i, e.b).slice(1));
+}
+function treeEs(S, P) { const es = {}; P.edges.forEach((e, i) => { if (S.inT[i]) es[i] = "done"; }); return es; }
+
+/* ---------- recorder: runs solve() and turns its steps into frames ---------- */
+function Recorder(P, opts = {}) {
+  const S = solve(P), frames = [];
+  const snap = (say, line, st, more, hold) => frames.push({ say, line, els: draw(P, st, more), hold });
+  const rowLabel = (c, done) => {
+    const e = P.edges[c.i];
+    if (c.loop) return `${e.a}–${e.b} w${e.w} · self-loop, skip`;
+    if (!done) return `${e.a}–${e.b} w${e.w}`;
+    return `${e.a}–${e.b} w${e.w} · top-2 ${fmt2(c.t)} · ${c.c === null ? "none" : c.c}`;
+  };
+  return {
+    S, frames, snap,
+    run() {
+      const all = {}; P.edges.forEach((e, i) => all[i] = "idle");
+      snap(`Input: ${P.n} vertices, ${P.edges.length} edges. Sort them by weight for Kruskal.`, LN.sort, { es: all, panel: { head: "sorting edges", headS: "idle" } });
+      if (!S.ok) {
+        snap(`Kruskal took only ${S.used} edges for ${P.n} vertices: the graph is disconnected, so there is no spanning tree at all. Print <b>IMPOSSIBLE</b>.`, LN.imp, { es: treeEs(S, P), panel: { head: "IMPOSSIBLE", headS: "bad" } });
+        return;
+      }
+      const es0 = treeEs(S, P), rows = S.cands.map(c => ({ label: rowLabel(c, false), s: "idle" }));
+      const nonTree = S.cands.length;
+      snap(`Kruskal builds the MST T (green), weight <b>${S.mst}</b>. The ${nonTree} grey edge${nonTree === 1 ? " is" : "s are"} not in T: each one is a candidate to swap in.`, LN.kr, { es: es0, panel: { head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows } });
+      const sub = depthSubs(S), ns1 = { 1: "acc" };
+      snap(`Root T at vertex 1 and record every vertex's depth and parent edge with one DFS. Now the tree path between any two vertices goes up to their LCA and down again.`, [LN.dfs, LN.par], { es: es0, sub, ns: ns1, panel: { head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows } });
+      // lifting table, shown for the deepest vertex
+      let deep = 1; for (let v = 1; v <= P.n; v++) if (S.dep[v] > S.dep[deep]) deep = v;
+      if (S.dep[deep] > 0) {
+        const arcs = []; const parts = [];
+        for (let j = 0; (1 << j) <= S.dep[deep] && j < S.LOG; j++) { arcs.push(arc(P, "t" + j, deep, S.up[j][deep], `2${SUP[j]}: ${fmt2(S.mx[j][deep])}`, "acc")); parts.push(`<code>mx[${j}][${deep}] = (${fmt2(S.mx[j][deep])})</code>`); }
+        snap(`Binary lifting table: <code>up[j][v]</code> is the 2<sup>j</sup>-th ancestor and <code>mx[j][v]</code> the two largest <b>distinct</b> weights on those 2<sup>j</sup> edges, built by merging two halves. For v = ${deep}: ${parts.join(", ")}.`, [LN.tUp, LN.tMx], { es: es0, sub, ns: { [deep]: "cur" }, arcs, panel: { head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows } }, [], 2600);
+      }
+      let best = Infinity, bestRow = -1;
+      S.cands.forEach((c, k) => {
+        const e = P.edges[c.i];
+        if (c.loop) {
+          rows[k] = { label: rowLabel(c, true), s: "idle" };
+          snap(`<code>${e.a}–${e.b}</code> is a self-loop: adding it closes no cycle with the tree, nothing to swap. Skip.`, LN.skip, { es: { ...es0, [c.i]: "bad" }, sub, panel: { head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows: rows.map(r => ({ ...r })), foot: best === Infinity ? "best: none yet" : `best = ${best}` } });
+          return;
+        }
+        const es = { ...es0, [c.i]: "cur" }; c.path.forEach(s => es[s.i] = "hi");
+        const pw = c.path.map(s => P.edges[s.i].w);
+        const cells = pw.map(w => ({ w, s: w === c.t.m1 ? "cur" : w === c.t.m2 ? "active" : "hi" }));
+        rows[k] = { label: rowLabel(c, false), s: "cur" };
+        const verts = [e.a].concat(c.path.map(s => P.edges[s.i].a === s.from ? P.edges[s.i].b : P.edges[s.i].a));
+        const foot = best === Infinity ? "best: none yet" : `best = ${best}`;
+        const panel = () => ({ head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows: rows.map(r => ({ ...r })), foot });
+        snap(`Try <code>${e.a}–${e.b}</code> (w ${e.w}). With T it closes one cycle: the tree path ${verts.join("–")} plus this edge. Path weights ${pw.join(", ")}, all ≤ ${e.w}; <code>pathTop2</code> returns the two largest distinct: <b>(${fmt(c.t.m1)}, ${fmt(c.t.m2)})</b>.`, LN.loop, { es, sub, path: cells, panel: panel() },
+          [{ t: "dot", id: "dot", path: cyclePts(P, S, c.i), dur: 650 * (c.path.length + 1), s: "cur" }], 2600);
+        if (c.t.m1 === e.w) {
+          const es2 = { ...es }; c.path.forEach(s => { if (P.edges[s.i].w === e.w) es2[s.i] = "acc"; });
+          const cells2 = cells.map(x => ({ ...x, s: x.w === e.w ? "acc" : x.s }));
+          snap(`The path maximum <b>${c.t.m1}</b> equals w(${e.a}–${e.b}). Swapping that edge out gives ${S.mst} − ${c.t.m1} + ${e.w} = <b>${S.mst}</b> again: another MST, not a strictly heavier tree. So the max is useless here; the right edge to drop is the largest weight strictly below ${e.w}${c.t.m2 === NEG ? ", and the path has none" : `, the second distinct value <b>${fmt(c.t.m2)}</b>`}.`, LN.eq, { es: es2, sub, path: cells2, panel: panel() }, [], 2800);
+        }
+        rows[k] = { label: rowLabel(c, true), s: c.improved ? "done" : (c.c === null ? "bad" : "idle") };
+        if (c.improved && bestRow >= 0) rows[bestRow] = { ...rows[bestRow], s: "idle" };
+        if (c.improved) { best = c.c; bestRow = k; }
+        const foot2 = best === Infinity ? "best: none yet" : `best = ${best}`;
+        if (c.c === null) {
+          const es3 = { ...es }; c.path.forEach(s => es3[s.i] = "acc");
+          snap(`Every path edge weighs exactly ${e.w}: each swap gives weight ${S.mst} again. This edge yields no strictly heavier tree.`, LN.eq, { es: es3, sub, path: cells.map(x => ({ ...x, s: "acc" })), panel: { head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows: rows.map(r => ({ ...r })), foot: foot2 } });
+          return;
+        }
+        const es4 = { ...es0, [c.i]: "cur", [c.f]: "bad" };
+        let marked = false; const cells4 = pw.map(w => { if (!marked && w === c.val) { marked = true; return { w, s: "bad" }; } return { w, s: w === e.w && c.t.m1 === e.w ? "acc" : "hi" }; });
+        snap(`Drop <code>${ename(P, c.f)}</code> (w ${c.val}), add <code>${e.a}–${e.b}</code>: ${S.mst} − ${c.val} + ${e.w} = <b>${c.c}</b>. ${c.improved ? "New best." : `Not better than ${best}.`}`, c.t.m1 < e.w ? LN.lt : LN.eq,
+          { es: es4, sub, path: cells4, panel: { head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows: rows.map(r => ({ ...r })), foot: foot2, footS: c.improved ? "done" : "cur" } }, [], 2200);
+      });
+      const fin = { head: `MST weight ${S.mst}`, sub: "non-tree edges, sorted", rows: rows.map(r => ({ ...r })) };
+      if (S.best === Infinity) {
+        fin.foot = "answer: NONE"; fin.footS = "bad";
+        snap(`No swap produced a strictly heavier tree: every spanning tree weighs ${S.mst}. Print <b>${S.mst} NONE</b>.`, LN.none, { es: es0, sub, panel: fin });
+      } else {
+        const es5 = { ...es0, [S.bestSwap.add]: "done", [S.bestSwap.drop]: "bad" };
+        fin.foot = `answer: ${S.mst} ${S.best}`; fin.footS = "done";
+        snap(`Strict second-best tree: T + ${ename(P, S.bestSwap.add)} − ${ename(P, S.bestSwap.drop)}, weight <b>${S.best}</b>. Output <code>${S.mst} ${S.best}</code>.`, LN.out, { es: es5, sub, panel: fin }, [], 2600);
+      }
+    },
+    /* scene 7: one pathTop2 call, jump by jump */
+    trace(i, lead) {
+      const e = P.edges[i], es0 = treeEs(S, P), sub = depthSubs(S);
+      const c = S.cands.find(x => x.i === i), steps = c.q.steps, rows = [];
+      const arcs = []; const covered = {};
+      const ptr = (a, b) => {
+        const out = [];
+        if (a != null) out.push({ t: "text", id: "pa", x: P.pos[a][0], y: P.pos[a][1] - 32, size: 15, bold: true, label: "a", s: "cur" });
+        if (b != null) out.push({ t: "text", id: "pb", x: P.pos[b][0] + (a === b ? 16 : 0), y: P.pos[b][1] - 32, size: 15, bold: true, label: "b", s: "hi" });
+        return out;
+      };
+      const state = (ns, foot) => { const es = { ...es0, [i]: "cur" }; for (const k in covered) es[k] = "active"; return { es, sub, ns, arcs: arcs.map(x => ({ ...x })), panel: { head: `pathTop2(${e.a}, ${e.b})`, sub: "jumps taken", rows: rows.map(r => ({ ...r })), foot, footS: "cur" } }; };
+      const rs = r => `r = (${fmt(r.m1)}, ${fmt(r.m2)})`;
+      if (lead) snap(lead, LN.qHead, state({}, "r = (–, –)"), ptr(e.a, e.b));
+      steps.forEach(st => {
+        if (st.k === "swap") {
+          snap(`Make <code>a</code> the deeper end: a = ${st.a} (depth ${S.dep[st.a]}), b = ${st.b} (depth ${S.dep[st.b]}). <code>r</code> starts empty: both values are <code>NEG</code>.`, LN.qSwap, state({ [st.a]: "cur", [st.b]: "hi" }, rs(st.r)), ptr(st.a, st.b));
+        } else if (st.k === "lift") {
+          arcs.forEach(x => x.s = "acc"); arcs.push(arc(P, "j" + arcs.length, st.from, st.to, `2${SUP[st.j]}: ${fmt2(st.piece)}`, "cur"));
+          st.ids.forEach(k => covered[k] = 1);
+          rows.forEach(r => r.s = "idle"); rows.push({ label: `a: ${st.from} → ${st.to} (2${SUP[st.j]}) · ${fmt2(st.piece)}`, s: "cur" });
+          snap(`j = ${st.j}: dep[${st.from}] − 2${SUP[st.j]} = ${S.dep[st.from] - (1 << st.j)} ≥ dep[b] = ${S.dep[st.b]}, so lift a by 2<sup>${st.j}</sup> edges in one step, merging <code>mx[${st.j}][${st.from}] = (${fmt2(st.piece)})</code>. Now ${rs(st.r)}.`, LN.qLift, state({ [st.to]: "cur", [st.b]: "hi" }, rs(st.r)), ptr(st.to, st.b));
+        } else if (st.k === "meet") {
+          arcs.forEach(x => x.s = "acc"); rows.forEach(r => r.s = "idle");
+          snap(`a reached b, so b was the LCA and every path edge has been merged exactly once. Return ${rs(st.r)}.`, LN.qMeet, state({ [st.a]: "done" }, rs(st.r)), ptr(st.a, st.a));
+        } else if (st.k === "both") {
+          arcs.forEach(x => x.s = "acc");
+          arcs.push(arc(P, "j" + arcs.length, st.fa, st.ta, `2${SUP[st.j]}: ${fmt2(st.pa)}`, "cur"));
+          arcs.push(arc(P, "j" + arcs.length, st.fb, st.tb, `2${SUP[st.j]}: ${fmt2(st.pb)}`, "cur"));
+          st.ids.forEach(k => covered[k] = 1);
+          rows.forEach(r => r.s = "idle"); rows.push({ label: `both up 2${SUP[st.j]} · ${fmt2(st.pa)} | ${fmt2(st.pb)}`, s: "cur" });
+          snap(`Same depth now. j = ${st.j}: <code>up[${st.j}][${st.fa}] = ${st.ta} ≠ up[${st.j}][${st.fb}] = ${st.tb}</code>, so the LCA is higher: lift both, merging both tables (larger j were skipped because they land on a common ancestor, at or above the LCA). ${rs(st.r)}.`, LN.qBoth, state({ [st.ta]: "cur", [st.tb]: "hi" }, rs(st.r)), ptr(st.ta, st.tb));
+        } else {
+          arcs.forEach(x => x.s = "acc");
+          arcs.push(arc(P, "j" + arcs.length, st.fa, st.ta, fmt2(st.pa), "cur"));
+          arcs.push(arc(P, "j" + arcs.length, st.fb, st.tb, fmt2(st.pb), "cur"));
+          st.ids.forEach(k => covered[k] = 1);
+          rows.forEach(r => r.s = "idle"); rows.push({ label: `last edges into LCA ${st.ta} · ${fmt2(st.pa)} | ${fmt2(st.pb)}`, s: "cur" });
+          snap(`No jump keeps them apart, so a and b are children of the LCA <b>${st.ta}</b>: merge their two parent edges. Final ${rs(st.r)}.`, LN.qLast, state({ [st.ta]: "done" }, rs(st.r)), ptr(st.ta, st.ta));
+        }
+      });
+      const t = c.t;
+      const fin = state({}, rs(t)); if (c.f != null) fin.es[c.f] = "bad";
+      if (t.m1 < e.w) snap(`Back in the loop: m1 = ${t.m1} &lt; w = ${e.w}, so drop the path maximum: candidate ${S.mst} − ${t.m1} + ${e.w} = <b>${c.c}</b>.`, LN.lt, fin);
+      else if (c.c !== null) snap(`Back in the loop: m1 = ${t.m1} equals w = ${e.w} (a tie, swapping it is free), so use m2 = ${t.m2}: candidate ${S.mst} − ${t.m2} + ${e.w} = <b>${c.c}</b>.`, LN.eq, fin);
+      else snap(`m1 equals w and there is no second value: this edge gives no strictly heavier tree.`, LN.eq, fin);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const EX = {
+  n: 8,
+  pos: { 1: [90, 80], 2: [240, 70], 3: [390, 100], 4: [490, 210], 5: [450, 345], 6: [220, 210], 7: [90, 300], 8: [300, 350] },
+  edges: withBends([[1, 2, 3], [2, 3, 8], [3, 4, 2], [4, 5, 6], [2, 6, 4], [6, 7, 1], [6, 8, 5], [1, 7, 7], [1, 6, 8], [5, 8, 8], [3, 5, 9]].map(([a, b, w]) => ({ a, b, w })))
+};
+const idx = (P, a, b) => P.edges.findIndex(e => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+const SX = solve(EX), ES0 = treeEs(SX, EX), SUBX = depthSubs(SX);
+const E58 = idx(EX, 5, 8), E23 = idx(EX, 2, 3), E45 = idx(EX, 4, 5), E17 = idx(EX, 1, 7), E67 = idx(EX, 6, 7), E35 = idx(EX, 3, 5);
+const C58 = SX.cands.find(c => c.i === E58);
+const pathCells = (c, f) => c.path.map(s => ({ w: EX.edges[s.i].w, s: f ? f(EX.edges[s.i].w, s.i) : "hi" }));
+
+/* ---------- scene 1 ---------- */
+const s1 = [];
+{
+  const all = {}; EX.edges.forEach((e, i) => all[i] = "idle");
+  s1.push({ say: "A connected weighted graph. The MST is the cheapest spanning tree. We want the <b>second-best</b> one: the cheapest spanning tree whose weight is <b>strictly larger</b> than the MST's.", els: draw(EX, { es: all }) });
+  s1.push({ say: `The MST T weighs <b>${SX.mst}</b>. Note the tie: 2–3 and 5–8 both weigh 8, so T − 2–3 + 5–8 is another MST of weight ${SX.mst}. That tree does <b>not</b> count: we need a strictly heavier one.`,
+    els: draw(EX, { es: { ...ES0, [E58]: "acc", [E23]: "acc" } }, [{ t: "badge", id: "b1", x: 670, y: 170, label: `MST weight = ${SX.mst}`, s: "done" }, { t: "badge", id: "b2", x: 670, y: 210, label: "tie: another MST, same weight", s: "acc" }]), hold: 2600 });
+  const es = { ...ES0, [SX.bestSwap.add]: "cur", [SX.bestSwap.drop]: "bad" };
+  s1.push({ say: `The answer here is <b>${SX.best}</b> (add ${ename(EX, SX.bestSwap.add)}, drop ${ename(EX, SX.bestSwap.drop)}). Output <code>${SX.mst} ${SX.best}</code>, or <code>NONE</code> if every spanning tree has the same weight, <code>IMPOSSIBLE</code> if the graph is disconnected. Target: n = 10<sup>5</sup>, m = 3·10<sup>5</sup>.`,
+    els: draw(EX, { es }, [{ t: "badge", id: "b1", x: 670, y: 170, label: `MST weight = ${SX.mst}`, s: "done" }, { t: "badge", id: "b2", x: 670, y: 210, label: `strict second best = ${SX.best}`, s: "cur" }]), hold: 2600 });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  s2.push({ say: "Option 1, enumerate spanning trees: exponential. Option 2, delete each MST edge and rerun Kruskal: n − 1 runs of O(m log m), and it only finds the best tree <i>different</i> from T, which may tie T. We need something sharper.",
+    els: draw(EX, { es: ES0 }, [{ t: "badge", id: "b1", x: 670, y: 170, label: "n runs of Kruskal: O(n·m log m)", s: "bad" }]), hold: 2800 });
+  let walked = 0;
+  SX.cands.forEach((c, k) => {
+    const from = walked; walked += c.path.length;
+    const es = { ...ES0, [c.i]: "cur" }; c.path.forEach(s => es[s.i] = "hi");
+    s2.push({ say: k === 0 ? "Option 3 (the right shape, slow): for every non-tree edge, walk its tree path edge by edge and find the heaviest usable edge." : `Edge ${ename(EX, c.i)}: walk ${c.path.length} tree edges.`, hold: 1300,
+      els: draw(EX, { es, path: pathCells(c) }, [{ t: "dot", id: "dot", path: cyclePts(EX, SX, c.i), dur: 500 * (c.path.length + 1), s: "active" }, { t: "counter", id: "c1", x: 670, y: 190, size: 18, prefix: "edges walked: ", from, value: walked, s: "active" }]) });
+  });
+  s2.push({ say: "A path can have n − 1 edges, and there can be m − n + 1 non-tree edges: <b>O(n·m)</b>, about 3·10<sup>10</sup> for n = 10<sup>5</sup>, m = 3·10<sup>5</sup>. The walk is the bottleneck, so make each path query O(log n).",
+    els: draw(EX, { es: ES0 }, [{ t: "counter", id: "c1", x: 670, y: 170, size: 18, prefix: "≈ ", from: walked, value: 30000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 670, y: 215, label: "walk every path: O(n·m)", s: "bad" }, { t: "badge", id: "b2", x: 670, y: 255, label: "goal: O(m log n)", s: "cur" }]), hold: 2600 });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const e = EX.edges[E58];
+  s3.push({ say: "<b>Fact (proved in scene 5):</b> the strict second-best tree is always T with <b>one swap</b>: add one non-tree edge e, remove one tree edge f. Take e = 5–8 (w 8).",
+    els: draw(EX, { es: { ...ES0, [E58]: "cur" } }, [{ t: "badge", id: "b1", x: 670, y: 170, label: "candidate = T + e − f", s: "cur" }]), hold: 2400 });
+  const esC = { ...ES0, [E58]: "cur" }; C58.path.forEach(s => esC[s.i] = "hi");
+  s3.push({ say: "Adding e creates exactly one cycle: e plus the tree path 5–4–3–2–6–8. Removing any edge f of that path breaks the cycle and leaves a spanning tree of weight <b>w(T) + w(e) − w(f)</b>.",
+    els: draw(EX, { es: esC, path: pathCells(C58) }, [{ t: "dot", id: "dot", path: cyclePts(EX, SX, E58), dur: 3000, loop: true, s: "cur" }, { t: "badge", id: "b1", x: 670, y: 170, label: "weight = 29 + 8 − w(f)", s: "cur" }]), hold: 3000 });
+  s3.push({ say: "Every path weight is ≤ w(e) = 8 (otherwise swapping would beat the MST). To get the smallest weight that is still <b>&gt; 29</b>, remove the <b>largest w(f) strictly below w(e)</b>.",
+    els: draw(EX, { es: esC, path: pathCells(C58, w => w === 8 ? "cur" : w === 6 ? "active" : "hi") }, [{ t: "badge", id: "b1", x: 670, y: 170, label: "want max w(f) with w(f) < w(e)", s: "cur" }]), hold: 2800 });
+  s3.push({ say: "The path maximum is 8 = w(e) (edge 2–3). Removing it gives 29 − 8 + 8 = <b>29</b>: just another MST. A plain \"path max\" query would report 29 here and be <b>wrong</b>.",
+    els: draw(EX, { es: { ...esC, [E23]: "acc" }, path: pathCells(C58, w => w === 8 ? "acc" : "hi") }, [{ t: "badge", id: "b1", x: 670, y: 170, label: "drop 2–3: 29 (tie, rejected)", s: "acc" }]), hold: 2800 });
+  const esS = { ...ES0, [E58]: "done", [E45]: "bad" };
+  s3.push({ say: "So take the <b>second distinct</b> maximum, 6 (edge 4–5): 29 − 6 + 8 = <b>31</b>. Per non-tree edge we need the top-2 distinct weights on its tree path.",
+    els: draw(EX, { es: esS, path: pathCells(C58, w => w === 6 ? "bad" : w === 8 ? "acc" : "hi") }, [{ t: "badge", id: "b1", x: 670, y: 170, label: "drop 4–5: 31", s: "done" }]), hold: 2800 });
+  // conceptual jump decomposition of path 5 .. 8 through the LCA 2
+  const jumps = [];
+  const dec = (v, k) => { for (let j = SX.LOG - 1; j >= 0; j--) if (k >= (1 << j)) { jumps.push({ j, from: v, to: SX.up[j][v], piece: SX.mx[j][v] }); v = SX.up[j][v]; k -= 1 << j; } };
+  dec(5, SX.dep[5] - SX.dep[2]); dec(8, SX.dep[8] - SX.dep[2]);
+  let tot = T2(); jumps.forEach(J => tot = merge(tot, J.piece));
+  const arcs = jumps.map((J, k) => arc(EX, "k" + k, J.from, J.to, `2${SUP[J.j]}: ${fmt2(J.piece)}`, "cur"));
+  s3.push({ say: `Top-2 is <b>mergeable</b>, so binary lifting works: store (max, strict second max) for every 2<sup>j</sup>-edge jump, cover the path 5 … 8 with ${jumps.length} jumps, and merge: <b>(${fmt2(tot)})</b>. Every query is O(log n).`,
+    els: draw(EX, { es: { ...ES0, [E58]: "cur" }, sub: SUBX, arcs }, [{ t: "para", id: "p1", x: 565, y: 120, w: 225, h: 150, s: "cur", html: "merge keeps the two largest <b>distinct</b> values:<br>(6,2) ⊕ (8) ⊕ (5,4) = (8,6)<br>(8,6) ⊕ (8,5) = (8,6), the second 8 is not a new value" }]), hold: 3400 });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>No swap goes below T.</b> For a non-tree edge e = (a, b), every edge f on the tree path a–b has w(f) ≤ w(e), else T + e − f would be lighter than the MST. So every swap weighs w(T) + (w(e) − w(f)) ≥ w(T).",
+    "<b>Exchange matching.</b> For any spanning tree T′ there is a bijection σ: T′∖T → T∖T′ with σ(e) on e's tree path. Hall: if k edges X ⊆ T′∖T had all tree paths inside Y ⊆ T∖T′ with |Y| &lt; k, then the forest (T∩T′) ∪ X ⊆ T′ would live inside the components of the forest F = (T∩T′) ∪ Y, so |T∩T′| + k ≤ |F| = |T∩T′| + |Y|. Contradiction.",
+    "<b>One swap is enough.</b> w(T′) − w(T) = Σ (w(e) − w(σ(e))), each term ≥ 0 by claim 1. If w(T′) &gt; w(T), some term is positive and at most the whole gap, so T + e − σ(e) is strictly heavier than T and no heavier than T′. Hence the strict second best is a single swap.",
+    "<b>Best f for a fixed e.</b> Path weights are ≤ w(e). If the max is &lt; w(e) drop the max; if it equals w(e) the largest usable value is the second distinct max m2; if every path edge weighs w(e), e gives nothing.",
+    "<b>Top-2 merges exactly.</b> The two largest distinct values of A ∪ B lie among the top-2 distinct values of A and of B, so (m1, m2) per jump plus merge is exact, and the lifting query merges every path edge exactly once."
+  ];
+  const c17 = SX.cands.find(c => c.i === E17);
+  const es1 = { ...ES0, [E17]: "cur" }; c17.path.forEach(s => es1[s.i] = "hi");
+  s5.push({ say: "Claim 1: 1–7 (w 7) sees path weights 3, 4, 1, all ≤ 7. If one were heavier, T would not be minimum.", extra: H.claims(claims, 0),
+    els: draw(EX, { es: es1, path: pathCells(c17, () => "done") }, [{ t: "dot", id: "dot", path: cyclePts(EX, SX, E17), dur: 2400, loop: true, s: "cur" }]), hold: 2600 });
+  // T' = T - {2-3, 6-7} + {5-8, 1-7}
+  const esT = { ...ES0, [E23]: "bad", [E67]: "bad", [E58]: "cur", [E17]: "cur" };
+  const wT2 = SX.mst - 8 - 1 + 8 + 7;
+  const pairCard = (k) => [{ t: "para", id: "p1", x: 565, y: 110, w: 225, h: 190, s: k ? "done" : "cur", html: `T′ = T − 2–3 − 6–7 + 5–8 + 1–7, weight ${wT2}.<br>σ(5–8) = 2–3: 8 − 8 = 0<br>σ(1–7) = 6–7: 7 − 1 = 6<br>sum 0 + 6 = ${wT2} − ${SX.mst}` + (k ? `<br><b>T + 1–7 − 6–7 = ${SX.mst + 6} ≤ ${wT2}</b>` : "") }];
+  s5.push({ say: `Claim 2: a tree T′ two swaps away (weight ${wT2}). Cyan edges are T′∖T, red are T∖T′. Each cyan edge's tree path (dots) contains its partner: 5–8 ↔ 2–3, 1–7 ↔ 6–7.`, extra: H.claims(claims, 1),
+    els: draw(EX, { es: esT }, pairCard(0).concat([{ t: "dot", id: "dot", path: cyclePts(EX, SX, E58), dur: 2600, loop: true, s: "hi" }, { t: "dot", id: "dot2", path: cyclePts(EX, SX, E17), dur: 2000, loop: true, s: "acc" }])), hold: 3200 });
+  const esOne = { ...ES0, [E17]: "done", [E67]: "bad" };
+  s5.push({ say: `Claim 3: the gap ${wT2 - SX.mst} splits as 0 + 6 over the pairs. The positive pair alone, T + 1–7 − 6–7, already weighs ${SX.mst + 6} ≤ ${wT2} and is strictly heavier than T. So no multi-swap tree can beat the best single swap.`, extra: H.claims(claims, 2),
+    els: draw(EX, { es: esOne }, pairCard(1)), hold: 3000 });
+  s5.push({ say: "Claim 4: for 5–8 the max 8 ties w(e), so the usable maximum is m2 = 6.", extra: H.claims(claims, 3),
+    els: draw(EX, { es: { ...ES0, [E58]: "cur", [E23]: "acc", [E45]: "bad" }, path: pathCells(C58, w => w === 8 ? "acc" : w === 6 ? "bad" : "hi") }) });
+  const jumps = []; const dec = (v, k) => { for (let j = SX.LOG - 1; j >= 0; j--) if (k >= (1 << j)) { jumps.push({ j, from: v, to: SX.up[j][v], piece: SX.mx[j][v] }); v = SX.up[j][v]; k -= 1 << j; } };
+  dec(5, SX.dep[5] - SX.dep[2]); dec(8, SX.dep[8] - SX.dep[2]);
+  s5.push({ say: "Claim 5: the jumps partition the path, and merging their (m1, m2) gives the path's (m1, m2).", extra: H.claims(claims, 4),
+    els: draw(EX, { es: { ...ES0, [E58]: "cur" }, sub: SUBX, arcs: jumps.map((J, k) => arc(EX, "k" + k, J.from, J.to, `2${SUP[J.j]}: ${fmt2(J.piece)}`, "cur")) }) });
+  s5.push({ say: `All claims hold: the minimum over non-tree edges of the best single swap is exactly the strict second-best weight, here <b>${SX.best}</b>.`, extra: H.claims(claims, 5),
+    els: draw(EX, { es: { ...ES0, [SX.bestSwap.add]: "done", [SX.bestSwap.drop]: "bad" } }, [{ t: "badge", id: "b1", x: 670, y: 190, label: `second best = ${SX.best}`, s: "done" }]) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const fin = draw(EX, { es: { ...ES0, [SX.bestSwap.add]: "done", [SX.bestSwap.drop]: "bad" }, sub: SUBX });
+  s6.push({ say: `Kruskal: sort O(m log m) plus near-linear DSU. The table: LOG − 1 = ${SX.LOG - 1} levels × n = ${SX.n} vertices, one O(1) merge each.`, els: fin.concat([{ t: "counter", id: "c1", x: 670, y: 150, size: 17, prefix: "table merges: ", from: 0, value: SX.tableMerges, s: "active" }]) });
+  s6.push({ say: `Each query lifts at most LOG times and climbs at most LOG times, two merges per climb: O(log n). On this graph the ${SX.cands.length} queries did ${SX.merges} merges in total.`, els: fin.concat([{ t: "counter", id: "c1", x: 670, y: 150, size: 17, prefix: "table merges: ", value: SX.tableMerges, s: "done" }, { t: "counter", id: "c2", x: 670, y: 185, size: 17, prefix: "query merges: ", from: 0, value: SX.merges, s: "active" }]) });
+  s6.push({ say: "At n = 10<sup>5</sup>, m = 3·10<sup>5</sup>: LOG = 17, about 1.7·10<sup>6</sup> table merges and at most ≈ 3·10<sup>5</sup> · 4 · 17 ≈ 2·10<sup>7</sup> query merges. Fast.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 670, y: 150, size: 17, prefix: "table ≈ ", from: SX.tableMerges, value: 1700000, s: "done" }, { t: "counter", id: "c2", x: 670, y: 185, size: 17, prefix: "queries ≤ ", from: SX.merges, value: 20400000, s: "done" }]) });
+  s6.push({ say: "Total <b>O(m log m + (n + m) log n)</b> time and <b>O(n log n)</b> memory for <code>up</code> and <code>mx</code>. HLD with a segment tree also works in O(m log² n); binary lifting is simpler here because the tree never changes.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 670, y: 140, label: "time O(m log m + m log n)", s: "done" }, { t: "badge", id: "b2", x: 670, y: 180, label: "memory O(n log n)", s: "done" }, { t: "badge", id: "b3", x: 670, y: 220, label: "per query O(log n)", s: "cur" }]) });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{
+  s7.push({ say: "<code>merge</code> keeps the largest value and the largest value <b>strictly</b> below it. An x equal to m1 is skipped by <code>x &lt; r.m1</code>, so ties never fake a second value.", line: [LN.mBig, LN.mDup],
+    els: draw(EX, { es: ES0, sub: SUBX }, [{ t: "para", id: "p1", x: 565, y: 110, w: 225, h: 160, s: "cur", html: "merge((8,6), (8,5)):<br>8 → m1 = 8<br>6 → m2 = 6<br>8 → equal to m1, skip<br>5 → below m2, skip<br>result (8,6)" }]), hold: 2800 });
+  const R = Recorder(EX);
+  R.trace(E35, "<code>pathTop2(3, 5)</code> for the non-tree edge 3–5 (w 9): one lift of 2 edges covers the whole path.");
+  R.trace(E58, "<code>pathTop2(5, 8)</code> for 5–8 (w 8): a lift, then both ends climb to the LCA.");
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Path max alone is wrong for strict.</b> If the max equals w(e), dropping it gives another MST of the same weight. Keep the second <i>distinct</i> max, and make merge skip values equal to m1, or ties make m2 = m1.",
+  "<b>Sentinels and overflow.</b> Weights can be negative and up to 10<sup>9</sup>: use LLONG_MIN as \"no value\", never 0 or −1, and keep the MST total in <code>long long</code>.",
+  "<b>Edge cases.</b> Disconnected: no MST at all. A tree, or every swap tying: NONE. Self-loops never swap in; a parallel edge is fine, its tree path is one edge."
+];
+const trig = [
+  "\"Second smallest spanning tree\" or \"is the MST unique?\": the non-strict version just needs the path max (unique iff no non-tree edge ties its path max).",
+  "\"For every edge, the cheapest spanning tree that contains it\" (CF 609E): MST − pathmax(a, b) + w(e), the same lifting query.",
+  "Many max / top-k / min queries on paths of a fixed tree. If the tree's weights change, switch to HLD + segment tree."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })), hold: 3000 },
+  { say: "Reach for this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "done" })), hold: 3000 }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseW(text) {
+  const items = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!items.length) throw new Error("Give undirected edges as \"a b w\" separated by commas.");
+  if (items.length > 14) throw new Error("Use at most 14 edges so the list fits.");
+  const edges = items.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > 8 || t[1] > 8) throw new Error("Vertices must be 1..8.");
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = -Math.PI / 2 + 2 * Math.PI * (v - 1) / Math.max(n, 2); pos[v] = [280 + 215 * Math.cos(ang), 205 + 150 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Undirected edges <code>a b w</code> separated by commas (vertices 1..8, n = largest vertex, weights -99..99, at most 14 edges). Ties are broken like the C++ sort: by weight, then a, then b.",
+  value: "1 2 4, 2 3 4, 3 4 2, 4 1 5, 1 3 4, 2 5 1, 5 6 3, 6 3 6, 4 6 6",
+  tests: ["1 2 3", "1 2 3, 2 3 3, 1 3 3", "1 1 4, 1 2 2", "1 2 1, 3 4 1", "1 2 5, 1 2 3, 2 3 3, 1 3 3, 3 4 -2, 4 1 0", "1 2 -5, 2 3 -5, 3 4 -5, 4 5 -5, 5 6 -5, 6 7 -5, 7 8 -5, 8 1 -4, 1 5 9, 2 6 -5"],
+  run(text) { const P = parseW(text); const R = Recorder(P); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "The Unique MST (POJ 1679)", url: "http://poj.org/problem?id=1679", judge: "POJ", level: "easy", note: "non-strict: is some swap free?" },
+  { name: "Minimum spanning tree for each edge (609E)", url: "https://codeforces.com/problemset/problem/609/E", judge: "Codeforces", level: "medium", note: "force e in: MST − path max + w(e)" },
+  { name: "MST Unification (1108F)", url: "https://codeforces.com/problemset/problem/1108/F", judge: "Codeforces", level: "medium", note: "count non-tree edges that tie their path max" },
+  { name: "[BJWC2010] Strict second-best MST (P4180)", url: "https://www.luogu.com.cn/problem/P4180", judge: "Luogu", level: "hard", note: "exactly this code, n 10^5, m 3·10^5" },
+  { name: "Drivers Dissatisfaction (733F)", url: "https://codeforces.com/problemset/problem/733/F", judge: "Codeforces", level: "hard", note: "spend the budget on one edge, then one swap" }
+];
+const s10 = [{ say: "Practice, easy to hard. All five are the same move: one non-tree edge in, the right tree-path edge out.", extra: H.practice(practice),
+  els: draw(EX, { es: { ...ES0, [SX.bestSwap.add]: "done", [SX.bestSwap.drop]: "bad" } }) }];
+
+const TOPIC = {
+  title: "Second-best MST (strict)",
+  subtitle: "The strictly second-best spanning tree is the MST with one swap. For each non-tree edge, drop the heaviest edge on its tree path that is strictly lighter than it; top-2 binary lifting answers each path in O(log n).",
+  code: CODE,
+  legend: [["done", "MST edge / best swap"], ["cur", "non-tree edge being tried"], ["hi", "its tree path (the cycle)"], ["bad", "edge dropped"], ["acc", "tie: weight equals w(e)"], ["active", "covered by a jump"], ["idle", "not in the tree"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

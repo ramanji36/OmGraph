@@ -1,0 +1,331 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Binary trie (maximum XOR) · CP Atlas</title>
+<meta name="description" content="A 1 in bit k outweighs all lower bits together, so x ^ y is maximised greedily from the top bit, and a trie of the stored numbers' bits answers &quot;does some y continue this prefix?&quot; in O(1) per bit.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;binary trie&quot;,&quot;xor&quot;,&quot;maximum xor&quot;,&quot;greedy on bits&quot;,&quot;prefix xor&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Binary trie (maximum XOR)
+// @blurb A 1 in bit k outweighs all lower bits together, so x ^ y is maximised greedily from the top bit, and a trie of the stored numbers' bits answers "does some y continue this prefix?" in O(1) per bit.
+// @tags binary trie, xor, maximum xor, greedy on bits, prefix xor
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const int B = 30;                              // values < 2^30
+struct BinaryTrie {
+    vector<array<int, 2>> ch;                  // ch[v][bit] = child, 0 = none
+    vector<int> cnt;                           // cnt[v] = # of stored values in v's subtree
+    BinaryTrie() : ch(1, {0, 0}), cnt(1, 0) {}
+    void add(int x, int d) {                   // d = +1 insert, -1 erase one copy
+        int v = 0; cnt[v] += d;
+        for (int k = B - 1; k >= 0; k--) {
+            int bit = x >> k & 1;
+            if (!ch[v][bit]) {                 // create the missing node
+                ch[v][bit] = ch.size();
+                ch.push_back({0, 0}); cnt.push_back(0);
+            }
+            v = ch[v][bit];
+            cnt[v] += d;
+        }
+    }
+    int maxXor(int x) {                        // max of x ^ y over stored y (set non-empty)
+        int v = 0, res = 0;
+        for (int k = B - 1; k >= 0; k--) {
+            int want = (x >> k & 1) ^ 1;       // the opposite bit makes bit k of x ^ y = 1
+            int u = ch[v][want];
+            if (u && cnt[u] > 0) { res |= 1 << k; v = u; }   // take it: bit k is 1
+            else v = ch[v][want ^ 1];                        // forced: bit k is 0
+        }
+        return res;
+    }
+};
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int q; cin >> q;
+    BinaryTrie t;
+    t.add(0, +1);                              // the multiset always contains 0
+    while (q--) {
+        char op; int x; cin >> op >> x;
+        if (op == '+') t.add(x, +1);
+        else if (op == '-') t.add(x, -1);      // x is guaranteed to be present
+        else cout << t.maxXor(x) << "\\n";
+    }
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  addHead: L_("void add(int x, int d)"), addRoot: L_("int v = 0; cnt[v] += d;"), addBit: L_("int bit = x >> k & 1;"), addNew: L_("if (!ch[v][bit]) {"), addStep: L_("v = ch[v][bit];"), addCnt: L_("            cnt[v] += d;"),
+  qHead: L_("int maxXor(int x)"), qWant: L_("int want = (x >> k & 1) ^ 1;"), qTake: L_("if (u && cnt[u] > 0) { res |= 1 << k; v = u; }"), qForced: L_("else v = ch[v][want ^ 1];"), qRet: L_("        return res;"),
+  zero: L_("t.add(0, +1);"), plus: L_("if (op == '+') t.add(x, +1);"), minus: L_("else if (op == '-') t.add(x, -1);"), ask: L_("else cout << t.maxXor(x)")
+};
+
+/* ---------- geometry: 4-bit values, node x = centre of the value interval it covers ---------- */
+const BV = 4;
+const bin = (v, w = BV) => v.toString(2).padStart(w, "0");
+const SLOT = 45, X0 = 400 - 8 * SLOT + SLOT / 2;
+const nx = (d, p) => X0 + ((p << (BV - d)) + ((1 << (BV - d)) - 1) / 2) * SLOT;
+const ny = d => 66 + d * 82;
+
+/* the real trie, recording frames */
+function Recorder() {
+  const N = [{ d: 0, p: 0, ch: [0, 0], cnt: 0 }];   // node 0 = root (ids are array indices)
+  const frames = [];
+  const st = { ns: {}, es: {}, bits: null, eq: null, eqS: null };
+  let quiet = false;
+  function draw(more) {
+    const els = [];
+    N.forEach((nd, v) => nd.ch.forEach((c, bit) => { if (c) els.push({ t: "edge", id: "e" + c, x1: nx(nd.d, nd.p), y1: ny(nd.d), x2: nx(N[c].d, N[c].p), y2: ny(N[c].d), r1: 17, r2: 17, label: String(bit), s: st.es[c] || (N[c].cnt ? "idle" : "ghost") }); }));
+    N.forEach((nd, v) => els.push({ t: "node", id: "n" + v, x: nx(nd.d, nd.p), y: ny(nd.d), r: nd.d === BV ? 16 : 17, label: String(nd.cnt),
+      s: st.ns[v] || (nd.cnt ? (nd.d === BV ? "done" : "idle") : "ghost"), sub: nd.d === BV ? String(nd.p) : "" }));
+    if (st.bits) {
+      const B = st.bits;
+      els.push({ t: "text", id: "xl", x: 52, y: 30, anchor: "end", size: 13, label: B.xLabel || "x", s: "plain" });
+      for (let k = BV - 1; k >= 0; k--) {
+        const i = BV - 1 - k, hot = B.k === k;
+        els.push({ t: "cell", id: "xb" + k, x: 70 + i * 28, y: 30, w: 24, h: 26, label: String(B.x >> k & 1), s: hot ? "cur" : B.k != null && k > B.k ? "done" : "idle" });
+        if (B.res != null) els.push({ t: "cell", id: "rb" + k, x: 70 + i * 28, y: 64, w: 24, h: 26, label: B.k != null && k < B.k ? "" : String(B.res >> k & 1), s: B.k != null && k < B.k ? "ghost" : hot ? "cur" : (B.res >> k & 1) ? "done" : "bad" });
+      }
+      els.push({ t: "text", id: "xd", x: 190, y: 30, anchor: "start", size: 13, label: "= " + B.x, s: "plain" });
+      if (B.res != null) { els.push({ t: "text", id: "rl", x: 52, y: 64, anchor: "end", size: 13, label: "x^y", s: "plain" }); els.push({ t: "text", id: "rd", x: 190, y: 64, anchor: "start", size: 13, label: B.k != null ? "≥ " + B.res : "= " + B.res, s: B.k != null ? "plain" : "done" }); }
+    }
+    if (st.set) els.push({ t: "text", id: "set", x: 780, y: 30, anchor: "end", size: 13, label: "set: {" + st.set.join(", ") + "}", s: "acc" });
+    if (st.eq) els.push({ t: "text", id: "eq", x: 400, y: 442, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+    (more || []).forEach(e => els.push(e));
+    return els;
+  }
+  const multiset = [];
+  const snap = (say, line, more) => { if (!quiet) { st.set = multiset.slice().sort((a, b) => a - b); frames.push({ say, line, els: draw(more) }); } };
+  const dot = (a, b) => ({ t: "dot", id: "dot", path: [[nx(N[a].d, N[a].p), ny(N[a].d)], [nx(N[b].d, N[b].p), ny(N[b].d)]] });
+  const R = {
+    N, st, frames, snap, multiset,
+    loud(on) { quiet = !on; },
+    add(x, d, detail = true) {
+      const was = quiet; if (!detail) quiet = true;
+      st.ns = {}; st.es = {}; st.eq = null; st.eqS = null; st.bits = { x, k: BV, xLabel: d > 0 ? "insert" : "erase" };
+      if (d > 0) multiset.push(x); else multiset.splice(multiset.indexOf(x), 1);
+      let v = 0; N[0].cnt += d; st.ns[0] = "active";
+      snap(`${d > 0 ? "Insert" : "Erase one copy of"} <b>${x}</b> = ${bin(x)}₂: walk its bits from the top, ${d > 0 ? "adding 1 to" : "subtracting 1 from"} every count on the path. Root count is now ${N[0].cnt}.`, LN.addRoot);
+      for (let k = BV - 1; k >= 0; k--) {
+        const bit = x >> k & 1; st.bits.k = k; let made = false;
+        if (!N[v].ch[bit]) { N[v].ch[bit] = N.length; N.push({ d: N[v].d + 1, p: (N[v].p << 1) | bit, ch: [0, 0], cnt: 0 }); made = true; }
+        const u = N[v].ch[bit]; N[u].cnt += d; st.ns[v] = "done"; st.ns[u] = "active"; st.es[u] = "active";
+        snap(`Bit ${k} is <b>${bit}</b>: ${made ? "no child on that side yet, create it, then " : ""}step to the ${bit}-child and ${d > 0 ? "increase" : "decrease"} its count to ${N[u].cnt}.`, made ? [LN.addNew, LN.addCnt] : [LN.addStep, LN.addCnt], [dot(v, u)]);
+        v = u;
+      }
+      st.ns = {}; st.es = {}; st.bits = null;
+      if (!detail) quiet = was;
+      return v;
+    },
+    query(x) {
+      st.ns = {}; st.es = {}; let v = 0, res = 0; st.bits = { x, k: BV, res: 0, xLabel: "x" }; st.eq = `maxXor(${x})`; st.eqS = null;
+      st.ns[0] = "cur";
+      snap(`Query <code>maxXor(${x})</code>, x = ${bin(x)}₂. From the top bit, try to make each bit of x ^ y equal to 1.`, LN.qHead);
+      for (let k = BV - 1; k >= 0; k--) {
+        const xb = x >> k & 1, want = xb ^ 1, u = N[v].ch[want]; st.bits.k = k;
+        if (u && N[u].cnt > 0) {
+          res |= 1 << k; st.bits.res = res; st.ns[v] = "done"; st.ns[u] = "cur"; st.es[u] = "done";
+          snap(`Bit ${k} of x is ${xb}, so we want a y with bit ${want} here. The ${want}-child has count ${N[u].cnt} &gt; 0: take it. Bit ${k} of the answer is <b>1</b> (worth ${1 << k}).`, [LN.qWant, LN.qTake], [dot(v, u)]);
+          v = u;
+        } else {
+          const w = N[v].ch[xb]; st.bits.res = res; st.ns[v] = "done"; if (u) st.ns[u] = "bad"; st.ns[w] = "cur"; st.es[w] = "active"; if (u) st.es[u] = "bad";
+          snap(`Bit ${k} of x is ${xb}; we want ${want}, but ${u ? "that child's count is 0 (all such values were erased)" : "no stored value has a " + want + " here"}. Forced to the ${xb}-child: bit ${k} of the answer is <b>0</b>.`, [LN.qWant, LN.qForced], [dot(v, w)]);
+          v = w;
+        }
+      }
+      st.bits.k = null; st.ns[v] = "done"; st.eq = `maxXor(${x}) = ${res}   (y = ${N[v].p})`; st.eqS = "done";
+      snap(`Reached the leaf <b>y = ${N[v].p}</b>: ${x} ^ ${N[v].p} = <b>${res}</b>. ${BV} steps, one per bit, whatever the size of the set.`, LN.qRet);
+      const out = { res, y: N[v].p }; return out;
+    },
+    clear() { st.ns = {}; st.es = {}; st.bits = null; st.eq = null; st.eqS = null; }
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const SET = [0, 3, 5, 9, 12, 14];
+function baseR(extra) { const R = Recorder(); R.loud(false); SET.concat(extra || []).forEach(v => R.add(v, +1, false)); R.loud(true); return R; }
+
+/* scene 1 */
+const s1 = [];
+{
+  const cells = SET.map((v, i) => ({ t: "cell", id: "v" + i, x: 400 - (SET.length - 1) * 36 + i * 72, y: 170, w: 60, h: 40, label: String(v), s: "idle", sub: bin(v) }));
+  s1.push({ say: "A multiset S of integers with <b>insert</b> and <b>erase</b>, and queries: for a given x, <b>max over y in S of x xor y</b>.", els: cells });
+  s1.push({ say: "For x = 6 the best partner is 9 (0110 ^ 1001 = 1111 = 15). With up to 2·10<sup>5</sup> operations and values up to 10<sup>9</sup>, each must cost O(log V).",
+    els: cells.map(c => c.label === "9" ? { ...c, s: "done" } : c).concat([{ t: "text", id: "q", x: 400, y: 280, size: 20, mono: true, label: "6 ^ 9 = 0110 ^ 1001 = 1111 = 15", s: "cur" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const x = 6; let best = 0;
+  SET.forEach((y, i) => {
+    best = Math.max(best, x ^ y);
+    const cells = SET.map((v, j) => ({ t: "cell", id: "v" + j, x: 400 - (SET.length - 1) * 36 + j * 72, y: 170, w: 60, h: 40, label: String(v), s: j < i ? "done" : j === i ? "cur" : "idle", sub: j <= i ? "^6 = " + (x ^ v) : bin(v) }));
+    s2.push({ say: i === 0 ? "The direct way tries every y in the set." : `6 ^ ${y} = ${x ^ y}. Best so far ${best}.`, hold: 800,
+      els: cells.concat([{ t: "counter", id: "ops", x: 400, y: 290, size: 26, prefix: "candidates tried: ", value: i + 1, s: "active" }]) });
+  });
+  s2.push({ say: "That is O(|S|) per query: 2·10<sup>5</sup> queries on a set of 2·10<sup>5</sup> numbers is <b>4·10<sup>10</sup></b> xors. Sorting does not help directly: xor does not respect the usual order.",
+    els: SET.map((v, j) => ({ t: "cell", id: "v" + j, x: 400 - (SET.length - 1) * 36 + j * 72, y: 170, w: 60, h: 40, label: String(v), s: "bad", sub: bin(v) })).concat([
+      { t: "counter", id: "ops", x: 400, y: 290, size: 26, prefix: "≈ ", from: 6, value: 40000000000, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 340, label: "O(|S|) per query", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const bitsRow = (id, v, y, s, lab) => [{ t: "text", id: id + "l", x: 250, y, anchor: "end", size: 14, label: lab, s: "plain" }]
+    .concat([3, 2, 1, 0].map((k, i) => ({ t: "cell", id: id + k, x: 290 + i * 56, y, w: 48, h: 40, label: String(v >> k & 1), s: typeof s === "function" ? s(k) : s, sub: id === "a" ? "2^" + k + " = " + (1 << k) : undefined })));
+  s3.push({ say: "Compare 1000₂ = 8 with 0111₂ = 7: one 1 in bit 3 beats <b>all</b> lower bits together, because 2<sup>k</sup> &gt; 2<sup>k−1</sup> + … + 1 = 2<sup>k</sup> − 1.",
+    els: bitsRow("a", 8, 150, k => k === 3 ? "done" : "idle", "8 =").concat(bitsRow("b", 7, 240, k => k === 3 ? "bad" : "acc", "7 ="), [{ t: "text", id: "gt", x: 560, y: 195, size: 22, label: "8 > 7", s: "done" }]) });
+  s3.push({ say: "So to maximise x ^ y, decide the bits from the top: make bit 3 of x ^ y equal to 1 if <b>any</b> y allows it, then bit 2 among those y, and so on. Lower bits can never repair a lost higher bit.",
+    els: bitsRow("x", 6, 150, "idle", "x = 6").concat(bitsRow("w", 9, 240, k => "cur", "want y ="), [{ t: "text", id: "gt", x: 560, y: 195, size: 16, label: "want = opposite bits", s: "cur" }]) });
+  const R = baseR();
+  R.snap("Each step asks one question: <b>does some stored y continue the current prefix with this bit?</b> A trie on the bits (top bit first) answers it in O(1): just look at the child.", LN.qHead);
+  const Q = baseR(); Q.query(6);
+  s3.push(R.frames[0]);
+  s3.push({ ...Q.frames[Q.frames.length - 1], say: "The greedy walk for x = 6 = 0110: want 1, 0, 0, 1 and all four exist, so it lands on y = 9 and x ^ y = 1111 = 15. The node labels are counts, which make erase easy.", line: LN.qRet });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(); R.loud(false); [0, 3, 5, 12].forEach(v => R.add(v, +1, false)); R.loud(true);
+  R.snap("The set {0, 3, 5, 12} is already in the trie (4 bits here, 30 in the code). Labels are counts; leaves show the value.", LN.zero);
+  R.add(9, +1);
+  R.query(6);
+  R.add(9, -1);
+  R.query(6);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Bit dominance.</b> For numbers of equal width, a &gt; b iff at the first bit (from the top) where they differ, a has 1. So the maximum of x ^ y is the lexicographically largest bit string, decided top-down.",
+    "<b>Count invariant.</b> cnt[v] = number of stored values whose top bits spell the path to v. Insert and erase change exactly the counts on that value's path by ±1, so it holds after every operation.",
+    "<b>The greedy step is safe.</b> Let C = stored values with the current prefix (non-empty). If some of them have the wanted bit, each gives bit k = 1 and beats every value with bit k = 0, whatever the lower bits: the optimum is in that child. Otherwise all of C is in the other child.",
+    "<b>It ends at a real value.</b> The walk only enters children with cnt &gt; 0, so the leaf it reaches is a stored y, and the bits it collected are exactly x ^ y: the maximum is attained, not just bounded."
+  ];
+  const R = baseR(); const Q = baseR(); Q.query(6); const fin = Q.frames[Q.frames.length - 1].els;
+  s5.push({ say: "Claim 1: the answer is decided bit by bit from the top; a lower bit never outweighs a higher one.", extra: H.claims(claims, 0), els: fin });
+  const ns = {}; R.N.forEach((nd, v) => { if (nd.d === 1 && nd.p === 1) ns[v] = "cur"; }); R.N.forEach((nd, v) => { if (nd.d === BV && (nd.p >> 3) === 1) ns[v] = "acc"; });
+  R.st.ns = ns; R.snap("x", null); const cf = R.frames[R.frames.length - 1].els;
+  s5.push({ say: "Claim 2: the cyan node (prefix 1) has count 3 = the purple leaves below it: 9, 12 and 14.", extra: H.claims(claims, 1), els: cf });
+  s5.push({ say: "Claim 3: at the root, x's top bit is 0, so any y starting with 1 beats any y starting with 0. Going right loses nothing.", extra: H.claims(claims, 2), els: Q.frames[1].els });
+  s5.push({ say: "Claim 4: every step entered a child with a positive count, so the leaf is a value that is really in the set.", extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "So one top-down walk returns exactly max(x ^ y).", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = baseR();
+  R.snap("", null); const base = R.frames[R.frames.length - 1].els;
+  s6.push({ say: `Every operation walks one root-to-leaf path: B steps. Here B = 4 and the trie has ${R.N.length} nodes for ${SET.length} values (at most 1 + n·B).`,
+    els: base.concat([{ t: "counter", id: "c6", x: 690, y: 95, size: 18, prefix: "nodes = ", from: 0, value: R.N.length, s: "cur" }]) });
+  s6.push({ say: "In the code B = 30. With 2·10<sup>5</sup> inserts that is at most 6·10<sup>6</sup> nodes, each two child ints plus a count: about 72 MB, so size the arrays up front.",
+    els: base.concat([{ t: "counter", id: "c6", x: 690, y: 95, size: 18, prefix: "nodes ≤ ", from: R.N.length, value: 6000001, s: "done" }]) });
+  s6.push({ say: "Final bounds. B is the number of bits, log₂ of the value range, independent of the set's size.",
+    els: [{ t: "badge", id: "b1", x: 400, y: 150, label: "insert / erase O(B)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 195, label: "max xor query O(B)", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 240, label: "memory O(n·B) nodes", s: "cur" }, { t: "badge", id: "b4", x: 400, y: 285, label: "B = 30 for values ≤ 10^9", s: "done" }] });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(); R.loud(false); R.add(0, +1, false); R.loud(true);
+  R.snap("<code>main</code> first inserts 0 (the multiset always contains it). Then <code>+ 10</code>, <code>+ 7</code>, <code>? 13</code>.", LN.zero);
+  R.add(10, +1);
+  R.loud(false); R.add(7, +1, false); R.loud(true);
+  R.snap("7 = 0111₂ was inserted the same way (skipped). Now answer <code>? 13</code>.", LN.ask);
+  R.query(13);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Width of the walk.</b> Loop k from B − 1 down to 0 and choose B to cover the largest value (30 for 10<sup>9</sup>; for 64-bit values use B = 60 and <code>1LL &lt;&lt; k</code>). Too small a B silently drops the top bits.",
+  "<b>Erase by counts.</b> Decrement counts instead of deleting nodes, and in the query test <code>cnt[u] &gt; 0</code>, not only that the child exists, or the walk ends at a value that was erased.",
+  "<b>Memory and empty sets.</b> Up to 1 + n·B nodes: reserve them. A query on an empty set has no answer (the code keeps 0 in the set, as the classic problem guarantees)."
+];
+const trig = [
+  "Max (or min) of x xor y over a dynamic set, or the max xor pair: insert as you scan and query before inserting",
+  "Max xor subarray: prefix xors p, answer max p[i] xor p[j]. Count pairs with xor &lt; k, or k-th smallest xor: walk with counts",
+  "Range-restricted queries (y among a[l..r]): persistent trie with the latest index per node. Xor MST: Borůvka-style merging on the trie"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a binary trie when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | x</code> with values 0..15 (4 bits; up to 10 numbers). Add <code>| y</code> to erase one copy of y and ask again.",
+  value: "1 4 6 11 13 | 9 | 6",
+  tests: ["0 | 0", "15 15 15 | 0 | 15", "0 1 2 3 4 5 6 7 8 9 | 15 | 0", "8 | 7"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 0 || x > 15)) throw new Error("Numbers must be integers from 0 to 15 (4 bits).");
+    if (a.length > 10) throw new Error("Use at most 10 numbers.");
+    const x = Number(parts[1]);
+    if (parts[1] === undefined || parts[1] === "" || !Number.isInteger(x) || x < 0 || x > 15) throw new Error("Give a query x between 0 and 15 after the |.");
+    const R = Recorder(); R.loud(false); a.slice(0, -1).forEach(v => R.add(v, +1, false)); R.loud(true);
+    R.snap(a.length > 1 ? "Your numbers (all but the last inserted already)." : "Empty trie.", LN.plus);
+    R.add(a[a.length - 1], +1);
+    R.query(x);
+    if (parts[2] !== undefined && parts[2] !== "") {
+      const y = Number(parts[2]);
+      if (!Number.isInteger(y) || !a.includes(y)) throw new Error("The value to erase must be one of your numbers.");
+      if (a.length < 2) throw new Error("Keep at least one number in the set after erasing.");
+      R.add(y, -1); R.query(x);
+    }
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Vasiliy's Multiset (706D)", url: "https://codeforces.com/problemset/problem/706/D", judge: "Codeforces", level: "easy", note: "exactly the program above" },
+  { name: "Maximum Xor Subarray", url: "https://cses.fi/problemset/task/1655", judge: "CSES", level: "easy", note: "prefix xors" },
+  { name: "Perfect Security (923C)", url: "https://codeforces.com/problemset/problem/923/C", judge: "Codeforces", level: "medium", note: "min xor, then erase the partner" },
+  { name: "Choosing The Commander (817E)", url: "https://codeforces.com/problemset/problem/817/E", judge: "Codeforces", level: "medium", note: "count y with x xor y < l using counts" },
+  { name: "Xor-MST (888G)", url: "https://codeforces.com/problemset/problem/888/G", judge: "Codeforces", level: "hard", note: "split by the top bit, min xor between halves" }
+];
+const s10 = (function () { const Q = baseR(); Q.query(6); return [{ say: "Practice, easy to hard. Perfect Security is the min version: want the same bit instead of the opposite.", extra: H.practice(practice), els: Q.frames[Q.frames.length - 1].els }]; })();
+
+const TOPIC = {
+  title: "Binary trie: maximum xor",
+  subtitle: "Bit k outweighs all lower bits, so x xor y is maximised top-down: at every bit try to go to the opposite child. A trie of the stored numbers with subtree counts answers each step in O(1), with insert and erase in O(B).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current node"], ["done", "path taken / stored leaf"], ["active", "being updated"], ["bad", "wanted but missing"], ["ghost", "count 0 (erased)"], ["idle", "other nodes"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

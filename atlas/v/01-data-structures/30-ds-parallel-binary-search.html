@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parallel binary search (Meteors) · CP Atlas</title>
+<meta name="description" content="Run all n binary searches in lockstep: in each round sort the questions by their mid time and answer every one of them during a single sweep of the updates, so log k sweeps replace n log k simulations.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;parallel binary search&quot;,&quot;offline&quot;,&quot;binary search on answer&quot;,&quot;fenwick&quot;,&quot;meteors&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Parallel binary search (Meteors)
+// @blurb Run all n binary searches in lockstep: in each round sort the questions by their mid time and answer every one of them during a single sweep of the updates, so log k sweeps replace n log k simulations.
+// @tags parallel binary search, offline, binary search on answer, fenwick, meteors
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int m;
+vector<long long> bit;                         // range add, point query (difference array)
+void add(int i, long long v) { for (; i <= m; i += i & -i) bit[i] += v; }
+void rangeAdd(int l, int r, long long v) { add(l, v); add(r + 1, -v); }
+long long point(int i) { long long s = 0; for (; i > 0; i -= i & -i) s += bit[i]; return s; }
+
+int main() {
+    int n; cin >> n >> m;
+    vector<vector<int>> own(n + 1);            // sectors owned by each state
+    for (int j = 1; j <= m; j++) { int o; cin >> o; own[o].push_back(j); }
+    vector<long long> need(n + 1);
+    for (int i = 1; i <= n; i++) cin >> need[i];
+    int k; cin >> k;
+    vector<int> L(k + 1), R(k + 1);
+    vector<long long> A(k + 1);
+    for (int t = 1; t <= k; t++) cin >> L[t] >> R[t] >> A[t];
+    auto apply = [&](int t) {                  // shower t, the ring may wrap around
+        if (L[t] <= R[t]) rangeAdd(L[t], R[t], A[t]);
+        else { rangeAdd(L[t], m, A[t]); rangeAdd(1, R[t], A[t]); }
+    };
+    vector<int> lo(n + 1, 1), hi(n + 1, k + 1); // answer in [lo, hi]; k + 1 means never
+    vector<vector<int>> at(k + 1);             // at[t] = states asking "done by time t?"
+    bool changed = true;
+    while (changed) {                          // one round = one sweep over time
+        changed = false;
+        for (int i = 1; i <= n; i++)
+            if (lo[i] < hi[i]) at[(lo[i] + hi[i]) / 2].push_back(i);   // bucket by mid
+        bit.assign(m + 2, 0);                  // fresh world at time 0
+        for (int t = 1; t <= k; t++) {
+            apply(t);                          // the world is now at time t
+            for (int i : at[t]) {              // every state whose mid is t
+                long long got = 0;
+                for (int s : own[i]) {
+                    got += point(s);
+                    if (got >= need[i]) break; // cap the sum: no overflow
+                }
+                if (got >= need[i]) hi[i] = t; // done by t: answer <= t
+                else lo[i] = t + 1;            // not yet: answer > t
+                changed = true;
+            }
+            at[t].clear();
+        }
+    }
+    for (int i = 1; i <= n; i++)
+        if (lo[i] == k + 1) cout << "NIE\\n";
+        else cout << lo[i] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("vector<int> lo(n + 1, 1), hi(n + 1, k + 1);"), round: L("// one round = one sweep over time"), bucket: L("// bucket by mid"),
+  reset: L("// fresh world at time 0"), apply: L("apply(t);"), ask: L("// every state whose mid is t"), sum: L("got += point(s);"),
+  cap: L("// cap the sum"), yes: L("// done by t"), no: L("// not yet"), out: L("if (lo[i] == k + 1)"), wrap: L("else { rangeAdd(L[t], m, A[t]);")
+};
+
+/* ---------- geometry ---------- */
+const SEC_Y = 64, TIME_Y = 142, ROW_Y0 = 222, ROW_DY = 48, X0 = 150;
+function geo(m, n, k) {
+  const sw = Math.min(60, Math.floor(600 / m) - 6), sx0 = 400 - (m * (sw + 6) - 6) / 2 + 40;
+  const CW = Math.min(80, Math.floor(560 / (k + 1)));
+  return { m, n, k, sw, sx: j => sx0 + (j - 1) * (sw + 6) + sw / 2, CW, cx: t => X0 + (t - 1) * CW + CW / 2, colL: t => X0 + (t - 1) * CW, rowY: i => ROW_Y0 + (i - 1) * ROW_DY };
+}
+const inShower = (s, j) => s.l <= s.r ? (j >= s.l && j <= s.r) : (j >= s.l || j <= s.r);
+const shLab = s => `[${s.l},${s.r}] +${s.a}`;
+
+function draw(G, D, st) {
+  const els = [];
+  if (st.title) els.push({ t: "text", id: "title", x: 400, y: 22, size: 15, label: st.title, s: "cur", mono: true });
+  if (st.t) els.push({ t: "box", id: "band", x: G.colL(st.t) + 3, y: TIME_Y - 26, w: G.CW - 6, h: G.rowY(G.n) + 26 - (TIME_Y - 26), s: "cur", label: "" });
+  els.push({ t: "text", id: "lsec", x: 16, y: SEC_Y, size: 13, anchor: "start", label: "sectors", s: "idle" });
+  for (let j = 1; j <= G.m; j++) els.push({ t: "cell", id: "sec" + j, x: G.sx(j), y: SEC_Y, w: G.sw, h: 36, label: String(st.val[j]), s: (st.ss && st.ss[j]) || (st.val[j] ? "done" : "idle"), sub: "S" + D.own[j] });
+  els.push({ t: "text", id: "ltime", x: 16, y: TIME_Y, size: 13, anchor: "start", label: "time (showers)", s: "idle" });
+  for (let t = 1; t <= G.k + 1; t++) {
+    const last = t === G.k + 1;
+    els.push({ t: "cell", id: "tm" + t, x: G.cx(t), y: TIME_Y, w: G.CW - 10, h: 34, label: last ? "never" : String(t), size: last ? 12 : 15, s: (st.ts && st.ts[t]) || (st.t && t <= st.t && !last ? "done" : "idle"), sub: last ? "" : shLab(D.sh[t]) });
+  }
+  for (let i = 1; i <= G.n; i++) {
+    const y = G.rowY(i), lo = st.lo[i], hi = st.hi[i], fin = lo === hi;
+    els.push({ t: "text", id: "rl" + i, x: 16, y, size: 13, anchor: "start", label: `S${i} needs ${D.need[i]}`, s: st.rowS && st.rowS[i] ? st.rowS[i] : (fin ? "done" : "plain") });
+    els.push({ t: "box", id: "iv" + i, x: G.colL(lo) + 4, y: y - 17, w: (hi - lo + 1) * G.CW - 8, h: 34, s: fin ? (lo === G.k + 1 ? "bad" : "done") : "active", label: "" });
+    const mk = st.mark && st.mark[i];
+    if (mk) els.push({ t: "node", id: "mk" + i, x: G.cx(mk.t), y, r: 14, label: mk.label, s: mk.s });
+    if (st.got && st.got[i]) els.push({ t: "text", id: "got" + i, x: 795, y, size: 13, anchor: "end", label: st.got[i].label, s: st.got[i].s });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* data: own[1..m], need[1..n], sh[1..k] = {l, r, a} */
+function Recorder(D, opt = {}) {
+  const m = D.own.length - 1, n = D.need.length - 1, k = D.sh.length - 1;
+  const G = geo(m, n, k);
+  const st = { val: Array(m + 1).fill(0), lo: Array(n + 1).fill(1), hi: Array(n + 1).fill(k + 1), mark: {}, got: {}, ss: {}, ts: {}, rowS: {}, t: 0, title: "", extra: [] };
+  const frames = [];
+  const perApply = opt.perApply !== false;
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, D, { ...st, val: st.val.slice(), lo: st.lo.slice(), hi: st.hi.slice(), mark: { ...st.mark }, got: { ...st.got }, ss: { ...st.ss }, ts: { ...st.ts }, rowS: { ...st.rowS }, extra: (st.extra || []).concat(more || []) }) });
+  const own = []; for (let i = 0; i <= n; i++) own.push([]); for (let j = 1; j <= m; j++) own[D.own[j]].push(j);
+  let round = 0, sweeps = 0;
+  return {
+    G, st, frames, snap, k, n, m,
+    start() {
+      st.title = "every answer starts in [1, never]";
+      snap(`Each state's answer is somewhere in <code>[1, ${k}]</code>, or <b>never</b> (stored as <code>k + 1 = ${k + 1}</code>). The amber boxes are the candidate ranges <code>[lo, hi]</code>.`, LN.init);
+    },
+    round(verbose = true) {
+      const at = {}; let any = false;
+      for (let i = 1; i <= n; i++) if (st.lo[i] < st.hi[i]) { const mid = (st.lo[i] + st.hi[i]) >> 1; (at[mid] = at[mid] || []).push(i); any = true; }
+      if (!any) return false;
+      round++; sweeps++;
+      st.mark = {}; st.got = {}; st.ss = {}; st.ts = {}; st.rowS = {}; st.t = 0; st.val = Array(m + 1).fill(0);
+      for (const t in at) for (const i of at[t]) st.mark[i] = { t: +t, label: "?", s: "cur" };
+      const mids = Object.keys(at).map(Number).sort((a, b) => a - b);
+      st.title = `round ${round}: bucket by mid`;
+      if (verbose) snap(`Round ${round}. Every unfinished state asks one question: <b>"am I done by time mid?"</b> Bucket the questions by mid: ${mids.map(t => `<code>t = ${t}</code> (${at[t].map(i => "S" + i).join(", ")})`).join(", ")}. Then reset the world to time 0.`, [LN.bucket, LN.reset]);
+      for (let t = 1; t <= k; t++) {
+        const s = D.sh[t];
+        for (let j = 1; j <= m; j++) if (inShower(s, j)) st.val[j] += s.a;
+        st.t = t; st.title = `round ${round}: sweep time, now t = ${t}`;
+        st.ss = {}; for (let j = 1; j <= m; j++) if (inShower(s, j)) st.ss[j] = "active";
+        st.got = {};
+        const asks = at[t] || [];
+        if (verbose && (perApply || asks.length || t === k)) {
+          const tgt = s.l <= s.r ? (s.l + s.r) / 2 : s.l;
+          snap(`Apply shower ${t}: sectors <code>${s.l <= s.r ? `${s.l}..${s.r}` : `${s.l}..${m} and 1..${s.r}`}</code> get <b>+${s.a}</b>.${s.l > s.r ? " It wraps around the ring, so it is two range adds." : ""} The Fenwick tree now holds the world after time ${t}.${asks.length ? "" : " Nobody asks about this time."}`, s.l > s.r ? [LN.apply, LN.wrap] : LN.apply,
+            [{ t: "dot", id: "dot", path: [[G.cx(t), TIME_Y - 18], [G.sx(Math.max(1, Math.min(m, Math.round(tgt)))), SEC_Y + 20]] }]);
+        }
+        for (const i of asks) {
+          let got = 0; for (const j of own[i]) got += st.val[j];
+          const ok = got >= D.need[i];
+          st.ss = {}; for (const j of own[i]) st.ss[j] = "cur";
+          st.mark[i] = { t, label: ok ? "yes" : "no", s: ok ? "done" : "bad" };
+          st.got = {}; st.got[i] = { label: `${got} ${ok ? "≥" : "<"} ${D.need[i]}`, s: ok ? "done" : "bad" };
+          const oldLo = st.lo[i], oldHi = st.hi[i];
+          if (ok) st.hi[i] = t; else st.lo[i] = t + 1;
+          st.rowS = {}; st.rowS[i] = "cur";
+          if (verbose) snap(`S${i} asked about <code>t = ${t}</code>: its sectors ${own[i].join(", ")} hold <b>${got}</b> ${ok ? "≥" : "<"} ${D.need[i]}. ${ok ? `Done by ${t}, so <code>hi = ${t}</code>` : `Not yet, so <code>lo = ${t + 1}</code>`}: <code>[${oldLo}, ${oldHi}]</code> becomes <code>[${st.lo[i]}, ${st.hi[i]}]</code>.`, ok ? LN.yes : LN.no,
+            [{ t: "dot", id: "dot", path: [[G.sx(own[i][0]), SEC_Y + 20], [G.cx(t), G.rowY(i) - 14]] }]);
+        }
+      }
+      st.rowS = {}; st.got = {}; st.ss = {};
+      return true;
+    },
+    finish() {
+      st.t = 0; st.mark = {}; st.got = {}; st.ss = {}; st.title = `done after ${sweeps} sweep${sweeps === 1 ? "" : "s"}`;
+      for (let i = 1; i <= n; i++) st.got[i] = st.lo[i] === k + 1 ? { label: "NIE", s: "bad" } : { label: "t = " + st.lo[i], s: "done" };
+      snap(`Every range is a single cell: that is the answer. ${Array.from({ length: n }, (_, z) => `S${z + 1}: <b>${st.lo[z + 1] === k + 1 ? "NIE" : st.lo[z + 1]}</b>`).join(", ")}. ${sweeps} sweeps instead of one simulation per binary-search step per state.`, LN.out);
+      return { ans: st.lo.slice(1).map(x => x === k + 1 ? -1 : x), sweeps };
+    },
+    all(verbose = true) { this.start(); while (this.round(verbose)); return this.finish(); }
+  };
+}
+
+/* ---------- example ---------- */
+const mk = (own, need, sh) => ({ own: [0].concat(own), need: [0].concat(need), sh: [null].concat(sh.map(([l, r, a]) => ({ l, r, a }))) });
+const EX = mk([1, 2, 1, 3, 2, 4, 3, 1], [9, 7, 11, 10], [[1, 3, 2], [4, 6, 1], [7, 2, 3], [3, 5, 2], [2, 7, 1], [6, 8, 4]]);
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(EX); R.start();
+  const f = R.frames[0];
+  s1.push({ say: "A ring of <b>m</b> sectors, each owned by one of <b>n</b> states (sub-labels). <b>k</b> meteor showers fall in order; shower t adds a to every sector of a ring interval.", els: f.els.filter(e => !/^(iv|mk|got|rl|title)/.test(e.id)) });
+  s1.push({ say: "State i needs a total of <b>need<sub>i</sub></b> over its sectors. For every state: after which shower does it first reach its need, or never? (POI 2011, Meteors.) n, m, k up to 3·10<sup>5</sup>.", els: f.els.filter(e => !/^(iv|mk|got|title)/.test(e.id)) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(EX); R.start();
+  const base = R.frames[0].els.filter(e => !/^(iv|mk|got|title|band)/.test(e.id));
+  const steps = [[1, 7, 4], [1, 4, 2], [3, 4, 3]];
+  const worldAt = (els, t) => { const v = Array(9).fill(0); for (let u = 1; u <= t; u++) for (let j = 1; j <= 8; j++) if (inShower(EX.sh[u], j)) v[j] += EX.sh[u].a;
+    return els.map(e => /^sec\d/.test(e.id) ? { ...e, label: String(v[+e.id.slice(3)]), s: EX.own[+e.id.slice(3)] === 1 ? "cur" : (v[+e.id.slice(3)] ? "done" : "idle") } : e); };
+  let applied = 0;
+  steps.forEach(([lo, hi, mid], z) => {
+    for (let t = 1; t <= mid; t++) {
+      applied++;
+      if (t !== mid) continue;
+      const G = R.G;
+      s2.push({ say: z === 0 ? `One state alone (S1, cyan sectors): binary search on time. To test <code>mid = ${mid}</code> we must simulate showers 1..${mid} from scratch.` : `Next step tests <code>mid = ${mid}</code>: the world must be rebuilt from time 0 again, ${mid} more showers.`, hold: 1300,
+        els: [{ t: "box", id: "band", x: G.colL(1) + 3, y: TIME_Y - 26, w: mid * G.CW - 6, h: 52, s: "bad", label: "" }].concat(worldAt(base, mid),
+          [{ t: "box", id: "iv1", x: G.colL(lo) + 4, y: G.rowY(1) - 17, w: (hi - lo + 1) * G.CW - 8, h: 34, s: "active", label: "" },
+           { t: "node", id: "mk1", x: G.cx(mid), y: G.rowY(1), r: 14, label: "?", s: "cur" },
+           { t: "dot", id: "dot", path: [[G.cx(1), TIME_Y], [G.cx(mid), TIME_Y]] },
+           { t: "counter", id: "ops", x: 560, y: 400, size: 22, prefix: "showers replayed: ", value: applied, s: "active" }]) });
+    }
+  });
+  s2.push({ say: "Per state that is O(k log k) showers, each a range add: n·k·log k ≈ 3·10<sup>5</sup> · 3·10<sup>5</sup> · 19. Checking every state after every shower instead costs O(k·m). Both are around 10<sup>11</sup> or worse.",
+    els: base.concat([{ t: "counter", id: "ops", x: 470, y: 400, size: 22, prefix: "showers replayed ≈ ", from: applied, value: 1700000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 470, y: 360, label: "O(n · k log k · log m)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(EX); R.start(); R.round(false);
+  const f0 = R.frames.length; R.round(true);
+  const fr = R.frames.slice(f0);
+  const bucket = fr[0], last = fr[fr.length - 1];
+  s3.push({ say: "After round 1 every state has its own range and its own <b>mid</b> (the ? marks). Each binary search only needs the world <b>at its mid time</b>. The questions are independent, so we may answer them in any order.", els: bucket.els.filter(e => e.id !== "title") });
+  const G = R.G;
+  const ask2 = fr.find(f => /asked about <code>t = 2/.test(f.say));
+  s3.push({ say: "So sort the questions by time and <b>sweep time once</b>: apply showers 1, 2, … and when the sweep reaches t, answer everyone whose mid is t. The world is exactly right for them at that moment.", els: ask2.els.filter(e => e.id !== "title" && e.id !== "dot").concat([{ t: "dot", id: "dot", path: [[G.cx(1), TIME_Y], [G.cx(2), TIME_Y]] }]) });
+  s3.push({ say: "One sweep answered <b>all</b> the round's questions and halved <b>every</b> range. Repeat: ⌈log₂(k + 1)⌉ rounds, each costing one simulation. The binary searches run in parallel, sharing each sweep.", els: last.els.filter(e => e.id !== "title").concat([{ t: "badge", id: "bb", x: 560, y: 22, label: "1 sweep = 1 step of every search", s: "done" }]) });
+}
+
+/* scene 4 */
+const s4 = [];
+{ const R = Recorder(EX); R.all(true); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Monotone predicate.</b> Showers only add (a ≥ 1), so a state's total never decreases: done(t) is false…false, true…true. Binary search is valid, and the invariant is answer ∈ [lo, hi], with k + 1 meaning never.",
+    "<b>The world is right when asked.</b> State i is asked after apply(mid) and before apply(mid + 1), from a tree reset at the start of the round. So it sees exactly showers 1..mid: the same answer as a private simulation.",
+    "<b>Each round halves every range.</b> mid = ⌊(lo + hi)/2⌋ < hi, so both [lo, mid] and [mid + 1, hi] are shorter. After ⌈log₂(k + 1)⌉ rounds all ranges are single cells.",
+    "<b>Capping is safe.</b> Stopping the sum as soon as got ≥ need changes no yes/no answer, and it keeps got below need + max sector value, so long long never overflows."
+  ];
+  const R = Recorder(EX); R.start();
+  s5.push({ say: "Claim 1: each state's total only grows, so the yes/no answers along time are monotone.", extra: H.claims(claims, 0), els: R.frames[0].els });
+  R.round(true);
+  const chk = R.frames.find(f => /S3 asked about/.test(f.say));
+  s5.push({ say: "Claim 2: S3 is answered right after shower 4 is applied: the sectors show exactly the world at time 4.", extra: H.claims(claims, 1), els: chk.els });
+  const f1 = R.frames.length; R.round(true); R.round(true);
+  s5.push({ say: "Claim 3: after round 3 every range has collapsed to one cell (green), the last one being S4's never.", extra: H.claims(claims, 2), els: R.frames[R.frames.length - 1].els });
+  const res = R.finish();
+  s5.push({ say: "Claim 4: the cap only stops counting early; the comparison with need is unchanged.", extra: H.claims(claims, 3), els: R.frames[R.frames.length - 1].els });
+  s5.push({ say: "All four hold, so the parallel searches give exactly the per-state answers.", extra: H.claims(claims, 4), els: R.frames[R.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const rounds = 19, bar = (r, s) => ({ t: "box", id: "r" + r, x: 40 + r * 37, y: 150, w: 31, h: 120, s, label: "" });
+  const bars = upto => Array.from({ length: rounds }, (_, r) => bar(r, r < upto ? "done" : r === upto ? "cur" : "idle"));
+  s6.push({ say: "One round: k range adds on a Fenwick tree, O(k log m). Each sector is summed at most once (its owner asks once per round): O(m log m). Bucketing: O(n + k).",
+    els: bars(0).concat([{ t: "text", id: "t1", x: 400, y: 110, size: 15, label: "round cost: O((k + m) log m + n)", s: "plain" }, { t: "dot", id: "dot", path: [[44, 140], [72, 140]] }, { t: "counter", id: "c1", x: 400, y: 315, size: 22, prefix: "rounds done: ", value: 1, from: 0, s: "cur" },
+      { t: "badge", id: "k1", x: 190, y: 375, label: "k range adds: O(k log m)", s: "active" }, { t: "badge", id: "k2", x: 420, y: 375, label: "≤ m point reads: O(m log m)", s: "active" }, { t: "badge", id: "k3", x: 640, y: 375, label: "buckets: O(n + k)", s: "active" }]) });
+  s6.push({ say: "Rounds: ⌈log₂(k + 1)⌉, about 19 for k = 3·10<sup>5</sup>. Every round is the same full sweep.",
+    els: bars(18).concat([{ t: "text", id: "t1", x: 400, y: 110, size: 15, label: "round cost: O((k + m) log m + n)", s: "plain" }, { t: "dot", id: "dot", path: [[44, 140], [40 + 18 * 37 + 28, 140]] }, { t: "counter", id: "c1", x: 400, y: 315, size: 22, prefix: "rounds done: ", value: 19, from: 1, s: "cur" },
+      { t: "badge", id: "k1", x: 190, y: 375, label: "k range adds: O(k log m)", s: "done" }, { t: "badge", id: "k2", x: 420, y: 375, label: "≤ m point reads: O(m log m)", s: "done" }, { t: "badge", id: "k3", x: 640, y: 375, label: "buckets: O(n + k)", s: "done" }]) });
+  s6.push({ say: "Total O((k + m) log m log k + n log k): about 3·10<sup>8</sup> simple Fenwick steps at the limits, comfortably fast. Memory O(n + m + k): one tree, reused.",
+    els: bars(19).concat([{ t: "badge", id: "b1", x: 400, y: 320, label: "time O((k + m) log m · log k)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 360, label: "memory O(n + m + k)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 400, label: "vs naive O(n · k log k · log m)", s: "bad" }]) });
+}
+
+/* scene 7: code synced on a small case */
+const s7 = [];
+{
+  const R = Recorder(mk([1, 2, 2, 1], [5, 3], [[1, 2, 2], [3, 1, 1], [2, 4, 2]]));
+  R.all(true); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Overflow.</b> A state may own 3·10<sup>5</sup> sectors, each holding up to 3·10<sup>14</sup>. Break out of the sum once got ≥ need.",
+  "<b>Reset every round, and the never sentinel.</b> Start each sweep from an empty tree. Search over [1, k + 1] so k + 1 means never; mid is always ≤ k, so nobody asks about time k + 1.",
+  "<b>Needs monotonicity.</b> If updates can also remove (negative a), done(t) is not monotone and binary search breaks. Also the updates must be cheap to replay: the whole simulation runs log k times."
+];
+const trig = [
+  "Many queries, each <b>\"first time a monotone condition holds\"</b> under one fixed sequence of updates",
+  "One query alone is an easy binary search if you could jump the structure to time mid: you can, by sweeping all mids together",
+  "Alternatives: a persistent structure answers each search online (more memory); the recursive form (overall binary search) splits queries by answer half; for connectivity-by-time try DSU over Kruskal order"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "bad" })) },
+  { say: "Reach for parallel binary search when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>owners | needs | showers</code>. Owners: one state number per sector (m ≤ 10, states numbered 1..n with n ≤ 5, each owning a sector). Showers: <code>l r a</code> separated by <code>;</code> (k ≤ 8, l > r wraps).",
+  value: "1 2 1 3 2 4 3 1 | 9 7 11 10 | 1 3 2; 4 6 1; 7 2 3; 3 5 2; 2 7 1; 6 8 4",
+  tests: ["1 | 1 | 1 1 1", "1 2 | 5 1 | 2 1 3; 1 1 1", "1 2 3 1 2 3 | 4 4 4 | 1 6 1; 1 6 1; 4 1 2; 2 3 5", "1 1 2 2 3 3 4 4 5 5 | 1 2 3 4 100 | 1 10 1; 1 10 1; 9 2 1; 3 4 1; 5 6 1; 7 8 1; 10 1 1; 2 9 1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 3) throw new Error("Write three parts separated by |: owners | needs | showers.");
+    const own = parts[0].split(/[\s,]+/).filter(Boolean).map(Number), need = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    const m = own.length, n = need.length;
+    if (m < 1 || m > 10) throw new Error("Use 1 to 10 sectors.");
+    if (n < 1 || n > 5) throw new Error("Use 1 to 5 states (one need each).");
+    if (own.some(o => !Number.isInteger(o) || o < 1 || o > n)) throw new Error(`Owners must be state numbers from 1 to ${n}.`);
+    for (let i = 1; i <= n; i++) if (!own.includes(i)) throw new Error(`State ${i} owns no sector; give every state at least one.`);
+    if (need.some(x => !Number.isInteger(x) || x < 1 || x > 999)) throw new Error("Needs must be integers from 1 to 999.");
+    const sh = parts[2].split(";").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (sh.length < 1 || sh.length > 8) throw new Error("Use 1 to 8 showers.");
+    if (sh.some(x => x.length !== 3 || x.some(v => !Number.isInteger(v)) || x[0] < 1 || x[0] > m || x[1] < 1 || x[1] > m || x[2] < 1 || x[2] > 99)) throw new Error(`Each shower is "l r a" with 1 ≤ l, r ≤ ${m} and 1 ≤ a ≤ 99.`);
+    const R = Recorder(mk(own, need, sh), { perApply: sh.length <= 6 });
+    R.all(true);
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "New Roads Queries", url: "https://cses.fi/problemset/task/2101", judge: "CSES", level: "easy", note: "first day two cities connect; DSU replayed per round" },
+  { name: "METEORS", url: "https://www.spoj.com/problems/METEORS/", judge: "SPOJ", level: "medium", note: "exactly this code" },
+  { name: "Stamp Rally (AGC002 D)", url: "https://atcoder.jp/contests/agc002/tasks/agc002_d", judge: "AtCoder", level: "medium", note: "first edge index where reachable count ≥ z" },
+  { name: "P3834 K-th smallest in a range", url: "https://www.luogu.com.cn/problem/P3834", judge: "Luogu", level: "hard", note: "binary search on the value, all queries together" }
+];
+const sFin = Recorder(EX); sFin.all(false);
+const s10 = [{ say: "Practice, easy to hard. In each, write the one-query binary search first, then make the sweep shared.", extra: H.practice(practice), els: sFin.frames[sFin.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Parallel binary search",
+  subtitle: "n binary searches over the same timeline, run in lockstep: each round buckets every question by its mid and answers all of them during one sweep of the updates.",
+  code: CODE,
+  tryIt,
+  legend: [["active", "candidate range [lo, hi]"], ["cur", "now / asking"], ["done", "yes / settled"], ["bad", "no / never"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

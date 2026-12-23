@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kruskal reconstruction tree · CP Atlas</title>
+<meta name="description" content="Run Kruskal and turn every union into a new node that carries the edge weight: the minimax path weight is the value at the LCA, and everything reachable under a weight limit is one subtree.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;kruskal reconstruction tree&quot;,&quot;krt&quot;,&quot;minimax path&quot;,&quot;bottleneck&quot;,&quot;dsu&quot;,&quot;mst&quot;,&quot;binary lifting&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Kruskal reconstruction tree
+// @blurb Run Kruskal and turn every union into a new node that carries the edge weight: the minimax path weight is the value at the LCA, and everything reachable under a weight limit is one subtree.
+// @tags kruskal reconstruction tree, krt, minimax path, bottleneck, dsu, mst, binary lifting
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m; cin >> n >> m;
+    vector<array<int, 3>> e(m);                    // {w, u, v}
+    for (auto& [w, u, v] : e) cin >> u >> v >> w;
+    sort(e.begin(), e.end());                      // Kruskal order: lightest first
+    int N = 2 * n - 1;                             // n leaves + at most n-1 unions
+    vector<int> dsu(N), par(N, -1), val(N, 0), sz(N, 0);
+    iota(dsu.begin(), dsu.end(), 0);
+    auto find = [&](int x) {
+        while (dsu[x] != x) x = dsu[x] = dsu[dsu[x]];  // path halving
+        return x;
+    };
+    for (int v = 0; v < n; v++) sz[v] = 1;         // leaves = original vertices
+    int cnt = n;
+    for (auto [w, u, v] : e) {
+        int a = find(u), b = find(v);
+        if (a == b) continue;                      // same component: no new node
+        int x = cnt++;                             // new node for this union
+        val[x] = w;                                // its weight = the edge weight
+        par[a] = par[b] = x;                       // both old roots hang under x
+        dsu[a] = dsu[b] = x;                       // x is the new DSU root
+        sz[x] = sz[a] + sz[b];                     // leaves under x
+    }
+    int LOG = 1;
+    while ((1 << LOG) < cnt) LOG++;
+    vector<vector<int>> up(LOG, vector<int>(cnt));
+    vector<int> depth(cnt, 0);
+    for (int x = cnt - 1; x >= 0; x--) {           // parents have bigger ids
+        up[0][x] = par[x] < 0 ? x : par[x];        // a root points to itself
+        depth[x] = par[x] < 0 ? 0 : depth[par[x]] + 1;
+    }
+    for (int j = 1; j < LOG; j++)
+        for (int x = 0; x < cnt; x++) up[j][x] = up[j - 1][up[j - 1][x]];
+    auto lca = [&](int a, int b) {
+        if (depth[a] < depth[b]) swap(a, b);
+        for (int j = LOG - 1; j >= 0; j--)
+            if (depth[a] - (1 << j) >= depth[b]) a = up[j][a];
+        if (a == b) return a;
+        for (int j = LOG - 1; j >= 0; j--)
+            if (up[j][a] != up[j][b]) { a = up[j][a]; b = up[j][b]; }
+        return up[0][a];
+    };
+    int q; cin >> q;
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) {                           // minimax weight of a u-v path
+            int u, v; cin >> u >> v;
+            if (find(u) != find(v)) { cout << -1 << "\\n"; continue; }
+            cout << val[lca(u, v)] << "\\n";        // weight stored at the LCA
+        } else {                                   // reachable from v with edges <= x
+            int v, x; cin >> v >> x;
+            for (int j = LOG - 1; j >= 0; j--)
+                if (val[up[j][v]] <= x) v = up[j][v];  // climb while weight <= x
+            cout << sz[v] << "\\n";                 // that subtree's leaves
+        }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  sort: L("// Kruskal order"), find: L("int a = find(u), b = find(v);"), N: L("int N = 2 * n - 1;"), skip: L("// same component: no new node"), newx: L("// new node for this union"),
+  val: L("// its weight = the edge weight"), hang: L("// both old roots hang under x"), dsuRoot: L("// x is the new DSU root"), sz: L("// leaves under x"),
+  rootSelf: L("// a root points to itself"), lift: L("up[j][x] = up[j - 1][up[j - 1][x]]"), lcaHead: L("auto lca = "),
+  q1: L("// minimax weight of a u-v path"), disc: L("cout << -1"), atLca: L("// weight stored at the LCA"),
+  q2: L("// reachable from v with edges <= x"), climb: L("// climb while weight <= x"), ans2: L("// that subtree's leaves")
+};
+const COMP_S = ["done", "acc", "hi", "active", "cur", "bad", "idle", "idle", "idle", "idle"];
+
+/* ---------- the real algorithm (same order and DSU as the C++) ---------- */
+function kruskal(n, edges) {
+  const N = Math.max(1, 2 * n - 1);
+  const dsu = [...Array(N).keys()], par = Array(N).fill(-1), val = Array(N).fill(0), sz = Array(N).fill(0);
+  const ch = [...Array(N)].map(() => []), mk = Array(N).fill(-1);
+  for (let v = 0; v < n; v++) sz[v] = 1;
+  const find = x => { while (dsu[x] !== x) { dsu[x] = dsu[dsu[x]]; x = dsu[x]; } return x; };
+  const order = edges.slice().sort((a, b) => a.w - b.w || a.u - b.u || a.v - b.v);
+  let cnt = n; const steps = [];
+  for (const e of order) {
+    const a = find(e.u), b = find(e.v);
+    if (a === b) { steps.push({ e, skip: true, root: a }); continue; }
+    const x = cnt++;
+    val[x] = e.w; par[a] = par[b] = x; dsu[a] = dsu[b] = x; sz[x] = sz[a] + sz[b]; ch[x] = [a, b]; mk[x] = e.i;
+    steps.push({ e, x, a, b });
+  }
+  let LOG = 1; while ((1 << LOG) < cnt) LOG++;
+  const rootOf = x => { while (par[x] >= 0) x = par[x]; return x; };
+  const leaves = x => x < n ? [x] : ch[x].flatMap(leaves);
+  const sub = x => x < n ? [x] : [x].concat(ch[x].flatMap(sub));
+  const anc = x => { const a = [x]; while (par[x] >= 0) { x = par[x]; a.push(x); } return a; };
+  const up = (x, k) => { while (k-- > 0 && par[x] >= 0) x = par[x]; return x; };
+  return { n, cnt, par, val, sz, ch, mk, steps, order, edges, LOG, rootOf, leaves, sub, anc, up };
+}
+
+/* ---------- geometry: graph on the left, the tree on the right (height = creation order) ---------- */
+function circlePos(n) {
+  const P = []; for (let v = 0; v < n; v++) { const t = -Math.PI / 2 + 2 * Math.PI * v / n; P.push([205 + 145 * Math.cos(t), 238 + 145 * Math.sin(t)]); }
+  return P;
+}
+function layout(K, gpos) {
+  const { n, cnt, par, ch } = K;
+  const roots = []; for (let x = cnt - 1; x >= 0; x--) if (par[x] < 0) roots.push(x);
+  const leafOrder = []; const dfs = x => { if (x < n) { leafOrder.push(x); return; } ch[x].forEach(dfs); }; roots.forEach(dfs);
+  const X0 = 452, X1 = 768, slot = n > 1 ? (X1 - X0) / (n - 1) : 0, YB = 405;
+  const P = {}; leafOrder.forEach((v, i) => P[v] = [n > 1 ? X0 + i * slot : 610, YB]);
+  const ni = cnt - n, dy = Math.min(60, 330 / Math.max(1, ni));
+  for (let x = n; x < cnt; x++) { const [a, b] = ch[x]; P[x] = [(P[a][0] + P[b][0]) / 2, YB - (x - n + 1) * dy]; }
+  const levelY = k => Math.max(48, YB - k * dy);
+  /* parallel edges bend apart */
+  const seen = {}; const bend = {};
+  K.edges.forEach(e => { const key = Math.min(e.u, e.v) + "-" + Math.max(e.u, e.v); const c = seen[key] = (seen[key] || 0) + 1; bend[e.i] = c === 1 ? 0 : (c % 2 ? 1 : -1) * 16 * Math.floor(c / 2); });
+  return { K, P, gpos: gpos || circlePos(n), lr: n > 8 ? 13 : 15, levelY, bend, dy };
+}
+/* y of a horizontal cut at weight x: every node with val <= x is below it */
+function cutY(G, x) { let k = 0; for (let y = G.K.n; y < G.K.cnt; y++) if (G.K.val[y] <= x) k++; return G.levelY(k + 0.5); }
+
+/* state -> element list */
+function draw(G, st) {
+  const { K, P, gpos } = G, els = [];
+  els.push({ t: "text", id: "h1", x: 205, y: 26, label: "graph (edge labels = weights)", size: 14, s: "plain" });
+  els.push({ t: "text", id: "h2", x: 610, y: 26, label: "reconstruction tree", size: 14, s: "plain" });
+  (st.under || []).forEach(e => els.push(e));
+  if (st.cut != null) els.push({ t: "box", id: "cut", x: 432, y: st.cut, w: 356, h: 1, s: "active", dash: true, label: st.cutLabel || "" });
+  K.edges.forEach(e => {
+    const [x1, y1] = gpos[e.u], [x2, y2] = gpos[e.v], s = st.ge[e.i] || "idle";
+    els.push({ t: "edge", id: "ge" + e.i, x1, y1, x2, y2, r1: 18, r2: 18, bend: G.bend[e.i], label: String(e.w), s, w: s === "idle" ? 2.2 : 3.2 });
+  });
+  for (let v = 0; v < K.n; v++) els.push({ t: "node", id: "g" + v, x: gpos[v][0], y: gpos[v][1], r: 18, label: String(v), s: st.gn[v] || "idle" });
+  for (let x = 0; x < st.cnt; x++) {
+    const p = K.par[x];
+    if (p >= 0 && p < st.cnt) els.push({ t: "edge", id: "ke" + x, x1: P[x][0], y1: P[x][1], x2: P[p][0], y2: P[p][1], r1: x < K.n ? G.lr : 12, r2: 12, s: st.ke[x] || "idle", w: st.ke[x] ? 3 : 2.2 });
+  }
+  for (let x = 0; x < st.cnt; x++) {
+    if (x < K.n) els.push({ t: "node", id: "k" + x, x: P[x][0], y: P[x][1], r: G.lr, label: String(x), s: st.kn[x] || "idle" });
+    else els.push({ t: "cell", id: "k" + x, x: P[x][0], y: P[x][1], w: 34, h: 24, label: String(K.val[x]), s: st.kn[x] || "done", sub: st.ids ? "id " + x : undefined });
+  }
+  if (st.status) els.push({ t: "text", id: "status", x: 205, y: 438, label: st.status, size: 13, s: "cur" });
+  return els;
+}
+
+function Recorder(n, edges, gpos) {
+  const K = kruskal(n, edges), G = layout(K, gpos);
+  const st = { cnt: n, ge: {}, gn: {}, ke: {}, kn: {}, cut: null, under: [], status: "" };
+  const frames = [];
+  const view = () => draw(G, { ...st, ge: { ...st.ge }, gn: { ...st.gn }, ke: { ...st.ke }, kn: { ...st.kn } });
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: view().concat(more || []) });
+  const set = xs => "{" + xs.slice().sort((a, b) => a - b).join(", ") + "}";
+  const mid = e => { const a = G.gpos[e.u], b = G.gpos[e.v]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  const clearQ = () => { st.gn = {}; st.kn = {}; st.ke = {}; st.cut = null; st.under = []; st.status = ""; for (const i in st.ge) if (st.ge[i] !== "done" && st.ge[i] !== "bad") delete st.ge[i]; };
+  const mstPath = (u, v) => { /* path between u and v along the edges that created nodes */
+    const adj = [...Array(n)].map(() => []); K.mk.forEach(i => { if (i >= 0) { const e = K.edges[i]; adj[e.u].push([e.v, i]); adj[e.v].push([e.u, i]); } });
+    const pre = Array(n).fill(null); pre[u] = [-1, -1]; const q = [u];
+    for (let h = 0; h < q.length; h++) for (const [y, i] of adj[q[h]]) if (!pre[y]) { pre[y] = [q[h], i]; q.push(y); }
+    const out = []; for (let x = v; x !== u; x = pre[x][0]) out.push(pre[x][1]); return out;
+  };
+  const R = {
+    K, G, st, frames, snap, view,
+    build(verbose = true, code = false) {
+      if (code) st.ids = true;
+      for (const s of K.steps) {
+        const e = s.e;
+        if (s.skip) {
+          st.ge[e.i] = "bad";
+          if (verbose) { st.status = `edge (${e.u},${e.v}) w=${e.w}: same root, skip`; snap(code ? `<code>find(${e.u}) == find(${e.v}) == ${s.root}</code>: <code>continue</code>. Edge (${e.u},${e.v}) w=${e.w} is not in the MST and creates nothing.` : `Edge <code>(${e.u},${e.v})</code>, w = <b>${e.w}</b>: both ends already hang under one root (weight ${K.val[s.root]}). It would only close a cycle, so <b>no node</b> is created.`, LN.skip); }
+          continue;
+        }
+        const A = K.leaves(s.a), B = K.leaves(s.b);
+        if (verbose) {
+          st.ge[e.i] = "cur"; A.concat(B).forEach(v => st.gn[v] = "active"); st.kn[s.a] = "cur"; st.kn[s.b] = "cur";
+          st.status = `edge (${e.u},${e.v}) w=${e.w}: roots differ, merge`;
+          snap(code ? `<code>find(${e.u}) = ${s.a}</code>, <code>find(${e.v}) = ${s.b}</code>: different roots. A DSU root is always the top tree node of its component, because every union points both old roots at the new node.`
+            : `Next lightest edge <code>(${e.u},${e.v})</code>, w = <b>${e.w}</b>. It joins two different components ${set(A)} and ${set(B)}; their tree roots glow.`, code ? LN.find : LN.newx,
+            [{ t: "dot", id: "dot", path: [G.gpos[e.u], G.gpos[e.v]] }]);
+        }
+        st.cnt = s.x + 1; st.kn[s.x] = "cur"; st.ke[s.a] = st.ke[s.b] = "cur";
+        if (verbose) {
+          st.status = `new node of weight ${e.w} over ${set(A.concat(B))}`;
+          snap(code ? `<code>x = cnt++ = ${s.x}</code>, <code>val[${s.x}] = ${e.w}</code>, <code>par[${s.a}] = par[${s.b}] = ${s.x}</code>, the DSU now answers ${s.x} for both, <code>sz[${s.x}] = ${K.sz[s.x]}</code>.`
+            : `Create a <b>new node of weight ${e.w}</b> and hang both old roots under it. Its leaves are exactly the merged component ${set(A.concat(B))}.`, code ? `${LN.newx}-${LN.sz}` : [LN.val, LN.hang],
+            [{ t: "dot", id: "dot", path: [mid(e), G.P[s.x]], dur: 900 }]);
+        }
+        st.ge[e.i] = "done"; delete st.kn[s.a]; delete st.kn[s.b]; delete st.kn[s.x]; delete st.ke[s.a]; delete st.ke[s.b]; st.gn = {};
+      }
+      st.status = "";
+      st.cnt = K.cnt;
+    },
+    minimax(u, v) {
+      clearQ(); st.gn[u] = st.gn[v] = "cur"; st.kn[u] = st.kn[v] = "cur"; st.status = `query 1: minimax(${u}, ${v})`;
+      snap(`Query: over all paths from ${u} to ${v}, make the <b>largest edge as small as possible</b>.`, LN.q1);
+      if (K.rootOf(u) !== K.rootOf(v)) { st.status = "different trees: answer -1"; snap(`${u} and ${v} sit in different trees of the forest: no path at all, print <b>-1</b>.`, LN.disc); return -1; }
+      if (u === v) { st.status = "same vertex: answer 0"; snap(`Same vertex: the empty path, answer <b>0</b> (a leaf stores 0).`, LN.atLca); return 0; }
+      const A = K.anc(u), Bs = new Set(K.anc(v)), lca = A.find(x => Bs.has(x)), B = K.anc(v);
+      const pa = A.slice(0, A.indexOf(lca) + 1), pb = B.slice(0, B.indexOf(lca) + 1);
+      pa.slice(0, -1).forEach(x => { st.ke[x] = "active"; if (x >= n) st.kn[x] = "active"; });
+      pb.slice(0, -1).forEach(x => { st.ke[x] = "active"; if (x >= n) st.kn[x] = "active"; });
+      st.kn[lca] = "cur"; st.status = `LCA has weight ${K.val[lca]}`;
+      snap(`Walk both leaves up. They meet first at the LCA, weight <b>${K.val[lca]}</b>: the union that first put ${u} and ${v} into one component.`, LN.atLca,
+        [{ t: "dot", id: "dot", path: pa.map(x => G.P[x]) }, { t: "dot", id: "dot2", path: pb.map(x => G.P[x]) }]);
+      const path = mstPath(u, v), be = K.mk[lca];
+      path.forEach(i => st.ge[i] = i === be ? "cur" : "active");
+      const E = K.edges[be]; st.status = `answer ${K.val[lca]}`;
+      snap(`In the graph the tree path ${u} → ${v} has heaviest edge <code>(${E.u},${E.v})</code> = <b>${K.val[lca]}</b>, the very edge that made the LCA. No path does better: using only edges lighter than ${K.val[lca]}, ${u} and ${v} were still apart.`, LN.atLca);
+      path.forEach(i => st.ge[i] = "done");
+      return K.val[lca];
+    },
+    reach(v, x) {
+      clearQ(); st.gn[v] = "cur"; st.kn[v] = "cur"; st.cut = cutY(G, x); st.cutLabel = `cut at weight ${x}`; st.status = `query 2: reach(${v}, limit ${x})`;
+      snap(`Query: which vertices can ${v} reach using only edges of weight ≤ <b>${x}</b>? The dashed cut splits the tree: every node with weight ≤ ${x} is below it.`, LN.q2);
+      let cur = v, first = true;
+      for (let j = K.LOG - 1; j >= 0; j--) {
+        const to = K.up(cur, 1 << j);
+        if (to === cur) continue;                                   /* jump past the root lands on itself */
+        const chain = []; for (let y = cur; ; y = K.par[y]) { chain.push(G.P[y]); if (y === to) break; }
+        const ok = K.val[to] <= x;
+        st.kn[to] = ok ? "done" : "bad";
+        snap(`Try a jump of 2<sup>${j}</sup> = ${1 << j}: it lands on weight <b>${K.val[to]}</b> ${ok ? "≤" : "&gt;"} ${x}, so ${ok ? "take it" : "do not jump"}.` + (first ? ` Weights only grow upward, so big-jumps-first greedy finds the highest node still ≤ ${x}, exactly like k-th ancestor lifting.` : ""), LN.climb,
+          [{ t: "dot", id: "dot", path: chain }]);
+        first = false;
+        if (ok) { if (cur >= n) delete st.kn[cur]; else st.kn[cur] = "active"; cur = to; st.kn[cur] = "cur"; } else delete st.kn[to];
+      }
+      const lv = K.leaves(cur), inS = new Set(lv);
+      K.sub(cur).forEach(y => { if (y < n) st.kn[y] = "done"; else { st.kn[y] = y === cur ? "cur" : "done"; } if (y !== cur) st.ke[y] = "done"; });
+      lv.forEach(y => st.gn[y] = "done"); st.gn[v] = "cur";
+      K.edges.forEach(e => { if (e.w <= x && inS.has(e.u) && inS.has(e.v)) st.ge[e.i] = st.ge[e.i] === "bad" ? "acc" : "done"; });
+      const xs = lv.map(y => G.P[y][0]), top = G.P[cur][1];
+      st.under = [{ t: "box", id: "subbox", x: Math.min(...xs) - 22, y: top - 20, w: Math.max(...xs) - Math.min(...xs) + 44, h: 425 - top + 20, s: "done", dash: true, label: "" }];
+      st.status = `answer ${K.sz[cur]}: ${set(lv)}`;
+      snap(`Stop at the highest ancestor with weight ≤ ${x}${cur < n ? " (just the leaf itself)" : ` (weight ${K.val[cur]})`}. Its subtree has <b>${K.sz[cur]}</b> leaves ${set(lv)}: exactly what ${v} reaches.`, LN.ans2);
+      return K.sz[cur];
+    }
+  };
+  return R;
+}
+
+/* ---------- the example ---------- */
+const N0 = 6;
+const E0 = [[0, 1, 4], [1, 2, 2], [0, 2, 6], [2, 3, 5], [3, 4, 1], [4, 5, 7], [3, 5, 3]].map(([u, v, w], i) => ({ u, v, w, i }));
+const GP0 = [[60, 170], [170, 80], [180, 262], [305, 200], [352, 330], [228, 372]];
+function built() { const R = Recorder(N0, E0, GP0); R.build(false); return R; }
+/* colour every component of "edges <= x" in both panels */
+function compView(R, x, extraSay) {
+  const { K, G, st } = R; st.gn = {}; st.kn = {}; st.ke = {}; st.ge = {}; st.under = [];
+  for (let y = K.n; y < K.cnt; y++) st.kn[y] = "idle";
+  const tops = []; for (let y = 0; y < K.cnt; y++) { if (K.val[y] <= x && (K.par[y] < 0 || K.val[K.par[y]] > x)) tops.push(y); }
+  tops.sort((a, b) => G.P[a][0] - G.P[b][0]);
+  tops.forEach((t, ci) => {
+    const s = COMP_S[ci] || "idle", lv = new Set(K.leaves(t));
+    K.sub(t).forEach(y => { st.kn[y] = s; if (y !== t) st.ke[y] = s; });
+    lv.forEach(y => st.gn[y] = s);
+    K.edges.forEach(e => { if (e.w <= x && lv.has(e.u) && lv.has(e.v)) st.ge[e.i] = s; });
+  });
+  st.cut = cutY(G, x); st.cutLabel = `cut at weight ${x}`;
+  return tops;
+}
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(N0, E0, GP0);
+  const g = R.view().filter(e => /^(g|ge|h1)/.test(e.id));
+  s1.push({ say: "An undirected weighted graph. A path is only as good as its <b>heaviest edge</b> (think: the tallest bridge a truck must cross).", els: g });
+  s1.push({ say: "Answer many online queries: <b>(1)</b> the smallest possible maximum edge on a u–v path, <b>(2)</b> how many vertices v reaches using only edges of weight ≤ x.",
+    els: g.concat([{ t: "para", id: "qq", x: 440, y: 120, w: 330, h: 170, s: "cur", html: "<b>minimax(0, 4)</b> = ?<br><br><b>reach(1, x = 4)</b> = ?<br><br>q, n, m up to 2·10<sup>5</sup>, answer each query online." }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(N0, E0, GP0); const { st } = R;
+  const order = [1, 0, 2]; /* BFS from 1 with edges <= 4: visits 1, 2, 0 */
+  let scanned = 0; const seen = {};
+  const steps = [[1, []], [2, [1]], [0, [0]]];
+  steps.forEach(([v, es], k) => {
+    scanned += 3; seen[v] = 1; Object.keys(seen).forEach(y => st.gn[y] = "done"); st.gn[v] = "cur"; es.forEach(i => st.ge[i] = "done");
+    s2.push({ say: k === 0 ? "The direct way: for each query, BFS from the start using only edges ≤ x." : `BFS reaches <code>${v}</code>, scanning its whole adjacency list again.`, hold: 1000,
+      els: R.view().filter(e => !/^(k|ke|h2)/.test(e.id)).concat([{ t: "counter", id: "ops", x: 610, y: 200, size: 26, prefix: "edges scanned: ", value: scanned, s: "active" }]) });
+  });
+  st.gn = {}; st.ge = {};
+  s2.push({ say: "Each query pays O(n + m), and nothing is shared between queries. With n, m, q = 2·10<sup>5</sup> that is about 8·10<sup>10</sup> steps.",
+    els: R.view().filter(e => !/^(k|ke|h2)/.test(e.id)).concat([{ t: "counter", id: "ops", x: 610, y: 200, size: 26, prefix: "≈ ", from: 9, value: 80000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 610, y: 250, label: "BFS per query: O(q·(n+m))", s: "bad" }]) });
+  s2.push({ say: "For minimax alone you could binary search the answer and rebuild a DSU each time: still O(m log W) per query. Offline sorting helps only when all queries are known in advance.",
+    els: R.view().filter(e => !/^(k|ke|h2)/.test(e.id)).concat([{ t: "badge", id: "b1", x: 610, y: 230, label: "binary search + DSU: O(q·m log W)", s: "bad" },
+      { t: "badge", id: "b2", x: 610, y: 270, label: "goal: O(log n) per query, online", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = built(); const { st } = R;
+  s3.push({ say: "Run Kruskal (edges lightest first), but every time a union really merges two components, <b>create a new node</b> with that edge's weight and hang both components' trees under it.", els: R.view() });
+  compView(R, 3);
+  s3.push({ say: "Now cut the tree at weight 3. The subtrees hanging below the cut are <b>exactly</b> the connected components of the graph that uses only edges ≤ 3: {0}, {1, 2}, {3, 4, 5}.", els: R.view() });
+  compView(R, 4);
+  s3.push({ say: "Raise the cut to 4: the node of weight 4 drops below it and {0} and {1, 2} fuse, just as edge (0,1) w=4 fuses them in the graph. Moving the cut up = adding heavier edges.", els: R.view() });
+  const R2 = built(); R2.minimax(0, 4); const f = R2.frames[R2.frames.length - 1];
+  s3.push({ say: "So two vertices are joined under limit x exactly when their LCA sits below the cut: <b>minimax(u, v) = weight at LCA(u, v)</b>. And <b>reach(v, x)</b> = leaves under v's highest ancestor below the cut.", els: f.els, line: LN.atLca });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0, E0, GP0);
+  R.snap("Sort the edges by weight: (3,4)1, (1,2)2, (3,5)3, (0,1)4, (2,3)5, (0,2)6, (4,5)7. Every vertex starts as its own leaf and its own DSU root.", LN.sort);
+  R.build(true);
+  R.snap("Done: n − 1 = 5 unions gave 5 internal nodes; the root (weight 5) holds all 6 leaves. Weights never decrease going up.", LN.sz);
+  R.minimax(0, 4);
+  R.reach(1, 4);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Heap order.</b> A parent is created after its children and edges come in sorted order, so <code>val[parent] ≥ val[child]</code> on every edge.",
+    "<b>Subtree = component.</b> By induction on the unions: the leaves under node x are exactly the DSU component formed when x was created (it glues two such sets).",
+    "<b>Cut = components.</b> After all edges of weight ≤ t, the components are the subtrees of the maximal nodes with val ≤ t. Skipped edges never change connectivity, and every edge ≤ t was processed.",
+    "<b>Minimax = val[LCA].</b> u, v are joined under limit t iff one node with val ≤ t holds both iff val[LCA] ≤ t (heap order). The least such t is val[LCA].",
+    "<b>Reach.</b> The component of v under limit t is the subtree of v's highest ancestor with val ≤ t; heap order makes the binary-lifting climb exact."
+  ];
+  { const R = built(); const { K, st } = R; const path = K.anc(4);
+    path.forEach(x => { if (x >= N0) st.kn[x] = "active"; if (K.par[x] >= 0) st.ke[x] = "active"; }); st.kn[4] = "cur";
+    s5.push({ say: "Claim 1: along any root path the weights read 1, 3, 5: never decreasing.", extra: H.claims(claims, 0), els: R.view().concat([{ t: "dot", id: "dot", path: path.map(x => R.G.P[x]) }, { t: "text", id: "c1t", x: 610, y: 438, label: "1 ≤ 3 ≤ 5", size: 15, s: "cur" }]) }); }
+  { const R = built(); const { K, st } = R;
+    K.sub(8).forEach(y => { st.kn[y] = "acc"; if (y !== 8) st.ke[y] = "acc"; }); [3, 4, 5].forEach(v => st.gn[v] = "acc"); st.ge[4] = st.ge[6] = "acc";
+    s5.push({ say: "Claim 2: the node of weight 3 glued {3, 4} and {5}; its leaves are that component, held together by the edges that created its subtree.", extra: H.claims(claims, 1), els: R.view() }); }
+  { const R = built(); compView(R, 4);
+    s5.push({ say: "Claim 3: at t = 4 the maximal nodes below the cut are weight 4 and weight 3: components {0, 1, 2} and {3, 4, 5}. Edge (0,2) w=6 was skipped and is above the cut anyway.", extra: H.claims(claims, 2), els: R.view() }); }
+  { const R = built(); R.minimax(0, 4);
+    s5.push({ say: "Claim 4: 0 and 4 first share a node at weight 5. With limit 4 they are in different components (previous picture), with limit 5 they are joined.", extra: H.claims(claims, 3), els: R.frames[R.frames.length - 1].els }); }
+  { const R = built(); R.reach(5, 3);
+    s5.push({ say: "Claim 5: from 5 with limit 3, the climb stops at weight 3 because its parent has weight 5 &gt; 3. The subtree {3, 4, 5} is the answer.", extra: H.claims(claims, 4), els: R.frames[R.frames.length - 1].els }); }
+  { const R = built();
+    s5.push({ say: "All five hold, so both query types are answered exactly by tree operations.", extra: H.claims(claims, 5), els: R.view() }); }
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = built(); const base = R.view();
+  s6.push({ say: "Each real union lowers the number of components by one, so at most n − 1 internal nodes appear: the tree has at most <b>2n − 1</b> nodes.",
+    els: base.concat([{ t: "counter", id: "c1", x: 610, y: 438, size: 15, prefix: "components 6 → 1, nodes 6 → ", from: 6, value: 11, s: "cur" }]) });
+  s6.push({ say: "Build = Kruskal: sort O(m log m) plus near-constant DSU finds. The binary lifting table is O(n log n) entries over 2n − 1 nodes.",
+    els: base.concat([{ t: "badge", id: "b1", x: 205, y: 436, label: "build O(m log m + n log n)", s: "done" }]) });
+  s6.push({ say: "Each query is one LCA or one greedy climb: log₂(2n) jumps, about 19 for n = 2·10<sup>5</sup>. Memory is O(n log n) for the table.",
+    els: base.concat([{ t: "badge", id: "b1", x: 205, y: 436, label: "build O(m log m + n log n)", s: "done" }, { t: "badge", id: "b2", x: 610, y: 436, label: "query O(log n)", s: "done" },
+      { t: "counter", id: "c2", x: 610, y: 60, size: 15, prefix: "jumps per query ≈ ", from: 0, value: 19, s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(N0, E0, GP0);
+  R.snap("<code>N = 2n − 1</code>: n leaves plus at most n − 1 union nodes. <code>val</code> is 0 on leaves.", LN.N);
+  R.build(true, true);
+  R.snap("Build the lifting table. Parents always have larger ids, so one pass from high to low ids fills depth; a root points to itself.", [LN.rootSelf, LN.lift]);
+  R.minimax(3, 5);
+  R.reach(5, 3);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>2n − 1 nodes, roots point to themselves.</b> A disconnected graph gives a forest: compare DSU roots before taking an LCA, or add a virtual root of weight ∞.",
+  "<b>Direction of the limit.</b> \"Only edges ≥ x\" (IOI Werewolf, NOI Return): sort heaviest first, weights shrink upward, climb while val ≥ x.",
+  "<b>Vertex limits.</b> \"Cannot pass vertices with height > x\": give edge (u, v) weight max(h<sub>u</sub>, h<sub>v</sub>) and build the same tree."
+];
+const trig = [
+  "\"From v, using only edges ≤ x, how many / which vertices…\" asked online. Add an Euler tour + persistent segment tree for k-th largest in the set.",
+  "Many minimax / bottleneck path queries: the answer is a weight at an LCA.",
+  "\"Earliest time when l..r are all connected\": weight = edge index, answer = val at the LCA of the whole range."
+];
+const sib = [
+  "<b>Queries known in advance?</b> Sort queries by x and sweep a DSU: same answers, less code.",
+  "<b>Only minimax?</b> Build the MST and binary-lift the max edge on its path: equivalent, the KRT is that MST turned into weights at LCAs.",
+  "<b>Edges added or deleted between queries?</b> The KRT is static; reverse time (CF 1416D) or use offline dynamic connectivity."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a KRT when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) },
+  { say: "…and pick a sibling method when it is simpler.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v w, u v w, ... | queries</code>. Vertices 0..n−1 (n ≤ 10, at most 15 edges, weights 1..99). Queries separated by <code>;</code>: <code>1 u v</code> = minimax, <code>2 v x</code> = reach with limit x.",
+  value: "6 | 0 1 4, 1 2 2, 0 2 6, 2 3 5, 3 4 1, 4 5 7, 3 5 3 | 1 0 4; 2 1 4",
+  tests: ["1 | | 2 0 5", "4 | 0 1 3, 2 3 3 | 1 0 3; 2 0 3; 1 2 3", "5 | 0 1 2, 0 1 1, 1 2 5, 2 3 5, 3 4 9, 4 0 2 | 1 0 3; 2 3 4; 2 4 1",
+    "10 | 0 1 5, 1 2 3, 2 3 8, 3 4 1, 4 5 2, 5 6 7, 6 7 4, 7 8 6, 8 9 9, 9 0 2, 0 5 3 | 1 2 7; 2 9 4"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length < 3) throw new Error("Give three parts separated by |: n, the edge list, the queries.");
+    const n = Number(parts[0]);
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new Error("n must be an integer from 1 to 10.");
+    const edges = parts[1] ? parts[1].split(",").map(s => s.trim()).filter(Boolean).map((s, i) => {
+      const a = s.split(/\s+/).map(Number);
+      if (a.length !== 3 || a.some(x => !Number.isInteger(x))) throw new Error(`Edge "${s}" must be three integers: u v w.`);
+      const [u, v, w] = a;
+      if (u < 0 || v < 0 || u >= n || v >= n) throw new Error(`Edge "${s}": vertices must be in 0..${n - 1}.`);
+      if (u === v) throw new Error(`Edge "${s}" is a self-loop; leave it out (it never changes connectivity).`);
+      if (w < 1 || w > 99) throw new Error("Weights must be from 1 to 99.");
+      return { u, v, w, i };
+    }) : [];
+    if (edges.length > 15) throw new Error("Use at most 15 edges so the drawing stays readable.");
+    const qs = parts[2].split(";").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Give at least one query, e.g. 1 0 2 or 2 0 5.");
+    if (qs.length > 4) throw new Error("At most 4 queries at a time.");
+    qs.forEach(q => {
+      if (q.length !== 3 || q.some(x => !Number.isInteger(x)) || (q[0] !== 1 && q[0] !== 2)) throw new Error("Each query is \"1 u v\" or \"2 v x\".");
+      if (q[1] < 0 || q[1] >= n || (q[0] === 1 && (q[2] < 0 || q[2] >= n))) throw new Error(`Query vertices must be in 0..${n - 1}.`);
+      if (q[0] === 2 && (q[2] < 0 || q[2] > 999)) throw new Error("A limit x must be from 0 to 999.");
+    });
+    const R = Recorder(n, edges);
+    R.snap("Your graph. Edges are processed lightest first; each real union becomes a node.", LN.sort);
+    R.build(edges.length <= 8);
+    if (edges.length > 8) R.snap("Tree built (union steps skipped for long edge lists).", LN.sz);
+    qs.forEach(q => q[0] === 1 ? R.minimax(q[1], q[2]) : R.reach(q[1], q[2]));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "MST + 1 (ABC 235 E)", url: "https://atcoder.jp/contests/abc235/tasks/abc235_e", judge: "AtCoder", level: "easy", note: "is the query edge lighter than the minimax weight?" },
+  { name: "Vlad and the Mountains (1851G)", url: "https://codeforces.com/problemset/problem/1851/G", judge: "Codeforces", level: "medium", note: "vertex limit: edge weight = max height" },
+  { name: "Qpwoeirut and Vertices (1706E)", url: "https://codeforces.com/problemset/problem/1706/E", judge: "Codeforces", level: "medium", note: "weight = edge index, LCA of a range" },
+  { name: "Graph and Queries (1416D)", url: "https://codeforces.com/problemset/problem/1416/D", judge: "Codeforces", level: "hard", note: "reverse deletions, Euler tour + segment tree" },
+  { name: "Werewolf (IOI 2018)", url: "https://oj.uz/problem/view/IOI18_werewolf", judge: "oj.uz", level: "hard", note: "two KRTs, one per direction, then 2D counting" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two combine the tree with an Euler tour.", extra: H.practice(practice), els: built().view() }];
+
+const TOPIC = {
+  title: "Kruskal reconstruction tree",
+  subtitle: "Every union in Kruskal becomes a new node carrying the edge weight. Weights grow toward the root, so a horizontal cut at x shows the components under limit x, minimax(u, v) is the weight at the LCA, and reach(v, x) is one subtree.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "tree node / kept edge"], ["cur", "current"], ["active", "walked path"], ["bad", "skipped edge / rejected jump"], ["acc", "another component"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

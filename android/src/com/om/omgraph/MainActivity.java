@@ -49,7 +49,15 @@ public class MainActivity extends Activity {
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, String url) {
-                return true; // the app is one local page; nothing else may load here
+                if (url.startsWith("file:///android_asset/")) return false;
+                if (url.startsWith("https://") || url.startsWith("http://")) {
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                    } catch (RuntimeException e) {
+                        toast("No browser found");
+                    }
+                }
+                return true; // only the app's own pages may load here
             }
         });
         web.setWebChromeClient(new WebChromeClient() {

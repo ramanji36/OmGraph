@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pólya enumeration (cycle index) · CP Atlas</title>
+<meta name="description" content="A colouring fixed by a symmetry is constant on each of its cycles, so |Fix(g)| = k^(number of cycles); keeping the cycle lengths (the cycle index) also counts by colour content.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;polya&quot;,&quot;burnside&quot;,&quot;cycle index&quot;,&quot;group action&quot;,&quot;grid symmetries&quot;,&quot;pattern inventory&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Pólya enumeration (cycle index)
+// @blurb A colouring fixed by a symmetry is constant on each of its cycles, so |Fix(g)| = k^(number of cycles); keeping the cycle lengths (the cycle index) also counts by colour content.
+// @tags polya, burnside, cycle index, group action, grid symmetries, pattern inventory
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1e9 + 7;
+
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    while (e) { if (e & 1) r = r * b % MOD; b = b * b % MOD; e >>= 1; }
+    return r;
+}
+
+int main() {
+    // k-colourings of an n x n grid up to the 8 symmetries of the square
+    int n, m; long long k; cin >> n >> k >> m;   // m = cells that must get colour 1
+    int N = n * n;
+    auto rot  = [&](int c) { int i = c / n, j = c % n; return j * n + (n - 1 - i); };
+    auto flip = [&](int c) { int i = c / n, j = c % n; return i * n + (n - 1 - j); };
+    vector<vector<int>> G;                    // the group, as permutations of cells
+    vector<int> p(N); iota(p.begin(), p.end(), 0);
+    for (int f = 0; f < 2; f++) {
+        for (int a = 0; a < 4; a++) { G.push_back(p); for (int& c : p) c = rot(c); }
+        for (int& c : p) c = flip(c);         // 4 rotations, then 4 rotations of the mirror
+    }
+    long long total = 0, exact = 0;
+    for (auto& g : G) {
+        vector<bool> seen(N, false);
+        vector<long long> poly(N + 1, 0); poly[0] = 1;   // prod over cycles of (x^len + k-1)
+        int cycles = 0;
+        for (int c = 0; c < N; c++) {
+            if (seen[c]) continue;
+            int len = 0;
+            for (int x = c; !seen[x]; x = g[x]) { seen[x] = true; len++; }   // walk one cycle
+            cycles++;
+            for (int d = N; d >= 0; d--) {    // cycle is all colour 1 (x^len) or one of k-1 others
+                long long v = poly[d] * ((k - 1) % MOD) % MOD;
+                if (d >= len) v = (v + poly[d - len]) % MOD;
+                poly[d] = v;
+            }
+        }
+        total = (total + power(k, cycles)) % MOD;   // |Fix(g)| = k^(number of cycles)
+        exact = (exact + poly[m]) % MOD;            // fixed colourings with m cells of colour 1
+    }
+    long long inv8 = power(G.size(), MOD - 2);
+    cout << total * inv8 % MOD << "\\n" << exact * inv8 % MOD << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  grp: L("vector<vector<int>> G;"), gen: L("4 rotations, then 4 rotations"), each: L("for (auto& g : G)"), walk: L("walk one cycle"),
+  cyc: L("cycles++"), poly: L("cycle is all colour 1"), tot: L("|Fix(g)| = k^(number of cycles)"), ex: L("fixed colourings with m cells"),
+  inv: L("long long inv8"), out: L("cout << total * inv8")
+};
+const P6 = ["cur", "active", "done", "acc", "hi", "bad"];
+const MODB = 1000000007n;
+const mpow = (b, e) => { let r = 1n; b %= MODB; while (e > 0n) { if (e & 1n) r = r * b % MODB; b = b * b % MODB; e >>= 1n; } return r; };
+const SUP = "⁰¹²³⁴⁵⁶⁷⁸⁹", SUBD = "₀₁₂₃₄₅₆₇₈₉";
+const sup = v => String(v).split("").map(d => SUP[+d]).join(""), subs = v => String(v).split("").map(d => SUBD[+d]).join("");
+const fmt = v => String(v).length <= 6 ? String(v) : v.toExponential(2).replace("e+", "e");
+const NAMES = ["identity", "rotate 90°", "rotate 180°", "rotate 270°", "mirror ↔", "anti-diagonal", "mirror ↕", "main diagonal"];
+
+/* the group exactly as the C++ builds it: p[c] = image of cell c */
+function group(n) {
+  const N = n * n, rot = c => { const i = Math.floor(c / n), j = c % n; return j * n + (n - 1 - i); }, flip = c => { const i = Math.floor(c / n), j = c % n; return i * n + (n - 1 - j); };
+  const G = []; let p = [...Array(N).keys()];
+  for (let f = 0; f < 2; f++) { for (let a = 0; a < 4; a++) { G.push(p.slice()); p = p.map(rot); } p = p.map(flip); }
+  return G;
+}
+function cyclesOf(p) {
+  const N = p.length, id = Array(N).fill(-1), lens = [];
+  for (let c = 0; c < N; c++) if (id[c] < 0) { let len = 0; for (let x = c; id[x] < 0; x = p[x]) { id[x] = lens.length; len++; } lens.push(len); }
+  return { id, lens };
+}
+function monomial(lens) {
+  const cnt = {}; lens.forEach(l => cnt[l] = (cnt[l] || 0) + 1);
+  return Object.keys(cnt).map(Number).sort((a, b) => a - b).map(l => "x" + subs(l) + (cnt[l] > 1 ? sup(cnt[l]) : "")).join(" ");
+}
+function polyOf(lens, k, N) {          // same DP as the C++: prod over cycles of (x^len + (k-1))
+  let poly = Array(N + 1).fill(0); poly[0] = 1;
+  for (const len of lens) for (let d = N; d >= 0; d--) { let v = poly[d] * (k - 1); if (d >= len) v += poly[d - len]; poly[d] = v; }
+  return poly;
+}
+
+/* ---------- grid geometry ---------- */
+function grid(n, cx = 215, cy = 240, size) {
+  const s = size || Math.min(84, 300 / n);
+  return { n, s, pos: c => [cx + (c % n - (n - 1) / 2) * s, cy + (Math.floor(c / n) - (n - 1) / 2) * s] };
+}
+function gridEls(Gm, o = {}) {
+  const N = Gm.n * Gm.n, els = [];
+  for (let c = 0; c < N; c++) {
+    const [x, y] = Gm.pos(o.moveBy ? o.moveBy[c] : c);
+    els.push({ t: "cell", id: "g" + c, x, y, w: Gm.s - 6, h: Gm.s - 6, label: o.label ? o.label(c) : String(c), size: Gm.s < 60 ? 13 : 16, s: o.cellS ? o.cellS(c) : "idle" });
+  }
+  if (o.perm) for (let c = 0; c < N; c++) { const d = o.perm[c]; if (d === c) continue;
+    const [x1, y1] = Gm.pos(c), [x2, y2] = Gm.pos(d);
+    els.push({ t: "edge", id: "a" + c, x1, y1, x2, y2, r1: Gm.s * 0.24, r2: Gm.s * 0.26, dir: true, bend: 12, s: o.arrowS ? o.arrowS(c) : "idle" }); }
+  return els;
+}
+
+/* ---------- the run: one frame per symmetry ---------- */
+function Recorder(n, k, m) {
+  const N = n * n, Gm = grid(n), G = group(n), frames = [];
+  const st = { rows: [], total: 0, exact: 0, fromT: 0, fromE: 0 };
+  const table = (cur, final) => {
+    const els = [], y0 = 82, rh = 33;
+    els.push({ t: "text", id: "h1", x: 478, y: 50, size: 13, label: "symmetry", s: "idle" });
+    els.push({ t: "text", id: "h2", x: 600, y: 50, size: 13, label: "cycle type", s: "idle" });
+    els.push({ t: "text", id: "h3", x: 690, y: 50, size: 13, label: "k^c", s: "idle" });
+    els.push({ t: "text", id: "h4", x: 760, y: 50, size: 13, label: "[x^" + m + "]", s: "idle" });
+    for (let g = 0; g < 8; g++) {
+      const y = y0 + g * rh, r = st.rows[g], s = g === cur && !final ? "cur" : r ? "done" : "ghost";
+      els.push({ t: "text", id: "tn" + g, x: 478, y, size: 13, label: NAMES[g], s: r ? "plain" : "idle" });
+      els.push({ t: "cell", id: "tm" + g, x: 600, y, w: 108, h: 27, label: r ? r.mono : "", size: 13, s });
+      els.push({ t: "cell", id: "tk" + g, x: 690, y, w: 62, h: 27, label: r ? fmt(r.fix) : "", size: 13, s });
+      els.push({ t: "cell", id: "tx" + g, x: 760, y, w: 62, h: 27, label: r ? fmt(r.ex) : "", size: 13, s });
+    }
+    els.push({ t: "counter", id: "sT", x: 600, y: 370, size: 16, prefix: "all colourings: Σ k^c = ", value: st.total, from: st.fromT, s: final ? "done" : "active" });
+    els.push({ t: "counter", id: "sE", x: 600, y: 400, size: 16, prefix: `with m = ${m} of colour 1: Σ = `, value: st.exact, from: st.fromE, s: final ? "done" : "active" });
+    return els;
+  };
+  const snap = (say, line, els) => frames.push({ say, line, els });
+  return {
+    frames, snap, Gm, G,
+    intro(say) { snap(say, [LN.grp, LN.gen], gridEls(Gm).concat(table(-1, false), [{ t: "text", id: "gt", x: 215, y: 30, size: 16, label: `${n}×${n} grid, k = ${k}, m = ${m}`, s: "cur" }])); },
+    run() {
+      G.forEach((p, g) => {
+        const { id, lens } = cyclesOf(p), poly = polyOf(lens, k, N), fix = Math.pow(k, lens.length);
+        st.rows[g] = { mono: monomial(lens), fix, ex: poly[m] };
+        st.fromT = st.total; st.fromE = st.exact; st.total += fix; st.exact += poly[m];
+        let best = 0; lens.forEach((l, i) => { if (l > lens[best]) best = i; });
+        const start = id.indexOf(best), path = [];
+        if (lens[best] > 1) { let x = start; do { path.push(Gm.pos(x)); x = p[x]; } while (x !== start); path.push(Gm.pos(start)); }
+        const ls = lens.slice().sort((a, b) => b - a);
+        snap(`<b>${NAMES[g]}</b>: ${lens.length} cycles of lengths ${ls.join(", ")} (cycle type <code>${monomial(lens)}</code>). Fixed colourings: one colour per cycle, <code>${k}<sup>${lens.length}</sup> = ${fix}</code>. With exactly ${m} cells of colour 1: pick cycles of total length ${m}: <b>${poly[m]}</b>.`,
+          [LN.walk, LN.poly, LN.tot, LN.ex],
+          gridEls(Gm, { perm: p, arrowS: c => P6[id[c] % 6], cellS: c => P6[id[c] % 6] }).concat(table(g, false),
+            [{ t: "text", id: "gt", x: 215, y: 30, size: 16, label: NAMES[g] + ": " + lens.length + " cycles", s: "cur" }], path.length ? [{ t: "dot", id: "dot", path, s: "cur", dur: 350 * path.length }] : []));
+      });
+      st.fromT = st.total; st.fromE = st.exact;
+      const T = st.total / 8, E = st.exact / 8;
+      snap(`Divide both sums by |G| = 8: <b>${T}</b> distinct grids in total, <b>${E}</b> of them with exactly ${m} cells of colour 1.`, [LN.inv, LN.out],
+        gridEls(Gm).concat(table(-1, true), [{ t: "text", id: "gt", x: 215, y: 30, size: 16, label: `${T} grids · ${E} with m = ${m}`, s: "done" },
+          { t: "text", id: "cpp", x: 610, y: 436, size: 13, label: `C++ prints ${BigInt(T) % MODB} and ${BigInt(E) % MODB}`, s: "idle", mono: true }]));
+      return [T, E];
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const G3 = grid(3), GR3 = group(3);
+const PAT = [1, 1, 0, 1, 0, 0, 0, 0, 1];                // 4 cells of colour 1
+const colLab = c => String(PAT[c]), colS = c => PAT[c] ? "active" : "acc";
+const s1 = [
+  { say: "Paint each cell of an <b>n × n</b> grid with one of <b>k</b> colours (here 3 × 3, colours 0 and 1).", els: gridEls(G3, { label: colLab, cellS: colS }) },
+  { say: "Rotating the whole grid by 90° gives the <b>same</b> pattern: watch every cell travel to its new place.", els: gridEls(G3, { label: colLab, cellS: colS, moveBy: GR3[1] }).concat([{ t: "badge", id: "bd", x: 590, y: 240, label: "same grid (rotated)", s: "done" }]) },
+  { say: "Mirroring counts as the same too. Count the distinct grids under all <b>8</b> symmetries of the square, and also those with exactly <b>m</b> cells of colour 1.", els: gridEls(G3, { label: colLab, cellS: colS, moveBy: GR3[4] }).concat([{ t: "badge", id: "bd", x: 590, y: 240, label: "same grid (mirrored)", s: "done" }, { t: "badge", id: "b2", x: 590, y: 285, label: "count orbits under 8 symmetries", s: "cur" }]) }
+];
+
+/* ---------- scene 2 ---------- */
+const s2 = [];
+{
+  const mini = (g, ox, oy, s) => { const els = []; for (let c = 0; c < 9; c++) { const q = GR3[g][c]; els.push({ t: "cell", id: `m${g}_${c}`, x: ox + (q % 3 - 1) * 22, y: oy + (Math.floor(q / 3) - 1) * 22, w: 19, h: 19, label: "", s: PAT[c] ? (s || "active") : "idle" }); } return els; };
+  const minis = hi => { let e = []; for (let g = 0; g < 8; g++) e = e.concat(mini(g, 130 + (g % 4) * 180, 105 + Math.floor(g / 4) * 120, hi === g ? "cur" : undefined)); return e; };
+  const labs = () => NAMES.map((nm, g) => ({ t: "text", id: "ml" + g, x: 130 + (g % 4) * 180, y: 160 + Math.floor(g / 4) * 120, size: 12, label: nm, s: "idle" }));
+  s2.push({ say: "Brute force: for every colouring, apply all 8 symmetries and keep it only if it is the smallest image. Here is one colouring's 8 images.", els: minis().concat(labs()) });
+  s2.push({ say: "That is <code>|G| · k<sup>n²</sup></code> work: 8 · 512 for a 3 × 3 grid, already 8 · 2<sup>100</sup> for 10 × 10.", els: minis().concat(labs(), [{ t: "counter", id: "c", x: 400, y: 340, size: 24, prefix: "colourings × symmetries = ", from: 0, value: 4096, s: "active" }]) });
+  s2.push({ say: "Burnside reduces this to <code>(1/|G|) Σ |Fix(g)|</code>, but counting <code>Fix(g)</code> by trying colourings is again k<sup>n²</sup>. We need |Fix(g)| straight from the permutation.",
+    els: minis().concat(labs(), [{ t: "counter", id: "c2", x: 400, y: 340, size: 24, prefix: "10 × 10: 2^100 ≈ ", value: 1.27, fixed: 2, suffix: " · 10^30", s: "bad" }, { t: "badge", id: "b", x: 400, y: 390, label: "need |Fix(g)| without enumerating", s: "cur" }]) });
+}
+
+/* ---------- scene 3 ---------- */
+const s3 = [];
+{
+  const p = GR3[1], { id, lens } = cyclesOf(p);
+  const FIXC = [1, 0, 1, 0, 1, 0, 1, 0, 1];          // corners 1, edges 0, centre 1: constant on cycles
+  s3.push({ say: "Every symmetry is a <b>permutation of the cells</b>. Rotation by 90° splits them into cycles: the 4 corners, the 4 edges, the centre.",
+    els: gridEls(G3, { perm: p, arrowS: c => P6[id[c] % 6], cellS: c => P6[id[c] % 6] }).concat([{ t: "badge", id: "k1", x: 590, y: 200, label: "cycles of rotate 90°: 4, 4, 1", s: "cur" }]) });
+  s3.push({ say: "Paint the corners 1, the edges 0, the centre 1: one colour <b>per cycle</b>.",
+    els: gridEls(G3, { perm: p, arrowS: () => "idle", label: c => String(FIXC[c]), cellS: c => FIXC[c] ? "active" : "acc" }).concat([{ t: "badge", id: "k1", x: 590, y: 200, label: "one colour per cycle", s: "cur" }]) });
+  s3.push({ say: "Rotate: each cell moves along its arrow onto a cell of the same colour, so the picture is <b>unchanged</b>. Conversely a fixed colouring must be constant along every cycle. Hence <b>|Fix(g)| = k<sup>#cycles</sup></b> = 2<sup>3</sup> = 8.",
+    els: gridEls(G3, { perm: p, arrowS: () => "idle", label: c => String(FIXC[c]), cellS: c => FIXC[c] ? "active" : "acc", moveBy: p }).concat([{ t: "badge", id: "k1", x: 590, y: 200, label: "|Fix(g)| = k^(number of cycles)", s: "done" }]) });
+  const poly = polyOf(lens, 2, 9), terms = poly.map((v, d) => v ? (v > 1 ? v : "") + (d ? "x" + (d > 1 ? sup(d) : "") : (v > 1 ? "" : "1")) : null).filter(Boolean).join(" + ");
+  s3.push({ say: "Pólya keeps the <b>lengths</b>: painting a cycle of length j with colour 1 puts j cells of colour 1. So each cycle contributes <code>(x<sup>j</sup> + (k−1))</code> and the coefficient of x<sup>m</sup> counts fixed colourings with m cells of colour 1.",
+    els: gridEls(G3, { perm: p, arrowS: c => P6[id[c] % 6], cellS: c => P6[id[c] % 6] }).concat([
+      { t: "badge", id: "k1", x: 590, y: 170, label: "cycle type x₁ x₄²", s: "cur" },
+      { t: "badge", id: "k2", x: 590, y: 215, label: "(x + 1)(x⁴ + 1)²", s: "active" },
+      { t: "badge", id: "k3", x: 590, y: 260, label: "= " + terms, s: "done" },
+      { t: "badge", id: "k4", x: 590, y: 305, label: "m = 4: 2 fixed colourings", s: "done" }]) });
+}
+
+/* ---------- scene 4 ---------- */
+const s4 = [];
+{
+  const R = Recorder(3, 2, 4);
+  R.intro("Build the 8 symmetries as permutations of the 9 cells: 4 rotations, then the mirror and its 3 rotations.");
+  R.run(); R.frames.forEach(f => s4.push(f));
+}
+
+/* ---------- scene 5 ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Fixed ⟺ constant on cycles.</b> g fixes x iff x(g(c)) = x(c) for every cell c; following c, g(c), g²(c), … this forces one colour per cycle, and any such choice works. So |Fix(g)| = k<sup>c(g)</sup>.",
+    "<b>Burnside per content class.</b> Symmetries keep the number of colour-1 cells, so the colourings with exactly m of them form a G-invariant set; Burnside applies to it alone.",
+    "<b>Generating function.</b> A colouring fixed by g with m colour-1 cells = a set of cycles of total length m painted 1, the rest any of k − 1 colours: the coefficient of x<sup>m</sup> in Π<sub>cycles</sub>(x<sup>len</sup> + k − 1).",
+    "<b>It must be a group.</b> The 8 maps are closed under composition (rot⁴ = mirror² = id, mirror·rot = rot³·mirror) and each appears once; otherwise the orbit–stabiliser count, hence the average, breaks."
+  ];
+  const p = GR3[6], { id } = cyclesOf(p);
+  s5.push({ say: "Claim 1: mirror ↕ has cycles {0,6}, {1,7}, {2,8} and fixes 3, 4, 5: six cycles, 2<sup>6</sup> = 64 fixed colourings.", extra: H.claims(claims, 0),
+    els: gridEls(G3, { perm: p, arrowS: c => P6[id[c] % 6], cellS: c => P6[id[c] % 6] }).concat([{ t: "badge", id: "k1", x: 590, y: 240, label: "6 cycles → 2⁶ = 64", s: "done" }]) });
+  s5.push({ say: "Claim 2: rotating the pattern moves its colour-1 cells but never changes how many there are (4 before, 4 after).", extra: H.claims(claims, 1),
+    els: gridEls(G3, { label: colLab, cellS: colS, moveBy: GR3[1] }).concat([{ t: "badge", id: "k1", x: 590, y: 240, label: "colour-1 count stays 4", s: "done" }]) });
+  s5.push({ say: "Claim 3: for mirror ↕ the polynomial is (x+1)<sup>3</sup>(x<sup>2</sup>+1)<sup>3</sup>; its x<sup>4</sup> coefficient 12 is read off the table.", extra: H.claims(claims, 2),
+    els: s4[7].els.map(e => e.id === "tx6" ? { ...e, s: "cur" } : e) });
+  const fin = s4[s4.length - 1].els;
+  s5.push({ say: "Claim 4: the code generates the 8 elements from one rotation and one mirror, each exactly once.", extra: H.claims(claims, 3), els: fin.concat([{ t: "box", id: "bx", x: 420, y: 64, w: 375, h: 8 * 33 + 4, s: "cur", dash: true }]) });
+  s5.push({ say: "So distinct grids = <b>(1/|G|) Σ<sub>g</sub> k<sup>c(g)</sup></b>, and with content m = <b>(1/|G|) Σ<sub>g</sub> [x<sup>m</sup>] Π(x<sup>len</sup> + k − 1)</b>.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* ---------- scene 6 ---------- */
+const s6 = [];
+{
+  const fin = s4[s4.length - 1].els.filter(e => e.id !== "cpp");
+  s6.push({ say: "Per symmetry: walking the cycles is O(n²); the polynomial DP costs O(n²) per cycle, so O(n⁴) per symmetry. With |G| = 8 that is tiny for n ≤ 30.", els: fin.concat([{ t: "counter", id: "w", x: 215, y: 430, size: 18, prefix: "cells walked = ", from: 0, value: 72, s: "cur" }]) });
+  s6.push({ say: "For the plain count you only need the number of cycles, and those have closed forms, so n up to 10<sup>9</sup> is fine without building anything.",
+    els: fin.concat([{ t: "badge", id: "x1", x: 215, y: 400, label: "identity n², rot180 ⌈n²/2⌉, rot90 ⌈n²/4⌉", s: "done" }, { t: "badge", id: "x2", x: 215, y: 432, label: "mirrors: n·⌈n/2⌉, diagonals: (n²+n)/2", s: "done" }]) });
+  s6.push({ say: "Totals: <b>O(|G| · N²)</b> with content, <b>O(|G| · N)</b> for the plain count from explicit permutations (N = number of cells), O(|G| log) with closed forms.",
+    els: fin.concat([{ t: "badge", id: "x1", x: 215, y: 400, label: "plain: O(|G|·N), content: O(|G|·N²)", s: "done" }, { t: "badge", id: "x2", x: 215, y: 432, label: "closed forms: O(|G| log n)", s: "cur" }]) });
+}
+
+/* ---------- scene 7 ---------- */
+const s7 = [];
+{
+  const R = Recorder(2, 3, 2);
+  R.intro("A 2 × 2 grid with k = 3 and m = 2: four cells, the same eight symmetries.");
+  R.run(); R.frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>Cycles, not fixed cells.</b> |Fix(g)| = k<sup>cycles</sup>. A 4-cycle is one free choice, not zero.",
+  "<b>Know the group.</b> Rotations only (CSES Counting Grids) is |G| = 4; with mirrors it is 8. Bracelets add n reflections whose cycle type depends on the parity of n.",
+  "<b>Content counts use lengths.</b> Substitute x<sub>j</sub> → (a<sup>j</sup> + b<sup>j</sup> + …), never (a + b + …)<sup>j</sup>: a whole cycle takes one colour."
+];
+const trig = [
+  "Colourings of a grid, cube, necklace or graph \"up to rotation / reflection\"",
+  "\"How many distinct ones use exactly m red\": the cycle index with weighted colours",
+  "Counting unlabeled graphs: the group S<sub>n</sub> acts on edges; sum over cycle types of vertex permutations (partitions of n)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use Pólya when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9 ---------- */
+const tryIt = {
+  hint: "Format: <code>n k m</code>: grid side 1..4, colours 1..5, and m = number of cells of colour 1 (0..n²).",
+  value: "4 2 8",
+  tests: ["1 3 1", "2 2 2", "3 3 0", "4 5 16"],
+  run(text) {
+    const a = text.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (a.length !== 3 || a.some(x => !Number.isInteger(x))) throw new Error("Give three integers: n k m.");
+    const [n, k, m] = a;
+    if (n < 1 || n > 4) throw new Error("Use 1 ≤ n ≤ 4 so the grid and its arrows fit.");
+    if (k < 1 || k > 5) throw new Error("Use 1 ≤ k ≤ 5 colours.");
+    if (m < 0 || m > n * n) throw new Error(`m must be between 0 and n² = ${n * n}.`);
+    const R = Recorder(n, k, m);
+    R.intro(`${n} × ${n} grid, k = ${k}, m = ${m}: decompose each of the 8 symmetries into cycles.`);
+    R.run(); return R.frames;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Counting Grids", url: "https://cses.fi/problemset/task/2210", judge: "CSES", level: "easy", note: "rotations only, closed-form cycle counts" },
+  { name: "Let it Bead (POJ 2409)", url: "http://poj.org/problem?id=2409", judge: "POJ", level: "medium", note: "bracelets: rotations + reflections" },
+  { name: "Necklace of Beads (POJ 1286)", url: "http://poj.org/problem?id=1286", judge: "POJ", level: "medium", note: "3 colours, dihedral group" },
+  { name: "SHOI2006 Coloured graphs (Luogu P4128)", url: "https://www.luogu.com.cn/problem/P4128", judge: "Luogu", level: "hard", note: "S_n on edges, enumerate partitions" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s3[3].els }];
+
+const TOPIC = {
+  title: "Pólya enumeration: cycle index",
+  subtitle: "Write every symmetry as a permutation and split it into cycles. A fixed colouring picks one colour per cycle, so |Fix(g)| = k^cycles; keeping the cycle lengths counts colourings by how many cells get each colour.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "a cycle / current"], ["active", "colour 1 / a cycle"], ["acc", "colour 0 / a cycle"], ["done", "counted / a cycle"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

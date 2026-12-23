@@ -1,0 +1,424 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dilworth and Mirsky (chains vs antichains) · CP Atlas</title>
+<meta name="description" content="Fewest chains covering a poset = largest antichain, because a chain cover is a matching of &quot;u links to v&quot; in the split graph and König turns the leftover min cover into an antichain; dually, longest chain = fewest antichain layers by height.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dilworth&quot;,&quot;mirsky&quot;,&quot;poset&quot;,&quot;antichain&quot;,&quot;chain cover&quot;,&quot;konig&quot;,&quot;path cover&quot;,&quot;matching&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Dilworth and Mirsky (chains vs antichains)
+// @blurb Fewest chains covering a poset = largest antichain, because a chain cover is a matching of "u links to v" in the split graph and König turns the leftover min cover into an antichain; dually, longest chain = fewest antichain layers by height.
+// @tags dilworth, mirsky, poset, antichain, chain cover, konig, path cover, matching
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n;
+vector<vector<int>> g;            // g[u] = every v with u < v in the poset (transitive closure)
+vector<int> prv, nxt;             // chain links: prv[v] = u and nxt[u] = v when u, v are consecutive
+vector<char> vis;
+
+bool kuhn(int u) {                // give u a successor link, re-gluing chains if needed
+    for (int v : g[u]) {
+        if (vis[v]) continue;
+        vis[v] = 1;
+        if (prv[v] == -1 || kuhn(prv[v])) { prv[v] = u; nxt[u] = v; return true; }
+    }
+    return false;
+}
+
+int main() {
+    int m;
+    cin >> n >> m;                                   // DAG: edge u v means u < v
+    vector<vector<char>> r(n, vector<char>(n, 0));
+    vector<vector<int>> adj(n);
+    vector<int> indeg(n, 0);
+    for (int i = 0; i < m; i++) {
+        int u, v; cin >> u >> v; --u; --v;
+        r[u][v] = 1; adj[u].push_back(v); indeg[v]++;
+    }
+    for (int k = 0; k < n; k++)                      // transitive closure (Floyd-Warshall)
+        for (int i = 0; i < n; i++) if (r[i][k])
+            for (int j = 0; j < n; j++) if (r[k][j]) r[i][j] = 1;
+    g.assign(n, {});
+    for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) if (r[i][j]) g[i].push_back(j);
+
+    // Dilworth: chains = n - (max number of links), links = matching out-copy -> in-copy
+    prv.assign(n, -1); nxt.assign(n, -1);
+    int links = 0;
+    for (int u = 0; u < n; u++) { vis.assign(n, 0); if (kuhn(u)) links++; }
+    cout << "width " << n - links << "\\n";
+    for (int u = 0; u < n; u++) if (prv[u] == -1) {   // u starts a chain
+        cout << "chain:";
+        for (int x = u; x != -1; x = nxt[x]) cout << " " << x + 1;
+        cout << "\\n";
+    }
+    // Konig: Z = reachable by alternating paths from out-copies without a link
+    vector<char> zl(n, 0), zr(n, 0);
+    queue<int> q;
+    for (int u = 0; u < n; u++) if (nxt[u] == -1) { zl[u] = 1; q.push(u); }
+    while (!q.empty()) {
+        int u = q.front(); q.pop();
+        for (int v : g[u]) if (!zr[v]) {
+            zr[v] = 1;                                // reached in-copy of v is linked (else augment)
+            if (prv[v] != -1 && !zl[prv[v]]) { zl[prv[v]] = 1; q.push(prv[v]); }
+        }
+    }
+    cout << "antichain:";                             // both copies outside the min vertex cover
+    for (int x = 0; x < n; x++) if (zl[x] && !zr[x]) cout << " " << x + 1;
+    cout << "\\n";
+
+    // Mirsky: h[x] = longest chain ending at x; equal h means incomparable
+    vector<int> h(n, 1), order;
+    queue<int> tq;
+    for (int i = 0; i < n; i++) if (!indeg[i]) tq.push(i);
+    while (!tq.empty()) {
+        int u = tq.front(); tq.pop(); order.push_back(u);
+        for (int v : adj[u]) if (--indeg[v] == 0) tq.push(v);
+    }
+    for (int u : order) for (int v : adj[u]) h[v] = max(h[v], h[u] + 1);
+    int H = *max_element(h.begin(), h.end());
+    cout << "height " << H << "\\n";
+    for (int k = 1; k <= H; k++) {
+        cout << "layer:";
+        for (int x = 0; x < n; x++) if (h[x] == k) cout << " " << x + 1;
+        cout << "\\n";
+    }
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  kHead: L_("bool kuhn(int u)"), kVis: L_("vis[v] = 1;"), kLink: L_("if (prv[v] == -1 || kuhn(prv[v]))"), kFail: L_("return false;"),
+  clos: L_("transitive closure"), loop: L_("vis.assign(n, 0); if (kuhn(u)) links++;"), width: L_('cout << "width "'), chain: L_("u starts a chain"),
+  zInit: L_("if (nxt[u] == -1) { zl[u] = 1;"), zEdge: L_("reached in-copy of v is linked"), zPull: L_("zl[prv[v]] = 1; q.push"), anti: L_("both copies outside the min vertex cover"),
+  mir: L_("h[v] = max(h[v], h[u] + 1)"), mirH: L_("int H = *max_element"), layer: L_('cout << "layer:"')
+};
+const CH = ["done", "acc", "hi", "active", "bad", "idle", "idle", "idle", "idle", "idle"];
+
+/* ---------- poset helpers ---------- */
+function closure(n, edges) {
+  const r = [...Array(n)].map(() => Array(n).fill(false)); edges.forEach(([u, v]) => r[u][v] = true);
+  for (let k = 0; k < n; k++) for (let i = 0; i < n; i++) if (r[i][k]) for (let j = 0; j < n; j++) if (r[k][j]) r[i][j] = true;
+  return r;
+}
+function heights(n, edges) { /* Kahn order + longest chain ending at x, exactly like the C++ */
+  const adj = [...Array(n)].map(() => []), indeg = Array(n).fill(0); edges.forEach(([u, v]) => { adj[u].push(v); indeg[v]++; });
+  const q = [], order = []; for (let i = 0; i < n; i++) if (!indeg[i]) q.push(i);
+  while (q.length) { const u = q.shift(); order.push(u); for (const v of adj[u]) if (--indeg[v] === 0) q.push(v); }
+  if (order.length < n) return null;
+  const h = Array(n).fill(1); for (const u of order) for (const v of adj[u]) h[v] = Math.max(h[v], h[u] + 1);
+  return { h, order, adj };
+}
+function layoutPoset(n, edges) {
+  const H0 = heights(n, edges); const h = H0.h; const Hh = Math.max(...h);
+  const dy = Hh === 1 ? 0 : Math.min(100, 300 / (Hh - 1)); const pos = [];
+  for (let k = 1; k <= Hh; k++) { const row = []; for (let x = 0; x < n; x++) if (h[x] === k) row.push(x);
+    const sp = Math.min(105, 360 / Math.max(1, row.length)); row.forEach((x, i) => pos[x] = [225 + (i - (row.length - 1) / 2) * sp, Hh === 1 ? 240 : 395 - (k - 1) * dy]); }
+  const yS = i => n === 1 ? 230 : 78 + i * Math.min(44, 330 / (n - 1));
+  return { pos, h, Hh, so: [...Array(n)].map((_, i) => [550, yS(i)]), si: [...Array(n)].map((_, i) => [735, yS(i)]) };
+}
+
+/* ---------- recorder: closure, Kuhn links, König antichain, Mirsky layers ---------- */
+function Recorder(n, edges) {
+  const P = layoutPoset(n, edges); const r = closure(n, edges);
+  const g = [...Array(n)].map((_, i) => [...Array(n).keys()].filter(j => r[i][j]));
+  const isEdge = new Set(edges.map(([u, v]) => u + "-" + v));
+  const prv = Array(n).fill(-1), nxt = Array(n).fill(-1);
+  let vis = Array(n).fill(0); const tree = Array(n).fill(0); const tryE = new Set();
+  const st = { root: -1, phase: "match", zl: Array(n).fill(0), zr: Array(n).fill(0), anti: null, h: null, layerDone: 0, chainOf: null, showSplit: true, extra: [], links: 0 };
+  const frames = [];
+  const chainColor = x => st.chainOf ? CH[st.chainOf[x] % CH.length] : "done";
+  const draw = () => {
+    const els = [];
+    /* layer boxes (Mirsky) */
+    if (st.h) for (let k = 1; k <= st.layerDone; k++) { const xs = []; for (let x = 0; x < n; x++) if (st.h[x] === k) xs.push(P.pos[x][0]);
+      const y = P.pos[st.h.indexOf(k)][1]; els.push({ t: "box", id: "lay" + k, x: Math.min(...xs) - 30, y: y - 27, w: Math.max(...xs) - Math.min(...xs) + 60, h: 54, s: k === st.layerDone && st.phase === "mir" ? "active" : "done", dash: true, label: "h = " + k }); }
+    edges.forEach(([u, v]) => els.push({ t: "edge", id: "h" + u + "-" + v, x1: P.pos[u][0], y1: P.pos[u][1], x2: P.pos[v][0], y2: P.pos[v][1], r1: 18, r2: 18, s: "idle", w: 1.6 }));
+    for (let u = 0; u < n; u++) if (nxt[u] >= 0) { const v = nxt[u];
+      els.push({ t: "edge", id: "k" + u + "-" + v, x1: P.pos[u][0], y1: P.pos[u][1], x2: P.pos[v][0], y2: P.pos[v][1], r1: 18, r2: 18, s: chainColor(u), w: 5, dir: true, bend: isEdge.has(u + "-" + v) ? 0 : 30 }); }
+    for (let x = 0; x < n; x++) {
+      let s = "idle"; if (st.chainOf) s = chainColor(x); if (tree[x]) s = "active"; if (x === st.root) s = "cur";
+      if (st.anti) s = st.anti.includes(x) ? "cur" : "idle";
+      if (st.h) s = st.h[x] <= st.layerDone ? (st.h[x] === st.layerDone && st.phase === "mir" ? "active" : "done") : "idle";
+      els.push({ t: "node", id: "p" + x, x: P.pos[x][0], y: P.pos[x][1], r: 18, label: String(x + 1), s });
+    }
+    if (st.showSplit) {
+      els.push({ t: "text", id: "sh0", x: 550, y: 46, label: "out-copy", s: "idle", size: 13 });
+      els.push({ t: "text", id: "sh1", x: 735, y: 46, label: "in-copy", s: "idle", size: 13 });
+      els.push({ t: "text", id: "sh2", x: 642, y: 22, label: "split graph (u < v ⇒ edge)", s: "plain", size: 14 });
+      for (let u = 0; u < n; u++) for (const v of g[u]) { const k = u + "-" + v; const mt = nxt[u] === v;
+        els.push({ t: "edge", id: "s" + k, x1: P.so[u][0], y1: P.so[u][1], x2: P.si[v][0], y2: P.si[v][1], r1: 13, r2: 13, s: mt ? chainColor(u) : tryE.has(k) ? "active" : "idle", w: mt ? 3.6 : tryE.has(k) ? 2.4 : 1.1 }); }
+      for (let x = 0; x < n; x++) {
+        let so = nxt[x] >= 0 ? "done" : "idle", si = prv[x] >= 0 ? "done" : "idle";
+        if (tree[x]) so = "active"; if (x === st.root) so = "cur"; if (vis[x]) si = "active";
+        if (st.phase === "konig") { so = st.zl[x] ? "cur" : so; si = st.zr[x] ? "active" : si; }
+        if (st.phase === "cover" || st.anti) { so = st.zl[x] ? "done" : "bad"; si = st.zr[x] ? "bad" : "done"; if (st.anti && st.anti.includes(x)) so = si = "cur"; }
+        els.push({ t: "node", id: "o" + x, x: P.so[x][0], y: P.so[x][1], r: 13, label: String(x + 1), s: so });
+        els.push({ t: "node", id: "i" + x, x: P.si[x][0], y: P.si[x][1], r: 13, label: String(x + 1), s: si });
+      }
+    }
+    els.push({ t: "text", id: "cnt", x: 20, y: 28, label: st.phase === "mir" || st.h ? `height so far: ${st.layerDone}` : `links ${st.links}  ·  chains = ${n} − ${st.links} = ${n - st.links}`, s: "plain", size: 15, anchor: "start", bold: true });
+    return els;
+  };
+  const snap = (say, line, more) => frames.push({ say, line, els: (st.under || []).concat(draw(), st.extra || [], more || []) });
+  function kuhn(u, verbose) {
+    tree[u] = 1;
+    for (const v of g[u]) {
+      if (vis[v]) continue;
+      vis[v] = 1; tryE.add(u + "-" + v);
+      if (prv[v] === -1) {
+        if (verbose) snap(`${u + 1} &lt; ${v + 1} and ${v + 1} has no predecessor yet: link <b>${u + 1} → ${v + 1}</b>.`, LN.kLink, [{ t: "dot", id: "dot", path: [P.so[u], P.si[v]] }]);
+        return [u, v];
+      }
+      const x = prv[v];
+      if (verbose) snap(`${u + 1} &lt; ${v + 1}, but ${v + 1} already follows ${x + 1}. Can ${x + 1} link to someone else instead?`, [LN.kVis, LN.kLink], [{ t: "dot", id: "dot", path: [P.so[u], P.si[v], P.so[x]] }]);
+      const sub = kuhn(x, verbose); if (sub) return [u, v].concat(sub);
+    }
+    if (verbose) snap(g[u].length ? `${u + 1}: every larger element is already taken in this search. No new link from ${u + 1}.` : `${u + 1} is maximal: nothing above it, no link.`, LN.kFail);
+    return null;
+  }
+  return {
+    P, st, frames, snap, prv, nxt, g, r,
+    match(verbose = true) {
+      for (let u = 0; u < n; u++) {
+        vis = Array(n).fill(0); tree.fill(0); tryE.clear(); st.root = u;
+        const path = kuhn(u, verbose);
+        if (path) { for (let i = 0; i < path.length; i += 2) { nxt[path[i]] = path[i + 1]; prv[path[i + 1]] = path[i]; } st.links++;
+          vis.fill(0); tree.fill(0); tryE.clear(); st.root = -1;
+          if (verbose && path.length > 2) snap(`Re-glue the links to ${path.filter((x, i) => i % 2 === 0).map((x, i) => (x + 1) + " → " + (path[2 * i + 1] + 1)).join(", ")}. Every element still has at most one successor and one predecessor, and there is one more link.`, LN.kLink,
+            [{ t: "dot", id: "dot", path: path.map((x, i) => i % 2 ? P.si[x] : P.so[x]) }]);
+        }
+        st.root = -1; vis.fill(0); tree.fill(0); tryE.clear();
+      }
+      st.chainOf = Array(n).fill(0); let c = 0; const chains = [];
+      for (let u = 0; u < n; u++) if (prv[u] === -1) { const ch = []; for (let x = u; x !== -1; x = nxt[x]) { st.chainOf[x] = c; ch.push(x); } chains.push(ch); c++; }
+      snap(`${st.links} links ⇒ <b>${n - st.links} chains</b>: ${chains.map(ch => ch.map(x => x + 1).join("–")).join(", ")}. This is the minimum.`, [LN.width, LN.chain]);
+      return chains;
+    },
+    konig(verbose = true) {
+      st.phase = "konig"; const q = [];
+      for (let u = 0; u < n; u++) if (nxt[u] === -1) { st.zl[u] = 1; q.push(u); }
+      if (verbose) snap(`To <b>prove</b> it is minimum, find an antichain of the same size. Start König's search from out-copies with no link: ${q.map(x => x + 1).join(", ")} (cyan).`, LN.zInit);
+      while (q.length) {
+        const u = q.shift(); const got = [];
+        for (const v of g[u]) if (!st.zr[v]) { st.zr[v] = 1; got.push(v); if (prv[v] !== -1 && !st.zl[prv[v]]) { st.zl[prv[v]] = 1; q.push(prv[v]); } }
+        if (verbose && got.length) snap(`From out-copy ${u + 1}: reach in-copies ${got.map(v => v + 1).join(", ")} (amber), then follow their links back to out-copies ${got.map(v => prv[v] + 1).join(", ")}.`, [LN.zEdge, LN.zPull],
+          [{ t: "dot", id: "dot", path: [P.so[u], P.si[got[0]], P.so[prv[got[0]]] || P.si[got[0]]] }]);
+      }
+      st.phase = "cover";
+      if (verbose) snap(`Min vertex cover (red) = out-copies <b>not</b> reached + in-copies reached. Its size equals the number of links, ${st.links} (König).`, LN.anti);
+      st.anti = []; for (let x = 0; x < n; x++) if (st.zl[x] && !st.zr[x]) st.anti.push(x);
+      snap(`Elements with <b>both</b> copies outside the cover: {${st.anti.map(x => x + 1).join(", ")}}. They are pairwise incomparable (an edge between them would be uncovered), and there are ${st.anti.length} = number of chains.`, LN.anti);
+      return st.anti;
+    },
+    mirsky(verbose = true) {
+      st.anti = null; st.phase = "mir"; st.h = heights(n, edges).h; st.showSplit = false; st.chainOf = null; nxt.fill(-1);
+      const Hh = Math.max(...st.h);
+      for (let k = 1; k <= Hh; k++) { st.layerDone = k;
+        const xs = []; for (let x = 0; x < n; x++) if (st.h[x] === k) xs.push(x + 1);
+        if (verbose) snap(k === 1 ? `Mirsky: h(x) = longest chain ending at x. Minimal elements get h = 1: {${xs.join(", ")}}.` : `h = ${k}: {${xs.join(", ")}}, each sits on top of some element with h = ${k - 1}.`, k === 1 ? LN.mirH : LN.mir); }
+      st.phase = "done";
+      snap(`${Hh} layers, each an antichain, and a chain of length ${Hh} exists. <b>Longest chain = ${Hh} = fewest antichains.</b>`, LN.layer);
+      return Hh;
+    }
+  };
+}
+
+/* ---------- running example ---------- */
+const N0 = 8, E0 = [[0, 2], [0, 3], [1, 3], [1, 4], [2, 5], [3, 5], [3, 6], [4, 6], [5, 7], [6, 7]];
+const P0 = layoutPoset(N0, E0);
+const hasse = (ns, extraEdges) => { const els = [];
+  E0.forEach(([u, v]) => els.push({ t: "edge", id: "h" + u + "-" + v, x1: P0.pos[u][0], y1: P0.pos[u][1], x2: P0.pos[v][0], y2: P0.pos[v][1], r1: 18, r2: 18, s: (extraEdges && extraEdges[u + "-" + v]) || "idle", w: (extraEdges && extraEdges[u + "-" + v]) ? 3.4 : 1.6 }));
+  for (let x = 0; x < N0; x++) els.push({ t: "node", id: "p" + x, x: P0.pos[x][0], y: P0.pos[x][1], r: 18, label: String(x + 1), s: (ns && ns[x]) || "idle" });
+  return els; };
+const R0 = closure(N0, E0); const comp = (a, b) => R0[a][b] || R0[b][a];
+
+/* scene 1 */
+const s1 = [
+  { say: "A partial order, drawn bottom-up (u below and joined to v means u &lt; v). A <b>chain</b> is a set of pairwise comparable elements; an <b>antichain</b> is pairwise incomparable.", els: hasse() },
+  { say: "Questions: the fewest chains that cover everything (Dilworth), and the fewest antichains (Mirsky). Here chain 1 &lt; 3 &lt; 6 &lt; 8 (green) and antichain {3, 4, 5} (cyan).",
+    els: hasse({ 0: "done", 2: "cur", 5: "done", 7: "done", 3: "cur", 4: "cur" }, { "0-2": "done", "2-5": "done", "5-7": "done" }) }
+];
+
+/* scene 2: brute force antichains */
+const s2 = [];
+{
+  const picks = [[0, 1], [0, 4], [0, 1, 4], [2, 3, 4], [1, 2, 5], [2, 3, 4, 6], [5, 6]];
+  const isAnti = S => S.every((a, i) => S.slice(i + 1).every(b => !comp(a, b)));
+  const bestUpTo = mask => { let b = 0; for (let s = 1; s <= mask; s++) { const S = []; for (let x = 0; x < N0; x++) if (s >> x & 1) S.push(x); if (isAnti(S)) b = Math.max(b, S.length); } return b; };
+  picks.forEach((S, t) => { const bad = []; S.forEach((a, i) => S.slice(i + 1).forEach(b => { if (comp(a, b)) bad.push([a, b]); }));
+    const mask = S.reduce((a, x) => a | 1 << x, 0), best = bestUpTo(mask);
+    const ns = {}; S.forEach(x => ns[x] = bad.length ? "bad" : "cur");
+    s2.push({ say: t === 0 ? "Brute force: try every subset and test whether it is an antichain (no two comparable)." : bad.length ? `{${S.map(x => x + 1).join(", ")}}: ${bad[0][0] + 1} and ${bad[0][1] + 1} are comparable. Rejected.` : `{${S.map(x => x + 1).join(", ")}} is an antichain.`, hold: 950,
+      els: hasse(ns).concat([{ t: "counter", id: "c", x: 520, y: 150, prefix: "subsets tried: ", value: mask, size: 18, s: "active", anchor: "start" },
+        { t: "text", id: "b", x: 520, y: 190, label: "best antichain so far: " + best, s: "done", size: 16, anchor: "start" }]) }); });
+  s2.push({ say: "2<sup>n</sup> subsets, each checked in O(n²). Fine for n = 8 (256), dead for n = 50. And it says nothing about the chains.",
+    els: hasse().concat([{ t: "counter", id: "c", x: 520, y: 150, prefix: "n = 50: ", from: 256, value: 1125899906842624, dur: 1500, size: 17, s: "bad", anchor: "start" },
+      { t: "badge", id: "bo", x: 640, y: 210, label: "O(2ⁿ · n²)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(N0, E0); R.st.showSplit = false; R.match(false); const anti = [2, 3, 4];
+  R.st.extra = []; R.frames.length = 0;
+  R.st.under = anti.map(x => ({ t: "node", id: "ring" + x, x: P0.pos[x][0], y: P0.pos[x][1], r: 26, label: "", s: "cur" }));
+  R.snap("Three chains (coloured links) and an antichain of size 3 (ringed). A chain meets an antichain at most once, so no cover uses fewer than 3 chains and no antichain beats 3: both are optimal.", null);
+  R.st.under = []; R.st.showSplit = true;
+  R.snap("The trick: a chain cover is a set of <b>links</b> u → v (u &lt; v) where each element has at most one successor and one predecessor. That is a <b>matching</b> from out-copies to in-copies in the split graph. Chains = n − links.", LN.width);
+  R.st.extra = [{ t: "para", id: "kk", x: 470, y: 405, w: 320, h: 42, s: "cur", html: "max matching ⇒ min chains; König's cover ⇒ the antichain" }];
+  R.snap("So Dilworth is bipartite matching. König's theorem then turns the matching's vertex cover into an antichain of the same size: equality.", LN.anti);
+  R.st.extra = [];
+  R.mirsky(false); const last = R.frames.pop();
+  s3.push(...R.frames, { ...last, say: "Mirsky is the easy dual: layer elements by h(x) = longest chain ending at x. Each layer is an antichain, and the longest chain needs one element per layer." });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0, E0);
+  R.snap("Take the transitive closure first (chains may skip elements), then try to give each element a successor link, in order 1..8.", LN.clos);
+  R.match(); R.konig(); R.mirsky();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Weak duality.</b> Two elements of one chain are comparable, so a chain meets an antichain at most once: #chains ≥ |antichain|.",
+    "<b>Chain covers = matchings.</b> In the closure, links with ≤ 1 successor and ≤ 1 predecessor per element form disjoint paths, i.e. chains. #chains = n − #links.",
+    "<b>König.</b> Max matching = min vertex cover C: out-copies not reached from free out-copies, plus in-copies reached. |C| = #links.",
+    "<b>The antichain.</b> At least n − |C| elements have neither copy in C. If x &lt; y were both such, edge out(x) → in(y) would be uncovered. So max antichain ≥ n − #links = min chains.",
+    "<b>Mirsky.</b> x &lt; y ⇒ h(y) > h(x), so equal heights are incomparable: H layers cover by antichains, and the chain realising h = H needs H different layers."
+  ];
+  const R = Recorder(N0, E0); R.match(false);
+  const chainsFrame = R.frames[R.frames.length - 1].els;
+  R.konig(false); const antiFrame = R.frames[R.frames.length - 1].els;
+  const rings = [2, 3, 4].map(x => ({ t: "node", id: "ring" + x, x: P0.pos[x][0], y: P0.pos[x][1], r: 26, label: "", s: "cur" }));
+  s5.push({ say: "Claim 1: each coloured chain passes through the ringed antichain once at most.", extra: H.claims(claims, 0), els: rings.concat(chainsFrame) });
+  s5.push({ say: "Claim 2: the link 3 → 8 (bent) skips 6. That is why we match on the closure: a chain cover is not a path cover of the Hasse diagram.", extra: H.claims(claims, 1),
+    els: chainsFrame.map(e => e.id === "k2-7" || e.id === "s2-7" ? { ...e, s: "cur" } : e) });
+  const R2 = Recorder(N0, E0); R2.match(false); R2.st.phase = "cover"; const q = [];
+  for (let u = 0; u < N0; u++) if (R2.nxt[u] === -1) { R2.st.zl[u] = 1; q.push(u); }
+  while (q.length) { const u = q.shift(); for (const v of R2.g[u]) if (!R2.st.zr[v]) { R2.st.zr[v] = 1; if (R2.prv[v] !== -1 && !R2.st.zl[R2.prv[v]]) { R2.st.zl[R2.prv[v]] = 1; q.push(R2.prv[v]); } } }
+  R2.snap("", LN.anti);
+  s5.push({ say: "Claim 3: red copies form a vertex cover of the split graph with exactly 5 = #links vertices (one per matching edge).", extra: H.claims(claims, 2), els: R2.frames[R2.frames.length - 1].els });
+  s5.push({ say: "Claim 4: 3, 4, 5 have both copies uncovered, so no split edge joins them: an antichain of size 3 = #chains.", extra: H.claims(claims, 3), els: antiFrame });
+  R.mirsky(false);
+  s5.push({ say: "Claim 5: four height layers, and 1 &lt; 3 &lt; 6 &lt; 8 climbs through all of them.", extra: H.claims(claims, 4), els: R.frames[R.frames.length - 1].els.concat(
+    [[0, 2], [2, 5], [5, 7]].map(([u, v]) => ({ t: "edge", id: "lc" + u, x1: P0.pos[u][0], y1: P0.pos[u][1], x2: P0.pos[v][0], y2: P0.pos[v][1], r1: 18, r2: 18, s: "cur", w: 4.5 }))) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  let cl = 0; for (let i = 0; i < N0; i++) for (let j = 0; j < N0; j++) if (R0[i][j]) cl++;
+  const base = hasse();
+  s6.push({ say: `The closure can be much denser than the input: here ${E0.length} relations become ${cl} split-graph edges. Floyd–Warshall builds it in O(n³) (or n³/64 with bitsets).`, els: base.concat([
+    { t: "counter", id: "c1", x: 520, y: 140, prefix: "split edges: ", from: E0.length, value: cl, size: 18, s: "cur", anchor: "start" }]) });
+  s6.push({ say: "Kuhn does n searches over at most n²/2 edges; König is one BFS; Mirsky is one topological pass.", els: base.concat([
+    { t: "counter", id: "c1", x: 520, y: 140, prefix: "split edges: ", value: cl, size: 18, s: "done", anchor: "start" },
+    { t: "badge", id: "b1", x: 640, y: 200, label: "closure: O(n³)", s: "done" },
+    { t: "badge", id: "b2", x: 640, y: 240, label: "Dilworth (Kuhn): O(n³)", s: "done" },
+    { t: "badge", id: "b3", x: 640, y: 280, label: "antichain: + O(n²)", s: "done" },
+    { t: "badge", id: "b4", x: 640, y: 320, label: "Mirsky: O(n + m)", s: "done" },
+    { t: "badge", id: "b5", x: 640, y: 360, label: "sequences: O(n log n) greedy", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a crown */
+const s7 = [];
+{
+  const E = [[0, 3], [1, 3], [1, 4], [2, 4], [2, 5], [0, 5]];
+  const R = Recorder(6, E);
+  R.snap("A crown: three bottoms, three tops, every top above two bottoms. Follow the code line by line.", LN.clos);
+  R.match(); R.konig(); R.mirsky(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Match on the closure.</b> Min path cover of the DAG itself (paths along edges) can be larger than the min chain cover: chains may jump over elements.",
+  "<b>Ties need a strict order.</b> Equal points, or ≤ vs &lt;, change which pairs are comparable. Decide whether equal items may share a chain and build the relation accordingly.",
+  "<b>Do not run O(n³) on sequences.</b> For a sequence, min number of non-increasing subsequences = length of the longest strictly increasing one (Mirsky/Dilworth): patience sorting, O(n log n)."
+];
+const trig = [
+  "\"Fewest workers / paths / missiles to cover all items\" where items have a precedence or dominance order",
+  "\"Largest set with no element dominating (containing, preceding) another\": max antichain = min chain cover",
+  "Partition a sequence into the fewest monotone subsequences, or two-key sorting with nesting (dolls, boxes)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 240, html: p, s: "bad" })) },
+  { say: "Think Dilworth or Mirsky when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 240, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u-v u-v ...</code> meaning u &lt; v (elements 1..n, n ≤ 9, the relations must not form a cycle).",
+  value: "7 | 1-4 2-4 2-5 3-5 4-6 5-6 5-7",
+  tests: ["1 |", "4 |", "5 | 1-2 2-3 3-4 4-5", "9 | 1-4 1-5 2-5 2-6 3-6 4-7 5-7 5-8 6-9 7-9"],
+  run(text) {
+    const parts = text.split("|");
+    const n = Number((parts[0] || "").trim());
+    if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error("Start with n between 1 and 9, then | and the relations.");
+    const toks = (parts[1] || "").split(/[\s,]+/).filter(Boolean);
+    if (toks.length > 24) throw new Error("Use at most 24 relations.");
+    const E = toks.map(t => { const m = t.match(/^(\d+)-(\d+)$/); if (!m) throw new Error(`"${t}" is not a relation like 2-5.`);
+      const u = +m[1] - 1, v = +m[2] - 1; if (u < 0 || v < 0 || u >= n || v >= n) throw new Error(`${t} uses an element outside 1..${n}.`); if (u === v) throw new Error(`${t}: an element is not less than itself.`); return [u, v]; });
+    if (!heights(n, E)) throw new Error("These relations contain a cycle, so they are not a partial order.");
+    const R = Recorder(n, E);
+    R.snap("Your poset, with its split graph built on the transitive closure.", LN.clos);
+    R.match(); const anti = R.konig(); const Hh = R.mirsky();
+    /* brute force */
+    const r = closure(n, E); let ba = 0, bc = 0;
+    for (let s = 1; s < (1 << n); s++) { const el = []; for (let i = 0; i < n; i++) if (s >> i & 1) el.push(i);
+      let a = true, c = true; for (let i = 0; i < el.length; i++) for (let j = i + 1; j < el.length; j++) { const cp = r[el[i]][el[j]] || r[el[j]][el[i]]; if (cp) a = false; else c = false; }
+      if (a) ba = Math.max(ba, el.length); if (c) bc = Math.max(bc, el.length); }
+    const ok = ba === anti.length && bc === Hh;
+    R.snap(`Brute force over all subsets: largest antichain ${ba}, longest chain ${bc}. ${ok ? "Both match." : "Mismatch!"}`, LN.layer,
+      [{ t: "badge", id: "bf", x: 600, y: 425, label: `brute: width ${ba}, height ${bc}`, s: ok ? "done" : "bad" }]);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "导弹拦截 (missile interception, NOIP 1999)", url: "https://www.luogu.com.cn/problem/P1020", judge: "Luogu", level: "easy", note: "longest non-increasing + fewest systems = Dilworth on a sequence" },
+  { name: "String Coloring, hard (1296E2)", url: "https://codeforces.com/problemset/problem/1296/E2", judge: "Codeforces", level: "medium", note: "colours = longest strictly decreasing subsequence" },
+  { name: "MDOLLS: Nested Dolls", url: "https://www.spoj.com/problems/MDOLLS/", judge: "SPOJ", level: "medium", note: "2D order, greedy chain cover" },
+  { name: "Hakata (ABC237 Ex)", url: "https://atcoder.jp/contests/abc237/tasks/abc237_h", judge: "AtCoder", level: "hard", note: "palindromes under 'substring of': max antichain via matching" },
+  { name: "Birthday (590E)", url: "https://codeforces.com/problemset/problem/590/E", judge: "Codeforces", level: "hard", note: "strings, Aho–Corasick closure, König antichain" }
+];
+const s10 = [{ say: "Practice, easy to hard. The first three are Dilworth on sequences or 2D points; the last two need the full matching + König construction.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Dilworth and Mirsky: chains versus antichains",
+  subtitle: "Fewest chains covering a poset equals its largest antichain (matching on the split graph, König for the antichain). Dually, the longest chain equals the fewest antichains (layer by height).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "chain / covered-free"], ["acc", "second chain"], ["active", "being worked on"], ["cur", "current / antichain"], ["bad", "in vertex cover"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

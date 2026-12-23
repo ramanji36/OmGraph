@@ -1,0 +1,436 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Offline dynamic connectivity (segment tree over time) · CP Atlas</title>
+<meta name="description" content="Every edge lives on one interval of time; store it in the O(log q) segment tree nodes that tile that interval, then a DFS only ever adds edges going down and undoes them going up, so deletions become rollbacks.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dynamic connectivity&quot;,&quot;offline&quot;,&quot;segment tree over time&quot;,&quot;rollback dsu&quot;,&quot;divide and conquer&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Offline dynamic connectivity (segment tree over time)
+// @blurb Every edge lives on one interval of time; store it in the O(log q) segment tree nodes that tile that interval, then a DFS only ever adds edges going down and undoes them going up, so deletions become rollbacks.
+// @tags dynamic connectivity, offline, segment tree over time, rollback dsu, divide and conquer
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct RollbackDSU {                           // union by size, no path compression
+    vector<int> par, sz, hist;
+    int comps;
+    RollbackDSU(int n) : par(n), sz(n, 1), comps(n) { iota(par.begin(), par.end(), 0); }
+    int find(int v) { while (par[v] != v) v = par[v]; return v; }
+    void unite(int a, int b) {
+        a = find(a), b = find(b);
+        if (a == b) { hist.push_back(-1); return; }
+        if (sz[a] < sz[b]) swap(a, b);
+        par[b] = a; sz[a] += sz[b]; comps--; hist.push_back(b);
+    }
+    int snapshot() { return hist.size(); }
+    void rollback(int snap) {
+        while ((int)hist.size() > snap) {
+            int b = hist.back(); hist.pop_back();
+            if (b == -1) continue;
+            sz[par[b]] -= sz[b]; par[b] = b; comps++;
+        }
+    }
+};
+
+int Q;                                         // operations = time points 0..Q-1
+vector<vector<pair<int, int>>> seg;            // seg[v] = edges alive during all of v's range
+void addEdge(int v, int l, int r, int ql, int qr, pair<int, int> e) {
+    if (qr < l || r < ql) return;              // disjoint
+    if (ql <= l && r <= qr) { seg[v].push_back(e); return; }  // covered: store here
+    int m = (l + r) / 2;
+    addEdge(2 * v, l, m, ql, qr, e);
+    addEdge(2 * v + 1, m + 1, r, ql, qr, e);
+}
+
+vector<int> type, qa, qb;
+vector<string> ans;
+void dfs(int v, int l, int r, RollbackDSU& d) {
+    int snap = d.snapshot();
+    for (auto [a, b] : seg[v]) d.unite(a, b);  // valid for every time in [l, r]
+    if (l == r) {                              // leaf: the graph of time l is built
+        if (type[l] == 3) ans[l] = d.find(qa[l]) == d.find(qb[l]) ? "YES" : "NO";
+        if (type[l] == 4) ans[l] = to_string(d.comps);
+    } else {
+        int m = (l + r) / 2;
+        dfs(2 * v, l, m, d);
+        dfs(2 * v + 1, m + 1, r, d);
+    }
+    d.rollback(snap);                          // leaving: drop this node's edges
+}
+
+int main() {
+    int n; cin >> n >> Q;
+    type.assign(Q, 0); qa.assign(Q, 0); qb.assign(Q, 0); ans.assign(Q, "");
+    seg.assign(4 * Q, {});
+    map<pair<int, int>, int> start;            // edge -> time it was added
+    for (int i = 0; i < Q; i++) {
+        cin >> type[i];
+        if (type[i] == 4) continue;            // 4 = count components
+        cin >> qa[i] >> qb[i];
+        pair<int, int> e = minmax(qa[i], qb[i]);
+        if (type[i] == 1) start[e] = i;        // 1 = add edge
+        if (type[i] == 2) {                    // 2 = remove edge: alive on [start, i-1]
+            addEdge(1, 0, Q - 1, start[e], i - 1, e);
+            start.erase(e);
+        }
+    }
+    for (auto [e, s] : start) addEdge(1, 0, Q - 1, s, Q - 1, e);  // never removed
+    RollbackDSU d(n);
+    dfs(1, 0, Q - 1, d);
+    for (int i = 0; i < Q; i++) if (type[i] >= 3) cout << ans[i] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  aHead: L("void addEdge("), aDis: L("if (qr < l || r < ql) return;"), aCov: L("// covered: store here"),
+  dHead: L("void dfs("), dSnap: L("int snap = d.snapshot();"), dUnite: L("for (auto [a, b] : seg[v]) d.unite(a, b);"), dLeaf: L("if (l == r) {"),
+  dAsk: L("if (type[l] == 3)"), dCnt: L("if (type[l] == 4)"), dRec: L("dfs(2 * v, l, m, d);"), dRb: L("d.rollback(snap);"),
+  mRem: L("if (type[i] == 2) {"), mRest: L("// never removed"), mCall: L("dfs(1, 0, Q - 1, d);")
+};
+
+/* ---------- geometry ---------- */
+const TX0 = 20, TX1 = 480, AY = 348;
+function segLayout(q) {
+  const W = Math.min(56, (TX1 - TX0) / q), X0 = (TX0 + TX1) / 2 - W * q / 2, cx = i => X0 + i * W + W / 2;
+  const N = {}; let maxd = 0;
+  (function rec(v, l, r, d) { maxd = Math.max(maxd, d); N[v] = { v, l, r, d, x: (cx(l) + cx(r)) / 2 }; if (l < r) { const m = (l + r) >> 1; rec(2 * v, l, m, d + 1); rec(2 * v + 1, m + 1, r, d + 1); } })(1, 0, q - 1, 0);
+  const dy = Math.min(78, 225 / Math.max(1, maxd));
+  for (const k in N) N[k].y = 60 + N[k].d * dy;
+  return { N, W, X0, cx, q, r: Math.min(17, W * 0.34) };
+}
+const DX0 = 515, DX1 = 790;
+function forestPos(par) {
+  const n = par.length, ch = [...Array(n)].map(() => []), roots = [];
+  for (let v = 0; v < n; v++) (par[v] === v ? roots : ch[par[v]]).push(v);
+  let leaf = 0; const X = {}, Y = {};
+  const dfs = (v, d) => { Y[v] = 100 + d * 70; if (!ch[v].length) { X[v] = leaf++; return; } ch[v].forEach(c => dfs(c, d + 1)); X[v] = (X[ch[v][0]] + X[ch[v][ch[v].length - 1]]) / 2; };
+  roots.forEach(r => dfs(r, 0));
+  const slot = (DX1 - DX0) / Math.max(1, leaf), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [DX0 + slot * (X[v] + 0.5), Y[v]];
+  return pos;
+}
+const opShort = o => o.t === 1 ? `+${o.a}-${o.b}` : o.t === 2 ? `−${o.a}-${o.b}` : o.t === 3 ? `?${o.a}-${o.b}` : "#";
+const ek = e => `${e.a}-${e.b}`;
+
+/* state -> element list */
+function draw(G, st, more) {
+  const els = [];
+  (st.pre || []).forEach(e => els.push(e));
+  els.push({ t: "text", id: "th1", x: 20, y: 442, anchor: "start", size: 12, label: "segment tree over time (leaf = moment)", s: "idle" });
+  for (const k in G.N) { const nd = G.N[k]; if (nd.v > 1) { const p = G.N[nd.v >> 1]; els.push({ t: "edge", id: "se" + nd.v, x1: p.x, y1: p.y, x2: nd.x, y2: nd.y, r1: G.r, r2: G.r, s: st.ses[nd.v] || "idle" }); } }
+  if (st.range) { const [a, b] = st.range; els.push({ t: "box", id: "rng", x: G.X0 + a * G.W + 2, y: AY - 18, w: (b - a + 1) * G.W - 4, h: 36, s: "hi", label: st.rangeLabel || "" }); }
+  for (const k in G.N) {
+    const nd = G.N[k], leaf = nd.l === nd.r;
+    els.push({ t: "node", id: "s" + nd.v, x: nd.x, y: nd.y, r: G.r, label: leaf ? String(nd.l) : nd.l + "-" + nd.r, s: st.sns[nd.v] || "idle", sub: leaf ? opShort(st.ops[nd.l]) : "" });
+    const list = st.stored[nd.v] || [];
+    list.slice(0, 2).forEach((e, j) => els.push({ t: "cell", id: "pc" + e + "n" + nd.v, x: nd.x, y: nd.y - G.r - 13 - j * 18, w: 36, h: 16, size: 11.5, label: j === 1 && list.length > 2 ? "+" + (list.length - 1) : ek(st.edges[e]), s: st.ps[e + "n" + nd.v] || "acc" }));
+  }
+  for (const t in st.ans) els.push({ t: "cell", id: "an" + t, x: G.cx(+t), y: AY, w: G.W - 6, h: 26, size: 12, label: st.ans[t], s: st.ans[t] === "NO" ? "bad" : "done" });
+  if (st.dsu) {
+    const d = st.dsu, pos = forestPos(d.par), n = d.par.length;
+    els.push({ t: "text", id: "th2", x: 652, y: 40, size: 13, bold: true, label: "rollback DSU = graph now", s: "plain" });
+    for (let v = 0; v < n; v++) if (d.par[v] !== v) els.push({ t: "edge", id: "de" + v, x1: pos[v][0], y1: pos[v][1], x2: pos[d.par[v]][0], y2: pos[d.par[v]][1], r1: 17, r2: 17, dir: true, s: (st.des && st.des[v]) || "idle" });
+    for (let v = 0; v < n; v++) els.push({ t: "node", id: "d" + v, x: pos[v][0], y: pos[v][1], r: 17, label: String(v), s: (st.dns && st.dns[v]) || (d.par[v] === v ? "done" : "idle") });
+    els.push({ t: "text", id: "hh", x: 515, y: 412, anchor: "start", size: 12, label: "hist", s: "idle" });
+    const H0 = Math.max(0, d.hist.length - 5);
+    d.hist.forEach((h, i) => { if (i >= H0) els.push({ t: "cell", id: "hh" + h.uid, x: 571 + (i - H0) * 44, y: 407, w: 40, h: 22, size: 11.5, label: h.b < 0 ? "–" : h.b + "→" + h.a, s: h.s || "acc" }); });
+    els.push({ t: "counter", id: "cc", x: 790, y: 440, anchor: "end", size: 12, prefix: "components ", value: d.comps, s: "active" });
+  }
+  if (st.eq) els.push({ t: "text", id: "eq", x: 250, y: 400, size: 14, mono: true, label: st.eq, s: st.eqS || "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (intervals, addEdge, dfs with rollback DSU) and records frames */
+function Recorder(n, ops, opt = {}) {
+  const q = ops.length, G = segLayout(q);
+  const edges = [], start = new Map();
+  ops.forEach((o, i) => {
+    if (o.t !== 1 && o.t !== 2) return;
+    const a = Math.min(o.a, o.b), b = Math.max(o.a, o.b), key = a + "," + b;
+    if (o.t === 1) start.set(key, i); else { edges.push({ a, b, l: start.get(key), r: i - 1 }); start.delete(key); }
+  });
+  [...start.entries()].map(([k, s]) => { const [a, b] = k.split(",").map(Number); return { a, b, l: s, r: q - 1, never: true }; }).sort((x, y) => x.a - y.a || x.b - y.b).forEach(e => edges.push(e));
+  const seg = {}; const cover = edges.map(() => []);
+  edges.forEach((e, i) => { (function add(v, l, r) { if (e.r < l || r < e.l) return; if (e.l <= l && r <= e.r) { (seg[v] = seg[v] || []).push(i); cover[i].push(v); return; } const m = (l + r) >> 1; add(2 * v, l, m); add(2 * v + 1, m + 1, r); })(1, 0, q - 1); });
+  const dsu = { par: [...Array(n).keys()], sz: Array(n).fill(1), hist: [], comps: n };
+  let uid = 0;
+  const find = v => { while (dsu.par[v] !== v) v = dsu.par[v]; return v; };
+  const st = { ops, edges, stored: {}, ps: {}, sns: {}, ses: {}, ans: {}, dsu, dns: {}, des: {}, eq: null, range: null };
+  const frames = [];
+  const copy = () => ({ ...st, stored: Object.fromEntries(Object.entries(st.stored).map(([k, v]) => [k, v.slice()])), ps: { ...st.ps }, sns: { ...st.sns }, ses: { ...st.ses }, ans: { ...st.ans },
+    dsu: { par: dsu.par.slice(), hist: dsu.hist.map(h => ({ ...h })), comps: dsu.comps }, dns: { ...st.dns }, des: { ...st.des } });
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, copy(), more) });
+  const dotTo = v => v > 1 ? [{ t: "dot", id: "dot", path: [[G.N[v >> 1].x, G.N[v >> 1].y], [G.N[v].x, G.N[v].y]] }] : [];
+  const R = {
+    G, st, frames, snap, edges, seg, cover,
+    build(verbose = true) {
+      edges.forEach((e, i) => {
+        cover[i].forEach(v => { (st.stored[v] = st.stored[v] || []).push(i); st.ps[i + "n" + v] = "cur"; st.sns[v] = "cur"; });
+        st.range = [e.l, e.r]; st.rangeLabel = `${ek(e)} alive at times ${e.l}..${e.r}`;
+        if (verbose) snap(`Edge <b>${ek(e)}</b> exists from time ${e.l} to ${e.r}${e.never ? " (never removed, so up to the end)" : ""}. Like a range update, that interval splits into <b>${cover[i].length}</b> node${cover[i].length > 1 ? "s" : ""}: ${cover[i].map(v => "[" + G.N[v].l + "," + G.N[v].r + "]").join(", ")}.`, LN.aCov);
+        cover[i].forEach(v => { st.ps[i + "n" + v] = "acc"; st.sns[v] = "idle"; });
+      });
+      st.range = null;
+    },
+    dfs() {
+      const rec = (v, l, r) => {
+        const snapH = dsu.hist.length;
+        st.sns[v] = "cur"; if (v > 1) st.ses[v] = "active";
+        const list = seg[v] || [];
+        const added = [];
+        list.forEach(i => {
+          const e = edges[i]; let a = find(e.a), b = find(e.b);
+          st.ps[i + "n" + v] = "cur";
+          if (a === b) { dsu.hist.push({ b: -1, a: -1, uid: uid++, s: "cur" }); added.push(`${ek(e)} (already joined)`); return; }
+          if (dsu.sz[a] < dsu.sz[b]) [a, b] = [b, a];
+          dsu.par[b] = a; dsu.sz[a] += dsu.sz[b]; dsu.comps--; dsu.hist.push({ b, a, uid: uid++, s: "cur" }); st.des[b] = "cur"; added.push(ek(e));
+        });
+        if (l === r) {
+          const o = ops[l];
+          let res = null;
+          if (o.t === 3) { res = find(o.a) === find(o.b) ? "YES" : "NO"; st.dns[o.a] = st.dns[o.b] = res === "YES" ? "cur" : "bad"; }
+          if (o.t === 4) res = String(dsu.comps);
+          if (res != null) st.ans[l] = res;
+          st.eq = res == null ? `time ${l}: ${opShort(o)} (nothing to answer)` : o.t === 3 ? `time ${l}: ${o.a} and ${o.b} connected? ${res}` : `time ${l}: ${res} components`;
+          st.eqS = res === "NO" ? "bad" : res ? "done" : "idle";
+          snap((added.length ? `Leaf ${l}: unite ${added.join(", ")}. ` : `Leaf ${l}. `) + (res == null ? "Not a query: the add or remove was already turned into intervals." :
+            `The DSU now holds exactly the edges alive at time ${l}, so ${o.t === 3 ? `<code>${o.a}</code> and <code>${o.b}</code> are ${res === "YES" ? "connected: <b>YES</b>" : "apart: <b>NO</b>"}` : `there are <b>${res}</b> components`}.`), o.t === 3 ? LN.dAsk : o.t === 4 ? LN.dCnt : LN.dLeaf, dotTo(v));
+          st.dns = {}; st.eq = null;
+        } else {
+          if (added.length || opt.allNodes) { st.eq = added.length ? `enter [${l},${r}]: +${added.length} edge${added.length > 1 ? "s" : ""}` : `enter [${l},${r}]: nothing stored`; st.eqS = "cur";
+            snap(added.length ? `Enter <code>[${l},${r}]</code>: ${added.length > 1 ? "edges " + added.join(", ") + " exist" : "edge " + added[0] + " exists"} at <b>every</b> time in this range, so unite them once for the whole subtree.` : `Enter <code>[${l},${r}]</code>: no edge is stored here, just go deeper.`, added.length ? LN.dUnite : LN.dSnap, dotTo(v)); st.eq = null; }
+          list.forEach(i => st.ps[i + "n" + v] = "done"); Object.keys(st.des).forEach(k => st.des[k] = "idle"); dsu.hist.forEach(h => delete h.s);
+          st.sns[v] = "active";
+          const m = (l + r) >> 1; rec(2 * v, l, m); rec(2 * v + 1, m + 1, r);
+        }
+        list.forEach(i => st.ps[i + "n" + v] = "done"); dsu.hist.forEach(h => delete h.s); st.des = {};
+        const undo = dsu.hist.length - snapH;
+        if (undo > 0) {
+          dsu.hist.slice(snapH).forEach(h => { h.s = "bad"; if (h.b >= 0) st.des[h.b] = "bad"; });
+          st.sns[v] = "bad"; st.eq = `leave [${l},${r}]: rollback(${snapH})`; st.eqS = "bad";
+          snap(`Leave <code>[${l},${r}]</code>: its edges are not alive outside this range. <code>rollback(${snapH})</code> pops ${undo} entr${undo > 1 ? "ies" : "y"}.`, LN.dRb);
+          while (dsu.hist.length > snapH) { const h = dsu.hist.pop(); if (h.b >= 0) { dsu.sz[dsu.par[h.b]] -= dsu.sz[h.b]; dsu.par[h.b] = h.b; dsu.comps++; } }
+          st.des = {}; st.eq = null;
+        }
+        list.forEach(i => st.ps[i + "n" + v] = "acc");
+        st.sns[v] = "done"; if (v > 1) st.ses[v] = "done";
+      };
+      rec(1, 0, q - 1);
+      st.eq = "every leaf answered"; st.eqS = "done";
+      snap(`DFS finished: each query was answered on the exact graph of its time, using only unions and rollbacks.`, LN.mCall);
+    }
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const N0 = 4;
+const OPS = [{ t: 1, a: 0, b: 1 }, { t: 1, a: 1, b: 2 }, { t: 3, a: 0, b: 2 }, { t: 2, a: 0, b: 1 }, { t: 1, a: 2, b: 3 }, { t: 3, a: 0, b: 3 }, { t: 1, a: 0, b: 3 }, { t: 3, a: 1, b: 0 }];
+const R0 = Recorder(N0, OPS); R0.build(false);
+const G0 = R0.G;
+const baseSt = () => ({ ops: OPS, edges: R0.edges, stored: {}, ps: {}, sns: {}, ses: {}, ans: {}, dsu: null });
+const leafOf = t => Object.values(G0.N).find(nd => nd.l === t && nd.r === t).v;
+const fullSt = () => { const s = baseSt(); for (const v in R0.seg) s.stored[v] = R0.seg[v].slice(); return s; };
+
+/* graph-at-time picture for the naive scene (re-uses the forest drawing of the DSU panel) */
+function dsuOf(n, list) { const par = [...Array(n).keys()], sz = Array(n).fill(1), hist = []; let comps = n, u = 0;
+  const f = v => { while (par[v] !== v) v = par[v]; return v; };
+  list.forEach(([x, y]) => { let a = f(x), b = f(y); if (a === b) return; if (sz[a] < sz[b]) [a, b] = [b, a]; par[b] = a; sz[a] += sz[b]; comps--; hist.push({ a, b, uid: u++ }); });
+  return { par, hist, comps }; }
+
+/* scene 1 */
+const s1 = [
+  { say: "A graph on <b>n</b> vertices changes over <b>q</b> operations: <b>add edge</b>, <b>remove edge</b>, and queries <b>are u and v connected?</b> (or how many components).",
+    els: draw(G0, baseSt()).filter(e => e.t === "node" || e.t === "edge" || e.id === "th1") },
+  { say: "All operations are known in advance (offline). Each leaf of the tree is one moment in time; the queries sit at leaves 2, 5 and 7.",
+    els: draw(G0, { ...baseSt(), sns: { [leafOf(2)]: "cur", [leafOf(5)]: "cur", [leafOf(7)]: "cur" } }).filter(e => e.t === "node" || e.t === "edge" || e.id === "th1") }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const g2 = dsuOf(4, [[0, 1], [1, 2]]);
+  s2.push({ say: "A DSU can merge sets but has no cheap <b>split</b>: removing 0-1 at time 3 would have to break the set {0, 1, 2} apart.",
+    els: draw(G0, { ...baseSt(), dsu: g2, des: { 1: "bad" }, dns: { 0: "bad", 1: "bad" }, sns: { [leafOf(3)]: "bad" } }) });
+  let tot = 0;
+  [[2, [[0, 1], [1, 2]]], [5, [[1, 2], [2, 3]]], [7, [[1, 2], [2, 3], [0, 3]]]].forEach(([t, list]) => {
+    tot += list.length + 4;
+    s2.push({ say: `Naive: at query time ${t}, rebuild the DSU from all ${list.length} edges alive now. Nothing is reused between queries.`, hold: 1100,
+      els: draw(G0, { ...baseSt(), dsu: dsuOf(4, list), sns: { [leafOf(t)]: "cur" } }, [{ t: "counter", id: "ops", x: 250, y: 400, size: 18, prefix: "work so far: ", value: tot, s: "active" }]) });
+  });
+  s2.push({ say: "In the worst case every query rebuilds O(n + m): with q = 3·10<sup>5</sup> that is ~10<sup>11</sup> steps.",
+    els: draw(G0, { ...baseSt(), dsu: dsuOf(4, [[1, 2], [2, 3], [0, 3]]) }, [{ t: "counter", id: "ops", x: 250, y: 400, size: 18, prefix: "≈ ", from: tot, value: 90000000000, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 425, label: "O(q · (n + m))", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const bars = (pieces) => {
+    const out = [];
+    R0.edges.forEach((e, i) => {
+      const y = 340 + i * 24;
+      if (!pieces) out.push({ t: "cell", id: "bar" + i, x: (G0.cx(e.l) + G0.cx(e.r)) / 2, y, w: (e.r - e.l + 1) * G0.W - 4, h: 18, size: 12, label: ek(e) + "  [" + e.l + "," + e.r + "]", s: "acc" });
+      else R0.cover[i].forEach(v => { const nd = G0.N[v]; out.push({ t: "cell", id: "pc" + i + "n" + v, x: nd.x, y, w: (nd.r - nd.l + 1) * G0.W - 6, h: 18, size: 12, label: ek(e), s: "cur" }); });
+    });
+    return out;
+  };
+  const tree = (o) => draw(G0, { ...baseSt(), ...o });
+  s3.push({ say: "Flip the view: an edge is not \"added\" and \"removed\", it simply <b>exists on one interval of time</b> [add, remove − 1].",
+    els: tree({}).filter(e => e.t !== "cell").concat(bars(false)) });
+  s3.push({ say: "Cut each interval exactly like a segment tree range update: into at most 2 nodes per level, whose ranges tile it.",
+    els: tree({}).filter(e => e.t !== "cell").concat(bars(true)) });
+  s3.push({ say: "Store every piece in its node. A node now holds the edges that exist during its <b>whole</b> time range.",
+    els: draw(G0, fullSt()).map(e => e.id && e.id.startsWith("pc") ? { ...e, s: "cur" } : e) });
+  // path to leaf 5
+  const leaf5 = leafOf(5);
+  const path = []; for (let v = leaf5; v >= 1; v >>= 1) path.unshift(v);
+  const ps = {}, sns = {}, ses = {}; path.forEach(v => { sns[v] = "active"; if (v > 1) ses[v] = "active"; (R0.seg[v] || []).forEach(i => ps[i + "n" + v] = "cur"); }); sns[leaf5] = "cur";
+  s3.push({ say: "Walk root → leaf 5. The edges met on the way are exactly the edges alive at time 5: {1-2, 2-3}. Each alive edge is met once, dead ones never.",
+    els: draw(G0, { ...fullSt(), ps, sns, ses, dsu: dsuOf(4, [[1, 2], [2, 3]]) }, [{ t: "dot", id: "dot", path: path.map(v => [G0.N[v].x, G0.N[v].y]) }]) });
+  s3.push({ say: "So a DFS only <b>adds</b> edges when it goes down, and when it goes back up it removes exactly what it added, newest first. Deletions became <b>LIFO undos</b>: a rollback DSU handles them in O(1).",
+    els: draw(G0, { ...fullSt(), ps, sns: { ...sns, [leaf5]: "done", [leaf5 >> 1]: "cur" }, ses, dsu: dsuOf(4, [[1, 2], [2, 3]]) }, [{ t: "dot", id: "dot", path: [[G0.N[leaf5].x, G0.N[leaf5].y], [G0.N[leaf5 >> 1].x, G0.N[leaf5 >> 1].y]] }, { t: "badge", id: "lifo", x: 250, y: 400, label: "down = unite · up = rollback", s: "done" }]) });
+}
+
+/* scene 4 */
+const s4 = [];
+{
+  const R = Recorder(N0, OPS);
+  R.snap("Step 1: turn the 8 operations into edge intervals and push each into the segment tree over time.", LN.aHead);
+  R.build(true);
+  R.snap("Step 2: DFS from the root with an empty rollback DSU.", LN.dHead);
+  R.dfs();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Cover.</b> addEdge stores an edge in nodes whose ranges are disjoint and tile its interval exactly, at most 2 per level (the segment tree range argument).",
+    "<b>Path = alive set.</b> Leaf t's ancestors have nested ranges containing t. An edge's cover has exactly one node containing t if t is in its interval, and none otherwise. So the root-to-leaf path unites exactly the edges alive at t, each once.",
+    "<b>Rollback is legal.</b> Node v's unions happen on entry and are undone on exit, after all descendants have undone theirs: strictly LIFO, which is the one condition a rollback DSU needs.",
+    "<b>Answers are right.</b> Connectivity does not depend on the order of unions, so at leaf t the DSU's sets are the components of the graph at time t."
+  ];
+  const leaf5 = leafOf(5);
+  const one = (i) => { const ps = {}, sns = {}; R0.cover[i].forEach(v => { ps[i + "n" + v] = "cur"; sns[v] = "cur"; }); return { ps, sns, range: [R0.edges[i].l, R0.edges[i].r], rangeLabel: ek(R0.edges[i]) + " alive " + R0.edges[i].l + ".." + R0.edges[i].r }; };
+  s5.push({ say: "Claim 1: 1-2 lives on [1,7] and is stored in [1,1], [2,3], [4,7]: no overlap, no gap.", extra: H.claims(claims, 0), els: draw(G0, { ...fullSt(), ...one(R0.edges.findIndex(e => e.a === 1 && e.b === 2)) }) });
+  const path = []; for (let v = leaf5; v >= 1; v >>= 1) path.unshift(v);
+  const ps = {}, sns = {}; path.forEach(v => { sns[v] = "cur"; (R0.seg[v] || []).forEach(i => ps[i + "n" + v] = "cur"); });
+  s5.push({ say: "Claim 2: the path to leaf 5 meets 1-2 and 2-3 once each and never meets 0-1 or 0-3.", extra: H.claims(claims, 1), els: draw(G0, { ...fullSt(), ps, sns }) });
+  s5.push({ say: "Claim 3: entering and leaving nodes is a stack, so undos always pop the newest union.", extra: H.claims(claims, 2), els: draw(G0, { ...fullSt(), ps, sns, dsu: dsuOf(4, [[1, 2], [2, 3]]) }) });
+  s5.push({ say: "Claim 4: the DSU at a leaf has the same components as the real graph at that time.", extra: H.claims(claims, 3), els: draw(G0, { ...fullSt(), ans: { 2: "YES", 5: "NO", 7: "YES" }, dsu: dsuOf(4, [[1, 2], [2, 3]]) }) });
+  s5.push({ say: "All four hold, so every query gets the answer of its own moment.", extra: H.claims(claims, 4), els: draw(G0, { ...fullSt(), ans: { 2: "YES", 5: "NO", 7: "YES" } }) });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  const pieces = Object.values(R0.seg).reduce((s, l) => s + l.length, 0);
+  s6.push({ say: `Count the stored pieces: ${R0.edges.length} edges became ${pieces} pieces. Each interval uses at most 2 nodes per level, so at most 2·log₂ q pieces.`,
+    els: draw(G0, { ...fullSt(), ps: Object.fromEntries(Object.entries(R0.seg).flatMap(([v, l]) => l.map(i => [i + "n" + v, "cur"]))) }, [{ t: "counter", id: "c6", x: 250, y: 400, size: 18, prefix: "pieces = ", from: 0, value: pieces, s: "cur" }]) });
+  s6.push({ say: "The DFS unites each piece once and undoes it once: O(q log q) unions in total. Each union does finds on a union-by-size forest, O(log n).",
+    els: draw(G0, fullSt(), [{ t: "counter", id: "c6", x: 250, y: 400, size: 18, prefix: "unions ≤ 2q·log₂q ≈ ", from: pieces, value: 10800000, s: "done" }]) });
+  s6.push({ say: "Final bounds, for q operations on n vertices.",
+    els: draw(G0, fullSt(), [{ t: "badge", id: "b1", x: 650, y: 130, label: "time O(q log q log n)", s: "done" }, { t: "badge", id: "b2", x: 650, y: 170, label: "memory O(q log q)", s: "done" },
+      { t: "badge", id: "b3", x: 650, y: 210, label: "recursion depth O(log q)", s: "done" }, { t: "badge", id: "b4", x: 650, y: 250, label: "offline only", s: "cur" }]) });
+}
+
+/* scene 7 */
+const s7 = [];
+{
+  const R = Recorder(3, [{ t: 1, a: 0, b: 1 }, { t: 1, a: 1, b: 2 }, { t: 3, a: 0, b: 2 }, { t: 2, a: 0, b: 1 }, { t: 3, a: 0, b: 2 }, { t: 4 }], { allNodes: true });
+  R.snap("A shorter run to follow the code: 0-1 lives on [0,2], 1-2 is never removed.", LN.mRem);
+  R.build(true); R.dfs();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Interval ends.</b> Added at i, removed at j: alive on [i, j − 1]. Edges never removed run to q − 1; an edge added again later is a new interval (erase it from the map on removal).",
+  "<b>Snapshot on entry, rollback on exit</b> of every node, leaves too. And no path compression inside the DSU, or old pointers survive the undo.",
+  "<b>Duplicates.</b> If the same edge can be present twice, keep a count (or a stack of start times) per edge, or one removal will end both copies."
+];
+const trig = [
+  "add edge / remove edge / connected? or number of components, all operations given in advance",
+  "Any structure with insert + undo but no delete: parity DSU for bipartiteness, xor basis, knapsack with items appearing and disappearing",
+  "\"Each element exists during a time interval\" and queries ask about the set at one moment"
+];
+const sib = [
+  "<b>Only additions?</b> Plain DSU, online. <b>Only deletions?</b> Reverse time and add instead.",
+  "<b>Must answer online?</b> Link-cut trees if the graph stays a forest; general online dynamic connectivity (HDLT) is rarely worth it in a contest.",
+  "<b>Simpler but slower:</b> process operations in blocks of √q, rebuilding a DSU of the stable edges per block: O(q√q·α)."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 230, html: p, s: "bad" })) },
+  { say: "Use a segment tree over time when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 230, html: p, s: "done" })) },
+  { say: "When a sibling fits better.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 230, html: p, s: "acc" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>n | op ; op ; …</code> with n ≤ 6 and 1 to 10 ops: <code>+ u v</code> add edge, <code>- u v</code> remove it, <code>? u v</code> connected?, <code>#</code> number of components.",
+  value: "5 | + 0 1 ; + 1 2 ; + 3 4 ; ? 0 2 ; - 1 2 ; ? 0 2 ; + 2 3 ; # ; + 0 4 ; ? 2 1",
+  tests: ["1 | #", "3 | + 0 1 ; - 0 1 ; + 0 1 ; ? 0 1 ; - 1 0 ; ? 1 0", "6 | + 0 1 ; + 2 3 ; + 4 5 ; + 1 2 ; + 3 4 ; # ; - 2 3 ; # ; ? 0 5 ; - 1 2"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Write n, then | and the operations separated by ;");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 6) throw new Error("n must be an integer from 1 to 6.");
+    const ok = x => Number.isInteger(x) && x >= 0 && x < n;
+    const alive = new Set();
+    const ops = parts[1].split(";").map(s => s.trim()).filter(Boolean).map(s => {
+      if (s === "#") return { t: 4 };
+      const m = s.match(/^([+\-?])\s*(\d+)\s+(\d+)$/);
+      if (!m) throw new Error(`Cannot read "${s}". Use + u v, - u v, ? u v or #.`);
+      const a = +m[2], b = +m[3]; if (!ok(a) || !ok(b)) throw new Error(`Vertices in "${s}" must be 0..${n - 1}.`);
+      const key = Math.min(a, b) + "," + Math.max(a, b);
+      if (m[1] === "+") { if (alive.has(key)) throw new Error(`Edge ${a}-${b} is already present.`); alive.add(key); return { t: 1, a, b }; }
+      if (m[1] === "-") { if (!alive.has(key)) throw new Error(`Edge ${a}-${b} is not present, cannot remove it.`); alive.delete(key); return { t: 2, a, b }; }
+      return { t: 3, a, b };
+    });
+    if (!ops.length) throw new Error("Give at least one operation.");
+    if (ops.length > 10) throw new Error("Use at most 10 operations so the time axis fits.");
+    const R = Recorder(n, ops);
+    R.snap("Your operations, one leaf per moment.", LN.aHead);
+    R.build(true); R.dfs();
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Connect and Disconnect (gym 100551A)", url: "https://codeforces.com/gym/100551/problem/A", judge: "Codeforces gym", level: "easy", note: "the textbook task: number of components" },
+  { name: "Bipartite Checking (813F)", url: "https://codeforces.com/problemset/problem/813/F", judge: "Codeforces", level: "medium", note: "parity rollback DSU inside" },
+  { name: "Extending Set of Points (1140F)", url: "https://codeforces.com/problemset/problem/1140/F", judge: "Codeforces", level: "medium", note: "rows and columns as a bipartite DSU" },
+  { name: "Dynamic Graph Vertex Add Component Sum", url: "https://judge.yosupo.jp/problem/dynamic_graph_vertex_add_component_sum", judge: "Library Checker", level: "hard", note: "keep sums in the DSU, roll them back too" },
+  { name: "Shortest Path Queries (938G)", url: "https://codeforces.com/problemset/problem/938/G", judge: "Codeforces", level: "hard", note: "xor DSU + linear basis over time" }
+];
+const s10 = [{ say: "Practice, easy to hard. From 813F on, the DSU carries extra data that must be rolled back too.", extra: H.practice(practice), els: draw(G0, { ...fullSt(), ans: { 2: "YES", 5: "NO", 7: "YES" } }) }];
+
+const TOPIC = {
+  title: "Offline dynamic connectivity",
+  subtitle: "Each edge exists on one time interval. Put it into the O(log q) segment tree nodes covering that interval, then DFS the tree with a rollback DSU: unite on the way down, undo on the way up, answer at the leaves.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "finished / YES"], ["active", "on the DFS path"], ["cur", "current"], ["acc", "stored edge"], ["hi", "edge interval"], ["bad", "rolled back / NO"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

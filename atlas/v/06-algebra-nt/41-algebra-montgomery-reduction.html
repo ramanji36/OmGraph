@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Montgomery reduction (a·b mod N without division) · CP Atlas</title>
+<meta name="description" content="Store every residue as aR mod N with R = 2^K: subtracting q·N with q = T·N⁻¹ mod R zeroes the low K bits of T, so &quot;divide by R&quot; becomes a shift and a modular multiply costs three multiplies and no division.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;montgomery&quot;,&quot;redc&quot;,&quot;modular multiplication&quot;,&quot;mulmod&quot;,&quot;newton inverse&quot;,&quot;64-bit modulus&quot;,&quot;miller-rabin speedup&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Montgomery reduction (a·b mod N without division)
+// @blurb Store every residue as aR mod N with R = 2^K: subtracting q·N with q = T·N⁻¹ mod R zeroes the low K bits of T, so "divide by R" becomes a shift and a modular multiply costs three multiplies and no division.
+// @tags montgomery, redc, modular multiplication, mulmod, newton inverse, 64-bit modulus, miller-rabin speedup
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef uint32_t u32;
+typedef uint64_t u64;
+typedef __uint128_t u128;
+
+// Montgomery arithmetic modulo an odd N, with R = 2^K (K = bits of U).
+// U holds residues, W holds a product: <u32, u64> for N < 2^32, <u64, u128> for N < 2^64.
+// A residue a is stored in Montgomery form aR mod N.
+template <class U, class W>
+struct Montgomery {
+    static constexpr int K = numeric_limits<U>::digits;   // R = 2^K
+    U N, Ninv, R2;                                         // Ninv = N^-1 mod R, R2 = R^2 mod N
+    explicit Montgomery(U n) : N(n) {
+        Ninv = n;                                          // n*n = 1 (mod 8): 3 correct bits
+        for (int i = 0; i < 5; i++) Ninv *= 2 - n * Ninv;  // Newton: 3 -> 6 -> 12 -> 24 -> 48 -> 96 bits
+        R2 = U((-W(n)) % n);                               // (2^(2K) - n) mod n = R^2 mod N
+    }
+    // REDC: for 0 <= T < N*R return T * R^-1 mod N, with no division
+    U reduce(W T) const {
+        U q = U(T) * Ninv;                                 // q*N = T (mod R): same low K bits
+        W qN = W(q) * N;
+        U hi = U(T >> K), qhi = U(qN >> K);                // (T - qN) / R = hi - qhi exactly
+        return hi >= qhi ? hi - qhi : hi - qhi + N;        // value in (-N, N): one fix-up
+    }
+    U to(u64 a) const { return reduce(W(a % N) * R2); }    // a  -> aR mod N
+    U from(U x) const { return reduce(x); }                 // aR -> a
+    U mul(U x, U y) const { return reduce(W(x) * y); }      // (aR)(bR)/R = abR
+};
+
+template <class M>
+u64 power(const M& m, u64 a, u64 e) {                       // a^e mod N, all in Montgomery form
+    auto x = m.to(a), r = m.to(1);
+    for (; e; e >>= 1, x = m.mul(x, x))
+        if (e & 1) r = m.mul(r, x);
+    return m.from(r);
+}
+
+template <class M>
+void solve(const M& m, int q) {
+    while (q--) {
+        int type; u64 a, b;
+        cin >> type >> a >> b;
+        if (type == 1) cout << (u64)m.from(m.mul(m.to(a), m.to(b))) << "\\n";   // a*b mod N
+        else cout << power(m, a, b) << "\\n";                                    // a^b mod N
+    }
+}
+
+int main() {
+    u64 n; int q;
+    cin >> n >> q;                                          // n odd, 1 <= n < 2^64
+    if (n < (1ULL << 32)) solve(Montgomery<u32, u64>((u32)n), q);
+    else solve(Montgomery<u64, u128>(n), q);
+}
+`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  ctor: L("explicit Montgomery(U n)"), ninv0: L("Ninv = n;"), newton: L("for (int i = 0; i < 5; i++) Ninv"), r2: L("R2 = U((-W(n)) % n);"),
+  red: L("U reduce(W T) const {"), q: L("U q = U(T) * Ninv;"), qN: L("W qN = W(q) * N;"), hi: L("U hi = U(T >> K)"), ret: L("return hi >= qhi ?"),
+  to: L("U to(u64 a) const"), from: L("U from(U x) const"), mul: L("U mul(U x, U y) const"),
+  pInit: L("auto x = m.to(a), r = m.to(1);"), pLoop: L("for (; e; e >>= 1, x = m.mul(x, x))"), pMul: L("if (e & 1) r = m.mul(r, x);"), pRet: L("return m.from(r);"),
+  pick: L("if (n < (1ULL << 32))"), pick64: L("else solve(Montgomery<u64, u128>(n), q);"), type1: L("if (type == 1) cout"), type2: L("else cout << power(m, a, b)")
+};
+
+/* ---------- the real algorithm in BigInt, mirroring the C++ exactly ---------- */
+function Mont(N, K) {
+  const k = BigInt(K), R = 1n << k, MU = R - 1n, MW = (1n << (2n * k)) - 1n;
+  const good = v => { let e = (N * v - 1n) & MU, c = 0; if (e === 0n) return K; while (!(e & 1n)) { e >>= 1n; c++; } return c; };
+  const iters = []; let x = N & MU; iters.push({ v: x, bits: good(x) });
+  for (let i = 0; i < 5; i++) { x = (x * ((2n - N * x) & MU)) & MU; iters.push({ v: x, bits: good(x) }); }
+  const M = { N, K, k, R, MU, Ninv: x, R2: ((-N) & MW) % N, iters, redcs: 0 };
+  M.reduce = T => {
+    M.redcs++;
+    const lo = T & MU, q = (lo * M.Ninv) & MU, qN = q * N, hi = T >> k, qh = qN >> k, wrap = hi < qh;
+    return { T, lo, q, qN, hi, qh, wrap, raw: hi - qh, r: wrap ? hi - qh + N : hi - qh };
+  };
+  M.to = a => M.reduce((a % N) * M.R2).r;
+  M.mul = (x, y) => M.reduce(x * y).r;
+  M.from = x => M.reduce(x).r;
+  return M;
+}
+const modPow = (a, e, n) => { let r = 1n % n; a %= n; while (e > 0n) { if (e & 1n) r = r * a % n; a = a * a % n; e >>= 1n; } return r; };
+
+/* ---------- drawing helpers ---------- */
+const FS = (lab, w, mx) => Math.max(9.5, Math.min(mx || 15, (w - 10) / (0.6 * Math.max(1, String(lab).length))));
+const bin = (v, K) => v.toString(2).padStart(K, "0");
+const fits = (s, n) => String(s).length <= n;
+const sg = v => String(v).replace("-", "−");
+const S = { hx: 290, lx: 480, cw: 170, ch: 34, yH: 176, yT: 210, yQ: 265, yQN: 320, yR: 392 };
+
+/* bottom panel: one call of reduce(T) in phases 0..4 */
+function redcEls(M, d, ph) {
+  const K = M.K, sb = v => (K <= 16 ? bin(v, K) : "");
+  const cell = (id, x, y, lab, s, sub) => ({ t: "cell", id, x, y, w: S.cw, h: S.ch, label: lab, size: FS(lab, S.cw), s, sub: sub || "" });
+  const ghost = (id, x, y) => ({ t: "cell", id, x, y, w: S.cw, h: S.ch, label: "", s: "ghost" });
+  const els = [
+    { t: "text", id: "rh", x: 20, y: S.yH, anchor: "start", size: 14, bold: true, label: "reduce(T)", s: "plain" },
+    { t: "text", id: "rhh", x: S.hx, y: S.yH, size: 13, label: "high half: T >> K", s: "plain" },
+    { t: "text", id: "rhl", x: S.lx, y: S.yH, size: 13, label: "low half: T mod R", s: "plain" },
+    { t: "text", id: "rlT", x: 188, y: S.yT + 1, anchor: "end", size: 15, bold: true, label: "T", s: "plain" },
+    { t: "text", id: "rlQ", x: 188, y: S.yQ + 1, anchor: "end", size: 15, bold: true, label: "q", s: "plain" },
+    { t: "text", id: "rlN", x: 188, y: S.yQN + 1, anchor: "end", size: 15, bold: true, label: "q · N", s: "plain" },
+    { t: "text", id: "rlR", x: 188, y: S.yR + 1, anchor: "end", size: 15, bold: true, label: "result", s: "plain" }
+  ];
+  const note = (id, y, label, s) => els.push({ t: "text", id, x: 578, y: y + 1, anchor: "start", size: 13, label, s: s || "plain" });
+  // T row
+  els.push(cell("rTh", S.hx, S.yT, String(d.hi), ph === 0 ? "cur" : ph >= 3 ? "active" : "idle", sb(d.hi)));
+  els.push(cell("rTl", S.lx, S.yT, String(d.lo), ph === 0 ? "cur" : ph === 1 ? "active" : ph >= 2 ? "done" : "idle", sb(d.lo)));
+  note("rnT", S.yT, fits(d.T, 20) ? `T = ${d.T}` : "T < N·R", "plain");
+  // q row
+  if (ph >= 1) {
+    els.push({ t: "text", id: "rqf", x: S.hx, y: S.yQ + 1, size: 13, label: "lo(T) · N' mod R  =", s: "plain" });
+    els.push(cell("rq", S.lx, S.yQ, String(d.q), ph === 1 ? "cur" : "done", sb(d.q)));
+    note("rnQ", S.yQ, fits(M.Ninv, 20) ? `N' = ${M.Ninv}` : "N' = N⁻¹ mod R", "plain");
+  } else els.push(ghost("rq", S.lx, S.yQ));
+  // qN row
+  if (ph >= 2) {
+    els.push(cell("rNh", S.hx, S.yQN, String(d.qh), ph === 2 ? "cur" : "active", sb(d.qh)));
+    els.push(cell("rNl", S.lx, S.yQN, String(d.qN & M.MU), "done", sb(d.qN & M.MU)));
+    note("rnN", S.yQN, "same low half as T", "done");
+  } else { els.push(ghost("rNh", S.hx, S.yQN)); els.push(ghost("rNl", S.lx, S.yQN)); }
+  // result row
+  els.push({ t: "poly", id: "rsep", pts: [[200, S.yR - 30], [570, S.yR - 30]], closed: false, s: "idle" });
+  if (ph >= 3) {
+    const fixed = ph >= 4 || !d.wrap;
+    els.push(cell("rR", S.hx, S.yR, fixed ? String(d.r) : String(d.raw).replace("-", "−"), fixed ? "done" : "bad", fixed ? (d.wrap ? "hi − qhi + N" : "hi − qhi") : "hi − qhi < 0"));
+    els.push(cell("rRl", S.lx, S.yR, "0", "idle", "÷ R drops it"));
+    note("rnR", S.yR, fixed ? "≡ T · R⁻¹ (mod N)" : "negative: add N once", fixed ? "done" : "bad");
+  } else { els.push(ghost("rR", S.hx, S.yR)); els.push(ghost("rRl", S.lx, S.yR)); }
+  if (ph === 1) els.push({ t: "dot", id: "rdot", path: [[S.lx, S.yT + 17], [S.lx, S.yQ - 17]] });
+  if (ph === 2) els.push({ t: "dot", id: "rdot", path: [[S.lx, S.yQ + 17], [S.lx, S.yQN - 17]] });
+  if (ph === 3) els.push({ t: "dot", id: "rdot", path: [[S.hx, S.yT + 17], [S.hx, S.yQN - 17], [S.hx, S.yR - 17]] });
+  if (ph === 4) els.push({ t: "dot", id: "rdot", path: [[S.hx - 60, S.yR], [S.hx + 60, S.yR]] });
+  return els;
+}
+
+/* header line with the constants */
+function headEls(M) {
+  return [
+    { t: "text", id: "hdl", x: 20, y: 16, anchor: "start", size: 13, label: `N = ${M.N}   R = 2^${M.K}`, s: "plain" },
+    { t: "text", id: "hdr", x: 780, y: 16, anchor: "end", size: 13, label: `N' = N⁻¹ mod R = ${M.Ninv}   R² mod N = ${M.R2}`, s: "plain" }
+  ];
+}
+
+/* top panel for a·b: a -> aR, b -> bR, both -> abR -> ab */
+function pipeEls(M, P) {
+  const W = 160, st = k => P.cur === k ? "cur" : (P.act || []).includes(k) ? "active" : "done";
+  const cell = (id, x, y, v, sub, top) => { const lab = v == null ? "" : String(v); return { t: "cell", id, x, y, w: W, h: 36, label: lab, size: FS(lab, W), s: v == null ? "ghost" : st(id.slice(1)), sub, subPos: top ? "top" : undefined }; };
+  const es = k => P.cur === k ? "active" : P[k] != null ? "done" : "idle";
+  return headEls(M).concat([
+    { t: "edge", id: "pe1", x1: 95, y1: 62, x2: 295, y2: 62, r1: 80, r2: 82, dir: true, label: "to", s: es("aR") },
+    { t: "edge", id: "pe2", x1: 95, y1: 112, x2: 295, y2: 112, r1: 80, r2: 82, dir: true, label: "to", s: es("bR") },
+    { t: "edge", id: "pe3", x1: 295, y1: 62, x2: 500, y2: 87, r1: 80, r2: 82, dir: true, label: "mul", s: es("abR") },
+    { t: "edge", id: "pe4", x1: 295, y1: 112, x2: 500, y2: 87, r1: 80, r2: 82, dir: true, s: es("abR") },
+    { t: "edge", id: "pe5", x1: 500, y1: 87, x2: 700, y2: 87, r1: 80, r2: 82, dir: true, label: "from", s: es("ab") },
+    cell("pa", 95, 62, P.a, "a", true), cell("paR", 295, 62, P.aR, "aR mod N", true),
+    cell("pb", 95, 112, P.b, "b"), cell("pbR", 295, 112, P.bR, "bR mod N"),
+    cell("pabR", 500, 87, P.abR, "abR mod N"), cell("pab", 700, 87, P.ab, "ab mod N")
+  ]);
+}
+
+/* top panel for power(a, e) */
+function powEls(M, P) {
+  const bits = P.e.toString(2), nb = bits.length, bw = Math.min(30, 220 / nb);
+  const els = headEls(M);
+  els.push({ t: "text", id: "wel", x: 20, y: 67, anchor: "start", size: 14, label: "e =", s: "plain" });
+  for (let j = 0; j < nb; j++) {
+    const fromEnd = nb - 1 - j;
+    els.push({ t: "cell", id: "wb" + j, x: 60 + j * bw + bw / 2, y: 62, w: bw - 3, h: 32, label: bits[j], size: 14, s: fromEnd < P.done ? "done" : fromEnd === P.done ? "cur" : "idle", sub: fromEnd === P.done ? "bit " + fromEnd : "" });
+  }
+  const cell = (id, x, y, v, s, sub, top) => { const lab = v == null ? "" : String(v); return { t: "cell", id, x, y, w: 160, h: 36, label: lab, size: FS(lab, 160), s: v == null ? "ghost" : s, sub, subPos: top ? "top" : undefined }; };
+  els.push({ t: "edge", id: "wxe", x1: 420, y1: 62, x2: 630, y2: 62, r1: 80, r2: 82, dir: true, label: "mul", s: P.cur === "r" ? "active" : "idle" });
+  els.push({ t: "edge", id: "wre", x1: 630, y1: 62, x2: 630, y2: 118, r1: 18, r2: 20, dir: true, label: "from", s: P.ans != null ? "done" : "idle" });
+  els.push(cell("wx", 420, 62, P.x, P.cur === "x" ? "cur" : P.cur === "r" ? "active" : "done", "x = a^(2^i) · R", true));
+  els.push(cell("wr", 630, 62, P.r, P.cur === "r" ? "cur" : "done", "r = a^(bits done) · R", true));
+  els.push(cell("wans", 630, 118, P.ans, "done", "a^e mod N"));
+  els.push({ t: "text", id: "wae", x: 20, y: 120, anchor: "start", size: 14, label: `a = ${P.a}, e = ${P.e}`, s: "plain" });
+  return els;
+}
+
+/* records frames by running reduce for real */
+function Rec(M) {
+  const frames = [];
+  const R = {
+    M, frames,
+    snap(say, line, els, hold) { const f = { say, line, els }; if (hold) f.hold = hold; frames.push(f); },
+    // o: { who, texpr, call, verbose, top: () => els (before), done: r => void, topAfter: () => els }
+    red(T, o) {
+      const d = M.reduce(T), K = M.K, Rs = K <= 16 ? String(M.R) : `2<sup>${K}</sup>`;
+      const t0 = o.top();
+      if (o.verbose) {
+        R.snap(`<b>${o.who}</b> calls <code>reduce(T)</code> with <code>T = ${o.texpr} = ${T}</code>. Cut T into its high and low K = ${K} bits: <code>hi = ${d.hi}</code>, <code>lo = ${d.lo}</code>.`, [].concat(o.call, LN.red), t0.concat(redcEls(M, d, 0)), 2200);
+        R.snap(`<code>q = lo · N' mod R = ${d.lo} · ${M.Ninv} mod ${Rs} = ${d.q}</code>. Keeping only the low K bits is just a K-bit multiply that overflows on purpose.`, LN.q, t0.concat(redcEls(M, d, 1)), 2200);
+        R.snap(`<code>q · N = ${d.qN}</code>. Because q ≡ T·N⁻¹ (mod R), q·N ≡ T (mod R): its low half is <b>${d.lo}</b> as well, so T − q·N is an exact multiple of R.`, LN.qN, t0.concat(redcEls(M, d, 2)), 2400);
+        if (!d.wrap) { o.done(d.r); R.snap(`The equal low halves cancel with no borrow, so <code>(T − qN) / R = hi − qhi = ${d.hi} − ${d.qh} = <b>${d.r}</b></code>. That is T·R⁻¹ mod N, already in [0, N).`, [LN.hi, LN.ret], o.top().concat(redcEls(M, d, 3)), 2400); }
+        else {
+          R.snap(`<code>(T − qN) / R = hi − qhi = ${d.hi} − ${d.qh} = ${sg(d.raw)}</code>: negative, because T was smaller than q·N. In unsigned U this wraps around, so the code adds N once.`, [LN.hi, LN.ret], t0.concat(redcEls(M, d, 3)), 2400);
+          o.done(d.r); R.snap(`Add N: <code>${sg(d.raw)} + ${M.N} = <b>${d.r}</b></code>. hi and qhi are both below N, so the difference is in (−N, N) and one fix-up always lands in [0, N).`, LN.ret, o.top().concat(redcEls(M, d, 4)), 2200);
+        }
+      } else {
+        o.done(d.r);
+        R.snap(`<b>${o.who}</b>: <code>reduce(${o.texpr})</code> with <code>q = ${d.q}</code>, so <code>hi − qhi${d.wrap ? " + N" : ""} = ${d.hi} − ${d.qh}${d.wrap ? " + " + M.N : ""} = <b>${d.r}</b></code>.`, [].concat(o.call, LN.red, LN.ret), o.top().concat(redcEls(M, d, d.wrap ? 4 : 3)), 2000);
+      }
+      return d;
+    }
+  };
+  return R;
+}
+
+/* a·b mod N through the four reduce calls the C++ makes */
+function runMul(M, a, b, opt) {
+  opt = opt || {};
+  const R = Rec(M), P = { a, b }, top = () => pipeEls(M, P);
+  const vb = w => opt.verbose === "all" || (opt.verbose || []).includes(w);
+  R.snap(`<code>N = ${M.N}</code> is odd, so <code>R = 2<sup>${M.K}</sup></code> is invertible mod N. The constructor already has <code>N' = N⁻¹ mod R = ${M.Ninv}</code> and <code>R² mod N = ${M.R2}</code>. Goal: <code>${a} · ${b} mod ${M.N}</code>.`, LN.ctor, top(), 2400);
+  P.cur = "aR"; P.act = ["a"];
+  R.red((a % M.N) * M.R2, { who: "to(a)", texpr: `${a % M.N} · ${M.R2}`, call: LN.to, verbose: vb("to"), top, done: r => { P.aR = r; } });
+  P.cur = "bR"; P.act = ["b"];
+  R.red((b % M.N) * M.R2, { who: "to(b)", texpr: `${b % M.N} · ${M.R2}`, call: LN.to, verbose: vb("to2"), top, done: r => { P.bR = r; } });
+  P.cur = "abR"; P.act = ["aR", "bR"];
+  R.red(P.aR * P.bR, { who: "mul(aR, bR)", texpr: `${P.aR} · ${P.bR}`, call: LN.mul, verbose: vb("mul"), top, done: r => { P.abR = r; } });
+  P.cur = "ab"; P.act = ["abR"];
+  R.red(P.abR, { who: "from(abR)", texpr: `${P.abR}`, call: LN.from, verbose: vb("from"), top, done: r => { P.ab = r; } });
+  const check = a * b % M.N; P.cur = null; P.act = [];
+  R.snap(`Done: <code>${a} · ${b} mod ${M.N} = <b>${P.ab}</b></code> (direct check: ${check}). Four reduce calls and no division by N except the <code>a % N</code> inside each <code>to</code>. In a real loop only the <code>mul</code> step repeats; conversions happen once at the edges.`, LN.type1, pipeEls(M, P).concat(opt.tail || []), 2600);
+  return { R, P };
+}
+
+/* ---------- scene 1 ---------- */
+const M8 = Mont(97n, 8), A = 14n, B = 37n;
+const s1 = [];
+{
+  const c = (id, x, lab, sub, s) => ({ t: "cell", id, x, y: 140, w: 150, h: 46, label: lab, size: FS(lab, 150, 16), sub, s });
+  const base = [c("ia", 130, "a", "< N", "idle"), c("ib", 330, "b", "< N", "idle"), c("iN", 530, "N", "odd, read at runtime", "cur"),
+    { t: "text", id: "iq", x: 690, y: 146, size: 22, label: "a·b mod N", s: "cur", bold: true }];
+  s1.push({ say: "Compute <b>a · b mod N</b> millions of times, where N is an odd number known only at runtime, often a full <b>64-bit</b> N. Fast power, Miller–Rabin and Pollard's rho are long chains of exactly this.", els: base, hold: 2600 });
+  s1.push({ say: "Goal: replace the slow <code>%</code> by a couple of multiplications, a shift and one compare, with the same exact answer.",
+    els: base.concat([{ t: "badge", id: "ib1", x: 200, y: 270, label: "x * y % N: one division", s: "bad" }, { t: "badge", id: "ib2", x: 580, y: 270, label: "Montgomery: 3 multiplies, 0 divisions", s: "done" },
+      { t: "edge", id: "ie", x1: 310, y1: 270, x2: 420, y2: 270, dir: true, s: "cur" }]), hold: 2400 });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const N = (1n << 61n) - 1n; let cnt = 0;
+  { let e = N - 1n; while (e > 0n) { if (e & 1n) cnt++; cnt++; e >>= 1n; } }
+  const code = { t: "text", id: "nc", x: 400, y: 60, size: 17, mono: true, label: "x = (u128)x * y % n;", s: "plain" };
+  const steps = [1, 2, 3, 4];
+  steps.forEach((k, i) => s2.push({ say: i === 0 ? "The standard way: widen to 128 bits and take <code>%</code>. Every modular multiply ends in a <b>division</b> by n." : `Multiply number ${k}: another 128-by-64-bit division…`, hold: 700,
+    els: [code, { t: "counter", id: "nk", x: 400, y: 150, size: 26, prefix: "divisions: ", value: k, s: "active" }, { t: "text", id: "nt", x: 400, y: 200, size: 15, label: `computing 3^(n−1) mod n for n = 2^61 − 1`, s: "plain" }] }));
+  s2.push({ say: `One fast power with a 61-bit exponent already needs <b>${cnt}</b> modular multiplies, and Miller–Rabin runs 12 of them per number. Each multiply waits for a division.`,
+    els: [code, { t: "counter", id: "nk", x: 400, y: 150, size: 26, prefix: "divisions: ", from: 4, value: cnt, dur: 1300, s: "bad" }, { t: "text", id: "nt", x: 400, y: 200, size: 15, label: `computing 3^(n−1) mod n for n = 2^61 − 1`, s: "plain" }] });
+  const bar = (id, y, w, s, label) => ({ t: "box", id, x: 200, y, w, h: 34, s, label });
+  s2.push({ say: "Why it hurts: a 64-bit multiply finishes in about 3 cycles, while integer division is many times slower, and a 128-bit <code>%</code> is not even one instruction (GCC calls the library routine <code>__umodti3</code>).",
+    els: [code, { t: "text", id: "nm", x: 190, y: 268, anchor: "end", size: 14, label: "multiply", s: "plain" }, bar("nb1", 251, 40, "done", ""),
+      { t: "text", id: "nd", x: 190, y: 328, anchor: "end", size: 14, label: "128-bit %", s: "plain" }, bar("nb2", 311, 520, "bad", "division: tens of cycles"),
+      { t: "badge", id: "nbg", x: 400, y: 160, label: "naive: one division per multiply", s: "bad" }], hold: 2600 });
+  s2.push({ say: "Notice what is cheap: dividing by a <b>power of two</b> is a shift, and <code>mod 2<sup>K</sup></code> is free (unsigned overflow does it). If only N were 2<sup>K</sup>… Montgomery makes the division happen by R = 2<sup>K</sup> instead of by N.",
+    els: [code, { t: "badge", id: "nbg", x: 400, y: 160, label: "naive: one division per multiply", s: "bad" },
+      { t: "badge", id: "nsh", x: 400, y: 260, label: "T >> K  and  T mod 2^K : one cycle each", s: "done" }], hold: 2600 });
+}
+
+/* ---------- scene 3: key idea, in bits ---------- */
+const s3 = [];
+const d3 = M8.reduce(M8.to(A) * M8.to(B));   // T = 92 · 63 = 5796 (the mul step of scene 4)
+{
+  const K = 8, bx = i => 168 + i * 28 + (i >= K ? 18 : 0), Y = { T: 100, N: 180, D: 260, R: 350 };
+  const rowLbl = (id, y, lab) => ({ t: "text", id, x: 150, y: y + 1, anchor: "end", size: 15, bold: true, label: lab, s: "plain" });
+  const val = (id, y, lab, s) => ({ t: "text", id, x: 650, y: y + 1, anchor: "start", size: 15, label: lab, s: s || "plain" });
+  const bits = (pre, v, y, sHi, sLo) => { const b = bin(v, 2 * K); return b.split("").map((c, i) => ({ t: "cell", id: pre + i, x: bx(i), y, w: 24, h: 30, label: c, size: 14, s: i < K ? sHi : sLo })); };
+  const hdr = [{ t: "text", id: "kh1", x: (bx(0) + bx(K - 1)) / 2, y: 62, size: 13, label: "high K = 8 bits", s: "plain" }, { t: "text", id: "kh2", x: (bx(K) + bx(2 * K - 1)) / 2, y: 62, size: 13, label: "low K = 8 bits", s: "plain" }];
+  const loBox = s => ({ t: "box", id: "klb", x: bx(K) - 16, y: Y.T - 22, w: 8 * 28 + 4, h: (s === "done" ? Y.N - Y.T : 0) + 44, s, dash: true });
+  const T = d3.T, qN = d3.qN, D = T - qN;
+  s3.push({ say: `Take <code>T = ${T}</code> (a 16-bit product, N = 97, R = 2<sup>8</sup>). Dividing T by R would be a plain shift right by 8, but only if the <b>low 8 bits are all zero</b>. Here they are not.`,
+    els: hdr.concat([loBox("active"), rowLbl("klT", Y.T, "T")], bits("kt", T, Y.T, "idle", "active"), [val("kvT", Y.T, `= ${T}`)]), hold: 2600 });
+  s3.push({ say: `We may change T by any multiple of N without changing T mod N. Pick <code>q = lo(T) · N⁻¹ mod R = ${d3.q}</code> (N is odd, so N⁻¹ mod 2<sup>8</sup> exists). Then q·N ≡ T (mod R): <b>q·N = ${qN} has exactly the same low 8 bits</b>.`,
+    els: hdr.concat([loBox("done"), rowLbl("klT", Y.T, "T"), rowLbl("klN", Y.N, "q·N")], bits("kt", T, Y.T, "idle", "done"), bits("kn", qN, Y.N, "idle", "done"),
+      [val("kvT", Y.T, `= ${T}`), val("kvN", Y.N, `= ${d3.q} · 97 = ${qN}`), { t: "dot", id: "kdot", path: [[bx(K), Y.T + 16], [bx(K), Y.N - 16]], dur: 900 }]), hold: 3000 });
+  s3.push({ say: `Subtract: <code>T − q·N = ${D}</code>. The low 8 bits cancel to <b>zero</b>, and since we removed a multiple of N, <code>T − q·N ≡ T (mod N)</code>.`,
+    els: hdr.concat([loBox("done"), rowLbl("klT", Y.T, "T"), rowLbl("klN", Y.N, "q·N"), rowLbl("klD", Y.D, "T − q·N")], bits("kt", T, Y.T, "idle", "done"), bits("kn", qN, Y.N, "idle", "done"),
+      bits("kd", D, Y.D, "active", "done"), [val("kvT", Y.T, `= ${T}`), val("kvN", Y.N, `= ${d3.q} · 97 = ${qN}`), val("kvD", Y.D, `= ${D}`, "active"),
+      { t: "poly", id: "kln", pts: [[150, Y.D - 28], [630, Y.D - 28]], closed: false, s: "idle" }]), hold: 2600 });
+  const shifted = bits("kd", D, Y.D, "cur", "done").map((e, i) => i < K ? { ...e, x: bx(i + K), y: Y.R, s: "done" } : null).filter(Boolean);
+  s3.push({ say: `Now the division is free: shift right by 8, the zeros fall off. <code>${D} / 256 = <b>${d3.r}</b></code>, and <code>${d3.r} ≡ T · R⁻¹ (mod 97)</code>. A division by R modulo N, using only multiplies, a subtract and a shift. This step is <b>REDC</b>, the <code>reduce</code> function of the code.`,
+    els: hdr.concat([rowLbl("klT", Y.T, "T"), rowLbl("klN", Y.N, "q·N"), rowLbl("klD", Y.D, "T − q·N"), rowLbl("klR", Y.R, "÷ R")], bits("kt", T, Y.T, "idle", "idle"), bits("kn", qN, Y.N, "idle", "idle"),
+      shifted, bin(0n, 8).split("").map((c, i) => ({ t: "cell", id: "kz" + i, x: bx(i), y: Y.R, w: 24, h: 30, label: "0", size: 14, s: "idle" })),
+      [val("kvT", Y.T, `= ${T}`), val("kvN", Y.N, `= ${qN}`), val("kvR", Y.R, `= ${d3.r}`, "done"),
+      { t: "dot", id: "kdot", path: [[bx(0), Y.D + 18], [bx(K), Y.R - 18]], dur: 1000 },
+      { t: "text", id: "kgone", x: (bx(K) + bx(2 * K - 1)) / 2, y: Y.D + 1, size: 13, label: "zeros fall off", s: "done" }]), hold: 3000 });
+  const P = { a: A, b: B, aR: M8.to(A), bR: M8.to(B) }; P.abR = M8.mul(P.aR, P.bR); P.ab = M8.from(P.abR);
+  const para = (id, html, s) => ({ t: "para", id, x: 40, y: 180, w: 720, h: 110, html, s });
+  s3.push({ say: "The catch: REDC returns <b>T · R⁻¹</b>, not T. So keep every number in <b>Montgomery form</b> <code>ā = aR mod N</code>. Then <code>REDC(ā · b̄) = abR · R⁻¹ = (ab)R</code>: the extra R cancels and the product stays in form.",
+    els: pipeEls(M8, P).concat([para("kp", "<b>The whole method.</b> to(a) = REDC(a · R²) = aR. mul(x, y) = REDC(x · y) keeps the form. from(x) = REDC(x) = x · R⁻¹ removes it. Addition needs nothing: aR + bR = (a + b)R. Only the two conversions are extra, and in a long chain (power, Miller–Rabin, a DP) they happen once.", "done")]), hold: 3200 });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{
+  const { R } = runMul(M8, A, B, { verbose: ["to", "mul"] });
+  R.frames[0].say = "A toy instance so the numbers stay readable: <b>N = 97 with K = 8</b> (U = 8-bit, W = 16-bit). The C++ is the same code with U = u32 or u64. " + R.frames[0].say;
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>R divides T − qN.</b> q ≡ T·N' (mod R) and N·N' ≡ 1, so qN ≡ T (mod R): the low K bits agree and T − qN = (hi − qhi)·R exactly, with no borrow.",
+    "<b>The result is T·R⁻¹ mod N.</b> Let t = (T − qN)/R. Then tR = T − qN ≡ T (mod N), and R is invertible mod N because N is odd, so t ≡ T·R⁻¹.",
+    "<b>One fix-up is enough.</b> T &lt; N·R gives hi &lt; N, and q &lt; R gives qhi &lt; N. So t = hi − qhi lies in (−N, N): if negative, add N once. Unsigned wrap-around makes hi − qhi + N exact.",
+    "<b>Newton gives N⁻¹ mod R.</b> If n·x ≡ 1 (mod 2<sup>k</sup>), write n·x = 1 − ε with 2<sup>k</sup> | ε. Then n·x(2 − n·x) = (1 − ε)(1 + ε) = 1 − ε², so the correct low bits double. Start: n² ≡ 1 (mod 8) for odd n, so 3 → 6 → … → 96 ≥ 64 in 5 steps.",
+    "<b>The form is preserved and inputs stay in range.</b> R2 = (2<sup>2K</sup> − n) mod n = R² mod N. to: (a mod N)·R² &lt; N² &lt; NR. mul: x·y &lt; N² &lt; NR. from: x &lt; NR. Every reduce input is legal, so to(a) = aR, mul gives abR, from gives ab."
+  ];
+  const d = d3;
+  s5.push({ say: "Claim 1: the two low halves are equal by construction of q, so they cancel exactly.", extra: H.claims(claims, 0), els: headEls(M8).concat(redcEls(M8, d, 2)), hold: 2600 });
+  const chk = d.r * M8.R % M8.N, tm = d.T % M8.N;
+  s5.push({ say: `Claim 2, checked: <code>${d.r} · 256 mod 97 = ${chk}</code> and <code>${d.T} mod 97 = ${tm}</code>. Multiplying the result by R gives back T modulo N.`, extra: H.claims(claims, 1),
+    els: headEls(M8).concat(redcEls(M8, d, 3), [{ t: "text", id: "c2t", x: 400, y: 436, size: 15, label: `${d.r} · R ≡ ${chk} ≡ T (mod 97)`, s: "done" }]), hold: 2600 });
+  // claim 3: number line (−N, N) with the two examples of scene 4
+  const dW = M8.reduce((B % M8.N) * M8.R2);   // the to(b) call of scene 4: it wraps
+  const X = v => 400 + Number(v) * 3.2, y0 = 250;
+  const nl = [
+    { t: "poly", id: "c3l", pts: [[X(-97), y0], [X(97), y0]], closed: false, s: "idle" },
+    { t: "box", id: "c3ok", x: X(0), y: y0 - 14, w: X(97) - X(0), h: 28, s: "done", label: "" },
+    { t: "box", id: "c3neg", x: X(-97), y: y0 - 14, w: X(0) - X(-97), h: 28, s: "bad", label: "" },
+    { t: "text", id: "c3a", x: X(-97), y: y0 + 34, size: 13, label: "−N", s: "plain" }, { t: "text", id: "c3b", x: X(0), y: y0 + 34, size: 13, label: "0", s: "plain" }, { t: "text", id: "c3c", x: X(97), y: y0 + 34, size: 13, label: "N", s: "plain" },
+    { t: "text", id: "c3t", x: 400, y: 120, size: 15, label: "hi < N and qhi < N, so hi − qhi lies in (−N, N)", s: "plain" },
+    { t: "node", id: "c3p", x: X(d.raw), y: y0 - 46, r: 16, label: String(d.raw), s: "done", sub: "" },
+    { t: "text", id: "c3pt", x: X(d.raw), y: y0 - 72, size: 12, label: `${d.hi} − ${d.qh}`, s: "plain" },
+    { t: "node", id: "c3n", x: X(dW.raw), y: y0 + 70, r: 18, label: String(dW.raw).replace("-", "−"), s: "bad" },
+    { t: "text", id: "c3nt", x: X(dW.raw), y: y0 + 104, size: 12, label: `${dW.hi} − ${dW.qh}`, s: "plain" }
+  ];
+  s5.push({ say: `Claim 3: from scene 4, mul gave ${d.hi} − ${d.qh} = ${d.raw} (fine) while to(b) gave ${dW.hi} − ${dW.qh} = ${sg(dW.raw)} (negative). Both lie strictly between −N and N.`, extra: H.claims(claims, 2), els: nl, hold: 2600 });
+  const nl2 = nl.map(e => e.id === "c3n" ? { ...e, x: X(dW.r), label: String(dW.r), s: "done" } : e.id === "c3nt" ? { ...e, x: X(dW.r), label: `${sg(dW.raw)} + 97 = ${dW.r}` } : e)
+    .concat([{ t: "dot", id: "c3d", path: [[X(dW.raw), y0 + 70], [X((dW.raw + dW.r) / 2n), y0 + 40], [X(dW.r), y0 + 70]], dur: 1000 }]);
+  s5.push({ say: `Adding N once moves ${sg(dW.raw)} to ${dW.r}, into [0, N). A value in (−N, N) never needs a second step, which is why reduce has exactly one compare.`, extra: H.claims(claims, 2), els: nl2, hold: 2400 });
+  // claim 4: Newton bits, on a real 64-bit modulus
+  const M64 = Mont(1000000000000000003n, 64);
+  const nbar = upto => M64.iters.map((it, i) => i <= upto ? [{ t: "box", id: "c4b" + i, x: 150, y: 70 + i * 52, w: 600 * it.bits / 64, h: 34, s: i === upto ? "cur" : "done", label: "" },
+    { t: "text", id: "c4v" + i, x: Math.min(150 + 600 * it.bits / 64 + 10, 690), y: 88 + i * 52, anchor: "start", size: 14, label: `${it.bits} bits`, s: i === upto ? "cur" : "done" },
+    { t: "text", id: "c4l" + i, x: 135, y: 88 + i * 52, anchor: "end", size: 14, label: i === 0 ? "x₀ = n" : `x${"₁₂₃₄₅"[i - 1]}`, s: "plain" }] : []).flat()
+    .concat([{ t: "poly", id: "c4k", pts: [[750, 55], [750, 400]], closed: false, s: "acc", dash: true }, { t: "text", id: "c4kt", x: 750, y: 420, size: 13, label: "K = 64", s: "acc" },
+      { t: "text", id: "c4n", x: 150, y: 36, anchor: "start", size: 14, label: "n = 1000000000000000003: correct low bits of x · n ≡ 1 (mod 2^64)", s: "plain" }]);
+  s5.push({ say: `Claim 4 on a real 64-bit n: x₀ = n already has ${M64.iters[0].bits} correct bits (n² ≡ 1 mod 8 for every odd n).`, extra: H.claims(claims, 3), els: nbar(0), hold: 2200 });
+  s5.push({ say: `Each Newton step at least doubles the correct bits: ${M64.iters.map(i => i.bits).join(" → ")}. Five steps always reach 64 (3·2<sup>5</sup> = 96).`, extra: H.claims(claims, 3), els: nbar(5), hold: 2600 });
+  const P = { a: A, b: B, aR: M8.to(A), bR: M8.to(B) }; P.abR = M8.mul(P.aR, P.bR); P.ab = M8.from(P.abR);
+  const bnd = { t: "para", id: "c5p", x: 40, y: 180, w: 720, h: 110, s: "done", html: `to: (a mod N)·R² &lt; N² &lt; NR &nbsp;·&nbsp; mul: x·y &lt; N² &lt; NR &nbsp;·&nbsp; from: x &lt; N &lt; NR.<br>So every call satisfies T &lt; NR, and N &lt; R makes N² &lt; NR. Here: to(14) = ${P.aR} = 14·256 mod 97, mul = ${P.abR} = 33·256 mod 97, from = ${P.ab} = 14·37 mod 97.` };
+  s5.push({ say: "Claim 5: every reduce input is below N·R, so the three claims above apply to each call, and the form aR travels through the chain intact.", extra: H.claims(claims, 4), els: pipeEls(M8, P).concat([bnd]), hold: 2600 });
+  s5.push({ say: "All five hold: each reduce returns T·R⁻¹ mod N exactly, so to, mul and from return aR, abR and ab.", extra: H.claims(claims, 5), els: pipeEls(M8, P).concat([bnd]) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const ops = ["x · y  (K × K → 2K bits)", "lo(T) · N'  (low K bits only)", "q · N  (K × K → 2K bits)", "hi − qhi, one compare, maybe + N"];
+  const opEls = upto => ops.map((o, i) => ({ t: "cell", id: "o" + i, x: 250, y: 80 + i * 52, w: 380, h: 40, label: o, size: 14, s: i > upto ? "ghost" : i === upto ? "cur" : i < 3 ? "done" : "acc" }));
+  s6.push({ say: "Cost of one Montgomery multiply: a full multiply for x·y, a low-half multiply for q, a full multiply for q·N, then a subtract and one compare.",
+    els: opEls(3).concat([{ t: "counter", id: "oc", x: 620, y: 140, size: 24, prefix: "multiplies: ", value: 3, from: 0, s: "done" }, { t: "counter", id: "od", x: 620, y: 200, size: 24, prefix: "divisions: ", value: 0, from: 0, s: "done" }]), hold: 2400 });
+  // count a real 64-bit power: naive mulmods vs Montgomery reduce calls
+  const N = (1n << 61n) - 1n, M = Mont(N, 64); M.redcs = 0;
+  let x = M.to(3n), r = M.to(1n), e = N - 1n, mm = 0; while (e > 0n) { if (e & 1n) { r = M.mul(r, x); mm++; } x = M.mul(x, x); mm++; e >>= 1n; } const res = M.from(r);
+  const redcs = M.redcs;
+  s6.push({ say: `Counted on a real run, <code>3<sup>n−1</sup> mod n</code> for n = 2<sup>61</sup> − 1 (result ${res}, as Fermat says): the plain loop does ${mm} multiply-and-divides; Montgomery does ${redcs} reduce calls (${mm} plus 2 conversions in, 1 out) and only <b>3</b> divisions overall: the <code>% n</code> that builds R² and the <code>a % N</code> inside each of the two <code>to</code> calls.`,
+    els: [{ t: "text", id: "ot1", x: 200, y: 90, size: 16, label: "u128 % n", s: "plain", bold: true }, { t: "text", id: "ot2", x: 600, y: 90, size: 16, label: "Montgomery", s: "plain", bold: true },
+      { t: "counter", id: "oc1", x: 200, y: 150, size: 22, prefix: "multiplies: ", value: mm, from: 0, s: "active" }, { t: "counter", id: "od1", x: 200, y: 200, size: 22, prefix: "divisions: ", value: mm, from: 0, s: "bad" },
+      { t: "counter", id: "oc", x: 600, y: 150, size: 22, prefix: "multiplies: ", value: 3 * redcs, from: 0, s: "active" }, { t: "counter", id: "od", x: 600, y: 200, size: 22, prefix: "divisions: ", value: 3, from: 0, s: "done" },
+      { t: "text", id: "on", x: 400, y: 280, size: 14, label: "a multiply is a few cycles; a 128-bit division is a library call", s: "plain" }], hold: 3200 });
+  const bar = (id, y, ns, s, lab) => ({ t: "box", id, x: 230, y, w: 48 * ns, h: 30, s, label: lab });
+  const tx = (id, y, lab) => ({ t: "text", id, x: 220, y: y + 16, anchor: "end", size: 14, label: lab, s: "plain" });
+  s6.push({ say: "Measured in this sandbox (g++ -O2 -march=native, a dependent chain of 10<sup>8</sup> multiplies, runtime modulus): Montgomery is about <b>2× faster</b> for both sizes. The exact ratio depends on the CPU; the gain is largest where division is slowest.",
+    els: [tx("ol1", 90, "32-bit, u64 %"), bar("ob1", 90, 10.64, "bad", "10.6 ns"), tx("ol2", 135, "32-bit, Montgomery"), bar("ob2", 135, 4.78, "done", "4.8 ns"),
+      tx("ol3", 215, "64-bit, u128 %"), bar("ob3", 215, 10.31, "bad", "10.3 ns"), tx("ol4", 260, "64-bit, Montgomery"), bar("ob4", 260, 5.11, "done", "5.1 ns"),
+      { t: "text", id: "on", x: 400, y: 340, size: 14, label: "time per modular multiply, lower is better", s: "plain" }], hold: 3000 });
+  s6.push({ say: "Final bounds: O(1) per multiply with no division; O(1) setup (5 Newton steps, one division for R²); a power or Miller–Rabin base costs O(log e) reduce calls.",
+    els: [{ t: "badge", id: "f1", x: 400, y: 110, label: "reduce / mul: 3 multiplies, 0 divisions, O(1)", s: "done" }, { t: "badge", id: "f2", x: 400, y: 160, label: "setup: 5 Newton steps + one % for R²", s: "done" },
+      { t: "badge", id: "f3", x: 400, y: 210, label: "a^e mod N: O(log e) reduce calls", s: "done" }, { t: "badge", id: "f4", x: 400, y: 260, label: "memory O(1)", s: "cur" }] });
+}
+
+/* ---------- scene 7: code synced, the real u32 run of power(5, 13) mod 97 ---------- */
+const s7 = [];
+{
+  const M = Mont(97n, 32), a = 5n, e0 = 13n;
+  const ctorEls = upto => {
+    const els = headEls(M).concat([{ t: "text", id: "kt0", x: 400, y: 62, size: 14, label: "Ninv ← Ninv · (2 − n · Ninv)   (all arithmetic mod 2^32)", s: "plain" }]);
+    M.iters.forEach((it, i) => els.push({ t: "cell", id: "ki" + i, x: 80 + i * 128, y: 115, w: 116, h: 38, label: i <= upto ? String(it.v) : "", size: FS(String(it.v), 116), s: i > upto ? "ghost" : i === upto ? "cur" : "done", sub: i <= upto ? `${it.bits} bits ok` : "" }));
+    if (upto >= 0) { const b = M.iters[Math.min(upto, 5)].bits; els.push({ t: "box", id: "kbg", x: 60, y: 175, w: 680, h: 30, s: "idle", label: "" }); els.push({ t: "box", id: "kbar", x: 60, y: 175, w: 680 * b / 32, h: 30, s: b >= 32 ? "done" : "cur", label: `${b} of 32 low bits of n · Ninv ≡ 1 correct` }); }
+    return els;
+  };
+  s7.push({ say: "<code>main</code> reads n = 97. It is below 2<sup>32</sup>, so it builds <code>Montgomery&lt;u32, u64&gt;</code>: K = 32, R = 2<sup>32</sup>. Query: <code>2 5 13</code>, that is 5<sup>13</sup> mod 97.", line: [LN.pick, LN.type2], els: headEls(M) });
+  s7.push({ say: `<code>Ninv = n</code>: for odd n, n² ≡ 1 (mod 8), so n is its own inverse in at least 3 bits. Here ${M.iters[0].bits} bits are already right.`, line: LN.ninv0, els: ctorEls(0) });
+  for (let i = 1; i <= 5; i++) s7.push({ say: i < 5 ? (M.iters[i - 1].bits >= 32 ? `Newton step ${i}: all 32 bits are already right, so n · Ninv = 1 and the factor 2 − n · Ninv is exactly 1. Nothing changes.` : `Newton step ${i}: <code>Ninv *= 2 − n · Ninv</code>. Correct bits: ${M.iters[i - 1].bits} → ${M.iters[i].bits}.`) : `Step 5 changes nothing once all 32 bits are right; the loop is sized for 64-bit U. <code>Ninv = ${M.Ninv}</code>.`, line: LN.newton, els: ctorEls(i), hold: i < 5 ? 1300 : 1700 });
+  s7.push({ say: `<code>R2 = (−W(n)) % n</code>: in u64, −n is 2<sup>64</sup> − n, so this is R² mod N = <b>${M.R2}</b>. Apart from the <code>a % N</code> in <code>to</code> (once per input), this is the only division in the program.`, line: LN.r2, els: ctorEls(5).concat([{ t: "cell", id: "kr2", x: 400, y: 280, w: 260, h: 44, label: `R² mod N = ${M.R2}`, size: 16, s: "cur", sub: "(2^64 − 97) mod 97" }]) });
+  const R = Rec(M), P = { a, e: e0, done: 0 }, top = () => powEls(M, P);
+  P.cur = "x"; R.red(a * M.R2, { who: "x = to(5)", texpr: `5 · ${M.R2}`, call: [LN.pInit, LN.to], top, done: v => { P.x = v; } });
+  P.cur = "r"; R.red(1n * M.R2, { who: "r = to(1)", texpr: `1 · ${M.R2}`, call: [LN.pInit, LN.to], top, done: v => { P.r = v; } });
+  let e = e0;
+  while (e > 0n) {
+    if (e & 1n) { P.cur = "r"; R.red(P.r * P.x, { who: `bit ${P.done} is 1: r = mul(r, x)`, texpr: `${P.r} · ${P.x}`, call: [LN.pMul, LN.mul], top, done: v => { P.r = v; } }); }
+    else R.snap(`Bit ${P.done} is 0: r stays.`, LN.pMul, top().concat(redcEls(M, M.reduce(P.x * P.x), 0).filter(x => x.id.startsWith("rh") || x.id.startsWith("rl"))));
+    P.cur = "x"; R.red(P.x * P.x, { who: `square: x = mul(x, x)`, texpr: `${P.x} · ${P.x}`, call: [LN.pLoop, LN.mul], top, done: v => { P.x = v; } });
+    e >>= 1n; P.done++;
+  }
+  P.cur = null; R.red(P.r, { who: "from(r)", texpr: `${P.r}`, call: [LN.pRet, LN.from], top, done: v => { P.ans = v; } });
+  R.snap(`<code>5<sup>13</sup> mod 97 = <b>${P.ans}</b></code> (direct check: ${modPow(a, e0, 97n)}). Every multiply in the loop was a reduce; the only conversions were two in and one out.`, LN.pRet, top(), 2400);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>N must be odd and below R.</b> R = 2<sup>K</sup> has no inverse modulo an even N. For even N split off 2<sup>k</sup> with CRT, or use Barrett or plain u128 %. Also N &lt; 2<sup>K</sup>: pick u64 for N ≥ 2<sup>32</sup>.",
+  "<b>Mixing forms.</b> mul(aR, b) gives ab, not abR; comparing x == 1 inside the chain is wrong, compare with to(1). Add and subtract work directly (aR + bR = (a + b)R), only multiply needs reduce. Convert once at the edges.",
+  "<b>Overflow in textbook REDC.</b> (T + mN) / R needs T + mN &lt; 2NR, which overflows W when N &gt; R/2 (any N near 2<sup>64</sup>). The hi − qhi form never builds T − qN in W. Lazy variants that return [0, 2N) need N &lt; R/4."
+];
+const trig = [
+  "Millions of a·b mod n with n read at runtime, above all 64-bit n: Miller–Rabin, Pollard's rho, fast power",
+  "NTT, matrix power or a DP with a modulus given in the input, where the compiler cannot optimise % by a constant",
+  "Not this: a compile-time 32-bit modulus (the compiler already turns % into multiplies), a handful of operations, or an even n"
+];
+const s8 = [
+  { say: "Three traps that give wrong answers silently.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 290, html: p, s: "bad" })), hold: 3600 },
+  { say: "Reach for Montgomery when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 235, h: 290, html: p, s: i === 2 ? "acc" : "done" })), hold: 3200 }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Type <code>N a b</code> and optionally <code>K</code> (8, 16, 32 or 64). N must be odd, 1 ≤ N &lt; 2<sup>K</sup>; a, b &lt; 2<sup>64</sup>. Without K the program's choice is used (32 if N &lt; 2<sup>32</sup>, else 64). K ≤ 16 also shows the bits.",
+  value: "97 14 37 8",
+  tests: ["1000000007 123456789 987654321", "18446744073709551557 18446744073709551556 18446744073709551556", "1 5 7", "3 2 2 8", "65521 65520 65520 16", "4294967291 4294967290 3", "4294967297 4294967296 4294967296", "255 254 200 8"],
+  run(text) {
+    const t = text.trim().split(/\s+/);
+    if (t.length < 3 || t.length > 4 || !t.every(s => /^\d+$/.test(s))) throw new Error("Enter three or four non-negative integers: N a b [K].");
+    const [N, a, b] = t.slice(0, 3).map(BigInt);
+    const LIM = 1n << 64n;
+    if (N >= LIM || a >= LIM || b >= LIM) throw new Error("Keep N, a and b below 2^64 = 18446744073709551616.");
+    if (N < 1n || N % 2n === 0n) throw new Error("N must be odd and at least 1: R = 2^K has no inverse modulo an even N.");
+    let K = N < (1n << 32n) ? 32 : 64;
+    if (t.length === 4) { K = Number(t[3]); if (![8, 16, 32, 64].includes(K)) throw new Error("K must be 8, 16, 32 or 64."); if (N >= 1n << BigInt(K)) throw new Error(`N must be below R = 2^${K}; use a larger K.`); }
+    const M = Mont(N, K);
+    return runMul(M, a, b, { verbose: ["to", "mul"] }).R.frames;
+  }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "PON - Prime or Not", url: "https://www.spoj.com/problems/PON/", judge: "SPOJ", level: "easy", note: "Miller–Rabin on 64-bit n; Montgomery for the mulmods" },
+  { name: "Primality Test", url: "https://judge.yosupo.jp/problem/primality_test", judge: "Library Checker", level: "easy", note: "10^5 queries up to 10^18: the classic Montgomery speed-up" },
+  { name: "Sqrt Mod", url: "https://judge.yosupo.jp/problem/sqrt_mod", judge: "Library Checker", level: "medium", note: "a different prime per query: a runtime modulus" },
+  { name: "Discrete Logarithm", url: "https://judge.yosupo.jp/problem/discrete_logarithm_mod", judge: "Library Checker", level: "medium", note: "baby-step giant-step with a runtime modulus" },
+  { name: "Factorize", url: "https://judge.yosupo.jp/problem/factorize", judge: "Library Checker", level: "hard", note: "Pollard's rho: millions of 64-bit mulmods" }
+];
+const s10 = [{ say: "Practice, easy to hard. All of them are chains of modular multiplies with a modulus from the input, where Montgomery pays off.", extra: H.practice(practice),
+  els: (() => { const P = { a: A, b: B, aR: M8.to(A), bR: M8.to(B) }; P.abR = M8.mul(P.aR, P.bR); P.ab = M8.from(P.abR); return pipeEls(M8, P); })() }];
+
+const TOPIC = {
+  title: "Montgomery reduction",
+  subtitle: "Store residues as aR mod N with R = 2^K. To divide T by R modulo N, subtract q·N with q = T·N⁻¹ mod R: the low K bits cancel, so the division is a shift. A modular multiply becomes three multiplies, a subtract and one compare, with no division.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Persistent segment tree (k-th smallest in a range) · CP Atlas</title>
+<meta name="description" content="An update copies only its root-to-leaf path and shares the rest, so every prefix keeps its own count tree and root[r+1] minus root[l] counts a[l..r] alone.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;persistent segment tree&quot;,&quot;path copying&quot;,&quot;k-th smallest&quot;,&quot;versions&quot;,&quot;coordinate compression&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Persistent segment tree (k-th smallest in a range)
+// @blurb An update copies only its root-to-leaf path and shares the rest, so every prefix keeps its own count tree and root[r+1] minus root[l] counts a[l..r] alone.
+// @tags persistent segment tree, path copying, k-th smallest, versions, coordinate compression
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Persistent segment tree over value ranks. Version i counts a[0..i-1].
+struct PST {
+    struct Node { int l = 0, r = 0, cnt = 0; };    // node 0 = the shared empty tree
+    vector<Node> t{Node{}};
+    int insert(int prev, int lo, int hi, int pos) {
+        int cur = t.size();
+        t.push_back(t[prev]);                      // copy the old node, never edit it
+        t[cur].cnt++;
+        if (lo == hi) return cur;
+        int mid = (lo + hi) / 2;
+        if (pos <= mid) { int c = insert(t[prev].l, lo, mid, pos); t[cur].l = c; }
+        else            { int c = insert(t[prev].r, mid + 1, hi, pos); t[cur].r = c; }
+        return cur;                                // the other child is shared
+    }
+    int kth(int u, int v, int lo, int hi, int k) { // u = root[r+1], v = root[l]
+        if (lo == hi) return lo;
+        int mid = (lo + hi) / 2;
+        int inLeft = t[t[u].l].cnt - t[t[v].l].cnt;  // values <= mid inside a[l..r]
+        if (k <= inLeft) return kth(t[u].l, t[v].l, lo, mid, k);
+        return kth(t[u].r, t[v].r, mid + 1, hi, k - inLeft);
+    }
+};
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<int> a(n);
+    for (auto& x : a) cin >> x;
+    vector<int> vals(a);                           // coordinate compression
+    sort(vals.begin(), vals.end());
+    vals.erase(unique(vals.begin(), vals.end()), vals.end());
+    int m = vals.size();
+    PST pst;
+    pst.t.reserve(1 + (size_t)n * (__lg(max(m, 1)) + 2));
+    vector<int> root(n + 1, 0);                    // root[0] = empty tree
+    for (int i = 0; i < n; i++) {
+        int rk = lower_bound(vals.begin(), vals.end(), a[i]) - vals.begin();
+        root[i + 1] = pst.insert(root[i], 0, m - 1, rk);   // new version
+    }
+    while (q--) {
+        int l, r, k; cin >> l >> r >> k;           // 0-indexed, 1 <= k <= r-l+1
+        cout << vals[pst.kth(root[r + 1], root[l], 0, m - 1, k)] << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  ins: L("int insert(int prev"), copy: L("t.push_back(t[prev])"), cnt: L("t[cur].cnt++;"), leaf: L("if (lo == hi) return cur;"),
+  goL: L("if (pos <= mid) { int c"), goR: L("else            { int c"), ret: L("return cur;     "),
+  kth: L("int kth(int u"), kLeaf: L("if (lo == hi) return lo;"), inLeft: L("int inLeft"), kL: L("if (k <= inLeft)"), kR: L("return kth(t[u].r"),
+  main: L("root[i + 1] = pst.insert"), comp: L("vector<int> vals(a);"), out: L("cout << vals[pst.kth"), root0: L("vector<int> root(n + 1, 0);")
+};
+
+/* ---------- the real algorithm, mirrored in JS (pool of immutable nodes) ---------- */
+function Sim(a) {
+  const vals = [...new Set(a)].sort((x, y) => x - y), m = vals.length;
+  const rank = a.map(x => vals.indexOf(x));
+  const t = [{ l: 0, r: 0, cnt: 0 }];             // node 0 = shared empty tree
+  const meta = [{ lo: 0, hi: m - 1, hv: 1 }];      // drawing only: segment + heap slot of each pool node
+  const root = [0];
+  function insert(prev, lo, hi, pos, hv, hook) {
+    const cur = t.length;
+    t.push({ ...t[prev] }); meta.push({ lo, hi, hv });
+    t[cur].cnt++;
+    hook && hook({ type: "copy", cur, prev, lo, hi });
+    if (lo === hi) return cur;
+    const mid = (lo + hi) >> 1;
+    if (pos <= mid) { const c = insert(t[prev].l, lo, mid, pos, 2 * hv, hook); t[cur].l = c; hook && hook({ type: "link", cur, c, side: "left", other: t[cur].r }); }
+    else { const c = insert(t[prev].r, mid + 1, hi, pos, 2 * hv + 1, hook); t[cur].r = c; hook && hook({ type: "link", cur, c, side: "right", other: t[cur].l }); }
+    return cur;
+  }
+  function kth(u, v, lo, hi, k, hv, hook) {
+    if (lo === hi) { hook && hook({ type: "leaf", lo, hv, k }); return lo; }
+    const mid = (lo + hi) >> 1;
+    const inLeft = t[t[u].l].cnt - t[t[v].l].cnt;
+    hook && hook({ type: "step", lo, hi, hv, k, inLeft, goLeft: k <= inLeft });
+    if (k <= inLeft) return kth(t[u].l, t[v].l, lo, mid, k, 2 * hv, hook);
+    return kth(t[u].r, t[v].r, mid + 1, hi, k - inLeft, 2 * hv + 1, hook);
+  }
+  const S = { a, vals, m, rank, t, meta, root,
+    push(hook) { const i = root.length - 1; root.push(insert(root[i], 0, m - 1, rank[i], 1, hook)); return root[i + 1]; },
+    kth(l, r, k, hook) { return kth(root[r + 1], root[l], 0, m - 1, k, 1, hook); },
+    reach(rt) { const out = []; (function go(u) { if (!u) return; out.push(u); go(t[u].l); go(t[u].r); })(rt); return out; }
+  };
+  return S;
+}
+
+/* ---------- geometry ---------- */
+// heap-slot positions for the value domain [0, m-1] inside [x0, x1]
+function slots(m, x0, x1, y0, dy) {
+  const W = (x1 - x0) / m, cx = i => x0 + (i + 0.5) * W, P = {}; let md = 0;
+  (function rec(hv, lo, hi, d) { md = Math.max(md, d); P[hv] = { x: (cx(lo) + cx(hi)) / 2, y: y0 + d * dy, lo, hi, d }; if (lo < hi) { const mid = (lo + hi) >> 1; rec(2 * hv, lo, mid, d + 1); rec(2 * hv + 1, mid + 1, hi, d + 1); } })(1, 0, m - 1, 0);
+  return { P, cx, W, md, r: Math.max(11, Math.min(17, W * 0.32)) };
+}
+
+/* two-panel insert view: left = version `ver` (all reachable nodes), right = nodes of the version being built */
+function drawInsert(S, o) {
+  const ver = o.ver, newIds = o.newIds || [], ns = o.ns || {}, es = o.es || {};
+  const PL = slots(S.m, 20, 390, 58, 58), PR = slots(S.m, 410, 780, 58, 58), r = PL.r;
+  const left = S.reach(S.root[ver]), leftSet = new Set(left), newSet = new Set(newIds);
+  const posOf = u => newSet.has(u) ? PR.P[S.meta[u].hv] : PL.P[S.meta[u].hv];
+  const els = [];
+  els.push({ t: "text", id: "tl", x: 205, y: 18, size: 14, label: `version ${ver}  (root[${ver}] = #${S.root[ver]})`, s: "acc" });
+  els.push({ t: "text", id: "tr", x: 595, y: 18, size: 14, label: o.rightTitle || (newIds.length ? `version ${ver + 1}: copied path only` : ""), s: "cur" });
+  if (!left.length) els.push({ t: "text", id: "emp", x: 205, y: 130, size: 14, label: "empty: every count is 0 (node #0)", s: "idle" });
+  const all = left.concat(newIds.filter(u => !leftSet.has(u)));
+  for (const u of all) for (const c of [S.t[u].l, S.t[u].r]) {
+    if (!c || !(leftSet.has(c) || newSet.has(c))) continue;
+    const A = posOf(u), B = posOf(c), cross = newSet.has(u) && !newSet.has(c);
+    const len = Math.hypot(B.x - A.x, B.y - A.y);
+    els.push({ t: "edge", id: "e" + u + "-" + c, x1: A.x, y1: A.y, x2: B.x, y2: B.y, r1: r, r2: r, bend: cross ? Math.min(40, 0.1 * len) : 0, s: es[u + "-" + c] || (cross ? "acc" : newSet.has(u) ? "cur" : "idle"), w: cross ? 2.6 : 2.2 });
+  }
+  for (let j = 1; j < newIds.length; j++) {             // copied but not yet re-pointed: pending pointer
+    const u = newIds[j - 1], c = newIds[j];
+    if (S.t[u].l !== c && S.t[u].r !== c) { const A = posOf(u), B = posOf(c); els.push({ t: "edge", id: "e" + u + "-" + c, x1: A.x, y1: A.y, x2: B.x, y2: B.y, r1: r, r2: r, s: "ghost" }); }
+  }
+  for (const u of all) {
+    const p = posOf(u);
+    els.push({ t: "node", id: "p" + u, x: p.x, y: p.y, r, label: String(S.t[u].cnt), sub: "#" + u, s: ns[u] || (newSet.has(u) ? "cur" : "idle") });
+  }
+  for (let i = 0; i < S.m; i++) {
+    els.push({ t: "text", id: "vl" + i, x: PL.cx(i), y: 58 + PL.md * 58 + 46, size: 12, label: String(S.vals[i]), s: "idle" });
+    if (newIds.length) els.push({ t: "text", id: "vr" + i, x: PR.cx(i), y: 58 + PR.md * 58 + 46, size: 12, label: String(S.vals[i]), s: "idle" });
+  }
+  const n = S.a.length, w = Math.min(40, 340 / n);
+  els.push({ t: "text", id: "lba", x: 400 - (n * (w + 4)) / 2 - 10, y: 330, size: 13, anchor: "end", label: "a", s: "idle" });
+  S.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: 400 - (n * (w + 4)) / 2 + i * (w + 4) + w / 2, y: 330, w, h: 32, label: String(v), sub: "a[" + i + "]", s: i < ver ? "done" : i === ver && newIds.length ? "cur" : "idle" }));
+  const rw = Math.min(40, 360 / (n + 1));
+  els.push({ t: "text", id: "lbr", x: 400 - ((n + 1) * (rw + 4)) / 2 - 10, y: 398, size: 13, anchor: "end", label: "root", s: "idle" });
+  for (let i = 0; i <= n; i++) {
+    const built = i < S.root.length && (i <= ver || (i === ver + 1 && o.rootDone));
+    els.push({ t: "cell", id: "r" + i, x: 400 - ((n + 1) * (rw + 4)) / 2 + i * (rw + 4) + rw / 2, y: 398, w: rw, h: 32, label: built ? "#" + S.root[i] : "", sub: String(i), s: built ? (i === ver ? "acc" : i === ver + 1 ? "cur" : "done") : "ghost" });
+  }
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* difference view: one tree over the value domain, node = count in root[r+1] minus count in root[l] */
+function diffInfo(S, l, r) {
+  const info = {};
+  (function rec(u, v, hv, lo, hi) { info[hv] = { cR: S.t[u].cnt, cL: S.t[v].cnt, lo, hi }; if (lo < hi) { const mid = (lo + hi) >> 1; rec(S.t[u].l, S.t[v].l, 2 * hv, lo, mid); rec(S.t[u].r, S.t[v].r, 2 * hv + 1, mid + 1, hi); } })(S.root[r + 1], S.root[l], 1, 0, S.m - 1);
+  return info;
+}
+function drawDiff(S, l, r, o) {
+  o = o || {}; const ns = o.ns || {}, es = o.es || {};
+  const G = slots(S.m, 40, 760, 54, 62), info = diffInfo(S, l, r), R = Math.min(20, G.r + 3), els = [];
+  els.push({ t: "text", id: "dtt", x: 400, y: 16, size: 13, label: `node = count in root[${r + 1}] (#${S.root[r + 1]})  minus  count in root[${l}] (#${S.root[l]})`, s: "acc" });
+  for (const hv in G.P) if (hv > 1) { const p = G.P[hv >> 1], c = G.P[hv]; els.push({ t: "edge", id: "de" + hv, x1: p.x, y1: p.y, x2: c.x, y2: c.y, r1: R, r2: R, s: es[hv] || "idle" }); }
+  for (const hv in G.P) { const p = G.P[hv], f = info[hv]; els.push({ t: "node", id: "d" + hv, x: p.x, y: p.y, r: R, label: String(f.cR - f.cL), sub: f.cR + "−" + f.cL, s: ns[hv] || (f.cR - f.cL ? "idle" : "ghost") }); }
+  const vy = 54 + G.md * 62 + 58;
+  els.push({ t: "text", id: "dvl", x: 30, y: vy, size: 12, anchor: "start", label: "value", s: "idle" });
+  for (let i = 0; i < S.m; i++) els.push({ t: "cell", id: "dv" + i, x: G.cx(i), y: vy, w: Math.min(44, G.W - 8), h: 28, label: String(S.vals[i]), s: (o.vs && o.vs[i]) || "idle" });
+  const n = S.a.length, w = Math.min(40, 600 / n), X0 = 400 - (n * (w + 4)) / 2;
+  els.push({ t: "box", id: "rng", x: X0 + l * (w + 4) - 4, y: 366, w: (r - l + 1) * (w + 4) + 4, h: 44, s: "cur", label: `a[${l}..${r}]` });
+  S.a.forEach((v, i) => els.push({ t: "cell", id: "da" + i, x: X0 + i * (w + 4) + w / 2, y: 388, w, h: 32, label: String(v), s: i >= l && i <= r ? "cur" : "idle" }));
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* small static tree (three-trees picture) */
+function miniTree(pre, S, x0, x1, info, pick, ns) {
+  const G = slots(S.m, x0, x1, 92, 52), R = Math.max(10, Math.min(13, G.r)), els = [];
+  for (const hv in G.P) if (hv > 1) { const p = G.P[hv >> 1], c = G.P[hv]; els.push({ t: "edge", id: pre + "e" + hv, x1: p.x, y1: p.y, x2: c.x, y2: c.y, r1: R, r2: R, s: ns && ns[hv] ? "cur" : "idle" }); }
+  for (const hv in G.P) { const v = pick(info[hv]); els.push({ t: "node", id: pre + hv, x: G.P[hv].x, y: G.P[hv].y, r: R, label: String(v), s: (ns && ns[hv]) || (v ? "idle" : "ghost") }); }
+  for (let i = 0; i < S.m; i++) els.push({ t: "text", id: pre + "v" + i, x: G.cx(i), y: 92 + G.md * 52 + 30, size: 12, label: String(S.vals[i]), s: "idle" });
+  return els;
+}
+
+/* ---------- Recorder: insert all prefixes, then answer k-th queries ---------- */
+function Recorder(a) {
+  const S = Sim(a), frames = [];
+  const snap = (say, line, els) => frames.push({ say, line, els });
+  const vname = (lo, hi) => lo === hi ? `value ${S.vals[lo]}` : `values ${S.vals[lo]}..${S.vals[hi]}`;
+  function insertStep(detail) {
+    const ver = S.root.length - 1, i = ver, created = [];
+    const pv = S.reach(S.root[ver]);
+    if (detail) {
+      S.push(ev => {
+        if (ev.type === "copy") {
+          created.push(ev.cur);
+          const ns = {}; if (ev.prev) ns[ev.prev] = "active"; ns[ev.cur] = "cur";
+          const dot = ev.prev ? [{ t: "dot", id: "dot", path: [[PLx(ev.prev), PLy(ev.prev)], [PRx(ev.cur), PRy(ev.cur)]] }] : [];
+          snap(ev.prev ? `Copy node <code>#${ev.prev}</code> (${vname(ev.lo, ev.hi)}) into a <b>new</b> node <code>#${ev.cur}</code> and add 1: count ${S.t[ev.prev].cnt} → <b>${S.t[ev.cur].cnt}</b>. The old node is never touched.`
+            : `Version ${ver} has nothing for ${vname(ev.lo, ev.hi)} (node <code>#0</code>), so the copy starts from the empty node: new <code>#${ev.cur}</code> with count <b>1</b>.`,
+            [LN.copy, LN.cnt], drawInsert(S, { ver, newIds: created.slice(), ns, extra: dot }));
+        } else {
+          const ns = {}; ns[ev.cur] = "cur"; ns[ev.c] = "done";
+          const es = {}; es[ev.cur + "-" + ev.c] = "done";
+          snap(`Back in <code>#${ev.cur}</code>: its ${ev.side} pointer now goes to the new <code>#${ev.c}</code>. ${ev.other ? `The ${ev.side === "left" ? "right" : "left"} pointer still points at old <code>#${ev.other}</code>: <b>shared</b>, not copied.` : `The other side is empty (#0).`}`,
+            ev.side === "left" ? LN.goL : LN.goR, drawInsert(S, { ver, newIds: created.slice(), ns, es }));
+        }
+      });
+    } else S.push(ev => { if (ev.type === "copy") created.push(ev.cur); });
+    const shared = S.reach(S.root[ver + 1]).filter(u => !created.includes(u)).length;
+    snap(`<code>root[${ver + 1}] = #${S.root[ver + 1]}</code>: version ${ver + 1} counts <code>a[0..${i}]</code>. It cost <b>${created.length}</b> new nodes; ${shared ? `the other <b>${shared}</b> nodes it uses belong to older versions` : "nothing older to share yet"}.`,
+      detail ? LN.main : [LN.main, LN.copy], drawInsert(S, { ver, newIds: created, rootDone: true }));
+    snap(ver + 1 < S.a.length ? `Version ${ver + 1} becomes the base for the next insert. Version ${ver} is still alive behind <code>root[${ver}]</code>; we just stop drawing its old path.`
+      : `All ${ver + 1} prefixes are built. Every <code>root[i]</code> still reads its own version; the pool holds ${S.t.length} nodes.`,
+      LN.main, drawInsert(S, { ver: ver + 1, newIds: [] }));
+    return created;
+  }
+  // helpers for dot coordinates (panel positions of pool nodes)
+  const PLs = () => slots(S.m, 20, 390, 58, 58), PRs = () => slots(S.m, 410, 780, 58, 58);
+  const PLx = u => PLs().P[S.meta[u].hv].x, PLy = u => PLs().P[S.meta[u].hv].y, PRx = u => PRs().P[S.meta[u].hv].x, PRy = u => PRs().P[S.meta[u].hv].y;
+  function query(l, r, k) {
+    const ns = {}, es = {}, G = slots(S.m, 40, 760, 54, 62);
+    const kt = (txt, s) => [{ t: "text", id: "kt", x: 790, y: 440, anchor: "end", size: 15, label: txt, s: s || "cur" }];
+    snap(`Query: the <b>${ord(k)}</b> smallest of <code>a[${l}..${r}]</code>. Walk <code>root[${r + 1}]</code> and <code>root[${l}]</code> together; subtracting counts node by node gives a count tree of <code>a[${l}..${r}]</code> alone.`,
+      LN.kth, drawDiff(S, l, r, { ns: { 1: "cur" }, extra: kt(`k = ${k}`) }));
+    let res = S.kth(l, r, k, ev => {
+      if (ev.type === "step") {
+        const lc = 2 * ev.hv, rc = 2 * ev.hv + 1, nx = ev.goLeft ? lc : rc;
+        const show = { ...ns }; show[ev.hv] = "cur"; show[lc] = "active";
+        snap(`At ${vname(ev.lo, ev.hi)}: the left half holds <code>${ev.inLeft}</code> of our elements. ${ev.goLeft ? `<code>k = ${ev.k} ≤ ${ev.inLeft}</code>, so the answer is in the left half.` : `<code>k = ${ev.k} > ${ev.inLeft}</code>, so skip those ${ev.inLeft} and go right with <code>k = ${ev.k - ev.inLeft}</code>.`}`,
+          [LN.inLeft, ev.goLeft ? LN.kL : LN.kR], drawDiff(S, l, r, { ns: show, es: { ...es }, extra: kt(`k = ${ev.k}`).concat([{ t: "dot", id: "dot", path: [[G.P[ev.hv].x, G.P[ev.hv].y], [G.P[nx].x, G.P[nx].y]] }]) }));
+        ns[ev.hv] = "done"; if (!ev.goLeft) ns[lc] = "bad";
+        es[nx] = "done"; ns[nx] = "cur";
+      } else {
+        ns[ev.hv] = "done"; const vs = {}; vs[ev.lo] = "done";
+        snap(`Reached a leaf: the ${ord(k)} smallest of <code>a[${l}..${r}]</code> is <b>${S.vals[ev.lo]}</b> (rank ${ev.lo}, printed as <code>vals[${ev.lo}]</code>).`,
+          [LN.kLeaf, LN.out], drawDiff(S, l, r, { ns: { ...ns }, es: { ...es }, vs, extra: kt(`answer = ${S.vals[ev.lo]}`, "done") }));
+      }
+    });
+    return S.vals[res];
+  }
+  return { S, frames, snap, insertStep, query,
+    buildAll(detailCount) { const n = S.a.length; for (let i = 0; i < n; i++) insertStep(i < detailCount); } };
+}
+
+const ord = k => k + (k % 100 >= 11 && k % 100 <= 13 ? "th" : ["th", "st", "nd", "rd"][k % 10] || "th");
+
+/* ---------- example ---------- */
+const A = [3, 1, 4, 1, 5, 9, 2, 6];
+const QL = 2, QR = 6, QK = 3;
+const KV = 6;                                      // scene 3 shows the insert of a[6] = 2 into version 6                     // a[2..6] = 4 1 5 9 2 -> sorted 1 2 4 5 9 -> 3rd = 4
+function builtTo(ver) { const S = Sim(A); for (let i = 0; i < ver; i++) S.push(); return S; }
+
+/* scene 1 */
+const s1 = (() => {
+  const S = builtTo(0), n = A.length, w = 54, X0 = 400 - n * (w + 6) / 2;
+  const row = (cs, box) => {
+    const els = A.map((v, i) => ({ t: "cell", id: "c" + i, x: X0 + i * (w + 6) + w / 2, y: 190, w, h: 44, label: String(v), sub: "a[" + i + "]", s: cs(i) }));
+    if (box) els.unshift({ t: "box", id: "bx", x: X0 + QL * (w + 6) - 5, y: 162, w: (QR - QL + 1) * (w + 6) + 4, h: 56, s: "cur", label: `a[${QL}..${QR}]` });
+    return els;
+  };
+  return [
+    { say: "An array of <b>n</b> numbers, fixed.", els: row(() => "idle") },
+    { say: `Online queries: <b>the k-th smallest value in a[l..r]</b>. Here <code>l = ${QL}, r = ${QR}, k = ${QK}</code>: the range holds 4 1 5 9 2, sorted 1 2 <b>4</b> 5 9, answer 4.`,
+      els: row(i => i >= QL && i <= QR ? "cur" : "idle", true).concat([{ t: "text", id: "q", x: 400, y: 300, size: 20, mono: true, label: "kth(2, 6, 3) = ?     kth(0, 7, 5) = ?", s: "cur" }]) }
+  ];
+})();
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = A.length, w = 54, X0 = 400 - n * (w + 6) / 2;
+  let ops = 0;
+  for (let i = QL; i <= QR; i++) {
+    ops++;
+    const els = A.map((v, j) => ({ t: "cell", id: "c" + j, x: X0 + j * (w + 6) + w / 2, y: 150, w, h: 44, label: String(v), sub: "a[" + j + "]", s: j >= QL && j < i ? "done" : j === i ? "cur" : "idle" }));
+    const copied = A.slice(QL, i + 1).sort((x, y) => x - y);
+    copied.forEach((v, j) => els.push({ t: "cell", id: "s" + j, x: 400 - 5 * 30 + j * 60 + 30, y: 250, w: 50, h: 40, label: String(v), s: "active" }));
+    els.push({ t: "counter", id: "ops", x: 400, y: 330, size: 24, prefix: "cells copied: ", value: ops, s: "active" });
+    s2.push({ say: i === QL ? "The direct way copies the range and sorts it (or runs <code>nth_element</code>)." : `Copy <code>a[${i}]</code>, keep it sorted… every query pays for its whole length.`, hold: 900, els });
+  }
+  s2.push({ say: "Worst case: every query is the whole array. <b>n = q = 2·10<sup>5</sup></b> means about <b>4·10<sup>10</sup></b> element moves.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 170, size: 28, prefix: "total ≈ ", from: 5, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 235, label: "O(n) per query  →  O(n·q)", s: "bad" }] });
+  s2.push({ say: "Idea: a count tree over the <b>values</b> answers k-th of the whole array by walking down. One such tree per prefix would allow prefix differences, but n full trees cost n·(2m − 1) nodes.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 170, size: 28, prefix: "full trees: ", from: 0, value: 80000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 235, label: "n·(2m − 1) ≈ 8·10^10 nodes", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 280, label: "but prefix i+1 differs from prefix i in ONE value", s: "cur" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const S = builtTo(KV); const created = []; S.push(ev => { if (ev.type === "copy") created.push(ev.cur); });
+  const shared = S.reach(S.root[KV + 1]).filter(u => !created.includes(u));
+  s3.push({ say: `Insert <code>a[${KV}] = ${A[KV]}</code> into version ${KV} (left). Only nodes whose value range contains ${A[KV]} change: one root-to-leaf path, so <b>copy just that path</b> (right, cyan).`,
+    els: drawInsert(S, { ver: KV, newIds: created, rootDone: true }) });
+  const es = {}; created.forEach(u => [S.t[u].l, S.t[u].r].forEach(c => { if (c && !created.includes(c)) es[u + "-" + c] = "acc"; }));
+  const ns = {}; shared.forEach(u => ns[u] = "acc");
+  s3.push({ say: `Every off-path child is <b>pointed at, not copied</b> (purple). Old nodes are never edited, so version ${KV} still reads exactly as before while version ${KV + 1} sees the update.`,
+    els: drawInsert(S, { ver: KV, newIds: created, rootDone: true, ns, es, extra: [{ t: "badge", id: "bdg", x: 700, y: 46, label: `${created.length} new nodes, ${shared.length} shared`, s: "acc" }] }) });
+  const S2 = builtTo(A.length);
+  const info = diffInfo(S2, QL, QR);
+  const tri = (ns) => miniTree("R", S2, 20, 250, info, f => f.cR).concat(miniTree("Lt", S2, 285, 515, info, f => f.cL), miniTree("D", S2, 550, 780, info, f => f.cR - f.cL, ns), [
+    { t: "text", id: "t1", x: 135, y: 50, size: 13, label: `root[${QR + 1}]: a[0..${QR}]`, s: "acc" },
+    { t: "text", id: "t2", x: 400, y: 50, size: 13, label: `root[${QL}]: a[0..${QL - 1}]`, s: "acc" },
+    { t: "text", id: "t3", x: 665, y: 50, size: 13, label: `difference: a[${QL}..${QR}]`, s: "cur" },
+    { t: "text", id: "mi", x: 267, y: 170, size: 30, label: "−", s: "plain" }, { t: "text", id: "eq", x: 532, y: 170, size: 30, label: "=", s: "plain" }]);
+  s3.push({ say: `Keep <code>root[i]</code> for every prefix. Same shape everywhere, so subtract <b>node by node</b>: <code>root[${QR + 1}] − root[${QL}]</code> is the count tree of <code>a[${QL}..${QR}]</code>, never built explicitly.`, els: tri() });
+  const path = {}; let hv = 1, lo = 0, hi = S2.m - 1, k = QK; path[1] = "cur";
+  while (lo < hi) { const mid = (lo + hi) >> 1, inL = info[2 * hv].cR - info[2 * hv].cL; if (k <= inL) { hv = 2 * hv; hi = mid; } else { k -= inL; hv = 2 * hv + 1; lo = mid + 1; } path[hv] = "cur"; }
+  s3.push({ say: `Find the k-th by descending the difference tree: go left if the left child holds ≥ k elements, else subtract and go right. <code>k = ${QK}</code> lands on value <b>${S2.vals[lo]}</b>. Each step reads 2 counts: O(log m).`,
+    els: tri(path).concat([{ t: "badge", id: "ans", x: 665, y: 330, label: `3rd smallest = ${S2.vals[lo]}`, s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.snap("Compress values to ranks 0..6 (leaves = values 1 2 3 4 5 6 9). Version 0 is the empty tree: <code>root[0] = #0</code>, a node whose children are itself.", [LN.comp, LN.root0], drawInsert(R.S, { ver: 0, newIds: [] }));
+  R.buildAll(2);
+  R.query(QL, QR, QK);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Sharing is safe.</b> Nodes are immutable after creation. Inserting position p changes exactly the counts of segments containing p, i.e. one root-to-leaf path; every other subtree of version i+1 has the same contents as in version i, so pointing at it is exact.",
+    "<b>Versions mean prefixes.</b> By induction on i: in version i, the node for value range [lo, hi] stores #{ j < i : rank(a[j]) ∈ [lo, hi] }. Node #0 (count 0, children #0) is the correct empty tree.",
+    "<b>Subtraction is a range.</b> All versions have the same shape, so walking root[r+1] and root[l] in lockstep pairs equal value ranges, and cnt(r+1) − cnt(l) = #{ j ∈ [l, r] : rank(a[j]) ∈ [lo, hi] }.",
+    "<b>Descent invariant.</b> The answer lies in [lo, hi] and is the k-th smallest among range elements with rank in [lo, hi]. If the left half holds c ≥ k of them it is there; otherwise it is the (k − c)-th of the right half. At a leaf the range is one value."
+  ];
+  const S = builtTo(KV); const created = []; S.push(ev => { if (ev.type === "copy") created.push(ev.cur); });
+  const es = {}; created.forEach(u => [S.t[u].l, S.t[u].r].forEach(c => { if (c && !created.includes(c)) es[u + "-" + c] = "acc"; }));
+  s5.push({ say: "Claim 1: the copied path (cyan) is the only place counts change; purple pointers reuse untouched subtrees.", extra: H.claims(claims, 0), els: drawInsert(S, { ver: KV, newIds: created, rootDone: true, es }) });
+  const S2 = builtTo(A.length);
+  s5.push({ say: "Claim 2: each <code>root[i]</code> is a complete, correct count tree of the first i elements.", extra: H.claims(claims, 1), els: drawInsert(S2, { ver: A.length, newIds: [] }) });
+  const info = diffInfo(S2, QL, QR); const hl = {}; hl[2] = "active"; hl[3] = "active";
+  s5.push({ say: `Claim 3: every node shows <code>cnt(root[${QR + 1}]) − cnt(root[${QL}])</code>, the number of elements of <code>a[${QL}..${QR}]</code> in its value range. Top: ${info[1].cR - info[1].cL} elements, left half ${info[2].cR - info[2].cL}, right half ${info[3].cR - info[3].cL}.`, extra: H.claims(claims, 2), els: drawDiff(S2, QL, QR, { ns: { 1: "cur", 2: "active", 3: "active" } }) });
+  const R = Recorder(A); R.buildAll(0); R.frames.length = 0; R.query(QL, QR, QK); const last = R.frames[R.frames.length - 1].els;
+  s5.push({ say: "Claim 4: each step keeps the k-th element inside the current value range, and the leaf pins it down.", extra: H.claims(claims, 3), els: last });
+  s5.push({ say: "So every query returns the exact k-th smallest, and no version is ever damaged by later inserts.", extra: H.claims(claims, 4), els: last });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const S = Sim(A), per = []; for (let i = 0; i < A.length; i++) { let c = 0; S.push(ev => { if (ev.type === "copy") c++; }); per.push(c); }
+  const els0 = drawInsert(S, { ver: A.length, newIds: [] });
+  s6.push({ say: "Each insert creates one node per level it walks: at most <code>⌈log₂ m⌉ + 1</code> (here ≤ 4). These eight inserts made the whole pool.",
+    els: els0.concat([{ t: "counter", id: "c1", x: 600, y: 150, size: 22, prefix: "pool size = ", from: 1, value: S.t.length, s: "cur" }, { t: "text", id: "c1t", x: 600, y: 185, size: 13, label: `= 1 + ${per.join(" + ")}`, s: "idle" }, { t: "text", id: "c2t", x: 600, y: 210, size: 13, label: `(8 separate full trees: ${8 * (2 * S.m - 1)} nodes)`, s: "idle" }]) });
+  s6.push({ say: "For n = 2·10<sup>5</sup>, m ≤ n: about 19 nodes per insert, roughly 3.8·10<sup>6</sup> nodes of 12 bytes. Fine for 256 MB.",
+    els: els0.concat([{ t: "counter", id: "c1", x: 600, y: 150, size: 22, prefix: "nodes ≈ ", from: S.t.length, value: 3800000, s: "done" }]) });
+  s6.push({ say: "Query: two synchronized root-to-leaf walks, O(1) per level.",
+    els: els0.concat([{ t: "badge", id: "b1", x: 600, y: 120, label: "build O(n log m)", s: "done" }, { t: "badge", id: "b2", x: 600, y: 155, label: "k-th query O(log m)", s: "done" }, { t: "badge", id: "b3", x: 600, y: 190, label: "memory O(n log m)", s: "cur" }, { t: "badge", id: "b4", x: 600, y: 225, label: "sort for compression O(n log n)", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(A); for (let i = 0; i < 5; i++) R.insertStep(false);
+  R.frames.length = 0;
+  R.snap(`Follow the code: <code>insert(root[5], 0, ${R.S.m - 1}, rank(${A[5]}) = ${R.S.rank[5]})</code> builds version 6.`, LN.ins, drawInsert(R.S, { ver: 5, newIds: [] }));
+  R.insertStep(true); R.frames.pop();
+  while (R.S.root.length <= A.length) R.S.push();
+  R.snap("Now <code>kth(root[8], root[0], 0, 6, 5)</code>: the 5th smallest of the whole array.", LN.kth, drawDiff(R.S, 0, 7, { ns: { 1: "cur" } }));
+  R.query(0, 7, 5); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Off by one in versions.</b> root[i] holds a[0..i−1], so a[l..r] is root[r+1] minus root[l]. Using root[r] silently drops a[r].",
+  "<b>Memory and pointers.</b> Reserve about n·(⌈log m⌉ + 2) nodes. Never keep a reference into the vector across a recursive push_back: store the child index first, then assign.",
+  "<b>Tree over values, not indices.</b> Compress values first; the leaf is a rank, print vals[rank]. Duplicates are fine: they just add to the same leaf."
+];
+const trig = [
+  "k-th smallest / count of values in [x, y] inside a subarray, online, no updates",
+  "Queries about past states: \"after the i-th operation…\", undo, copy an old array (versions)",
+  "Tree paths: version per vertex built from its parent, answer with u + v − lca − parent(lca)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Use a persistent segment tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>k-th / count in a range, memory tight?</b> A wavelet tree answers in O(log σ) with no pointer pool.","<b>Count of values ≤ x in [l, r], offline?</b> Sort queries by x and sweep a Fenwick tree: O((n + q) log n), O(n) memory.","<b>Range k-th with point updates?</b> Persistence breaks: a Fenwick tree of dynamic segment trees, or parallel binary search."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r k</code> (0-indexed, up to 10 numbers, at most 8 distinct values, 1 ≤ k ≤ r − l + 1).",
+  value: "5 2 8 2 7 1 9 3 | 1 6 4",
+  tests: ["4 | 0 0 1", "3 3 3 1 1 | 0 4 3", "10 20 30 40 50 60 70 80 | 2 7 6", "9 8 7 6 5 4 3 2 9 8 | 0 9 1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 10) throw new Error("Use at most 10 numbers so the versions fit on screen.");
+    if (new Set(a).size > 8) throw new Error("Use at most 8 distinct values (the tree is drawn over values).");
+    const q = (parts[1] || "").split(/\s+/).filter(Boolean).map(Number);
+    if (q.length !== 3 || q.some(x => !Number.isInteger(x))) throw new Error('Give a query "l r k".');
+    const [l, r, k] = q;
+    if (l < 0 || r >= a.length || l > r) throw new Error(`Need 0 <= l <= r <= ${a.length - 1}.`);
+    if (k < 1 || k > r - l + 1) throw new Error(`Need 1 <= k <= ${r - l + 1}.`);
+    const R = Recorder(a);
+    R.snap("Your array. Versions are built one prefix at a time; the first two inserts are shown node by node.", LN.main, drawInsert(R.S, { ver: 0, newIds: [] }));
+    R.buildAll(2); R.query(l, r, k);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Range Queries and Copies", url: "https://cses.fi/problemset/task/1737", judge: "CSES", level: "easy", note: "pure persistence: copy an array version" },
+  { name: "K-th Number (MKTHNUM)", url: "https://www.spoj.com/problems/MKTHNUM/", judge: "SPOJ", level: "medium", note: "exactly this lesson" },
+  { name: "Army Creation (813E)", url: "https://codeforces.com/problemset/problem/813/E", judge: "Codeforces", level: "medium", note: "online count of j in [l, r] with prev_k(j) < l" },
+  { name: "Count on a tree (COT)", url: "https://www.spoj.com/problems/COT/", judge: "SPOJ", level: "hard", note: "versions along root paths, four roots per query" },
+  { name: "Destiny (840D)", url: "https://codeforces.com/problemset/problem/840/D", judge: "Codeforces", level: "hard", note: "descend only into children with enough count" }
+];
+const s10 = [{ say: "Practice, easy to hard. The same two-roots descent answers all of them.", extra: H.practice(practice), els: drawInsert(builtTo(A.length), { ver: A.length, newIds: [] }) }];
+
+const TOPIC = {
+  title: "Persistent segment tree: k-th smallest in a range",
+  subtitle: "An insert copies one root-to-leaf path and shares everything else, so every prefix keeps its own count tree over values. root[r+1] minus root[l] is the count tree of a[l..r], and a descent finds the k-th smallest in O(log n).",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "new node / current"], ["acc", "pointer into an older version"], ["active", "node being copied / inspected"], ["done", "finished"], ["idle", "existing node"], ["ghost", "count 0"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

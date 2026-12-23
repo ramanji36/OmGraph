@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Submask enumeration (3^n proof) · CP Atlas</title>
+<meta name="description" content="s = (s - 1) &amp; m counts down through the submasks of m as if m's bits were packed together, and over all m the loop runs exactly 3^n times because each element is out, in m only, or in s.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;bitmask&quot;,&quot;submask&quot;,&quot;subset dp&quot;,&quot;3^n&quot;,&quot;set partition&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Submask enumeration (3^n proof)
+// @blurb s = (s - 1) & m counts down through the submasks of m as if m's bits were packed together, and over all m the loop runs exactly 3^n times because each element is out, in m only, or in s.
+// @tags bitmask, submask, subset dp, 3^n, set partition
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n; long long W;
+    cin >> n >> W;
+    vector<long long> w(n);
+    for (auto& x : w) cin >> x;
+    int full = (1 << n) - 1;
+    vector<long long> sum(1 << n, 0);                    // sum[s] = total weight of set s
+    for (int s = 1; s <= full; s++)
+        sum[s] = sum[s & (s - 1)] + w[__builtin_ctz(s)];
+    const int INF = 1e9;
+    vector<int> dp(1 << n, INF);                         // dp[m] = fewest groups that cover m
+    dp[0] = 0;
+    for (int m = 1; m <= full; m++) {
+        for (int s = m; s > 0; s = (s - 1) & m) {        // every non-empty submask of m
+            if (sum[s] <= W && dp[m ^ s] + 1 < dp[m])    // s fits in one group
+                dp[m] = dp[m ^ s] + 1;                   // s is the last group, m ^ s the rest
+        }
+    }
+    cout << (dp[full] >= INF ? -1 : dp[full]) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  sum: L("sum[s] = sum[s & (s - 1)]"), init: L("dp[0] = 0"), forM: L("for (int m = 1; m <= full"), loop: L("// every non-empty submask of m"),
+  fit: L("// s fits in one group"), upd: L("// s is the last group"), out: L("cout << (dp[full]")
+};
+const bin = (v, n) => v.toString(2).padStart(n, "0");
+const pc = v => { let c = 0; while (v) { v &= v - 1; c++; } return c; };
+
+/* ---------- partition DP recorder ---------- */
+function geomDP(n) {
+  const k = 1 << n, gap = 4, w = Math.min(46, (740 - gap * (k - 1)) / k), x0 = 400 - (k * w + (k - 1) * gap) / 2;
+  const iw = 62, ix0 = 400 - (n * iw + (n - 1) * 10) / 2;
+  const tk = k - 1, tw = Math.min(46, (740 - gap * (tk - 1)) / Math.max(1, tk)), tx0 = 400 - (tk * tw + (tk - 1) * gap) / 2;
+  return { n, k, w, gap, dpx: m => x0 + m * (w + gap) + w / 2, dpy: 335, itemx: i => ix0 + (n - 1 - i) * (iw + 10) + iw / 2, iw, tw, trx: j => tx0 + j * (tw + gap) + tw / 2, try_: 178 };
+}
+function Recorder(w, W) {
+  const n = w.length, G = geomDP(n), full = (1 << n) - 1, INF = 1e9, frames = [];
+  const sum = [0]; for (let s = 1; s <= full; s++) { let low = 0; while (!(s >> low & 1)) low++; sum[s] = sum[s & (s - 1)] + w[low]; }
+  const dp = Array(1 << n).fill(INF); dp[0] = 0;
+  let steps = 0;
+  const st = { m: null, s: null, best: null, trail: [], dps: {}, done: 0 };
+  function draw(more) {
+    const els = [];
+    els.push({ t: "text", id: "Wt", x: 790, y: 50, anchor: "end", size: 17, label: "W = " + W, s: "active" });
+    for (let i = 0; i < n; i++) {
+      let s = "idle";
+      if (st.m != null && (st.m >> i & 1)) s = "active";
+      if (st.best != null && st.m != null) { if (st.best >> i & 1) s = "cur"; else if (st.m >> i & 1) s = "done"; }
+      if (st.s != null && (st.s >> i & 1)) s = "cur";
+      els.push({ t: "cell", id: "it" + i, x: G.itemx(i), y: 50, w: G.iw, h: 40, label: String(w[i]), s, sub: "item " + i });
+    }
+    if (st.m != null) {
+      els.push({ t: "text", id: "trT", x: 10, y: 132, anchor: "start", size: 14, label: `submasks of m = ${bin(st.m, n)}, in loop order (green: weight ≤ W)`, s: "plain" });
+      st.trail.forEach((sv, j) => els.push({ t: "cell", id: "tr" + j, x: G.trx(j), y: G.try_, w: G.tw, h: 36, label: bin(sv, n), size: n > 3 ? 12 : 14, s: sv === st.best ? "cur" : sum[sv] <= W ? "done" : "bad", sub: "w " + sum[sv] }));
+    }
+    els.push({ t: "text", id: "dpT", x: 10, y: 256, anchor: "start", size: 14, label: "dp[m] = fewest groups covering the items of m", s: "plain" });
+    for (let m = 0; m <= full; m++) {
+      let s = m < st.done || m === 0 ? "done" : "idle";
+      if (st.dps[m]) s = st.dps[m];
+      els.push({ t: "cell", id: "dp" + m, x: G.dpx(m), y: G.dpy, w: G.w, h: 38, label: dp[m] >= INF ? "∞" : String(dp[m]), s, sub: n <= 4 ? bin(m, n) : String(m) });
+    }
+    els.push({ t: "counter", id: "steps", x: 790, y: 430, anchor: "end", size: 16, prefix: "inner-loop steps: ", value: steps, s: "active" });
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(more) });
+  const arc = (a, b) => ({ t: "dot", id: "dd", path: [[G.dpx(a), G.dpy - 20], [(G.dpx(a) + G.dpx(b)) / 2, G.dpy - 52], [G.dpx(b), G.dpy - 20]] });
+  const formula = (txt) => ({ t: "text", id: "fm", x: 10, y: 430, anchor: "start", size: 15, label: txt, s: "cur", mono: true });
+  function solve(m, verbose) {
+    st.m = m; st.trail = []; st.best = null; st.s = null; st.dps = { [m]: "cur" };
+    let bestS = null;
+    for (let s = m; s > 0; s = (s - 1) & m) {
+      steps++; st.trail.push(s);
+      const fits = sum[s] <= W, cand = dp[m ^ s] + 1, better = fits && cand < dp[m];
+      if (verbose === "inner") {
+        st.s = s; st.dps = { [m]: "cur", [m ^ s]: "acc" };
+        const say = !fits ? `<code>s = ${bin(s, n)}</code> weighs ${sum[s]} &gt; ${W}: cannot be one group, skip.`
+          : better ? `<code>s = ${bin(s, n)}</code> weighs ${sum[s]} ≤ ${W}. Rest <code>m ^ s = ${bin(m ^ s, n)}</code> needs ${dp[m ^ s]}, so ${cand} groups: <b>new best</b>.`
+          : `<code>s = ${bin(s, n)}</code> fits, but ${dp[m ^ s]} + 1 = ${cand} is not better than ${dp[m]}.`;
+        if (better) { dp[m] = cand; bestS = s; }
+        snap(say + (s === m ? "" : ` (next: <code>(s − 1) &amp; m</code>.)`), !fits ? LN.fit : better ? LN.upd : LN.fit, fits ? [arc(m ^ s, m), formula(`dp[${bin(m, n)}] ${better ? "=" : "≤"} dp[${bin(m ^ s, n)}] + 1 = ${cand}`)] : [formula(`sum[${bin(s, n)}] = ${sum[s]} > W`)], 1900);
+      } else if (better) { dp[m] = cand; bestS = s; }
+    }
+    st.s = null; st.best = bestS;
+    st.dps = { [m]: dp[m] >= INF ? "bad" : "cur" }; if (bestS != null) st.dps[m ^ bestS] = "done";
+    if (verbose === "inner") snap(`<code>(s − 1) &amp; m</code> reached 0, the loop ends. Best: last group ${bin(bestS, n)}, total <b>${dp[m]}</b>.`, LN.loop, bestS != null ? [arc(m ^ bestS, m)] : [], 2000);
+    if (verbose === "outer") {
+      const say = bestS == null ? `<code>m = ${bin(m, n)}</code>: all ${st.trail.length} submasks are too heavy (an item exceeds W), dp stays ∞.`
+        : `<code>m = ${bin(m, n)}</code>: tried ${st.trail.length} submask${st.trail.length === 1 ? "" : "s"}. Best last group <code>${bin(bestS, n)}</code> (weight ${sum[bestS]}) on top of <code>dp[${bin(m ^ bestS, n)}] = ${dp[m ^ bestS]}</code>: <b>dp = ${dp[m]}</b>.`;
+      snap(say, [LN.loop, LN.upd], bestS != null ? [arc(m ^ bestS, m), formula(`dp[${bin(m, n)}] = dp[${bin(m ^ bestS, n)}] + 1 = ${dp[m]}`)] : [], 2100);
+    }
+    st.done = m + 1;
+  }
+  return {
+    G, frames, snap, st, sum, dp, get steps() { return steps; },
+    run(verbose = "outer", upto) {
+      st.done = 1;
+      if (verbose) snap(`Precompute <code>sum[s]</code> for every set, then <code>dp[0] = 0</code> (no items, no groups) and everything else ∞.`, LN.init);
+      for (let m = 1; m <= (upto ?? full); m++) solve(m, verbose);
+      return dp[full];
+    },
+    finish(say) { st.m = null; st.trail = []; st.dps = { [full]: dp[full] >= INF ? "bad" : "cur" }; snap(say, LN.out, [], 2200); },
+    solve
+  };
+}
+
+/* ---------- the compressed-counter picture (scene 3 and 5) ---------- */
+const NB = 6, MB = 0b101101; // m owns bits 5, 3, 2, 0
+const owned = [5, 3, 2, 0];
+function bitsPic(o) {
+  // o: { s, raw (bits shown in raw row), stage: "s"|"minus"|"and", compVal, note }
+  const els = [], bx = b => 230 + (NB - 1 - b) * 62, cx = j => 307 + j * 62;
+  els.push({ t: "text", id: "lm", x: 192, y: 64, anchor: "end", size: 15, label: "m", s: "active", mono: true });
+  els.push({ t: "text", id: "ls", x: 192, y: 154, anchor: "end", size: 15, label: o.rowLabel || "s", s: "cur", mono: true });
+  els.push({ t: "text", id: "lc", x: 268, y: 274, anchor: "end", size: 15, label: "packed", s: "acc", mono: true });
+  for (let b = NB - 1; b >= 0; b--) {
+    const own = MB >> b & 1;
+    els.push({ t: "cell", id: "m" + b, x: bx(b), y: 60, w: 52, h: 40, label: String(own), s: own ? "active" : "ghost", sub: "bit " + b, subPos: "top" });
+    const v = o.raw >> b & 1;
+    let s = own ? (v ? "cur" : "idle") : (v ? "bad" : "ghost");
+    if (o.flip && (o.flip >> b & 1)) s = own ? "hi" : "bad";
+    els.push({ t: "cell", id: "s" + b, x: bx(b), y: 150, w: 52, h: 40, label: String(v), s });
+  }
+  owned.forEach((b, j) => {
+    const v = o.comp >> (owned.length - 1 - j) & 1;
+    els.push({ t: "cell", id: "c" + j, x: cx(j), y: 270, w: 52, h: 40, label: String(v), s: v ? "acc" : "idle" });
+  });
+  els.push({ t: "counter", id: "cv", x: 590, y: 276, anchor: "start", size: 22, prefix: "= ", value: o.comp, s: "acc" });
+  if (o.dots) owned.forEach((b, j) => els.push({ t: "dot", id: "pd" + j, path: [[bx(b), 172], [cx(j), 248]] }));
+  if (o.note) els.push({ t: "text", id: "nt", x: 400, y: 360, size: 16, label: o.note, s: o.noteS || "plain" });
+  if (o.trail) o.trail.forEach((v, j) => els.push({ t: "cell", id: "q" + j, x: 52 + j * 46.5, y: 420, w: 42, h: 30, label: String(v), size: 14, s: j === o.trail.length - 1 ? "cur" : "done" }));
+  return els;
+}
+const packOf = s => owned.reduce((acc, b) => acc * 2 + (s >> b & 1), 0);
+
+/* ---------- the (m, s) grid: 4^n pairs, 3^n of them valid ---------- */
+function pairGrid(mode, upto) {
+  const n = 4, k = 16, c = 17, g = 2, x0 = 400 - (k * (c + g)) / 2, y0 = 70, els = [];
+  els.push({ t: "text", id: "gx", x: 400, y: 52, size: 13, label: "s = 0 … 15  →", s: "plain" });
+  els.push({ t: "text", id: "gy", x: x0 - 12, y: y0 + 8 * (c + g), anchor: "end", size: 13, label: "m = 0 … 15  ↓", s: "plain" });
+  for (let m = 0; m < k; m++) for (let s = 0; s < k; s++) {
+    const ok = (s & m) === s, idx = m * k + s;
+    let st = "idle";
+    if (mode === "scan") st = idx < upto ? (ok ? "done" : "bad") : "idle";
+    if (mode === "valid") st = ok ? "done" : "idle";
+    els.push({ t: "cell", id: `p${m}_${s}`, x: x0 + s * (c + g) + c / 2, y: y0 + m * (c + g) + c / 2, w: c, h: c, label: "", s: st });
+  }
+  return els;
+}
+
+/* ---------- scenes ---------- */
+const W0 = [4, 3, 2, 5], CAP = 7;
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(W0, CAP);
+  const it = R.frames.length; R.snap("", null); const base = R.frames.pop().els.filter(e => e.id.startsWith("it") || e.id === "Wt");
+  s1.push({ say: "Split <b>n ≤ 16</b> items into the fewest groups with total weight ≤ <b>W</b> each. A DP over sets needs, for every set m, a loop over <b>all its subsets s</b> (the last group).", els: base });
+  const groups = base.map(e => e.id.startsWith("it") ? { ...e, s: [0, 1].includes(+e.id.slice(2)) ? "cur" : "done" } : e);
+  s1.push({ say: "Here {3, 4} and {2, 5} works: 2 groups. The tool that makes this DP fast enough is the submask loop <code>for (s = m; s; s = (s − 1) &amp; m)</code>, and its total cost is exactly <b>3<sup>n</sup></b>.", els: groups.concat([{ t: "text", id: "g1", x: 400, y: 170, size: 18, label: "{4, 3} weight 7   and   {2, 5} weight 7", s: "cur" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  [16, 48, 112, 256].forEach((u, k) => s2.push({ say: k === 0 ? "Naive: for each m, loop s over all 2<sup>n</sup> masks and keep those with <code>(s &amp; m) == s</code>." : k < 3 ? "Every row costs 2<sup>n</sup> checks, whatever m is; most fail (red)." : "All 16 · 16 = 4<sup>n</sup> pairs checked; only the green ones were useful.", hold: 1100,
+    els: pairGrid("scan", u).concat([{ t: "counter", id: "ops", x: 400, y: 432, size: 20, prefix: "checks: ", value: u, from: k ? [16, 48, 112][k - 1] : 0, s: "active" }]) }));
+  s2.push({ say: "For n = 16 that is 4<sup>16</sup> ≈ 4.3·10<sup>9</sup> checks: too slow. We want to visit only the green cells, and never even look at the red ones.",
+    els: pairGrid("valid").concat([{ t: "counter", id: "ops", x: 400, y: 432, size: 20, prefix: "n = 16: checks ≈ ", from: 256, value: 4294967296, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 660, y: 40, label: "naive O(4^n)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Take <code>m = 101101</code>. Its submasks only use m's 4 bits, so <b>pack</b> those bits together: every submask s becomes an ordinary 4-bit number.", els: bitsPic({ raw: 0b101000, comp: packOf(0b101000), dots: true, note: "s = 101000 is the packed number 1100 = 12" }), hold: 2600 });
+  s3.push({ say: "Take <code>s = 101000</code> (packed 12) and compute <code>s − 1 = 100111</code>: the lowest 1 (bit 3) becomes 0 and <b>every bit below it becomes 1</b>, including bit 1, which m does not own (red).", els: bitsPic({ raw: 0b100111, rowLabel: "s − 1", comp: packOf(0b101000), flip: 0b001111, note: "the borrow ran through bits 3, 2, 1, 0", noteS: "bad" }), hold: 2600 });
+  s3.push({ say: "<code>&amp; m</code> wipes the bits m does not own: <code>100101</code>. Packed, that is <b>1011 = 11 = 12 − 1</b>. So <code>(s − 1) &amp; m</code> is exactly <b>packed − 1</b>.", els: bitsPic({ raw: 0b100101, rowLabel: "(s−1)&m", comp: packOf(0b100101), note: "packed value went 12 → 11", noteS: "done" }), hold: 2800 });
+  // count down 15..0 quickly
+  let s = MB; const trail = [];
+  for (let k = 0; k < 16; k++) {
+    trail.push(packOf(s));
+    if (k === 0 || k === 1 || k === 2 || k >= 13) s3.push({ say: k === 0 ? "Start at <code>s = m</code> (packed 15) and repeat: the packed value counts <b>15, 14, 13, …</b>" : k < 15 ? `s = <code>${s.toString(2).padStart(6, "0")}</code> is packed ${packOf(s)}; <code>(s − 1) &amp; m</code> = <code>${((s - 1) & MB).toString(2).padStart(6, "0")}</code> is packed ${packOf((s - 1) & MB)}. One decrement per step, so no submask is skipped or repeated.` : "… and <code>s = 0</code> ends the loop. Exactly 2<sup>|m|</sup> = 16 values, all submasks, in decreasing order, O(1) each.", els: bitsPic({ raw: s, comp: packOf(s), trail: trail.slice() }), hold: k < 13 && k ? 900 : 1500 });
+    s = (s - 1) & MB;
+  }
+}
+
+/* scene 4: run the DP */
+const R4 = Recorder(W0, CAP);
+R4.run("outer");
+R4.finish(`All 15 sets solved with ${R4.steps} inner steps (= 3<sup>4</sup> − 2<sup>4</sup>). <code>dp[1111] = ${R4.dp[15]}</code>: two groups.`);
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>(s − 1) &amp; m is the next smaller submask.</b> s − 1 clears s's lowest set bit and sets all lower bits; &amp; m keeps m's bits only. In packed coordinates that is exactly packed(s) − 1.",
+    "<b>The loop lists every submask once.</b> Packed values run 2<sup>|m|</sup> − 1, …, 1 and packing is a bijection between submasks of m and |m|-bit numbers. The condition s &gt; 0 stops before the empty set.",
+    "<b>Over all m the loop runs 3<sup>n</sup> times.</b> Σ<sub>m</sub> 2<sup>|m|</sup> = Σ<sub>k</sub> C(n,k)·2<sup>k</sup> = (1 + 2)<sup>n</sup>. Bijectively: each element is out of m, in m but not s, or in s, so pairs (m, s ⊆ m) are ternary strings.",
+    "<b>The DP is correct.</b> m ^ s &lt; m as integers, so dp[m ^ s] is final when m is processed. In an optimal partition of m, its last group is some submask s with sum ≤ W, and the loop tries it."
+  ];
+  s5.push({ say: "Claim 1: the borrow of s − 1 is a decrement; masking with m throws away the junk 1s in bits m does not own.", extra: H.claims(claims, 0), els: bitsPic({ raw: 0b100101, rowLabel: "(s−1)&m", comp: packOf(0b100101), note: "packed(101000) = 12,  packed(100101) = 11", noteS: "done" }) });
+  const t = Recorder(W0, CAP); t.run(null, 11); t.st.m = 11; t.st.dps = { 11: "cur" };
+  t.snap("", null); const f2 = t.frames.pop().els;
+  s5.push({ say: "Claim 2: for <code>m = 1011</code> the loop produced 1011, 1010, 1001, 1000, 0011, 0010, 0001: all 7 non-empty submasks, decreasing, none twice.", extra: H.claims(claims, 1), els: f2 });
+  s5.push({ say: "Claim 3: the green cells are the pairs s ⊆ m. Row m has 2<sup>|m|</sup> of them, and the total is 3<sup>4</sup> = 81 out of 256. The pattern is self-similar: each doubling of n triples the count.", extra: H.claims(claims, 2), els: pairGrid("valid").concat([{ t: "counter", id: "ops", x: 400, y: 432, size: 20, prefix: "green cells = ", from: 0, value: 81, s: "done" }]) });
+  s5.push({ say: "Claim 4: every arrow goes from a smaller index to a larger one, so increasing m is a valid order; the optimum's last group is among the tried submasks.", extra: H.claims(claims, 3), els: R4.frames[R4.frames.length - 2].els });
+  s5.push({ say: "All four claims hold: the loop is exhaustive, O(1) per step, 3<sup>n</sup> in total, and the DP is exact.", extra: H.claims(claims, 4), els: R4.frames[R4.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const row = (id, y, label, from, value, s) => [{ t: "text", id: id + "t", x: 60, y, anchor: "start", size: 17, label, s: "plain" }, { t: "counter", id, x: 740, y, anchor: "end", size: 20, from, value, s },
+    { t: "box", id: id + "b", x: 60, y: y + 14, w: Math.max(4, 680 * Math.log10(Math.max(1, value)) / 10), h: 10, s }];
+  s6.push({ say: "Count the steps for n = 16. All pairs (m, s): 4<sup>16</sup>.", els: row("c1", 100, "naive: all pairs (m, s)", 0, 4294967296, "bad") });
+  s6.push({ say: "Submask enumeration visits only pairs with s ⊆ m: 3<sup>16</sup> ≈ 4.3·10<sup>7</sup>, about 100 times fewer, at O(1) per step.", els: row("c1", 100, "naive: all pairs (m, s)", 4294967296, 4294967296, "bad").concat(row("c2", 170, "submask loop: 3^n", 0, 43046721, "active")) });
+  s6.push({ say: "Partition DPs can also fix that s contains the lowest item of m (each partition is then built in one order only): Σ 2<sup>|m|−1</sup> = (3<sup>n</sup> − 1)/2 steps.", els: row("c1", 100, "naive: all pairs (m, s)", 4294967296, 4294967296, "bad").concat(row("c2", 170, "submask loop: 3^n", 43046721, 43046721, "done"), row("c3", 240, "s must hold m's lowest bit", 0, 21523360, "done")) });
+  s6.push({ say: "Bound: <b>O(3<sup>n</sup>)</b> time, <b>O(2<sup>n</sup>)</b> memory. Practical limit: n ≈ 16 comfortably, n = 18 (3.9·10<sup>8</sup>) with a light inner loop.",
+    els: row("c1", 100, "naive: all pairs (m, s)", 4294967296, 4294967296, "bad").concat(row("c2", 170, "submask loop: 3^n", 43046721, 43046721, "done"), row("c3", 240, "s must hold m's lowest bit", 21523360, 21523360, "done"),
+      [{ t: "badge", id: "b1", x: 260, y: 340, label: "time O(3^n)", s: "done" }, { t: "badge", id: "b2", x: 540, y: 340, label: "memory O(2^n)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 390, label: "n ≤ 16 easy, n = 18 tight", s: "cur" }]) });
+}
+
+/* scene 7: code synced: the inner loop for m = 1101 */
+const s7 = [];
+{
+  const R = Recorder(W0, CAP); R.run(null, 12);
+  R.snap("All sets below <code>m = 1101</code> are solved. Now watch the inner loop for m = 1101 (items 0, 2, 3).", LN.forM);
+  R.solve(13, "inner"); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>The empty submask.</b> <code>s &gt; 0</code> skips s = 0. If 0 matters, loop <code>for (s = m; ; s = (s − 1) &amp; m) { …; if (!s) break; }</code>; never just <code>s ≥ 0</code>, since (0 − 1) &amp; m = m loops forever.",
+  "<b>Precedence.</b> <code>s &amp; m == s</code> means <code>s &amp; (m == s)</code>. Parenthesise every bit test. (<code>s − 1 &amp; m</code> happens to parse right, but write the brackets.)",
+  "<b>Is 3<sup>n</sup> needed?</b> If the transition is a plain sum / OR / max over all submasks that does not depend on m ^ s, SOS DP gives every m in O(n·2<sup>n</sup>)."
+];
+const trig = [
+  "Subset DP where state m splits into a part s and the rest m ^ s: set partition, k machines or days (dp[k][m]), Steiner tree over terminals.",
+  "n ≤ 16 to 18 with a transition that couples s and m ^ s. 3<sup>n</sup> fits, 4<sup>n</sup> does not.",
+  "For n ≈ 20 and a greedy-able group (fill the current group), switch to the (groups, current load) DP in O(n·2<sup>n</sup>)."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 95, w: 240, h: 230, html: p, s: "bad" })) },
+  { say: "Use the submask loop when you see these, and know the two siblings.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 95, w: 240, h: 230, html: p, s: i === 0 ? "done" : i === 1 ? "done" : "active" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>weights | W</code>, 1 to 4 positive weights (at most 99). The DP runs over all 2<sup>n</sup> sets; each frame shows one set m and its submasks in loop order.",
+  value: "5 2 4 3 | 8",
+  tests: ["3 | 2", "1 1 1 1 | 2", "6 6 | 12", "9 1 2 | 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write the weights, a bar |, then W.");
+    const w = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!w.length || w.some(v => !Number.isInteger(v) || v < 1 || v > 99)) throw new Error("Weights must be integers from 1 to 99.");
+    if (w.length > 4) throw new Error("Use at most 4 weights so all 16 sets fit on screen.");
+    const Wc = Number(parts[1]);
+    if (!Number.isInteger(Wc) || Wc < 1 || Wc > 999) throw new Error("W must be an integer from 1 to 999.");
+    const R = Recorder(w, Wc); R.run("outer");
+    const full = (1 << w.length) - 1, ans = R.dp[full];
+    R.finish(ans >= 1e9 ? "Some item is heavier than W, so no partition exists: the program prints -1." : `Answer <code>dp[${bin(full, w.length)}] = ${ans}</code>, using ${R.steps} inner steps = 3<sup>${w.length}</sup> − 2<sup>${w.length}</sup>.`);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Grouping (Educational DP Contest U)", url: "https://atcoder.jp/contests/dp/tasks/dp_u", judge: "AtCoder", level: "easy", note: "the textbook 3^n partition DP, n ≤ 16" },
+  { name: "Elevator Rides", url: "https://cses.fi/problemset/task/1653", judge: "CSES", level: "medium", note: "n = 20: 3^n is too slow; learn the O(n·2^n) sibling" },
+  { name: "Compatible Numbers (165E)", url: "https://codeforces.com/problemset/problem/165/E", judge: "Codeforces", level: "medium", note: "submask existence for many m: the SOS sibling" },
+  { name: "Garden (152E)", url: "https://codeforces.com/problemset/problem/152/E", judge: "Codeforces", level: "hard", note: "Steiner tree: dp[mask][cell] merges submask pairs" }
+];
+const s10 = [{ say: "Practice, easy to hard. Two of them teach when the 3<sup>n</sup> loop is the wrong tool.", extra: H.practice(practice), els: pairGrid("valid") }];
+
+const TOPIC = {
+  title: "Submask enumeration and the 3^n bound",
+  subtitle: "for (s = m; s; s = (s − 1) & m) counts down through m's submasks as if m's bits were packed together. Summed over all m it costs exactly 3^n, because each element is out, in m only, or in s.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: R4.frames },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

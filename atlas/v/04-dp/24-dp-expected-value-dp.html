@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Expected-value DP · CP Atlas</title>
+<meta name="description" content="Define E[state] as the expected cost still to come, condition on the first move (E = cost + average of E[next]), fill states in an order where every next state is already known, and solve a self-loop algebraically.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;expected value&quot;,&quot;probability&quot;,&quot;linearity of expectation&quot;,&quot;first-step analysis&quot;,&quot;self-loop&quot;,&quot;markov chain&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Expected-value DP
+// @blurb Define E[state] as the expected cost still to come, condition on the first move (E = cost + average of E[next]), fill states in an order where every next state is already known, and solve a self-loop algebraically.
+// @tags expected value, probability, linearity of expectation, first-step analysis, self-loop, markov chain
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+
+// Expected number of die rolls to walk from square 0 to square n.
+// A roll gives d in 1..k uniformly: move to i + d if i + d <= n, otherwise stay at i.
+// E[i] = expected rolls still needed from square i, E[n] = 0. Conditioning on the first roll:
+//   E[i] = 1 + (1/k) * ( sum of E[i+d] over moves that fit  +  s * E[i] ),  s = overshooting faces.
+// E[i] sits on both sides (a self-loop), so solve for it:  E[i] = (k + sum) / (k - s).
+int main() {
+    int n, k; cin >> n >> k;
+    vector<double> E(n + 1, 0.0);                   // E[n] = 0: already at the goal
+    for (int i = n - 1; i >= 0; i--) {              // later squares first: they are final
+        double sum = 0; int s = 0;
+        for (int d = 1; d <= k; d++) {
+            if (i + d <= n) sum += E[i + d];        // a real move forward
+            else s++;                               // overshoot: stay at i (self-loop)
+        }
+        E[i] = (k + sum) / (k - s);                 // from E = 1 + (sum + s * E) / k
+    }
+    printf("%.10f\n", E[0]);
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  base: L("vector<double> E(n + 1, 0.0);"), loop: L("// later squares first"), mv: L("// a real move forward"),
+  stay: L("// overshoot: stay at i"), solve: L("E[i] = (k + sum) / (k - s);"), out: L("printf(")
+};
+const f2 = x => (Math.round(x * 100) / 100).toFixed(2), f4 = x => x.toFixed(4);
+
+/* ---------- the real DP and an independent check ---------- */
+function solve(n, k) {
+  const E = Array(n + 1).fill(0), info = [];
+  for (let i = n - 1; i >= 0; i--) {
+    let sum = 0, s = 0;
+    for (let d = 1; d <= k; d++) { if (i + d <= n) sum += E[i + d]; else s++; }
+    E[i] = (k + sum) / (k - s); info[i] = { sum, s };
+  }
+  return { E, info };
+}
+function gauss(n, k) { /* full linear system of the chain, no ordering trick */
+  if (n === 0) return 0;
+  const A = [...Array(n)].map(() => Array(n + 1).fill(0));
+  for (let i = 0; i < n; i++) { A[i][i] += 1; A[i][n] = 1; for (let d = 1; d <= k; d++) { const j = i + d <= n ? i + d : i; if (j < n) A[i][j] -= 1 / k; } }
+  for (let c = 0; c < n; c++) {
+    let p = c; for (let r = c; r < n; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]];
+    for (let r = 0; r < n; r++) if (r !== c) { const f = A[r][c] / A[c][c]; for (let q = c; q <= n; q++) A[r][q] -= f * A[c][q]; }
+  }
+  return A[0][n] / A[0][0];
+}
+
+/* ---------- geometry: a row of squares ---------- */
+function geo(n) { const step = Math.min(84, 720 / (n + 1)); return { n, step, x: i => 400 - n * step / 2 + i * step, y: 240, w: step - 12, h: 44 }; }
+/* st: {E (null = unknown), cs, arcs:[{d, s}], loop, dots} */
+function board(G, st) {
+  const els = [];
+  (st.arcs || []).forEach(a => els.push({ t: "edge", id: "ar" + a.d, x1: G.x(st.at), y1: G.y - G.h / 2 - 26, x2: G.x(st.at + a.d), y2: G.y - G.h / 2 - 26, r1: 3, r2: 3, dir: true, bend: -(18 + 16 * a.d), s: a.s || "active", label: a.label }));
+  if (st.loop) els.push({ t: "edge", id: "loop", x1: G.x(st.at) - 13, y1: G.y + G.h / 2, x2: G.x(st.at) + 13, y2: G.y + G.h / 2, r1: 0, r2: 2, dir: true, bend: 34, s: "bad", label: st.loop });
+  for (let i = 0; i <= G.n; i++) els.push({ t: "cell", id: "q" + i, x: G.x(i), y: G.y, w: G.w, h: G.h, label: st.E && st.E[i] != null ? f2(st.E[i]) : "", s: (st.cs && st.cs[i]) || (st.E && st.E[i] != null ? "done" : "ghost"), sub: i === 0 ? "start" : i === G.n ? "goal" : "sq " + i, subPos: "top" });
+  (st.dots || []).forEach((p, q) => els.push({ t: "dot", id: "dt" + q, path: p, s: "cur" }));
+  return els;
+}
+const arcPath = (G, i, d) => { const x1 = G.x(i), x2 = G.x(i + d), y = G.y - G.h / 2 - 26, b = 18 + 16 * d; return [[x1, y], [(3 * x1 + x2) / 4, y - b * 0.75], [(x1 + x2) / 2, y - b], [(x1 + 3 * x2) / 4, y - b * 0.75], [x2, y]]; };
+const loopPath = (G, i) => { const x = G.x(i), y = G.y + G.h / 2; return [[x - 13, y], [x - 16, y + 22], [x, y + 34], [x + 16, y + 22], [x + 13, y]]; };
+const panel = (lines) => lines.map((l, q) => ({ t: "text", id: "pl" + q, x: 400, y: 345 + q * 28, size: q === 0 ? 16 : 14, bold: q === 0, s: l[1] || "plain", label: l[0] }));
+
+function Recorder(n, k) {
+  const G = geo(n), R = solve(n, k), frames = [], E = Array(n + 1).fill(null);
+  const head = [{ t: "text", id: "ttl", x: 30, y: 36, anchor: "start", size: 15, s: "cur", label: `board 0..${n}, die with faces 1..${k}` }];
+  const snap = (say, line, st, extra) => frames.push({ say, line, els: head.concat(board(G, { E: E.slice(), ...st }), extra || []) });
+  return {
+    G, R, frames, snap,
+    run(verbose = true) {
+      E[n] = 0;
+      snap(`Base: <code>E[${n}] = 0</code>. At the goal no more rolls are needed. Every other value depends only on squares to its right, so go right to left.`, LN.base, { cs: { [n]: "cur" } });
+      for (let i = n - 1; i >= 0; i--) {
+        const { sum, s } = R.info[i]; E[i] = R.E[i];
+        if (!verbose && i > 0) continue;
+        const arcs = [], dots = [], cs = { [i]: "cur" };
+        for (let d = 1; d <= k; d++) if (i + d <= n) { arcs.push({ d, s: "active" }); dots.push(arcPath(G, i, d)); cs[i + d] = "active"; }
+        if (s) dots.push(loopPath(G, i));
+        const valid = [...Array(k)].map((_, d) => d + 1).filter(d => i + d <= n);
+        const terms = valid.map(d => "E" + (i + d)).join(" + ");
+        const say = s
+          ? `Square ${i}: ${valid.length} face${valid.length > 1 ? "s move" : " moves"} forward, <b>${s}</b> overshoot${s > 1 ? "" : "s"} and leave${s > 1 ? "" : "s"} us on ${i}. So <code>E = 1 + (${terms} + ${s}·E)/${k}</code>. Multiply by ${k} and move the ${s}·E across: <code>E[${i}] = (${k} + ${f4(sum)}) / (${k} − ${s}) = ${f4(R.E[i])}</code>.`
+          : `Square ${i}: all ${k} faces move forward. One roll is spent, then we are at a uniformly random next square: <code>E[${i}] = 1 + (${terms})/${k} = ${f4(R.E[i])}</code>.`;
+        snap(say, s ? [LN.mv, LN.stay, LN.solve] : [LN.mv, LN.solve], { at: i, arcs, loop: s ? "stay ×" + s : null, cs, dots },
+          panel([[`E[${i}] = (${k} + ${f4(sum)}) / ${k - s} = ${f4(R.E[i])}`, "cur"], [s ? `${s} of ${k} faces overshoot: self-loop solved by algebra` : `no overshoot: plain average`, s ? "bad" : "active"]]));
+      }
+      if (!verbose) snap("Long board: the per-square steps are skipped.", LN.solve, {});
+    },
+    finish() {
+      const g = n <= 40 ? gauss(n, k) : null;
+      snap(`The answer is <code>E[0] = ${R.E[0].toFixed(6)}</code> rolls.` + (g != null ? ` Solving the whole ${n}×${n} linear system by Gaussian elimination gives ${g.toFixed(6)}: the ordering and the self-loop algebra are exact.` : ""), LN.out, { cs: { 0: "cur" } },
+        panel([[`expected rolls from start = ${R.E[0].toFixed(6)}`, "cur"]].concat(g != null ? [[`Gaussian elimination check: ${g.toFixed(6)}`, Math.abs(g - R.E[0]) < 1e-9 ? "done" : "bad"]] : [])));
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const N0 = 6, K0 = 3, G0 = geo(N0), S0 = solve(N0, K0);
+
+/* scene 1 */
+const s1 = [
+  { say: "A token starts on square 0 of a board 0..n. Each turn roll a fair die with faces 1..k and move forward; if the roll would pass square n, stay put.", els: board(G0, { E: null, cs: { 0: "cur", 6: "acc" } }).concat([{ t: "text", id: "t1", x: 400, y: 70, size: 18, s: "cur", label: "n = 6, die 1..3: how many rolls until we land exactly on 6?" }]) },
+  { say: "We want the <b>expected</b> number of rolls. The same shape (cost now + average over random outcomes) appears in every expected-value DP.", els: board(G0, { E: null, cs: { 0: "cur", 6: "acc" }, at: 0, arcs: [{ d: 1 }, { d: 2 }, { d: 3 }], dots: [1, 2, 3].map(d => arcPath(G0, 0, d)) }).concat([{ t: "text", id: "t1", x: 400, y: 70, size: 18, s: "cur", label: "answer: a real number, e.g. 4.7778" }]) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  const seqs = [[3, 3], [2, 2, 2], [3, 1, 3, 3, 2], [1, 1, 3, 3, 2, 3, 3, 1]];
+  let ct = 0;
+  seqs.forEach((sq, q) => {
+    ct += 1;
+    let pos = 0; const path = [[G0.x(0), G0.y - 30]];
+    sq.forEach(d => { if (pos + d <= N0) pos += d; path.push([G0.x(pos), G0.y - 30]); });
+    s2.push({ say: q === 0 ? "Naive: enumerate roll sequences and weight each by its probability (1/k)<sup>length</sup>." : q === 3 ? "Overshoots make sequences arbitrarily long: there are <b>infinitely many</b> outcomes, so enumeration never ends." : `Sequence ${sq.join(", ")}: probability (1/3)<sup>${sq.length}</sup>.`, hold: 1100,
+      els: board(G0, { E: null, cs: { [pos]: "cur" }, dots: [path] }).concat([{ t: "counter", id: "cnt", x: 400, y: 70, size: 22, prefix: "sequences listed: ", value: ct, s: "active" }, { t: "text", id: "sq", x: 400, y: 345, size: 16, mono: true, s: "plain", label: "rolls: " + sq.join(" ") }]) });
+  });
+  s2.push({ say: "Simulation only gives an estimate with error ~1/√trials. Sequences of length t number k<sup>t</sup>. We need to stop thinking about paths and think about <b>states</b>.",
+    els: board(G0, { E: null }).concat([{ t: "counter", id: "cnt", x: 400, y: 70, size: 22, prefix: "sequences of length 30: ", from: 4, value: 205891132094649, s: "bad" }, { t: "badge", id: "bd", x: 400, y: 345, label: "paths: infinite · simulation: inexact", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const E = S0.E.map((v, i) => i >= 5 ? v : null), i = 4;
+  s3.push({ say: "Define <b>E[i]</b> = expected rolls still needed <b>from square i</b>. It only depends on i, not on how we got there (the die has no memory).", els: board(G0, { E: S0.E.map((v, q) => q === 6 ? 0 : null), cs: { 6: "done" } }).concat(panel([["E[i] = expected rolls left from square i", "cur"], ["E[6] = 0", "done"]])) });
+  s3.push({ say: "From square 4, roll once (cost <b>1</b>). Face 1 leads to 5, face 2 to 6, each with probability 1/3. Afterwards we need E[5] or E[6] more rolls on average.", els: board(G0, { E, at: i, arcs: [{ d: 1, label: "1/3" }, { d: 2, label: "1/3" }], cs: { 4: "cur", 5: "active", 6: "active" }, dots: [arcPath(G0, 4, 1), arcPath(G0, 4, 2)] }).concat(panel([["E[4] = 1 + (E[5] + E[6]) / 3 + ...", "cur"]])) });
+  s3.push({ say: "Face 3 overshoots: we stay on 4 and need <b>E[4]</b> again. The unknown appears on both sides: a self-loop.", els: board(G0, { E, at: i, arcs: [{ d: 1, label: "1/3" }, { d: 2, label: "1/3" }], loop: "1/3", cs: { 4: "cur", 5: "active", 6: "active" }, dots: [loopPath(G0, 4)] }).concat(panel([["E[4] = 1 + (E[5] + E[6] + E[4]) / 3", "cur"], ["self-loop: E[4] on both sides", "bad"]])) });
+  s3.push({ say: `It is just a linear equation: 3E = 3 + E[5] + E[6] + E, so <code>E[4] = (3 + ${f4(S0.E[5])} + 0) / 2 = ${f4(S0.E[4])}</code>. Fill right to left and every right-hand side is known.`, els: board(G0, { E: S0.E.map((v, q) => q >= 4 ? v : null), cs: { 4: "cur" } }).concat(panel([["E[i] = (k + sum of E[next]) / (k − s)", "cur"], ["s = faces that overshoot", "bad"]])) });
+  const recipe = [
+    ["<b>1. State.</b> All the future depends on, nothing more. Sushi: how many plates hold 1, 2, 3 pieces.", "cur"],
+    ["<b>2. First step.</b> E[x] = cost of one step + Σ P(x→y) · E[y].", "active"],
+    ["<b>3. Order.</b> Fill so every E[y] on the right is final: reverse topological order of the moves.", "done"],
+    ["<b>4. Loops.</b> E[x] on both sides: solve for it. Longer cycles: Gaussian elimination.", "bad"]
+  ];
+  s3.push({ say: "That is the whole recipe, not just for boards: pick a state that remembers everything the future needs, condition on the first step, fill in an order where the right-hand side is known, and solve any self-loop by algebra. In Sushi the state shrinks from 4<sup>n</sup> plate configurations to three counts.", hold: 3200,
+    els: board(G0, { E: S0.E.map((v, q) => q >= 4 ? v : null), cs: { 4: "done" } }).concat(recipe.map((r, q) => ({ t: "para", id: "rc" + q, x: 30 + q * 190, y: 292, w: 180, h: 136, html: r[0], s: r[1] }))) });
+}
+
+/* scene 4 */
+const s4 = [];
+{ const R = Recorder(N0, K0); R.run(true); R.finish(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>First-step analysis.</b> Condition on the first roll D: total = 1 + (rolls after it). By the law of total expectation and the memoryless die, E[i] = 1 + Σ<sub>d</sub> P(D = d) · E[next(i, d)].",
+    "<b>A valid order.</b> Every non-staying move goes to a larger square, so for i = n−1 down to 0 all needed E[j], j &gt; i, are already final.",
+    "<b>The self-loop is safe to solve.</b> From i, each roll leaves with probability (k−s)/k ≥ 1/k, so the wait is geometric and E[i] is finite; subtracting s·E[i]/k from both sides is legal and k − s ≥ 1.",
+    "<b>Base.</b> E[n] = 0, and the answer is E[0]. Gaussian elimination on the whole chain gives the same numbers."
+  ];
+  s5.push({ say: "Claim 1: one roll, then the process restarts from the new square with the same rules: the future cost depends only on the state.", extra: H.claims(claims, 0), els: board(G0, { E: S0.E, at: 2, arcs: [{ d: 1, label: "1/3" }, { d: 2, label: "1/3" }, { d: 3, label: "1/3" }], cs: { 2: "cur", 3: "active", 4: "active", 5: "active" }, dots: [1, 2, 3].map(d => arcPath(G0, 2, d)) }) });
+  s5.push({ say: "Claim 2: arrows only point right (or loop in place), so the dependency graph is a DAG plus self-loops; right to left is a topological order.", extra: H.claims(claims, 1), els: board(G0, { E: S0.E, cs: { 0: "active", 1: "active", 2: "active", 3: "active", 4: "active", 5: "active", 6: "done" }, dots: [[[G0.x(6), G0.y + 40], [G0.x(0), G0.y + 40]]] }).concat(panel([["fill order: 6, 5, 4, 3, 2, 1, 0", "cur"]])) });
+  s5.push({ say: "Claim 3: on square 5 two of three faces overshoot; we leave with probability 1/3 per roll, so on average 3 rolls: E[5] = 3 / 1 = 3.", extra: H.claims(claims, 2), els: board(G0, { E: S0.E, at: 5, arcs: [{ d: 1, label: "1/3" }], loop: "2/3", cs: { 5: "cur", 6: "active" }, dots: [loopPath(G0, 5), arcPath(G0, 5, 1)] }).concat(panel([["E[5] = 1 + (E[6] + 2·E[5]) / 3  ⇒  E[5] = 3", "cur"]])) });
+  s5.push({ say: "Claim 4: with E[6] = 0 fixed, every value is forced, and the answer is E[0].", extra: H.claims(claims, 3), els: board(G0, { E: S0.E, cs: { 0: "cur", 6: "done" } }).concat(panel([[`E[0] = ${f4(S0.E[0])}  (Gaussian elimination: ${f4(gauss(N0, K0))})`, "done"]])) });
+}
+
+/* scene 6 */
+const s6 = [
+  { say: "n states, each sums over k faces: O(n·k). Each E[i] is written once.", els: board(G0, { E: S0.E }).concat([{ t: "counter", id: "c1", x: 400, y: 345, size: 20, prefix: "work = n·k = ", from: 0, value: N0 * K0, s: "cur" }]) },
+  { say: "The faces of i cover a window E[i+1..i+k]: keep a sliding window sum and it drops to O(n). For n = 10<sup>6</sup>, k = 6 either is instant.", els: board(G0, { E: S0.E }).concat([{ t: "counter", id: "c1", x: 400, y: 345, size: 20, prefix: "n = 10^6: ", from: 18, value: 6000000, suffix: " face checks", s: "done" }, { t: "badge", id: "b1", x: 280, y: 395, label: "time O(n·k), O(n) with a window", s: "done" }, { t: "badge", id: "b2", x: 560, y: 395, label: "memory O(n)", s: "cur" }]) },
+  { say: "General rule: states × transitions. If the state graph has real cycles (not just self-loops), switch to solving a linear system: O(states³) with Gaussian elimination.", els: board(G0, { E: S0.E }).concat([{ t: "badge", id: "b1", x: 280, y: 395, label: "time O(n·k), O(n) with a window", s: "done" }, { t: "badge", id: "b2", x: 560, y: 395, label: "memory O(n)", s: "cur" }, { t: "badge", id: "b3", x: 400, y: 345, label: "cycles of length ≥ 2: Gaussian elimination O(V³)", s: "acc" }]) }
+];
+
+/* scene 7 */
+const s7 = [];
+{ const R = Recorder(4, 2); R.snap("Smaller board: n = 4, die 1..2. Follow the loop from the goal backwards.", LN.loop, {}); R.run(true); R.finish(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8 */
+const pit = [
+  "<b>Using E[i] before it exists.</b> Writing E[i] = 1 + (sum + s·E[i])/k with E[i] still 0 silently undercounts. Solve the equation: (k + sum)/(k − s).",
+  "<b>Pushing E forward.</b> E[i] is cost to go, so it is filled backward from the goal. A forward pass must push probability (or expected visits) from the start and sum visits × cost; mixing the two gives wrong numbers.",
+  "<b>Modular answers.</b> If the output is P·Q<sup>−1</sup> mod p, replace every division (by k and by k − s) with a modular inverse; never print a rounded double."
+];
+const trig = [
+  "\"Expected number of steps / turns / cost until ...\" with a small state that captures everything the future depends on.",
+  "Self-loops (stay, retry, eat nothing): isolate E on one side. Real cycles between states: Gaussian elimination, or binary search / iteration on the answer.",
+  "If the quantity is a sum of indicators, <b>linearity of expectation</b> may skip the DP entirely: E[total] = Σ P(event), as in Game on Tree."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Use expected-value DP when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>n k</code> with 1 ≤ n ≤ 12 and 1 ≤ k ≤ 6 (board 0..n, die 1..k). The DP runs right to left and is checked by Gaussian elimination.",
+  value: "8 4",
+  tests: ["1 1", "1 6", "12 6", "5 2"],
+  run(text) {
+    const a = text.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (a.length !== 2 || a.some(x => !Number.isInteger(x))) throw new Error("Give two integers: n k.");
+    const [n, k] = a;
+    if (n < 1 || n > 12) throw new Error("Use 1 ≤ n ≤ 12 so the board fits.");
+    if (k < 1 || k > 6) throw new Error("Use a die with 1 to 6 faces.");
+    const R = Recorder(n, k); R.run(n <= 9); R.finish();
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Dice Probability", url: "https://cses.fi/problemset/task/1725", judge: "CSES", level: "easy", note: "probability DP over (rolls, sum)" },
+  { name: "Sushi (DP Contest J)", url: "https://atcoder.jp/contests/dp/tasks/dp_j", judge: "AtCoder", level: "medium", note: "state = counts of plates with 1, 2, 3 pieces; a self-loop on empty plates" },
+  { name: "Hyakugoku and Ladders (1245E)", url: "https://codeforces.com/problemset/problem/1245/E", judge: "Codeforces", level: "medium", note: "this board plus optional ladders: take the min" },
+  { name: "Game on Tree (280C)", url: "https://codeforces.com/problemset/problem/280/C", judge: "Codeforces", level: "hard", note: "no DP at all: linearity, answer Σ 1/depth(v)" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one shows when linearity of expectation beats a DP.", extra: H.practice(practice), els: board(G0, { E: S0.E }) }];
+
+const TOPIC = {
+  title: "Expected-value DP",
+  subtitle: "E[state] = cost of one step + average of E[next state]. Fill states so every next state is known; when a state can lead back to itself, solve that one linear equation.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

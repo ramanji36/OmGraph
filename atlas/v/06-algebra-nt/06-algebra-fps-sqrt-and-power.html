@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Power series square root and power · CP Atlas</title>
+<meta name="description" content="Peel off c·x^d so the series starts with 1; then √ is Newton B ← (B + A/B)/2 and A^M is exp(M·log T), costing the same for M = 3 or 10^18.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;power series&quot;,&quot;square root&quot;,&quot;power&quot;,&quot;newton iteration&quot;,&quot;log&quot;,&quot;exp&quot;,&quot;ntt&quot;,&quot;998244353&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Power series square root and power
+// @blurb Peel off c·x^d so the series starts with 1; then √ is Newton B ← (B + A/B)/2 and A^M is exp(M·log T), costing the same for M = 3 or 10^18.
+// @tags power series, square root, power, newton iteration, log, exp, ntt, 998244353
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+const ll MOD = 998244353;                     // 119 * 2^23 + 1, primitive root 3
+
+ll power(ll b, ll e) {
+    ll r = 1; b %= MOD; if (b < 0) b += MOD;
+    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+void ntt(vector<ll>& a, bool invert) {
+    int n = a.size();
+    for (int i = 1, j = 0; i < n; i++) {      // bit-reversal permutation
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        ll w = power(3, (MOD - 1) / len);     // primitive len-th root of unity
+        if (invert) w = power(w, MOD - 2);
+        for (int i = 0; i < n; i += len) {
+            ll wn = 1;
+            for (int j = 0; j < len / 2; j++, wn = wn * w % MOD) {
+                ll u = a[i + j], v = a[i + j + len / 2] * wn % MOD;
+                a[i + j] = (u + v) % MOD;
+                a[i + j + len / 2] = (u - v + MOD) % MOD;
+            }
+        }
+    }
+    if (invert) { ll ni = power(n, MOD - 2); for (ll& x : a) x = x * ni % MOD; }
+}
+
+vector<ll> mul(vector<ll> a, vector<ll> b) {  // exact product via NTT
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n <<= 1;
+    a.resize(n); b.resize(n);
+    ntt(a, false); ntt(b, false);
+    for (int i = 0; i < n; i++) a[i] = a[i] * b[i] % MOD;
+    ntt(a, true); a.resize(need);
+    return a;
+}
+
+vector<ll> trunc(vector<ll> a, int n) { a.resize(n); return a; }   // a mod x^n
+
+// first n coefficients of 1/a  (needs a[0] != 0)
+vector<ll> fps_inv(const vector<ll>& a, int n) {
+    vector<ll> b = {power(a[0], MOD - 2)};    // correct mod x^1
+    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k
+        vector<ll> e = trunc(mul(trunc(a, 2 * k), b), 2 * k);   // a*b = 1 + x^k * err
+        for (ll& x : e) x = (MOD - x) % MOD;
+        e[0] = (e[0] + 2) % MOD;              // e = 2 - a*b
+        b = trunc(mul(b, e), 2 * k);          // b <- b(2 - a*b)
+    }
+    return trunc(b, n);
+}
+
+vector<ll> deriv(const vector<ll>& a) {
+    vector<ll> d(max<int>(0, (int)a.size() - 1));
+    for (int i = 1; i < (int)a.size(); i++) d[i - 1] = a[i] * i % MOD;
+    return d;
+}
+vector<ll> integ(const vector<ll>& a) {       // constant term 0
+    vector<ll> r(a.size() + 1, 0);
+    for (int i = 0; i < (int)a.size(); i++) r[i + 1] = a[i] * power(i + 1, MOD - 2) % MOD;
+    return r;
+}
+
+// first n coefficients of log a  (needs a[0] == 1):  (log a)' = a' / a
+vector<ll> fps_log(const vector<ll>& a, int n) {
+    vector<ll> q = trunc(mul(deriv(trunc(a, n)), fps_inv(a, n)), n - 1);
+    return trunc(integ(q), n);
+}
+
+// first n coefficients of exp a  (needs a[0] == 0):  Newton on log(b) = a
+vector<ll> fps_exp(const vector<ll>& a, int n) {
+    vector<ll> b = {1};                       // correct mod x^1
+    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k
+        vector<ll> e = fps_log(b, 2 * k);     // log b = a below x^k
+        for (int i = 0; i < 2 * k; i++)
+            e[i] = ((i < (int)a.size() ? a[i] : 0) - e[i] + MOD) % MOD;
+        e[0] = (e[0] + 1) % MOD;              // e = 1 + a - log b
+        b = trunc(mul(b, e), 2 * k);          // b <- b(1 + a - log b)
+    }
+    return trunc(b, n);
+}
+
+ll sqrt_mod(ll a) {                            // Tonelli-Shanks, -1 if a is not a square
+    a %= MOD; if (a == 0) return 0;
+    if (power(a, (MOD - 1) / 2) != 1) return -1;
+    ll q = MOD - 1; int s = 0;
+    while (q % 2 == 0) q /= 2, s++;
+    ll z = 2; while (power(z, (MOD - 1) / 2) != MOD - 1) z++;
+    ll m = s, c = power(z, q), t = power(a, q), r = power(a, (q + 1) / 2);
+    while (t != 1) {
+        int i = 0; ll tt = t;
+        while (tt != 1) tt = tt * tt % MOD, i++;
+        ll b = c; for (int j = 0; j < m - i - 1; j++) b = b * b % MOD;
+        m = i; c = b * b % MOD; t = t * c % MOD; r = r * b % MOD;
+    }
+    return min(r, MOD - r);                    // canonical choice of the two roots
+}
+
+// first n coefficients of sqrt(a) whose constant term is b0 (b0^2 = a0 != 0)
+vector<ll> fps_sqrt_unit(const vector<ll>& a, int n, ll b0) {
+    const ll inv2 = (MOD + 1) / 2;
+    vector<ll> b = {b0};                       // correct mod x^1
+    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k
+        vector<ll> t = trunc(mul(trunc(a, 2 * k), fps_inv(b, 2 * k)), 2 * k);   // A / B
+        b.resize(2 * k);
+        for (int i = 0; i < 2 * k; i++) b[i] = (b[i] + t[i]) * inv2 % MOD;     // B <- (B + A/B) / 2
+    }
+    return trunc(b, n);
+}
+
+// sqrt of a polynomial: A = c x^d (1 + ...) needs d even and c a square
+bool fps_sqrt(const vector<ll>& a, int n, vector<ll>& res) {
+    res.assign(n, 0);
+    int d = 0; while (d < n && a[d] == 0) d++;
+    if (d == n) return true;                   // sqrt(0) = 0
+    if (d % 2 == 1) return false;              // odd lowest degree: impossible
+    ll r = sqrt_mod(a[d]); if (r < 0) return false;
+    vector<ll> s(a.begin() + d, a.end());      // A / x^d, constant term c
+    vector<ll> b = fps_sqrt_unit(s, n - d / 2, r);
+    for (int i = 0; i + d / 2 < n; i++) res[i + d / 2] = b[i];   // times x^(d/2)
+    return true;
+}
+
+// first n coefficients of a^M, M up to 1e18, with 0^0 = 1
+vector<ll> fps_pow(const vector<ll>& a, int n, ll M) {
+    vector<ll> res(n, 0);
+    if (M == 0) { res[0] = 1; return res; }
+    int d = 0; while (d < n && a[d] == 0) d++;
+    if (d == n || (__int128)d * M >= n) return res;   // x^(dM) is past x^(n-1)
+    int shift = d * M, len = n - shift;
+    ll c = a[d], ic = power(c, MOD - 2);
+    vector<ll> t(len);                         // T = A / (c x^d), so t0 = 1
+    for (int i = 0; i < len; i++) t[i] = (d + i < n ? a[d + i] : 0) * ic % MOD;
+    vector<ll> lg = fps_log(t, len);
+    for (ll& x : lg) x = x * (M % MOD) % MOD;  // M log T  (M mod p is enough here)
+    vector<ll> e = fps_exp(lg, len);           // T^M
+    ll cM = power(c, M);                       // c^M uses the real exponent
+    for (int i = 0; i < len; i++) res[shift + i] = e[i] * cM % MOD;
+    return res;
+}
+
+int main() {
+    string op; int n; cin >> op >> n;          // "sqrt n" or "pow n M", then n coefficients
+    ll M = 0; if (op == "pow") cin >> M;
+    vector<ll> a(n);
+    for (auto& x : a) cin >> x;
+    vector<ll> r;
+    if (op == "pow") r = fps_pow(a, n, M);
+    else if (!fps_sqrt(a, n, r)) { cout << -1 << "\\n"; return 0; }
+    for (int i = 0; i < n; i++) cout << r[i] << " \\n"[i == n - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LA = (after, s) => { const ls = CODE.split("\n"); const a = L(after); for (let i = a; i < ls.length; i++) if (ls[i].includes(s)) return i + 1; throw new Error("LA " + s); };
+const LN = {
+  sqZero: L("sqrt(0) = 0"), sqD: LA("bool fps_sqrt(", "int d = 0"), sqOdd: L("if (d % 2 == 1) return false;"), sqRoot: L("ll r = sqrt_mod(a[d]);"),
+  sqStrip: L("vector<ll> s(a.begin() + d, a.end());"), sqStep: L("// A / B"), sqAvg: L("B <- (B + A/B) / 2"), sqShift: L("times x^(d/2)"),
+  pwM0: L("if (M == 0) { res[0] = 1;"), pwPast: L("x^(dM) is past x^(n-1)"), pwD: LA("vector<ll> fps_pow(", "int d = 0"),
+  pwT: L("for (int i = 0; i < len; i++) t[i] ="), pwLog: L("vector<ll> lg = fps_log(t, len);"), pwScale: L("M log T  (M mod p"),
+  pwExp: L("vector<ll> e = fps_exp(lg, len);"), pwShift: L("res[shift + i] = e[i] * cM")
+};
+
+/* ---------- arithmetic mod 998244353 (same field as the C++) ---------- */
+const P = 998244353;
+const mm = (a, b) => ((a * (b >>> 16)) % P * 65536 + a * (b & 65535)) % P;
+const ad = (a, b) => (a + b) % P, sb = (a, b) => (a - b + P) % P;
+const md = v => ((v % P) + P) % P;
+const pw = (b, e) => { let r = 1; b = md(b); while (e > 0) { if (e % 2) r = mm(r, b); b = mm(b, b); e = Math.floor(e / 2); } return r; };
+const iv = a => pw(a, P - 2);
+const trunc = (a, n) => { const r = a.slice(0, n); while (r.length < n) r.push(0); return r; };
+function mulN(a, b) { // exact product; the C++ uses NTT, the result is identical
+  if (!a.length || !b.length) return [];
+  const r = new Array(a.length + b.length - 1).fill(0);
+  for (let i = 0; i < a.length; i++) if (a[i]) for (let j = 0; j < b.length; j++) r[i + j] = ad(r[i + j], mm(a[i], b[j]));
+  return r;
+}
+function inv(a, n) { let b = [iv(a[0])]; for (let k = 1; k < n; k *= 2) { const e = trunc(mulN(trunc(a, 2 * k), b), 2 * k).map(x => (P - x) % P); e[0] = ad(e[0], 2); b = trunc(mulN(b, e), 2 * k); } return trunc(b, n); }
+const deriv = a => a.slice(1).map((x, i) => mm(x, i + 1));
+const integ = a => [0].concat(a.map((x, i) => mm(x, iv(i + 1))));
+function logS(a, n) { const q = trunc(mulN(deriv(trunc(a, n)), inv(a, n)), n - 1); return trunc(integ(q), n); }
+function expS(a, n) { let b = [1]; for (let k = 1; k < n; k *= 2) { const l = logS(b, 2 * k); const e = l.map((x, i) => sb(i < a.length ? a[i] : 0, x)); e[0] = ad(e[0], 1); b = trunc(mulN(b, e), 2 * k); } return trunc(b, n); }
+/* show a residue as the small fraction it stands for (rational reconstruction), e.g. 499122177 -> 1/2 */
+function fmt(v) {
+  v = md(v); const sv = v > P / 2 ? v - P : v; if (Math.abs(sv) <= 1e6) return String(sv);  // plain integers first
+  let r0 = P, r1 = v, t0 = 0, t1 = 1;
+  while (r1 > 30000) { const q = Math.floor(r0 / r1); [r0, r1] = [r1, r0 - q * r1]; [t0, t1] = [t1, t0 - q * t1]; }
+  let num = r1, den = t1; if (den < 0) { num = -num; den = -den; }
+  if (den > 0 && den <= 99999 && Math.abs(num) * den < 5e7 && mm(md(num), iv(den)) === v) return den === 1 ? String(num) : num + "/" + den;
+  return String(v);
+}
+
+/* ---------- drawing: rows of coefficient cells ---------- */
+const ROWY = [78, 168, 258, 348];
+function geom(n) { const W = Math.min(82, 660 / n); return { n, W, cx: i => 128 + i * W + W / 2 }; }
+function rowEls(G, r) {
+  const els = [{ t: "text", id: "lab" + r.key, x: 14, y: r.y, label: r.label, anchor: "start", size: 14, mono: true, s: r.ls || "plain" }];
+  for (let i = 0; i < G.n; i++) {
+    const v = r.vals[i]; if (v === undefined) continue;
+    const idk = r.ids ? r.ids[i] : r.key + i;
+    els.push({ t: "cell", id: idk, x: G.cx(i), y: r.y, w: G.W - 6, h: 38, label: v === null ? "" : fmt(v), s: v === null ? "ghost" : (r.st && r.st[i]) || "idle", sub: r.top ? "x^" + i : undefined, subPos: "top" });
+  }
+  return els;
+}
+const terms = k => k === 1 ? "1 term" : k + " terms";
+const prec = (k, n) => ({ t: "badge", id: "prec", x: 690, y: 420, label: k >= n ? `all ${n} terms correct` : `correct mod x^${k}`, s: k >= n ? "done" : "cur" });
+
+function sqrtMod(a) { // Tonelli-Shanks, same choice of root as the C++
+  a = md(a); if (a === 0) return 0; if (pw(a, (P - 1) / 2) !== 1) return -1;
+  let q = P - 1, s = 0; while (q % 2 === 0) { q /= 2; s++; }
+  let z = 2; while (pw(z, (P - 1) / 2) !== P - 1) z++;
+  let m = s, c = pw(z, q), t = pw(a, q), r = pw(a, (q + 1) / 2);
+  while (t !== 1) { let i = 0, tt = t; while (tt !== 1) { tt = mm(tt, tt); i++; } let b = c; for (let j = 0; j < m - i - 1; j++) b = mm(b, b); m = i; c = mm(b, b); t = mm(t, c); r = mm(r, b); }
+  return Math.min(r, P - r);
+}
+const INV2 = (P + 1) / 2;
+function sqrtUnit(s, m, b0) { let b = [b0]; for (let k = 1; k < m; k *= 2) { const q = trunc(mulN(trunc(s, 2 * k), inv(b, 2 * k)), 2 * k); b = trunc(b, 2 * k).map((x, i) => mm(ad(x, q[i]), INV2)); } return trunc(b, m); }
+function powS(a, n, M) { // reference for the scenes, same steps as fps_pow
+  const res = Array(n).fill(0); if (M === 0) { res[0] = 1; return res; }
+  let d = 0; while (d < n && a[d] === 0) d++; if (d === n || d * M >= n) return res;
+  const sh = d * M, len = n - sh, c = a[d], ic = iv(c);
+  const t = Array.from({ length: len }, (_, i) => mm(d + i < n ? a[d + i] : 0, ic));
+  const e = expS(logS(t, len).map(x => mm(x, M % P)), len), cM = pw(c, M);
+  for (let i = 0; i < len; i++) res[sh + i] = mm(e[i], cM); return res;
+}
+
+/* ---------- Recorder: runs the real algorithms and snapshots every step ---------- */
+function Recorder(n) {
+  const G = geom(n); const frames = []; let rows = [];
+  const set = (key, o) => { const i = rows.findIndex(r => r.key === key); if (i >= 0) rows[i] = { ...rows[i], ...o }; else rows.push({ key, ...o }); };
+  const drop = key => { rows = rows.filter(r => r.key !== key); };
+  const snap = (say, line, more) => { let els = []; rows.forEach(r => els = els.concat(rowEls(G, r))); frames.push({ say, line, els: els.concat(more || []) }); };
+  const fill = (len, f) => Array.from({ length: len }, (_, i) => f(i));
+  const dotRow = (y1, y2, k1, k2) => [{ t: "dot", id: "dot", path: [[G.cx(k1), y1 + 20], [G.cx(k2), y2 - 20]] }];
+  const note = (label, s) => ({ t: "badge", id: "note", x: 560, y: 420, label, s: s || "cur" });
+  const lowest = A => { let d = 0; while (d < n && A[d] === 0) d++; return d; };
+  return {
+    G, frames, snap, set, drop,
+    sqrt(a) {
+      const A = trunc(a, n), d = lowest(A);
+      set("A", { label: "A", vals: A, y: ROWY[0], top: true, st: fill(n, i => i < d ? "idle" : i === d ? "cur" : "idle") });
+      if (d === n) { snap("A = 0, so its square root is 0.", LN.sqZero, [note("√0 = 0", "done")]); return Array(n).fill(0); }
+      snap(`Find the lowest nonzero term: <code>c = ${fmt(A[d])}</code> at degree <code>d = ${d}</code>. A square has even lowest degree and a square leading coefficient.`, LN.sqD, [note(`d = ${d}, c = ${fmt(A[d])}`)]);
+      if (d % 2) {
+        set("A", { st: fill(n, i => i === d ? "bad" : "idle") });
+        snap(`d = ${d} is odd: if B starts at x^e then B² starts at x^2e. <b>No square root</b> (print -1).`, LN.sqOdd, [note("no square root", "bad")]); return null;
+      }
+      const r = sqrtMod(A[d]);
+      if (r < 0) {
+        set("A", { st: fill(n, i => i === d ? "bad" : "idle") });
+        snap(`c = ${fmt(A[d])} is not a quadratic residue mod 998244353 (Euler: c^((p−1)/2) = −1). <b>No square root</b>.`, LN.sqRoot, [note("no square root", "bad")]); return null;
+      }
+      const m = n - d / 2, S = fill(m, j => j + d < n ? A[j + d] : 0);
+      if (d > 0) {
+        set("A", { label: "A / x^d", vals: S, ids: fill(m, j => j + d < n ? "A" + (j + d) : "S" + j), st: fill(m, j => j === 0 ? "cur" : "idle") });
+        snap(`Divide by <code>x^${d}</code>: the cells slide left. We need ${m} = n − d/2 terms of this root, then multiply by <code>x^${d / 2}</code>.`, LN.sqStrip, [note(`work on ${m} terms`)]);
+      }
+      let b = [r];
+      set("B", { label: "B", vals: fill(m, i => i ? null : r), y: ROWY[1], st: ["done"] });
+      snap(`<code>b0 = √c = ${fmt(r)}</code> (Tonelli–Shanks; we take the smaller of ±). Then <code>B² ≡ A (mod x)</code>.`, LN.sqRoot, [prec(1, m)]);
+      for (let k = 1; k < m; k *= 2) {
+        const K = Math.min(2 * k, m);
+        const ib = inv(b, 2 * k);
+        set("A", { st: fill(m, i => i < 2 * k ? "active" : "idle") });
+        set("I", { label: "1/B", vals: fill(m, i => i < K ? ib[i] : undefined), y: ROWY[2], st: fill(m, () => "acc") });
+        drop("Q");
+        snap(`Round ${k}→${2 * k}: invert the current B to ${2 * k} terms (Newton inverse inside Newton).`, LN.sqStep, [prec(k, m)]);
+        const q = trunc(mulN(trunc(S, 2 * k), ib), 2 * k);
+        set("Q", { label: "A/B", vals: fill(m, i => i < K ? q[i] : undefined), y: ROWY[3], st: fill(m, i => i < k ? "done" : "active") });
+        snap(`<code>A/B</code>: below x^${k} it equals B (green) because B² ≡ A there. Above, B and A/B miss the true root from opposite sides.`, LN.sqStep, [prec(k, m)]);
+        b = trunc(b, 2 * k).map((x, i) => mm(ad(x, q[i]), INV2));
+        set("B", { vals: fill(m, i => i < 2 * k ? b[i] : null), st: fill(m, i => i < k ? "done" : "active") });
+        snap(`<code>B ← (B + A/B)/2</code>: averaging cancels the first-order error. Correct mod x^${K}.`, LN.sqAvg, dotRow(ROWY[3], ROWY[1], k, K - 1).concat([prec(2 * k, m)]));
+        set("B", { st: fill(m, () => "done") });
+      }
+      drop("I"); drop("Q"); set("A", { st: [] });
+      b = trunc(b, m);
+      const res = fill(n, i => i >= d / 2 ? b[i - d / 2] : 0);
+      if (d > 0) {
+        set("A", { label: "A", vals: A, ids: undefined, st: [] });
+        set("B", { label: "√A", vals: res, ids: fill(n, i => i >= d / 2 ? "B" + (i - d / 2) : "z" + i), st: fill(n, i => i < d / 2 ? "idle" : "done") });
+        snap(`Multiply by <code>x^${d / 2}</code>: the root slides right by ${d / 2}.`, LN.sqShift, [prec(n, n)]);
+      }
+      const chk = trunc(mulN(res, res), n);
+      set("B", { label: "√A" });
+      set("C", { label: "B²", vals: chk, y: ROWY[2], st: fill(n, () => "done") });
+      snap(`Check: <code>B² mod x^${n}</code> reproduces A exactly.`, LN.sqShift, [prec(n, n)]);
+      return res;
+    },
+    pow(a, M) {
+      const A = trunc(a, n), d = lowest(A);
+      set("A", { label: "A", vals: A, y: ROWY[0], top: true, st: fill(n, i => i === d ? "cur" : "idle") });
+      if (M === 0) { set("R", { label: "A^0", vals: fill(n, i => i ? 0 : 1), y: ROWY[3], st: fill(n, () => "done") }); snap("M = 0: the answer is 1, even when A = 0 (0^0 = 1 by convention).", LN.pwM0, [note("A^0 = 1", "done")]); return; }
+      if (d === n || d * M >= n) {
+        set("R", { label: "A^M", vals: Array(n).fill(0), y: ROWY[3], st: fill(n, () => "bad") });
+        snap(d === n ? "A = 0, so A^M = 0." : `Lowest term x^${d}, so A^M starts at x^${d}·${M} ≥ x^${n}: every kept coefficient is 0. (Compute d·M in 128 bits!)`, LN.pwPast, [note("all zero", "bad")]); return;
+      }
+      const c = A[d], sh = d * M, len = n - sh;
+      snap(`Lowest nonzero term <code>c·x^d</code> with <code>c = ${fmt(c)}</code>, <code>d = ${d}</code>. Write <code>A = c·x^d·T</code> with <code>T(0) = 1</code>.`, LN.pwD, [note(`A^M = c^M · x^${sh} · T^M`)]);
+      const ic = iv(c), T = fill(len, i => mm(d + i < n ? A[d + i] : 0, ic));
+      set("A", { label: "T", vals: T, ids: fill(len, i => d + i < n ? "A" + (d + i) : "T" + i), st: fill(len, i => i ? "idle" : "cur") });
+      snap(d ? `<code>T = A / (c·x^${d})</code>: slide left by ${d}, divide by ${fmt(c)}. Only ${len} = n − d·M terms of T matter, since the result is shifted by x^${sh}.` : `<code>T = A / c</code>: divide by ${fmt(c)} so that T(0) = 1. No leading zeros, so no shift.`, LN.pwT, [note(`T(0) = 1, ${len} terms`)]);
+      const lg = logS(T, len);
+      set("L", { label: "log T", vals: lg, y: ROWY[1], st: fill(len, () => "acc") });
+      snap("<code>log T</code> exists because <code>T(0) = 1</code>.", LN.pwLog, [note("log needs constant 1")]);
+      const Mp = M % P, sc = lg.map(x => mm(x, Mp));
+      set("L", { label: "M·log T", vals: sc, st: fill(len, () => "active") });
+      snap(`Multiply by <code>M mod p = ${Mp}</code>${M >= P ? ` (M = ${M} reduced)` : ""}. The exponent is now just a scalar.`, LN.pwScale, [note(`log(T^M) = M·log T`)]);
+      const e = expS(sc, len);
+      set("E", { label: "T^M", vals: e, y: ROWY[2], st: fill(len, () => "cur") });
+      snap("<code>exp</code> turns it back: <code>T^M = exp(M·log T)</code>.", LN.pwExp, [note("T^M = exp(M·log T)")]);
+      const cM = pw(c, M), res = fill(n, i => i >= sh ? mm(e[i - sh], cM) : 0);
+      set("E", { label: "A^M", vals: res, ids: fill(n, i => i >= sh ? "E" + (i - sh) : "z" + i), st: fill(n, i => i < sh ? "idle" : "done") });
+      snap(`Multiply by <code>c^M = ${fmt(cM)}</code> (true exponent, not M mod p)` + (sh ? ` and slide right by <code>d·M = ${sh}</code>.` : ". d = 0, so nothing slides."), LN.pwShift, [{ t: "dot", id: "dot", path: [[G.cx(0), ROWY[2] + 22], [G.cx(Math.min(n - 1, sh)), ROWY[2] + 22]] }, note(`c^M = ${fmt(cM)}, shift ${sh}`, "done")]);
+      return res;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const N0 = 8;
+const SQ = [0, 0, 4, P - 16, 0, 0, 0, 0];               // 4x^2 (1 - 4x)
+const G0 = geom(N0);
+const rowsOf = list => { let els = []; list.forEach(r => els = els.concat(rowEls(G0, r))); return els; };
+const allS = s => Array(N0).fill(s);
+
+/* scene 1 */
+const sqRes = (() => { const R = Recorder(N0); return R.sqrt(SQ); })();
+const s1 = [
+  { say: "Given A mod 998244353 (n terms), compute a power series B with <b>B² ≡ A</b> (or say none exists), and <b>A^M mod x^n</b> for M up to 10<sup>18</sup>.",
+    els: rowsOf([{ key: "A", label: "A", vals: SQ, y: ROWY[0], top: true }, { key: "B", label: "√A", vals: Array(N0).fill(null), y: ROWY[1] }, { key: "R", label: "A^3", vals: Array(N0).fill(null), y: ROWY[2] }]) },
+  { say: "Example <code>A = 4x² − 16x³</code>: √A = 2x·√(1 − 4x), coefficients −2·Catalan. A³ = 64x⁶(1 − 4x)³, mostly pushed past x⁷.",
+    els: rowsOf([{ key: "A", label: "A", vals: SQ, y: ROWY[0], top: true }, { key: "B", label: "√A", vals: sqRes, y: ROWY[1], st: allS("done") }, { key: "R", label: "A^3", vals: powS(SQ, N0, 3), y: ROWY[2], st: allS("done") }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const one = [1, P - 4, 0, 0, 0, 0, 0, 0], b = sqrtUnit(one, N0, 1); let ops = 0;
+  for (let i = 1; i < 6; i++) {
+    ops += i; const st = allS("idle"); for (let j = 0; j < i; j++) st[j] = "done"; st[i] = "cur";
+    s2.push({ say: i === 1 ? "Directly: compare coefficients of <code>B² = A</code>: <code>2·b0·b_i = a_i − Σ b_j·b_{i−j}</code>. Each term reads all earlier ones." : `Term ${i}: about ${i} more products.`, hold: 1000,
+      els: rowsOf([{ key: "A", label: "A", vals: one, y: ROWY[0], top: true }, { key: "B", label: "B", vals: b.map((v, j) => j <= i ? v : null), y: ROWY[1], st }]).concat([
+        { t: "dot", id: "dot", path: [[G0.cx(0), ROWY[1] + 24], [G0.cx(i), ROWY[1] + 24]], dur: 800 },
+        { t: "counter", id: "ops", x: 400, y: 270, size: 26, prefix: "products: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "O(n²) for the root. For A^M, repeated squaring costs about 2·log₂M = 120 full products when M ≈ 10<sup>18</sup>: O(n log n log M).",
+    els: rowsOf([{ key: "A", label: "A", vals: one, y: ROWY[0], top: true }, { key: "B", label: "B", vals: b, y: ROWY[1], st: allS("bad") }]).concat([
+      { t: "counter", id: "ops", x: 400, y: 270, size: 26, prefix: "squarings for M = 10^18: ", from: 0, value: 120, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 320, label: "sqrt O(n²)   ·   power O(n log n · log M)", s: "bad" }]) });
+  s2.push({ say: "Goal: a root with Newton doubling in O(n log n), and a power whose cost does <b>not</b> depend on M.",
+    els: rowsOf([{ key: "A", label: "A", vals: one, y: ROWY[0], top: true }, { key: "B", label: "B", vals: b, y: ROWY[1], st: ["done", "done", "active", "active", "cur", "cur", "cur", "cur"] }]).concat([
+      { t: "badge", id: "bo", x: 400, y: 320, label: "goal: both O(n log n), independent of M", s: "cur" }]) });
+}
+
+/* scene 3: normalise, then the exponent is a scalar */
+const s3 = [];
+{
+  const R = Recorder(N0); R.pow([0, 2, 2, 0, 0, 0, 0, 0], 3);
+  const F = R.frames;
+  const says = [
+    "Take <code>A = 2x + 2x²</code>, M = 3. log and exp only work on series with constant term 1, so peel off the lowest term <code>c·x^d</code> first.",
+    "<code>T = A/(c·x^d) = 1 + x</code>: a unit series. Now <code>A^M = c^M · x^{dM} · T^M</code>; the leading zeros and c are handled by plain arithmetic.",
+    "For <code>T(0) = 1</code>: <code>T^M = exp(M·log T)</code>. M only multiplies a series, so 3 or 10<sup>18</sup> costs the same.",
+    "<code>exp</code> gives <code>(1 + x)³ = 1 + 3x + 3x² + x³</code>.",
+    "Put back <code>c^M = 8</code> and <code>x^{dM} = x³</code>: <code>8x³(1 + x)³</code>. A shift and a scale."
+  ];
+  [0, 1, 3, 4, 5].forEach((fi, k) => s3.push({ ...F[fi], say: says[k] }));
+  const card = (i, h, s) => ({ t: "para", id: "c" + i, x: 30 + i * 252, y: 120, w: 236, h: 200, html: h, s });
+  s3.push({ say: "Square root is M = 1/2: it needs d even and c a square mod p. In practice use Newton on <code>B² − A = 0</code>: <code>B ← (B + A/B)/2</code>. If B is right mod x^k, the new B is right mod x^2k, so log₂ n rounds, one inverse each.",
+    els: [card(0, "<b>A^M</b><br>A = c·x^d·T<br>T^M = exp(M·log T)<br>shift by d·M, scale by c^M", "done"),
+      card(1, "<b>√A as M = 1/2</b><br>d must be even<br>c must be a square mod p<br>shift by d/2, scale by √c", "active"),
+      card(2, "<b>√A by Newton</b><br>F(B) = B² − A<br>B ← (B + A/B)/2<br>error squares each round", "cur")] });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0); R.sqrt(SQ); R.frames.forEach(f => s4.push(f));
+  const Q = Recorder(N0); Q.pow([0, 1, 1, 1, 0, 0, 0, 0], 2); Q.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Newton for √ squares the error.</b> With B′ = (B + A/B)/2: B′² − A = (B² − A)² / (4B²). If B² ≡ A (mod x^k) the right side is 0 mod x^2k (B is invertible since b0 ≠ 0).",
+    "<b>When a root exists.</b> If B starts at x^e with coefficient β, B² starts at x^2e with β². So d must be even and a_d a square; then b0 = ±√a_d and 2·b0·b_i = a_i − Σ… fixes every later term: exactly two roots.",
+    "<b>Power through log.</b> A = c·x^d·T with T(0) = 1, so A^M = c^M·x^dM·T^M, and log(T^M) = M·log T, exp∘log = id on unit series: T^M = exp(M·log T).",
+    "<b>Which M to use where.</b> Coefficients of exp(M·log T) are polynomials in M with denominators dividing (n−1)!, so M mod p is enough there. c^M lives in F_p*, where exponents count mod p − 1: use the real M."
+  ];
+  const R = Recorder(N0); R.sqrt(SQ);
+  const qf = R.frames.find(f => /A\/B<\/code>: below x\^2/.test(f.say)) || R.frames[6];
+  s5.push({ say: "Claim 1: <code>B′² − A = (B² − A)² / (4B²)</code>. If B is right mod x^k, then B² − A starts at x^k, its square starts at x^2k: the correct prefix doubles.", extra: H.claims(claims, 0), els: qf.els });
+  const O = Recorder(N0); O.sqrt([0, 3, 1, 0, 0, 0, 0, 0]);
+  s5.push({ say: "Claim 2: <code>3x + x²</code> has odd lowest degree, so no power series squares to it.", extra: H.claims(claims, 1), els: O.frames[O.frames.length - 1].els });
+  const W = Recorder(N0); W.pow([0, 2, 2, 0, 0, 0, 0, 0], 3);
+  s5.push({ say: "Claim 3: normalise, take log, scale, exp, shift back.", extra: H.claims(claims, 2), els: W.frames[4].els });
+  const X = Recorder(6); X.pow([2, 2, 0, 0, 0, 0], P + 1);
+  s5.push({ say: `Claim 4: M = p + 1. M mod p = 1 gives T^M = T = 1 + x, and c^M = 2^(p+1) = 4 by Fermat. Using M mod p for c^M would give 2: wrong.`, extra: H.claims(claims, 3), els: X.frames[X.frames.length - 1].els });
+  s5.push({ say: "All four hold, so both outputs are exact mod x^n.", extra: H.claims(claims, 4), els: X.frames[X.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const bar = (id, y, w, s, label) => ({ t: "box", id, x: 80, y, w, h: 30, s, label });
+  s6.push({ say: "Square root: each round does one inverse and one product at size 2k. Both are O(k log k), so again <code>T(n) = T(n/2) + O(n log n) = O(n log n)</code>.",
+    els: [1, 2, 4, 8, 16, 32].map((k, i) => bar("r" + i, 60 + i * 46, 2 * k * 4.6 * 2, "active", `round ${k}→${2 * k}: inverse + product (size ${2 * k})`)).concat([{ t: "badge", id: "b0", x: 620, y: 360, label: "sqrt: O(n log n)", s: "done" }]) });
+  s6.push({ say: "Power by squaring: a product per bit of M. With log + exp the work is fixed, whatever M is.",
+    els: [bar("sq", 120, 600, "bad", "repeated squaring: ≈ 120 products of size 2n for M = 10^18"), bar("le", 220, 150, "done", "log + exp: a fixed handful"),
+      { t: "counter", id: "cnt", x: 400, y: 330, size: 22, prefix: "products for squaring: ", from: 0, value: 120, s: "bad" }] });
+  s6.push({ say: "Final bounds. The only M-dependent work is <code>c^M</code>, one O(log M) modular power.",
+    els: [bar("sq", 120, 600, "idle", "repeated squaring: O(n log n · log M)"), bar("le", 220, 150, "done", "log + exp: O(n log n)"),
+      { t: "badge", id: "b1", x: 400, y: 320, label: "sqrt O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 356, label: "pow O(n log n + log M)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 392, label: "memory O(n)", s: "cur" }] });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const X = Recorder(6); X.pow([2, 2, 0, 0, 0, 0], P + 1); X.frames.forEach(f => s7.push(f));
+  const R = Recorder(4); R.sqrt([1, P - 4, 0, 0]); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Leading zeros.</b> Odd d: no root. d·M ≥ n: all zeros (d·M overflows 64 bits, use __int128 or test M ≥ n first). M = 0: answer 1 even for A = 0.",
+  "<b>Two exponents.</b> Scale log T by M mod p, but raise c to the real M (mod p − 1). Mixing them up fails exactly on tests like M = p + 1.",
+  "<b>Root of the constant.</b> Needs Tonelli–Shanks or Cipolla, and may not exist (print -1). There are two roots; pick one consistently."
+];
+const trig = [
+  "An equation like F = 1 + x·F²: F = (1 − √(1 − 4x)) / (2x), so you need √ and an inverse",
+  "\"(polynomial)^K mod x^n\" with K up to 10^18, e.g. ways to split a total over K identical groups",
+  "Counting with a known per-item generating function raised to a big power, mod 998244353"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for these when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>sqrt | a0 a1 …</code> or <code>pow M | a0 a1 …</code> (0 ≤ M ≤ 10^15). 1 to 8 integer coefficients; their count is n.",
+  value: "sqrt | 0 0 1 -4 0 0 0 0",
+  tests: ["pow 3 | 0 2 2 0 0 0 0 0", "sqrt | 0 3 1", "sqrt | 5 1 0 0", "pow 0 | 0 0", "pow 998244354 | 2 2 0 0 0 0", "sqrt | 0 0 0", "pow 4 | 0 1 0 0", "sqrt | 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length < 2) throw new Error("Write sqrt | coefficients  or  pow M | coefficients.");
+    const head = parts[0].split(/\s+/).filter(Boolean), op = (head[0] || "").toLowerCase();
+    if (op !== "sqrt" && op !== "pow") throw new Error("Start with sqrt or pow.");
+    let M = 0;
+    if (op === "pow") { M = Number(head[1]); if (!Number.isInteger(M) || M < 0 || M > 1e15) throw new Error("pow needs an integer exponent 0 ≤ M ≤ 10^15."); }
+    const a = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 1e6)) throw new Error("Coefficients must be integers with |a_i| ≤ 10^6.");
+    if (a.length > 8) throw new Error("Use at most 8 coefficients so the rows fit.");
+    const R = Recorder(a.length);
+    if (op === "sqrt") R.sqrt(a.map(md)); else R.pow(a.map(md), M);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Lucky Tickets (1096G)", url: "https://codeforces.com/problemset/problem/1096/G", judge: "Codeforces", level: "easy", note: "a polynomial to the power n/2" },
+  { name: "Pow of Formal Power Series", url: "https://judge.yosupo.jp/problem/pow_of_formal_power_series", judge: "Library Checker", level: "medium", note: "leading zeros and huge M" },
+  { name: "Sqrt of Formal Power Series", url: "https://judge.yosupo.jp/problem/sqrt_of_formal_power_series", judge: "Library Checker", level: "medium" },
+  { name: "The Child and Binary Tree (438E)", url: "https://codeforces.com/problemset/problem/438/E", judge: "Codeforces", level: "hard", note: "F = 1 + C·F², root of 1 − 4C" },
+  { name: "PolandBall and Many Other Balls (755G)", url: "https://codeforces.com/problemset/problem/755/G", judge: "Codeforces", level: "hard", note: "closed form with a square root and a power" }
+];
+const s10 = [{ say: "Practice, easy to hard. Pass both Library Checker problems before the Codeforces ones.", extra: H.practice(practice),
+  els: rowsOf([{ key: "A", label: "A", vals: SQ, y: ROWY[0], top: true }, { key: "B", label: "√A", vals: sqRes, y: ROWY[1], st: allS("done") }]) }];
+
+const TOPIC = {
+  title: "Power series square root and power",
+  subtitle: "Square root by Newton (B ← (B + A/B)/2, precision doubles), and A^M as c^M·x^dM·exp(M·log T) after peeling off the lowest term, at a cost that does not depend on M.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Minimum rotation (two pointers i, j and a match length k) · CP Atlas</title>
+<meta name="description" content="When rotations i and j agree for k characters and then i's is bigger, every start i..i+k loses to its partner j..j+k, so one mismatch discards k+1 starts and i + j + k only grows: O(n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;minimum rotation&quot;,&quot;cyclic shift&quot;,&quot;necklace&quot;,&quot;two pointers&quot;,&quot;booth&quot;,&quot;lyndon&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Minimum rotation (two pointers i, j and a match length k)
+// @blurb When rotations i and j agree for k characters and then i's is bigger, every start i..i+k loses to its partner j..j+k, so one mismatch discards k+1 starts and i + j + k only grows: O(n).
+// @tags minimum rotation, cyclic shift, necklace, two pointers, booth, lyndon
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Start index of the lexicographically smallest rotation (smallest such index).
+int minRotation(const string& s) {
+    int n = s.size();
+    int i = 0, j = 1, k = 0;              // two candidate starts, k = matched length
+    while (i < n && j < n && k < n) {
+        char a = s[(i + k) % n], b = s[(j + k) % n];
+        if (a == b) { k++; continue; }    // still tied: compare one more char
+        if (a > b) i += k + 1;            // starts i..i+k all lose: skip them
+        else       j += k + 1;            // starts j..j+k all lose: skip them
+        if (i == j) j++;                  // keep the two candidates distinct
+        k = 0;                            // fresh comparison
+    }
+    return min(i, j);                     // the survivor
+}
+
+int main() {
+    string s;
+    cin >> s;
+    int r = minRotation(s);
+    cout << r << "\\n" << s.substr(r) + s.substr(0, r) << "\\n";
+}
+`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("int minRotation(const string& s)"), init: L("int i = 0, j = 1, k = 0;"), loop: L("while (i < n && j < n && k < n)"),
+  read: L("char a = s[(i + k) % n]"), eq: L("if (a == b) { k++; continue; }"), skipI: L("if (a > b) i += k + 1;"),
+  skipJ: L("else       j += k + 1;"), coll: L("if (i == j) j++;"), reset: L("// fresh comparison"), ret: L("return min(i, j);")
+};
+
+/* ---------- geometry ---------- */
+const RC = { x: 188, y: 230, R: 106 };
+const ROWY = [150, 252], RX0 = 432;
+function ringPos(n, t, rad) { const a = -Math.PI / 2 + 2 * Math.PI * t / n; return [RC.x + rad * Math.cos(a), RC.y + rad * Math.sin(a)]; }
+function arc(n, a, b, rad) { const pts = []; const steps = Math.max(2, Math.round((b - a) * 6)); for (let q = 0; q <= steps; q++) pts.push(ringPos(n, a + (b - a) * q / steps, rad)); return pts; }
+function rowGeo(n) { const W = Math.min(44, 352 / n); return { W, cx: t => RX0 + t * W + W / 2 }; }
+const rot = (s, r) => s.slice(r) + s.slice(0, r);
+
+/* full picture. o: {i, j, k, res: null|"eq"|"lt"|"gt", elim, ring:{}, pi, pj, rows, shift, box, chord, extra, hideRows} */
+function draw(s, o) {
+  const n = s.length, els = [], G = rowGeo(n);
+  const rNode = n <= 10 ? 19 : 16;
+  // ring
+  for (let t = 0; t < n; t++) {
+    const [x, y] = ringPos(n, t, RC.R), [ix, iy] = ringPos(n, t, RC.R + 32);
+    let st = "idle";
+    if (o.elim && o.elim[t]) st = "bad";
+    if (t === o.i) st = "cur";
+    if (t === o.j) st = "acc";
+    if (o.ring && o.ring[t]) st = o.ring[t];
+    els.push({ t: "node", id: "c" + t, x, y, r: rNode, label: s[t], s: st });
+    els.push({ t: "text", id: "x" + t, x: ix, y: iy + 4, label: String(t), s: "idle", size: 12 });
+  }
+  if (o.chord) { const [a, b, cs] = o.chord; const [x1, y1] = ringPos(n, a, RC.R), [x2, y2] = ringPos(n, b, RC.R); els.push({ t: "edge", id: "chord", x1, y1, x2, y2, r1: rNode, r2: rNode, s: cs, dir: !!o.chordDir }); }
+  const ptr = (id, v, lab, st, off) => {
+    if (v == null) return;
+    if (v >= n) { els.push({ t: "node", id, x: RC.x + off, y: RC.y, r: 13, label: lab, s: "bad" }); return; }
+    const [x, y] = ringPos(n, v, RC.R + 58); els.push({ t: "node", id, x, y, r: 13, label: lab, s: st });
+  };
+  ptr("pI", o.pi === undefined ? o.i : o.pi, "i", "cur", -18);
+  ptr("pJ", o.pj === undefined ? o.j : o.pj, "j", "acc", 18);
+  // rows: rot(i + shift) over rot(j + shift)
+  if (!o.hideRows && o.i != null && o.j != null && o.i < n && o.j < n) {
+    const sh = o.shift || 0, a0 = (o.i + sh) % n, b0 = (o.j + sh) % n, kk = o.k - sh;
+    if (o.box) els.push({ t: "box", id: "win", x: RX0 - 4, y: ROWY[0] - 44, w: (kk + 1) * G.W + 8, h: ROWY[1] - ROWY[0] + 88, s: o.box, label: o.boxLabel || "" });
+    els.push({ t: "text", id: "rli", x: RX0 - 10, y: ROWY[0] + 5, label: "rot(" + a0 + ")", s: "cur", anchor: "end", size: 14, mono: true });
+    els.push({ t: "text", id: "rlj", x: RX0 - 10, y: ROWY[1] + 5, label: "rot(" + b0 + ")", s: "acc", anchor: "end", size: 14, mono: true });
+    for (let t = 0; t < n; t++) {
+      let st = "idle";
+      if (t < kk) st = "done";
+      else if (t === kk) st = o.res === "eq" ? "done" : o.res ? "bad" : "active";
+      els.push({ t: "cell", id: "ri" + t, x: G.cx(t), y: ROWY[0], w: G.W - 5, h: 38, label: s[(a0 + t) % n], s: st, sub: String((a0 + t) % n), subPos: "top" });
+      els.push({ t: "cell", id: "rj" + t, x: G.cx(t), y: ROWY[1], w: G.W - 5, h: 38, label: s[(b0 + t) % n], s: st, sub: String((b0 + t) % n) });
+    }
+    if (o.res && o.res !== "eq" && kk >= 0) {
+      const a = s[(a0 + kk) % n], b = s[(b0 + kk) % n];
+      els.push({ t: "text", id: "rel", x: G.cx(kk), y: (ROWY[0] + ROWY[1]) / 2 + 6, label: a > b ? ">" : "<", s: "bad", size: 22, bold: true });
+    }
+  }
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const statusEls = (n, i, j, k, cmp, msg, ms) => [
+  { t: "text", id: "st1", x: 612, y: 330, label: `i = ${i}    j = ${j}    k = ${k}`, s: "plain", size: 17, mono: true },
+  { t: "text", id: "st2", x: 612, y: 362, label: msg || "", s: ms || "idle", size: 15, mono: true },
+  { t: "counter", id: "cmpc", x: 612, y: 404, prefix: "comparisons: ", value: cmp, s: "cur", size: 16 }];
+
+/* records frames by actually running the i, j, k algorithm */
+function Recorder(s) {
+  const n = s.length, frames = [], elim = new Array(n).fill(false);
+  let i = 0, j = 1, k = 0, cmp = 0;
+  const snap = (say, line, o, msg, ms, more) => frames.push({ say, line, els: draw(s, { i, j, k, elim: elim.slice(), ...o, extra: statusEls(n, i, j, k, cmp, msg, ms).concat(more || []) }) });
+  return {
+    frames, n,
+    get res() { return Math.min(i, j); },
+    run(verbose = true) {
+      if (n === 1) { snap("One character: the only rotation is the string itself, answer 0.", LN.ret, { j: null, hideRows: true }); i = 0; j = 1; return 0; }
+      if (verbose) snap(`Two candidates: <code>i = 0</code> and <code>j = 1</code>, nothing matched yet (<code>k = 0</code>). Every start other than i and j that we pass will be proved to lose.`, LN.init, {});
+      while (i < n && j < n && k < n) {
+        const a = s[(i + k) % n], b = s[(j + k) % n]; cmp++;
+        const chord = [(i + k) % n, (j + k) % n, a === b ? "done" : "bad"];
+        if (a === b) {
+          if (verbose) snap(`<code>s[${(i + k) % n}] = s[${(j + k) % n}] = '${a}'</code>: rotations ${i} and ${j} still tie on ${k + 1} character${k ? "s" : ""}. Compare one more.`, LN.eq,
+            { res: "eq", chord }, `'${a}' = '${b}'  ->  k = ${k + 1}`, "done");
+          k++; continue;
+        }
+        const loser = a > b ? "i" : "j", lo = a > b ? i : j, wi = a > b ? j : i;
+        const rel = a > b ? "&gt;" : "&lt;";
+        if (verbose) snap(k === 0 ? `Mismatch at the first character: <code>'${a}' ${rel} '${b}'</code>, so rot(${lo}) &gt; rot(${wi}). Start ${lo} is beaten.` :
+          `Mismatch after ${k} equal: <code>'${a}' ${rel} '${b}'</code>, so rot(${lo}) &gt; rot(${wi}). Better: each start <code>${lo}+p</code> (p = 0..${k}) loses to <code>${wi}+p</code>, the same tail shifted.`,
+          a > b ? LN.skipI : LN.skipJ, { res: a > b ? "gt" : "lt", chord, box: "bad", boxLabel: k ? `starts ${lo}..${Math.min(lo + k, n - 1)} all lose` : `start ${lo} loses` }, `'${a}' ${a > b ? ">" : "<"} '${b}'  ->  ${loser} += ${k + 1}`, "bad");
+        const old = lo;
+        for (let p = 0; p <= k && lo + p < n; p++) elim[lo + p] = true;
+        if (a > b) i += k + 1; else j += k + 1;
+        const nw = a > b ? i : j;
+        const dot = [{ t: "dot", id: "dot", path: arc(n, old, Math.min(nw, n), RC.R + 58), dur: 900 + 120 * (k + 1) }];
+        const kk = k; k = 0;
+        if (verbose) snap(`Skip them all: <code>${loser} = ${nw}</code>${nw >= n ? " (past the end)" : ""}. ${kk + 1} start${kk ? "s" : ""} discarded by one mismatch, and k resets.`, [a > b ? LN.skipI : LN.skipJ, LN.reset], { hideRows: true }, `${loser} jumps ${old} -> ${nw}`, "bad", dot);
+        if (i === j) {
+          j++;
+          if (verbose) snap(`The jump landed on the other candidate. Two equal candidates would tie forever, so move <code>j</code> one step to <code>${j}</code>.`, LN.coll, { hideRows: true }, `i == j  ->  j = ${j}`, "active");
+        }
+      }
+      const ans = Math.min(i, j);
+      const why = k >= n ? `k reached n: rot(${i}) = rot(${j}), the string is periodic, and the smaller start wins the tie.` : `${i >= n ? "i" : "j"} ran past the end, so every other start is eliminated.`;
+      if (verbose) {
+        const ring = {}; if (k >= n) ring[Math.max(i, j)] = "acc"; ring[ans] = "done";
+        frames.push({ say: `Stop: ${why} Answer <code>${ans}</code>, rotation <b>${rot(s, ans)}</b>.`, line: LN.ret,
+          els: draw(s, { i: null, j: null, pi: i, pj: j, elim: elim.slice(), ring, hideRows: true, extra: statusEls(n, i, j, k, cmp, `answer = min(i, j) = ${ans}`, "done").concat([{ t: "text", id: "ansT", x: 612, y: 200, label: rot(s, ans), s: "done", size: 26, mono: true, bold: true }, { t: "text", id: "ansL", x: 612, y: 160, label: `smallest rotation, start ${ans}`, s: "idle", size: 14 }]) }) });
+      }
+      return ans;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const S = "dabcabcab";
+const N0 = S.length;
+const ANS0 = (() => { const R = Recorder(S); return R.run(false); })();
+
+/* scene 1 */
+const s1 = [];
+{
+  s1.push({ say: "A cyclic string: read <b>s</b> around the ring from any start and you get one of its <b>n rotations</b>.", els: draw(S, { i: null, j: null, hideRows: true }) });
+  const all = []; for (let r = 0; r < N0; r++) all.push([rot(S, r), r]);
+  const sorted = all.slice().sort((a, b) => a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : a[1] - b[1]);
+  const listEls = (hl) => all.map(([w, r], q) => ({ t: "text", id: "w" + r, x: 600, y: 72 + q * 40, label: `rot(${r}) = ${w}`, s: hl && r === hl ? "done" : "idle", size: 17, mono: true }));
+  s1.push({ say: `All ${N0} rotations, listed by start.`, els: draw(S, { i: null, j: null, hideRows: true }).concat(listEls(null)) });
+  const ring = {}; ring[ANS0] = "done";
+  s1.push({ say: `Find the <b>lexicographically smallest</b> rotation and its start (the smallest start if several tie). Here it is <code>rot(${ANS0}) = ${rot(S, ANS0)}</code>. In O(n), no extra memory.`,
+    els: draw(S, { i: null, j: null, hideRows: true, ring }).concat(sorted.map(([w, r], q) => ({ t: "text", id: "w" + r, x: 600, y: 72 + q * 40, label: `rot(${r}) = ${w}`, s: r === ANS0 ? "done" : "idle", size: 17, mono: true })),
+      [{ t: "text", id: "srt", x: 600, y: 420, label: "(sorted)", s: "idle", size: 13 }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const T = "aaaaaaab", n = T.length; let ops = 0, best = 0;
+  for (let r = 1; r < n; r++) {
+    let t = 0; while (t < n && T[(r + t) % n] === T[(best + t) % n]) t++; ops += Math.min(t + 1, n);
+    if (t < n && T[(r + t) % n] < T[(best + t) % n]) best = r;
+    if (r <= 4 || r === n - 1) {
+      const ring = {}; ring[r] = "active"; ring[best] = "done";
+      s2.push({ say: r === 1 ? "The direct way: keep the best start, compare every other rotation against it character by character." : `Start ${r} vs best ${best}: ${t} equal characters before they differ. On <code>${T}</code> each comparison runs almost the full length.`, hold: 1100,
+        els: draw(T, { i: null, j: null, hideRows: true, ring }).concat([
+          { t: "text", id: "nv1", x: 600, y: 150, label: `rot(${r}) = ${rot(T, r)}`, s: "active", size: 18, mono: true },
+          { t: "text", id: "nv2", x: 600, y: 190, label: `best   = ${rot(T, best)}`, s: "done", size: 18, mono: true },
+          { t: "counter", id: "ops", x: 600, y: 270, size: 26, prefix: "char comparisons: ", value: ops, s: "active" }]) });
+    }
+  }
+  s2.push({ say: "n − 1 candidates, each up to n characters: <b>Θ(n²)</b> on strings like a…ab. For n = 10<sup>6</sup> that is 10<sup>12</sup>. A suffix array of s+s works but costs O(n log n) and a lot of code.",
+    els: draw(T, { i: null, j: null, hideRows: true }).concat([
+      { t: "counter", id: "ops", x: 600, y: 200, size: 26, prefix: "for n = 10^6: ", from: ops, value: 1000000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 600, y: 260, label: "naive: O(n^2)", s: "bad" },
+      { t: "badge", id: "b2", x: 600, y: 300, label: "goal: O(n), O(1) memory", s: "cur" }]) });
+}
+
+/* scene 3: key idea (i = 1, j = 4, k = 5 in the real run) */
+const s3 = [];
+{
+  const i = 1, j = 4, k = 5;
+  const before = new Array(N0).fill(false); [0, 2, 3].forEach(t => before[t] = true);   // beaten earlier in the run
+  s3.push({ say: "Mid-run: candidates <code>i = 1</code> and <code>j = 4</code>. Their rotations agree on <b>k = 5</b> characters <code>abcab</code>, then <code>'c' &lt; 'd'</code>. So rot(4) loses. The naive way would throw away only start 4.",
+    els: draw(S, { i, j, k, res: "lt", elim: before, chord: [(i + k) % N0, (j + k) % N0, "bad"] }) });
+  for (let p = 0; j + p < N0; p++) {
+    const ring = {}; for (let q = 0; q < p; q++) ring[j + q] = "bad"; ring[j + p] = "hi"; ring[(i + p) % N0] = "done";
+    s3.push({ say: p === 0 ? "Now shift <b>both</b> starts by the same p. rot(4+p) begins with the tail <code>s[4+p..0]</code>, rot(1+p) with <code>s[1+p..6]</code>: the same tie minus p characters, then the same <code>c &lt; d</code>." :
+      `p = ${p}: rot(${(i + p) % N0}) vs rot(${j + p}). Still ${k - p} equal, then <code>c &lt; d</code>. So start ${j + p} loses to start ${(i + p) % N0}${p === k - 1 ? ", decided at the second character" : ""}.`,
+      hold: 2100, els: draw(S, { i, j, k, res: "lt", shift: p, elim: before, ring, box: "bad", boxLabel: `p = ${p}`, chord: [j + p, (i + p) % N0, "bad"], chordDir: true }) });
+  }
+  const after = before.slice(); for (let p = 0; p <= k && j + p < N0; p++) after[j + p] = true;
+  s3.push({ say: "<b>One mismatch kills all k + 1 = 6 starts 4..9 at once</b> (9 is already past the end). Jump <code>j = j + k + 1 = 10</code>: only start 1 survives. Every comparison either grows k or moves a pointer forward by k + 1.",
+    els: draw(S, { i: 1, j: null, pj: 10, k: 0, elim: after, hideRows: true, extra: [{ t: "dot", id: "dot", path: arc(N0, 4, 9, RC.R + 58), dur: 1500 },
+      { t: "text", id: "kt1", x: 612, y: 170, label: "tie of length k, then a < b", s: "plain", size: 16 },
+      { t: "text", id: "kt2", x: 612, y: 205, label: "=> rot(j+p) > rot(i+p), p = 0..k", s: "bad", size: 16, mono: true },
+      { t: "text", id: "kt3", x: 612, y: 240, label: "=> j += k + 1", s: "done", size: 18, mono: true, bold: true }] }) });
+}
+
+/* scene 4: run */
+const R4 = Recorder(S); R4.run(true);
+const s4 = R4.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Skip lemma.</b> If rot(i) and rot(j) agree on k < n characters and <code>s[i+k] > s[j+k]</code>, then for every 0 ≤ p ≤ k, rot(i+p) and rot(j+p) start with the same k − p characters and then differ by the same pair, so rot(i+p) > rot(j+p). Each such start is <b>strictly beaten</b>: it can never be the minimum.",
+    "<b>Invariant.</b> Every start below max(i, j), other than i and j themselves, has been strictly beaten. True at i = 0, j = 1; a skip of i (or j) by k + 1 only passes over starts the lemma beats; <code>j++</code> on a collision passes over nothing new.",
+    "<b>Stop because a pointer passed n.</b> Then every start in [0, n) except the other pointer is strictly beaten. A minimum exists, so it is that survivor, and since all others are strictly larger it is also the smallest index: <code>min(i, j)</code>.",
+    "<b>Stop because k = n.</b> Then rot(i) = rot(j), so s is invariant under a cyclic shift by d = |i − j|, hence periodic with g = gcd(d, n) ≤ d. The smallest minimal start m is < g ≤ max(i, j) and not beaten, so m ∈ {i, j}; m < d forces m = min(i, j)."
+  ];
+  const i = 1, j = 4, k = 5, before = new Array(N0).fill(false); [0, 2, 3].forEach(t => before[t] = true);
+  s5.push({ say: "Claim 1: a tie of length k followed by a strict mismatch transfers to every shifted pair.", extra: H.claims(claims, 0),
+    els: draw(S, { i, j, k, res: "lt", elim: before, box: "bad", boxLabel: "same tie, same mismatch", chord: [(i + k) % N0, (j + k) % N0, "bad"] }) });
+  const mid = Recorder(S); mid.run(true); const skips = mid.frames.filter(f => /Skip them all/.test(f.say)), midF = skips[Math.min(2, skips.length - 1)];
+  s5.push({ say: "Claim 2: red starts are exactly the ones passed over, and each was beaten when it was passed.", extra: H.claims(claims, 1), els: midF.els.filter(e => e.id !== "dot") });
+  s5.push({ say: `Claim 3: here j ran past n. All starts but <code>${ANS0}</code> are red, so ${ANS0} is the unique smallest start.`, extra: H.claims(claims, 2), els: R4.frames[R4.frames.length - 1].els });
+  const P = "cabcab";
+  s5.push({ say: "Claim 4: on the periodic <code>cabcab</code>, rot(1) and rot(4) tie on all k = n = 6 characters. The string has period 3, start 4 is a copy of start 1, and the smaller start 1 is returned.", extra: H.claims(claims, 3),
+    els: draw(P, { i: 1, j: 4, k: 6, elim: [true, false, true, true, false, false], extra: [{ t: "text", id: "cl4", x: 612, y: 345, label: "rot(1) = rot(4)  =>  period gcd(3, 6) = 3", s: "done", size: 15, mono: true }, { t: "text", id: "cl4b", x: 612, y: 380, label: "answer min(1, 4) = 1", s: "done", size: 16, mono: true }] }) });
+  s5.push({ say: "In both stopping cases the survivor <code>min(i, j)</code> is the smallest start of the minimum rotation.", extra: H.claims(claims, 4), els: R4.frames[R4.frames.length - 1].els });
+}
+
+/* scene 6: complexity, potential i + j + k */
+const s6 = [];
+{
+  const T = "aaabaaabaaabaaba", n = T.length;
+  let i = 0, j = 1, k = 0, c = 0; const rows = [[0, 1, 0]], jumps = [];
+  while (i < n && j < n && k < n) {
+    const a = T[(i + k) % n], b = T[(j + k) % n]; c++;
+    if (a === b) k++; else { if (a > b) i += k + 1; else j += k + 1; if (i === j) j++; jumps.push(c); k = 0; }
+    rows.push([c, i + j, k]);
+  }
+  const top = rows[rows.length - 1][1] + rows[rows.length - 1][2] + 3;
+  const X0 = 90, X1 = 740, Y0 = 370, Y1 = 70, X = t => X0 + t * (X1 - X0) / c, Y = v => Y0 - v * (Y0 - Y1) / top;
+  const PK = rows.map(([t, , kk]) => [X(t), Y(kk)]), PIJ = rows.map(([t, ij]) => [X(t), Y(ij)]), PPHI = rows.map(([t, ij, kk]) => [X(t), Y(ij + kk)]);
+  const axes = [
+    { t: "edge", id: "ax", x1: X0 - 10, y1: Y0, x2: X1 + 10, y2: Y0, s: "idle", dir: true },
+    { t: "edge", id: "ay", x1: X0, y1: Y0 + 10, x2: X0, y2: Y1 - 14, s: "idle", dir: true },
+    { t: "text", id: "axl", x: X1 + 10, y: Y0 + 22, label: "comparisons", s: "idle", size: 13, anchor: "end" },
+    { t: "text", id: "str", x: 420, y: 420, label: "s = " + T, s: "idle", size: 15, mono: true },
+    { t: "text", id: "lk", x: X1 + 6, y: Y(rows[rows.length - 1][2]) + 5, label: "k", s: "active", size: 14, anchor: "start" },
+    { t: "text", id: "lij", x: X1 + 6, y: Y(rows[rows.length - 1][1]) + 18, label: "i + j", s: "acc", size: 14, anchor: "start" }];
+  const marks = jumps.map((t, q) => ({ t: "node", id: "jm" + q, x: X(t), y: Y(rows[t][1]), r: 5, label: "", s: "bad" }));
+  s6.push({ say: "Plot two quantities per comparison. <b>k</b> (amber) climbs by 1 on every equal pair and crashes to 0 on a mismatch. <b>i + j</b> (purple) stays put while k climbs, then jumps by k + 1 at the mismatch (red dots).",
+    els: axes.concat([{ t: "poly", id: "pk", pts: PK, closed: false, s: "active" }, { t: "poly", id: "pij", pts: PIJ, closed: false, s: "acc" }], marks) });
+  s6.push({ say: "Add them: <b>Φ = i + j + k</b> (green) rises by exactly 1 per comparison (2 when the collision fix fires). What k loses, the jumping pointer gains, plus one.", hold: 3400,
+    els: axes.concat([{ t: "poly", id: "pk", pts: PK, closed: false, s: "active" }, { t: "poly", id: "pij", pts: PIJ, closed: false, s: "acc" }, { t: "poly", id: "phi", pts: PPHI, closed: false, s: "done" }], marks,
+      [{ t: "dot", id: "dot", path: PPHI, dur: 3000 }, { t: "text", id: "lphi", x: X(c) - 6, y: Y(rows[c][1] + rows[c][2]) - 12, label: "Φ = i + j + k", s: "done", size: 14, anchor: "end" },
+       { t: "counter", id: "cc", x: 250, y: 100, size: 18, prefix: "comparisons: ", value: c, from: 0, s: "cur" }]) });
+  s6.push({ say: `While the loop runs i, j, k are all below n, so Φ < 3n: at most 3n comparisons. Here ${c} for n = ${n}. No s + s copy, two ints of state.`,
+    els: axes.concat([{ t: "poly", id: "phi", pts: PPHI, closed: false, s: "done" }, { t: "text", id: "lphi", x: X(c) - 6, y: Y(rows[c][1] + rows[c][2]) - 12, label: "Φ = i + j + k", s: "done", size: 14, anchor: "end" }], [
+      { t: "badge", id: "b1", x: 250, y: 100, label: "time O(n), < 3n comparisons", s: "done" },
+      { t: "badge", id: "b2", x: 250, y: 135, label: "memory O(1)", s: "done" },
+      { t: "badge", id: "b3", x: 250, y: 170, label: "vs naive O(n^2), suffix array O(n log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder("bababaabab"); R.run(true);
+  s7.push({ say: "Same code on <code>bababaabab</code>. Watch i jump past j: the two pointers need no order.", line: LN.head, els: R.frames[0].els });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls, triggers, siblings */
+const pit = [
+  "<b>Forgetting <code>if (i == j) j++</code>.</b> Two equal candidates match for all n characters and the loop stops with a start that was never really compared.",
+  "<b>Returning i instead of min(i, j).</b> The loop can end with either pointer as the survivor, and on periodic strings both are minimal; the smaller one is the answer.",
+  "<b>Skipping by 1.</b> Still correct, but on aaa…ab it degrades to Θ(n²). The k + 1 jump is the whole point; also index with <code>% n</code> (or on s + s) consistently."
+];
+const trig = [
+  "\"Smallest cyclic shift\", \"lexicographically least rotation\", a necklace or a circular arrangement",
+  "Test whether two strings are rotations of each other: compare their minimal rotations (canonical form)",
+  "Group or hash strings up to rotation, or deduplicate cyclic patterns before counting"
+];
+const sib = [
+  "<b>Booth (1980).</b> A KMP failure function run over s + s that moves the candidate start when a smaller character breaks the match. O(n), but subtle to write.",
+  "<b>Duval on s + s.</b> Run the Lyndon factorisation; the answer is where the last Duval round that starts before n begins. (The last factor start before n is also a minimal rotation, but on periodic s like abab it is not the smallest index.) O(n), see the Lyndon topic.",
+  "<b>Suffix array of s + s</b> (or hashing + binary-search compares). O(n log n). Use it when you need all rotations sorted, not just the least."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for the minimum rotation when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) },
+  { say: "Other ways to the same answer, and when to prefer them. The two-pointer method is the shortest to write and needs no extra memory.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type a string of lowercase letters (up to 12). The real i, j, k loop runs on it, every skip shown on the ring.",
+  value: "dcbadcbaab",
+  tests: ["a", "ab", "zzzz", "abababab", "aaaaaaaaaaab", "cbacbacbacba"],
+  run(text) {
+    const s = text.trim();
+    if (!s.length) throw new Error("Type at least one letter.");
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only, no spaces.");
+    if (s.length > 12) throw new Error("Use at most 12 letters so the ring fits.");
+    const R = Recorder(s); R.run(true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Minimal Rotation", url: "https://cses.fi/problemset/task/1110", judge: "CSES", level: "easy", note: "exactly this, n up to 10^6" },
+  { name: "Minimum Rotations (MINMOVE)", url: "https://www.spoj.com/problems/MINMOVE/", judge: "SPOJ", level: "easy", note: "print the start index" },
+  { name: "Secret Combination (496B)", url: "https://codeforces.com/problemset/problem/496/B", judge: "Codeforces", level: "medium", note: "10 digit shifts times all rotations" },
+  { name: "Orderly Queue (899)", url: "https://leetcode.com/problems/orderly-queue/", judge: "LeetCode", level: "medium", note: "k = 1 is the minimum rotation" },
+  { name: "Cyclical Quest (235C)", url: "https://codeforces.com/problemset/problem/235/C", judge: "Codeforces", level: "hard", note: "count matches up to rotation; dedupe rotations by the period" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(S, { i: null, j: null, hideRows: true, ring: { [ANS0]: "done" } }) }];
+
+const TOPIC = {
+  title: "Minimum rotation: two pointers and a skip",
+  subtitle: "Keep two candidate starts i and j and the length k of their tie. On the first mismatch the loser and the k starts after it are all beaten by the matching shifts of the winner, so the loser jumps k + 1 at once.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "candidate i"], ["acc", "candidate j"], ["done", "matched / answer"], ["active", "being compared"], ["bad", "beaten start / mismatch"], ["idle", "not yet looked at"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

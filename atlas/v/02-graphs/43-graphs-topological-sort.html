@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Topological sort (Kahn and DFS) · CP Atlas</title>
+<meta name="description" content="A vertex can go first exactly when nothing points into it: Kahn peels such sources with in-degree counters, DFS lists vertices in reverse finishing order.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;topological sort&quot;,&quot;kahn&quot;,&quot;dfs&quot;,&quot;dag&quot;,&quot;cycle detection&quot;,&quot;in-degree&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Topological sort (Kahn and DFS)
+// @blurb A vertex can go first exactly when nothing points into it: Kahn peels such sources with in-degree counters, DFS lists vertices in reverse finishing order.
+// @tags topological sort, kahn, dfs, dag, cycle detection, in-degree
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, m;
+vector<vector<int>> adj;
+
+// Kahn: repeatedly output a vertex that has no unplaced predecessor
+vector<int> kahn() {
+    vector<int> indeg(n, 0), order;
+    for (int u = 0; u < n; u++)
+        for (int v : adj[u]) indeg[v]++;
+    queue<int> q;
+    for (int v = 0; v < n; v++)
+        if (indeg[v] == 0) q.push(v);          // sources: nothing has to come first
+    while (!q.empty()) {
+        int u = q.front(); q.pop();
+        order.push_back(u);                    // every predecessor of u is already placed
+        for (int v : adj[u])
+            if (--indeg[v] == 0) q.push(v);    // v just lost its last unplaced predecessor
+    }
+    if ((int)order.size() < n) return {};      // the stuck vertices contain a cycle
+    return order;
+}
+
+// DFS: u finishes only after everything reachable from u has finished
+vector<int> state, post;                       // 0 = new, 1 = on the stack, 2 = finished
+bool cyc = false;
+void dfs(int u) {
+    state[u] = 1;
+    for (int v : adj[u]) {
+        if (state[v] == 1) cyc = true;         // back edge to an ancestor: a cycle
+        else if (state[v] == 0) dfs(v);
+    }
+    state[u] = 2;
+    post.push_back(u);                         // all successors of u are already in post
+}
+vector<int> dfsOrder() {
+    state.assign(n, 0); post.clear(); cyc = false;
+    for (int s = 0; s < n; s++)
+        if (state[s] == 0) dfs(s);
+    if (cyc) return {};
+    reverse(post.begin(), post.end());         // reverse postorder is a topological order
+    return post;
+}
+
+int main() {
+    cin >> n >> m;
+    adj.assign(n, {});
+    for (int i = 0; i < m; i++) { int u, v; cin >> u >> v; adj[u].push_back(v); }
+    for (auto order : {kahn(), dfsOrder()}) {
+        if (order.empty()) { cout << "IMPOSSIBLE\\n"; continue; }
+        for (int i = 0; i < n; i++) cout << order[i] << " \\n"[i == n - 1];
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  count: L("for (int v : adj[u]) indeg[v]++;"), src: L("if (indeg[v] == 0) q.push(v);"), pop: L("int u = q.front(); q.pop();"),
+  out: L("order.push_back(u);"), dec: L("if (--indeg[v] == 0) q.push(v);"), stuck: L("if ((int)order.size() < n) return {};"), kret: L("return order;"),
+  dHead: L("void dfs(int u) {"), enter: L("state[u] = 1;"), scan: L("for (int v : adj[u]) {"), back: L("if (state[v] == 1) cyc = true;"),
+  rec: L("else if (state[v] == 0) dfs(v);"), fin: L("post.push_back(u);"), outer: L("if (state[s] == 0) dfs(s);"),
+  cycD: L("if (cyc) return {};"), rev: L("reverse(post.begin()"), main: L("for (auto order : {kahn(), dfsOrder()})")
+};
+
+/* ---------- geometry ---------- */
+const ROWA = 335, ROWB = 405, CX0 = 150, CW = 46, CG = 6;
+const cellX = i => CX0 + i * (CW + CG) + CW / 2;
+function mkGraph(n, E, pos) {
+  const adj = [...Array(n)].map(() => []);
+  E.forEach(([u, v], k) => adj[u].push([v, k]));
+  if (!pos) pos = [...Array(n).keys()].map(v => { const th = -Math.PI / 2 + 2 * Math.PI * v / n; return n === 1 ? [400, 150] : [400 + 310 * Math.cos(th), 152 + 108 * Math.sin(th)]; });
+  const bend = E.map(([u, v], k) => {               // parallel or opposite edges get curved apart
+    const twins = E.filter(([a, b], q) => q < k && ((a === u && b === v) || (a === v && b === u))).length;
+    return twins ? 26 * twins : 0;
+  });
+  return { n, E, adj, pos, bend };
+}
+function linePos(n, order) {             // positions on a horizontal line in the given order
+  const p = []; const step = Math.min(90, 660 / Math.max(1, n - 1)), x0 = 400 - step * (n - 1) / 2;
+  order.forEach((v, i) => p[v] = [x0 + i * step, 175]); return p;
+}
+function bendOf(G, k, pos, line) {
+  if (!line) return G.bend[k];
+  const [u, v] = G.E[k], dx = pos[v][0] - pos[u][0];
+  return -Math.sign(dx || 1) * Math.min(120, 14 + Math.abs(dx) * 0.2);   // arcs above the line
+}
+function qpath(a, b, bend) {             // points along the drawn (quadratic) edge, for travelling dots
+  const dx = b[0] - a[0], dy = b[1] - a[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const mx = (a[0] + b[0]) / 2 - uy * bend, my = (a[1] + b[1]) / 2 + ux * bend, cx = 2 * mx - (a[0] + b[0]) / 2, cy = 2 * my - (a[1] + b[1]) / 2;
+  const pts = []; for (let i = 0; i <= 8; i++) { const t = i / 8; pts.push([(1 - t) * (1 - t) * a[0] + 2 * t * (1 - t) * cx + t * t * b[0], (1 - t) * (1 - t) * a[1] + 2 * t * (1 - t) * cy + t * t * b[1]]); }
+  return pts;
+}
+/* state -> elements. st: {ns, sub, es, cells:[{v,row,i,s}], rowA, rowB, pos, line, extra} */
+function draw(G, st) {
+  const pos = st.pos || G.pos, els = [];
+  G.E.forEach(([u, v], k) => els.push({ t: "edge", id: "e" + k, x1: pos[u][0], y1: pos[u][1], x2: pos[v][0], y2: pos[v][1], r1: 19, r2: 19, dir: true, bend: bendOf(G, k, pos, st.line), s: (st.es && st.es[k]) || "idle" }));
+  for (let v = 0; v < G.n; v++) els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: 19, label: String(v), s: (st.ns && st.ns[v]) || "idle", sub: st.sub ? st.sub[v] : undefined });
+  if (st.rowA != null) els.push({ t: "text", id: "rowA", x: CX0 - 12, y: ROWA + 5, anchor: "end", size: 14, label: st.rowA, s: "plain" });
+  if (st.rowB != null) els.push({ t: "text", id: "rowB", x: CX0 - 12, y: ROWB + 5, anchor: "end", size: 14, label: st.rowB, s: "plain" });
+  (st.cells || []).forEach(c => els.push({ t: "cell", id: "c" + c.v, x: cellX(c.i), y: c.row === "A" ? ROWA : ROWB, w: CW, h: 38, label: String(c.v), s: c.s }));
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const edgeDot = (G, k, pos, line) => { const [u, v] = G.E[k]; pos = pos || G.pos; return { t: "dot", id: "dot", path: qpath(pos[u], pos[v], bendOf(G, k, pos, line)) }; };
+
+/* ---------- Kahn recorder: runs the real algorithm ---------- */
+function Kahn(G, opt = {}) {
+  const n = G.n, frames = [], indeg = Array(n).fill(0), ns = Array(n).fill("idle"), es = G.E.map(() => "idle");
+  const q = [], order = []; let pushes = 0, decs = 0;
+  const cells = () => q.map((v, i) => ({ v, row: "A", i, s: "cur" })).concat(order.map((v, i) => ({ v, row: "B", i, s: "done" })));
+  const sub = () => indeg.map((d, v) => ns[v] === "done" || ns[v] === "active" ? "" : "in " + d);
+  const stat = () => opt.stats ? [{ t: "counter", id: "kpush", x: 790, y: ROWA + 5, anchor: "end", size: 14, prefix: "pushes = ", value: pushes, s: "cur" }, { t: "counter", id: "kdec", x: 790, y: ROWB + 5, anchor: "end", size: 14, prefix: "decrements = ", value: decs, s: "active" }] : [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ns: ns.slice(), sub: sub(), es: es.slice(), cells: cells(), rowA: "queue", rowB: "order", extra: stat().concat(more || []) }) });
+  G.E.forEach(([, v]) => indeg[v]++);
+  snap("Count in-degrees: <code>in k</code> under a vertex = how many arrows still point into it, i.e. how many of its predecessors are not placed yet.", LN.count);
+  for (let v = 0; v < n; v++) if (indeg[v] === 0) { q.push(v); ns[v] = "cur"; pushes++; }
+  snap(q.length ? `Vertices with in-degree 0 (<code>${q.join(", ")}</code>) have no predecessor at all, so any of them may go first. They enter the queue.` : "No vertex has in-degree 0: every vertex has something before it, so a cycle exists already.", LN.src);
+  while (q.length) {
+    const u = q.shift(); order.push(u); ns[u] = "active";
+    snap(`Pop <code>${u}</code> and append it to the order: its counter is 0, so every predecessor of ${u} is already placed.`, [LN.pop, LN.out]);
+    for (const [v, k] of G.adj[u]) {
+      indeg[v]--; decs++; es[k] = "active";
+      let msg = `Delete arrow <code>${u}→${v}</code>: <code>in(${v})</code> drops to ${indeg[v]}.`;
+      if (indeg[v] === 0) { q.push(v); ns[v] = "cur"; pushes++; msg += ` That was its last unplaced predecessor, so <code>${v}</code> joins the queue.`; }
+      else msg += " Something else still has to come before it.";
+      snap(msg, LN.dec, [edgeDot(G, k)], opt.fast ? 1100 : undefined);
+      es[k] = "done";
+    }
+    ns[u] = "done";
+  }
+  const ok = order.length === n;
+  if (!ok) {
+    for (let v = 0; v < n; v++) if (ns[v] !== "done") ns[v] = "bad";
+    G.E.forEach(([u, v], k) => { if (ns[u] === "bad" && ns[v] === "bad") es[k] = "bad"; });
+    snap(`The queue is empty but only ${order.length} of ${n} vertices are placed. Every red vertex still waits for another red vertex: they contain a cycle, so return <code>{}</code> (IMPOSSIBLE).`, LN.stuck);
+  } else snap(`All ${n} vertices placed and every arrow deleted. The order is <code>${order.join(" ")}</code>.`, LN.kret);
+  return { frames, order, ok, ns, es, snap };
+}
+
+/* ---------- DFS recorder ---------- */
+function Dfs(G, opt = {}) {
+  const n = G.n, frames = [], state = Array(n).fill(0), ns = Array(n).fill("idle"), es = G.E.map(() => "idle");
+  const stack = [], post = [], fin = Array(n).fill(""); let cyc = false, reversed = false;
+  const cells = () => reversed ? post.map((v, i) => ({ v, row: "B", i, s: "done" }))
+    : stack.map((v, i) => ({ v, row: "A", i, s: i === stack.length - 1 ? "active" : "acc" })).concat(post.map((v, i) => ({ v, row: "B", i, s: "done" })));
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ns: ns.slice(), sub: fin.slice(), es: es.slice(), cells: cells(), rowA: reversed ? null : "call stack", rowB: reversed ? "order" : "post", extra: more || [] }) });
+  function dfs(u, k0) {
+    state[u] = 1; ns[u] = "active"; stack.push(u);
+    snap(`Enter <code>${u}</code>: mark it as on the stack (state 1).`, LN.enter, k0 == null ? [] : [edgeDot(G, k0)], opt.fast ? 1100 : undefined);
+    for (const [v, k] of G.adj[u]) {
+      if (state[v] === 1) { cyc = true; es[k] = "bad"; snap(`Arrow <code>${u}→${v}</code> reaches <code>${v}</code>, which is still on the stack: a back edge, so there is a cycle.`, LN.back, [edgeDot(G, k)]); }
+      else if (state[v] === 0) { es[k] = "active"; dfs(v, k); es[k] = "done"; }
+      else { es[k] = "acc"; snap(`Arrow <code>${u}→${v}</code>: <code>${v}</code> is already finished, so it already sits in post, before <code>${u}</code> will. Nothing to do.`, LN.scan, [edgeDot(G, k)], opt.fast ? 1100 : undefined); }
+    }
+    state[u] = 2; ns[u] = "done"; stack.pop(); post.push(u); fin[u] = "fin " + post.length;
+    snap(`<code>${u}</code> finishes (state 2) and goes to post: everything reachable from ${u} finished earlier.`, LN.fin);
+  }
+  for (let s = 0; s < n; s++) if (state[s] === 0) {
+    if (s > 0) snap(`Outer loop: <code>${s}</code> is still new, start a DFS from it.`, LN.outer);
+    dfs(s);
+  }
+  if (cyc) {
+    snap("A back edge was found, so the graph has a cycle: return <code>{}</code> (IMPOSSIBLE).", LN.cycD);
+    return { frames, order: null, ok: false, snap };
+  }
+  post.reverse(); reversed = true;
+  snap(`Reverse post: <code>${post.join(" ")}</code>. The vertex that finished last can go first.`, LN.rev);
+  return { frames, order: post.slice(), ok: true, snap };
+}
+/* final picture: nodes slide onto a line, arrows all point right */
+function lineUp(G, order, say, line, rowLabel) {
+  const pos = linePos(G.n, order);
+  return { say, line, els: draw(G, { pos, line: true, ns: Array(G.n).fill("done"), es: G.E.map(() => "done"), cells: order.map((v, i) => ({ v, row: "B", i, s: "done" })), rowB: rowLabel || "order" }) };
+}
+
+/* ---------- example ---------- */
+const P = [[330, 60], [330, 240], [200, 170], [650, 220], [480, 262], [130, 70], [620, 70], [470, 150]];
+const EX = [[0, 2], [0, 7], [1, 4], [2, 1], [3, 4], [5, 2], [6, 7], [6, 3], [7, 1], [7, 3]];
+const G0 = mkGraph(8, EX, P);
+const plain = (more, st) => draw(G0, Object.assign({ extra: more || [] }, st || {}));
+const KO = Kahn(G0).order;            // 0 5 6 2 7 1 3 4
+const DO = Dfs(G0).order;             // 6 5 0 7 3 2 1 4
+
+/* scene 1 */
+const s1 = [
+  { say: "Eight jobs, and an arrow <code>u→v</code> means <b>u must be done before v</b>.", els: plain() },
+  { say: "Find an order of all vertices where every arrow points forward, or report that none exists (a directed cycle).",
+    els: draw(G0, { pos: linePos(8, KO), line: true, es: G0.E.map(() => "done"), ns: Array(8).fill("done") }).concat([{ t: "text", id: "t1", x: 400, y: 300, size: 18, label: "every arrow points right", s: "cur" }]) },
+  { say: "A wrong order: put <code>4</code> before <code>3</code> and arrow <code>3→4</code> points backwards. One backward arrow breaks the whole order.",
+    els: (() => { const o = KO.slice(); const i3 = o.indexOf(3), i4 = o.indexOf(4); [o[i3], o[i4]] = [o[i4], o[i3]]; const es = G0.E.map(([u, v]) => (u === 3 && v === 4) ? "bad" : "done"); return draw(G0, { pos: linePos(8, o), line: true, es, ns: o.map(() => "done").map((s, v) => v === 3 || v === 4 ? "bad" : s) }); })()
+      .concat([{ t: "text", id: "t1", x: 400, y: 300, size: 18, label: "3→4 points left: invalid", s: "bad" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const ind = Array(8).fill(0); EX.forEach(([, v]) => ind[v]++);
+  let checked = 0;
+  for (let v = 0; v < 4; v++) {
+    checked += 1 + ind[v];
+    const ns = Array(8).fill("idle"); for (let w = 0; w < v; w++) ns[w] = ind[w] ? "bad" : "done"; ns[v] = "cur";
+    const es = EX.map(([, b]) => b === v ? "active" : "idle");
+    s2.push({ say: v === 0 ? "Naive idea: scan every vertex and check all its incoming arrows to see whether all predecessors are placed. Pick one, then rescan from scratch." : `Checking <code>${v}</code>: ${ind[v]} incoming arrow${ind[v] === 1 ? "" : "s"} to inspect.`, hold: 1000,
+      els: draw(G0, { ns, es }).concat([{ t: "counter", id: "ops", x: 400, y: 345, size: 24, prefix: "checks: ", value: checked, s: "active" }]) });
+  }
+  s2.push({ say: "Each pick rescans up to n vertices and m arrows, and there are n picks: <b>O(n·(n + m))</b>. With n = m = 2·10<sup>5</sup> that is about 8·10<sup>10</sup> checks.",
+    els: plain().concat([{ t: "counter", id: "ops", x: 400, y: 345, size: 24, prefix: "checks ≈ ", from: checked, value: 80000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 395, label: "rescan every round: O(n·(n + m))", s: "bad" }]) });
+  s2.push({ say: "Trying all orders is far worse (8! = 40320 already here). The waste: after placing one vertex, only its out-arrows changed. Keep a counter per vertex and update just those.",
+    els: plain().concat([{ t: "badge", id: "bo", x: 400, y: 345, label: "all permutations: O(n!·m)", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 395, label: "goal: O(n + m)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const lp = linePos(8, KO);
+  s3.push({ say: "Picture any valid order as a line where every arrow points right.", els: plain() });
+  s3.push({ say: "Slide the vertices into such a line. Now look at whoever stands <b>first</b>.", els: draw(G0, { pos: lp, line: true, es: G0.E.map(() => "done") }) });
+  const ns = Array(8).fill("idle"); ns[KO[0]] = "cur";
+  s3.push({ say: "The first vertex has no arrow coming in (it would have to come from the left of it, and nothing is there). Conversely <b>any</b> vertex with in-degree 0 may stand first.",
+    els: draw(G0, { pos: lp, line: true, ns, es: G0.E.map(([u]) => u === KO[0] ? "active" : "done") }).concat([{ t: "box", id: "bx", x: lp[KO[0]][0] - 34, y: 140, w: 68, h: 70, s: "cur", label: "in-degree 0" }]) });
+  const ns2 = Array(8).fill("idle"); ns2[KO[0]] = "done"; ns2[KO[1]] = "cur"; ns2[KO[2]] = "cur";
+  s3.push({ say: "<b>Kahn:</b> place a source, delete its out-arrows, and the rest is again a DAG with new sources. A counter <code>indeg[v]</code> = unplaced predecessors tells us instantly who became free.",
+    els: draw(G0, { pos: lp, line: true, ns: ns2, es: G0.E.map(([u]) => u === KO[0] ? "ghost" : "done") }).concat([{ t: "text", id: "t1", x: 400, y: 320, size: 16, label: "peel sources from the left", s: "cur" }]) });
+  const lpd = linePos(8, DO), fin = []; DO.slice().reverse().forEach((v, i) => fin[v] = "fin " + (i + 1));
+  s3.push({ say: "<b>DFS:</b> a vertex finishes only after everything it can reach has finished. So the <b>last</b> to finish has nothing that must precede it: sort by finishing time, descending.",
+    els: draw(G0, { pos: lpd, line: true, ns: Array(8).fill("done"), es: G0.E.map(() => "done"), sub: fin }).concat([{ t: "text", id: "t1", x: 400, y: 320, size: 16, label: "finish times decrease left to right", s: "cur" }]) });
+}
+
+/* scene 4: run Kahn on the example */
+const s4 = [];
+{
+  const K = Kahn(G0);
+  K.frames.forEach(f => s4.push(f));
+  s4.push(lineUp(G0, K.order, "Lay the vertices out in that order: every one of the 10 arrows points right. Note the order is not unique: DFS will find a different valid one.", LN.kret));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Every DAG has a source.</b> Walk backwards along incoming arrows. Without a cycle no vertex repeats, so within n steps you reach a vertex with in-degree 0.",
+    "<b>Kahn's invariant:</b> <code>indeg[v]</code> = number of predecessors of v not yet placed. A vertex is placed only at 0, so for every arrow u→v, u is placed before v.",
+    "<b>A cycle stalls Kahn.</b> The first cycle vertex to be placed would need its predecessor on the cycle placed earlier: impossible. So <code>order.size() &lt; n</code> exactly when a cycle exists (and claim 1 shows a DAG never stalls).",
+    "<b>DFS:</b> when u scans u→v, v is new (then dfs(v) finishes inside u's call), or finished (already in post), or on the stack (back edge = cycle). In a DAG v enters post before u, so reversed, u comes first."
+  ];
+  // claim 1: walk backwards from 4 to a source
+  const back = [4, 3, 6]; const ns = Array(8).fill("idle"); back.forEach(v => ns[v] = "active"); ns[6] = "cur";
+  const es = EX.map(([u, v]) => (u === 3 && v === 4) || (u === 6 && v === 3) ? "active" : "idle");
+  s5.push({ say: "Claim 1: from 4 walk backwards: 4 ← 3 ← 6, and 6 has no incoming arrow. A walk that never repeats must stop, and it can only stop at a source.", extra: H.claims(claims, 0),
+    els: draw(G0, { ns, es }).concat([{ t: "dot", id: "dot", path: [P[4], P[3], P[6]], dur: 1600 }]) });
+  // claim 2: a mid-run Kahn snapshot
+  const K = Kahn(G0); const mid = K.frames[7];
+  s5.push({ say: "Claim 2: mid-run, each counter equals the arrows from vertices that are not placed yet (green arrows are deleted). A vertex leaves the queue only at 0.", extra: H.claims(claims, 1), els: mid.els });
+  // claim 3: add 4→7, cycle 7→1→4→7
+  const Gc = mkGraph(8, EX.concat([[4, 7]]), P); const Kc = Kahn(Gc);
+  s5.push({ say: "Claim 3: add the arrow <code>4→7</code>. Now 7→1→4→7 is a cycle; the queue dries up with 7, 1, 4 (and 3, which needs 7) still waiting on each other.", extra: H.claims(claims, 2), els: Kc.frames[Kc.frames.length - 1].els });
+  // claim 4: final DFS state, colour the arrows by type
+  const D = Dfs(G0); const fin = D.frames[D.frames.length - 2].els;
+  s5.push({ say: "Claim 4: green arrows were tree edges (v finished inside u's call), purple ones pointed to already finished vertices. None pointed into the stack, so post has every arrow pointing leftward: reverse it.", extra: H.claims(claims, 3), els: fin });
+  s5.push({ say: "All four hold: both methods output a valid order whenever one exists, and both detect a cycle otherwise.", extra: H.claims(claims, 4), els: lineUp(G0, DO, "", null).els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const K = Kahn(G0, { stats: true }); const last = K.frames[K.frames.length - 1].els;
+  const first = K.frames[0].els;
+  s6.push({ say: "Count the work in Kahn. Every vertex is pushed into the queue at most once, every arrow decrements exactly one counter once.", els: first });
+  s6.push({ say: `After the run: ${8} pushes and ${EX.length} decrements, plus the initial in-degree count over all arrows. Total <b>O(n + m)</b>.`, els: last });
+  s6.push({ say: "DFS is the same: each vertex is entered once and each adjacency list is scanned once. Both need O(n + m) memory for the lists.",
+    els: lineUp(G0, DO, "", null).els.concat([{ t: "badge", id: "b1", x: 400, y: 270, label: "Kahn: O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 300, label: "DFS: O(n + m)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 285, label: "memory O(n + m)", s: "cur" }]) });
+}
+
+/* scene 7: DFS synced to the code */
+const s7 = [];
+{
+  const D = Dfs(G0, { fast: true });
+  s7.push({ say: "The DFS version, line by line. <code>state</code> has three values because a cycle is an arrow into a vertex that is <b>still on the stack</b> (1), not merely visited.", line: LN.dHead, els: draw(G0, { rowA: "call stack", rowB: "post" }) });
+  D.frames.forEach(f => s7.push(f));
+  s7.push(lineUp(G0, D.order, "Reverse postorder <code>6 5 0 7 3 2 1 4</code>: a different order from Kahn's, and every arrow still points right.", LN.rev));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Forgetting the cycle check.</b> Kahn silently returns a short order; DFS with a plain visited flag cannot tell a back edge (on stack) from a finished vertex. Use 3 states.",
+  "<b>Lexicographically smallest order</b> needs a min-heap instead of the queue in Kahn. DFS cannot give it. (Smallest label as early as possible is different: max-heap on the reversed graph.)",
+  "<b>Recursion depth.</b> A chain of 10<sup>5</sup>-10<sup>6</sup> vertices can overflow the stack in DFS. Kahn is iterative and safe."
+];
+const trig = [
+  "Prerequisites, build orders, \"a must happen before b\", or ordering letters from sorted words",
+  "DP over a DAG: longest or shortest path, counting paths, reachability bitsets: process vertices in topological order",
+  "\"Is there a cycle?\" in a directed graph, or the condensation of SCCs (it is always a DAG)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for a topological sort when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 210, html: p, s: "done" })) },
+  { say: "Kahn or DFS? Kahn when you need a specific order (heap), the layers, or no recursion. DFS when you already run a DFS (SCCs, DP on finishing) and the graph is shallow.",
+    els: [{ t: "para", id: "p0", x: 60, y: 110, w: 320, h: 170, html: "<b>Kahn</b><br>iterative, gives layers (BFS rounds), easy min-heap variant, cycle = leftover vertices", s: "cur" }, { t: "para", id: "p1", x: 420, y: 110, w: 320, h: 170, html: "<b>DFS</b><br>short to write, finishing order also drives Kosaraju, cycle = arrow into the stack", s: "acc" }] }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v, u v, ...</code> with vertices 0..n-1 (n up to 10). Runs Kahn, then DFS. Add an arrow that closes a cycle to watch both detect it.",
+  value: "6 | 5 2, 5 0, 4 0, 4 1, 2 3, 3 1",
+  tests: ["1 |", "4 | 0 1, 1 2, 2 0, 2 3", "10 | 0 1, 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 9, 0 9", "3 | 0 1, 0 1, 1 2"],
+  run(text) {
+    const parts = text.split("|");
+    const n = Number((parts[0] || "").trim());
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new Error("Start with n, an integer from 1 to 10, then |.");
+    const E = [];
+    for (const t of (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean)) {
+      const p = t.split(/\s+/).map(Number);
+      if (p.length !== 2 || p.some(x => !Number.isInteger(x) || x < 0 || x >= n)) throw new Error(`Each arrow is "u v" with 0 <= u, v <= ${n - 1}. Problem at "${t}".`);
+      if (p[0] === p[1]) throw new Error(`"${t}" is a self-loop, already a cycle of length 1. Leave it out to see a run.`);
+      E.push(p);
+    }
+    if (E.length > 20) throw new Error("Use at most 20 arrows so the drawing stays readable.");
+    const G = mkGraph(n, E);
+    const K = Kahn(G, { fast: true }), D = Dfs(G, { fast: true });
+    const out = K.frames.slice();
+    out.push({ say: "Now the same graph with DFS.", line: LN.dHead, els: draw(G, { rowA: "call stack", rowB: "post" }) });
+    D.frames.forEach(f => out.push(f));
+    if (D.ok) out.push(lineUp(G, D.order, "Laid out in the DFS order: every arrow points right.", LN.rev));
+    return out;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Course Schedule", url: "https://cses.fi/problemset/task/1679", judge: "CSES", level: "easy", note: "plain order or IMPOSSIBLE" },
+  { name: "Longest Flight Route", url: "https://cses.fi/problemset/task/1680", judge: "CSES", level: "medium", note: "longest path DP in topological order" },
+  { name: "Game Routes", url: "https://cses.fi/problemset/task/1681", judge: "CSES", level: "medium", note: "count paths in a DAG" },
+  { name: "Fox And Names (510C)", url: "https://codeforces.com/problemset/problem/510/C", judge: "Codeforces", level: "medium", note: "build letter arrows from adjacent names" },
+  { name: "Minimal Labels (825E)", url: "https://codeforces.com/problemset/problem/825/E", judge: "Codeforces", level: "hard", note: "reverse graph + max-heap" }
+];
+const s10 = [{ say: "Practice, easy to hard. The middle two are DP on the order; the last one is the heap trap from scene 8.", extra: H.practice(practice), els: lineUp(G0, KO, "", null).els }];
+
+const TOPIC = {
+  title: "Topological sort: Kahn and DFS",
+  subtitle: "A vertex may go first exactly when nothing points into it. Kahn peels such sources using in-degree counters; DFS outputs vertices in reverse finishing order. Both run in O(n + m) and both detect cycles.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

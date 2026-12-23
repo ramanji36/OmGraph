@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DFS tree and edge classification · CP Atlas</title>
+<meta name="description" content="The colour of v when DFS scans u -> v (white, gray, black) and the nesting of [tin, tout] intervals decide whether the edge is tree, back, forward or cross.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dfs&quot;,&quot;dfs tree&quot;,&quot;back edge&quot;,&quot;forward edge&quot;,&quot;cross edge&quot;,&quot;entry exit times&quot;,&quot;parenthesis theorem&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title DFS tree and edge classification
+// @blurb The colour of v when DFS scans u -> v (white, gray, black) and the nesting of [tin, tout] intervals decide whether the edge is tree, back, forward or cross.
+// @tags dfs, dfs tree, back edge, forward edge, cross edge, entry exit times, parenthesis theorem
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, m, timer_ = 0;
+vector<vector<pair<int, int>>> adj;      // adj[u] = {v, edge id}
+vector<int> color, tin, tout;            // 0 white, 1 gray (on the stack), 2 black
+string type;                             // type[id] = T, B, F or C
+
+void dfs(int u) {
+    color[u] = 1; tin[u] = timer_++;     // enter: u turns gray
+    for (auto [v, id] : adj[u]) {
+        if (color[v] == 0) { type[id] = 'T'; dfs(v); }      // white: tree edge
+        else if (color[v] == 1) type[id] = 'B';             // gray: ancestor, back edge
+        else if (tin[u] < tin[v]) type[id] = 'F';           // black, inside u: forward
+        else type[id] = 'C';                                // black, finished earlier: cross
+    }
+    color[u] = 2; tout[u] = timer_++;    // exit: u turns black
+}
+
+int main() {
+    cin >> n >> m;
+    adj.assign(n, {}); color.assign(n, 0); tin.assign(n, -1); tout.assign(n, -1);
+    type.assign(m, '?');
+    for (int id = 0; id < m; id++) { int u, v; cin >> u >> v; adj[u].push_back({v, id}); }
+    for (int s = 0; s < n; s++)
+        if (color[s] == 0) dfs(s);       // a new DFS tree of the forest
+    cout << type << "\\n";
+    for (int v = 0; v < n; v++) cout << tin[v] << " " << tout[v] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  enter: L("color[u] = 1; tin[u]"), scan: L("for (auto [v, id] : adj[u])"), T: L("type[id] = 'T'"), B: L("type[id] = 'B'"),
+  F: L("type[id] = 'F'"), C: L("type[id] = 'C'"), exit: L("color[u] = 2; tout[u]"), root: L("if (color[s] == 0) dfs(s);"), read: L("adj[u].push_back({v, id})")
+};
+const TS = { T: "done", B: "bad", F: "acc", C: "hi" };
+const TN = { T: "tree", B: "back", F: "forward", C: "cross" };
+
+/* plain DFS, exactly the C++ order, used for layout and for the final answer */
+function classify(n, E) {
+  const adj = [...Array(n)].map(() => []); E.forEach(([u, v], id) => adj[u].push([v, id]));
+  const color = Array(n).fill(0), tin = Array(n).fill(-1), tout = Array(n).fill(-1), par = Array(n).fill(-1), dep = Array(n).fill(0), type = Array(E.length).fill("?");
+  let t = 0; const roots = [];
+  const dfs = u => { color[u] = 1; tin[u] = t++;
+    for (const [v, id] of adj[u]) {
+      if (color[v] === 0) { type[id] = "T"; par[v] = u; dep[v] = dep[u] + 1; dfs(v); }
+      else if (color[v] === 1) type[id] = "B"; else if (tin[u] < tin[v]) type[id] = "F"; else type[id] = "C";
+    }
+    color[u] = 2; tout[u] = t++; };
+  for (let s = 0; s < n; s++) if (color[s] === 0) { roots.push(s); dfs(s); }
+  return { adj, tin, tout, par, dep, type, roots };
+}
+
+/* geometry: the DFS forest as a tidy tree (left), stack (right), time line (bottom) */
+function layout(n, E) {
+  const C = classify(n, E);
+  const maxDep = Math.max(...C.dep);
+  const par = C.par.map(p => p < 0 ? n : p).concat([-1]);
+  const dy = Math.min(100, 200 / Math.max(1, maxDep));
+  const tr = H.tree(par, { x: 50, x1: 520, y: 52 - dy, dy });
+  const pos = []; for (let v = 0; v < n; v++) pos.push(tr.pos[v]);
+  if (maxDep >= 4) {                       // deep tree: one column per vertex in tin order, so chains become staircases
+    const ord = [...Array(n).keys()].sort((a, b) => C.tin[a] - C.tin[b]);
+    ord.forEach((v, i) => pos[v] = [60 + i * 460 / Math.max(1, n - 1), 52 + C.dep[v] * dy]);
+  }
+  const R = 19;
+  const bends = [];
+  E.forEach(([u, v], k) => { bends[k] = (() => {
+    if (C.type[k] === "T") return 0;
+    const prev = E.findIndex(([a, b], q) => q < k && C.type[q] !== "T" && ((a === v && b === u) || (a === u && b === v)));
+    if (prev >= 0 && bends[prev]) return (E[prev][0] === u ? 1 : -1) * bends[prev] * 1.8;   // twin: same side, wider arc
+    const [ax, ay] = pos[u], [bx, by] = pos[v], dx = bx - ax, dy2 = by - ay, Ln = Math.hypot(dx, dy2) || 1;
+    const clear = b => { // smallest distance from the curve's sample points to other vertices
+      let best = 1e9; const qx = (ax + bx) / 2 - dy2 / Ln * b * 2, qy = (ay + by) / 2 + dx / Ln * b * 2;
+      for (let s = 1; s < 10; s++) { const t = s / 10, x = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * qx + t * t * bx, y = (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * qy + t * t * by;
+        pos.forEach((p, w) => { if (w !== u && w !== v) best = Math.min(best, Math.hypot(p[0] - x, p[1] - y)); });
+        E.forEach(([a, c], q) => { if (q !== k && C.type[q] === "T") for (const f of [0.3, 0.5, 0.7]) best = Math.min(best, Math.hypot(pos[a][0] + (pos[c][0] - pos[a][0]) * f - x, pos[a][1] + (pos[c][1] - pos[a][1]) * f - y) + R - 4); });
+        if (y > 300 || y < 20 || x < 15 || x > 545) best = Math.min(best, 0); }
+      return best; };
+    const twin = E.some(([a, b], q) => q !== k && ((a === v && b === u) || (a === u && b === v && q < k)));
+    const cands = twin ? [30, -30, 50, -50, 75, -75] : [0, 30, -30, 55, -55, 80, -80];
+    for (const b of cands) if (clear(b) > R + 12) return b;
+    return cands[1];
+  })(); });
+  const T2 = 2 * n, x0 = 40, sx = Math.min(56, 700 / Math.max(1, T2 - 1));
+  const rows = maxDep + 1, rowH = Math.min(24, 92 / rows);
+  return { n, E, C, pos, bends, R, tx: t => x0 + t * sx, sx, T2, rowY: d => 328 + d * rowH, rowH };
+}
+
+function draw(G, st) {
+  const els = [];
+  G.E.forEach(([u, v], k) => els.push({ t: "edge", id: "e" + k, x1: G.pos[u][0], y1: G.pos[u][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.R, r2: G.R, dir: true, bend: G.bends[k],
+    s: st.es[k] || "idle", label: st.labels && st.type[k] !== "?" ? st.type[k] : undefined, w: st.type[k] === "T" ? 3 : 2 }));
+  G.pos.forEach((p, v) => els.push({ t: "node", id: "n" + v, x: p[0], y: p[1], r: G.R, label: String(v),
+    s: st.ns[v] || (st.color[v] === 1 ? "active" : st.color[v] === 2 ? "done" : "idle"),
+    sub: st.tin[v] < 0 ? "" : st.tin[v] + "/" + (st.tout[v] < 0 ? "–" : st.tout[v]), subPos: G.C.dep[v] === 0 ? "top" : undefined }));
+  if (st.timeline !== false) {
+    for (let t = 0; t < G.T2; t++) els.push({ t: "text", id: "tk" + t, x: G.tx(t), y: 428, size: 12, label: String(t), s: t === st.now ? "cur" : "idle" });
+    for (let v = 0; v < G.n; v++) {
+      if (st.tin[v] < 0) continue;
+      const a = st.tin[v], b = st.tout[v] < 0 ? Math.max(a, st.now) : st.tout[v];
+      const w = Math.max(G.sx * 0.7, (b - a) * G.sx + G.sx * 0.7);
+      els.push({ t: "cell", id: "iv" + v, x: G.tx(a) + (b - a) * G.sx / 2, y: G.rowY(G.C.dep[v]), w, h: G.rowH - 4, label: String(v), size: 12,
+        s: st.is && st.is[v] || (st.tout[v] < 0 ? "active" : "done") });
+    }
+    els.push({ t: "text", id: "tlab", x: 40, y: 306, anchor: "start", size: 12, label: "[tin, tout] intervals by depth  ·  time →", s: "idle" });
+  }
+  if (st.stack) {
+    els.push({ t: "text", id: "sth", x: 680, y: 298, size: 12, label: "stack = gray vertices", s: "idle" });
+    st.stack.forEach((v, i) => els.push({ t: "cell", id: "st" + v, x: 680, y: 268 - i * 34, w: 70, h: 28, label: String(v), s: i === st.stack.length - 1 ? "cur" : "active" }));
+  }
+  if (st.counts) {
+    const c = { T: 0, B: 0, F: 0, C: 0 }; st.type.forEach(x => { if (c[x] != null) c[x]++; });
+    els.push({ t: "text", id: "cts", x: 790, y: 24, anchor: "end", size: 12, label: `tree ${c.T} · back ${c.B} · fwd ${c.F} · cross ${c.C}`, s: "cur" });
+  }
+  (st.extra || []).forEach(x => els.push(x));
+  return els;
+}
+
+function Recorder(n, E) {
+  const G = layout(n, E);
+  const adj = G.C.adj;
+  const st = { color: Array(n).fill(0), tin: Array(n).fill(-1), tout: Array(n).fill(-1), type: Array(E.length).fill("?"), es: {}, ns: {}, now: -1, stack: [], counts: true, extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, color: st.color.slice(), tin: st.tin.slice(), tout: st.tout.slice(), type: st.type.slice(), es: { ...st.es }, ns: { ...st.ns }, stack: st.stack.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const edot = (k, back) => { const [u, v] = E[k]; const [ax, ay] = G.pos[u], [bx, by] = G.pos[v], b = G.bends[k];
+    const dx = bx - ax, dy = by - ay, Ln = Math.hypot(dx, dy) || 1, qx = (ax + bx) / 2 - dy / Ln * b * 2, qy = (ay + by) / 2 + dx / Ln * b * 2;
+    let path = [0, .25, .5, .75, 1].map(t => [(1 - t) * (1 - t) * ax + 2 * t * (1 - t) * qx + t * t * bx, (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * qy + t * t * by]);
+    if (back) path = path.reverse();
+    return [{ t: "dot", id: "dot", path, s: "cur" }]; };
+  let t = 0;
+  const dfs = (u, viaK) => {
+    st.color[u] = 1; st.tin[u] = t; st.now = t; t++; st.stack.push(u); st.es = {}; st.ns = { [u]: "cur" };
+    snap(`Enter <b>${u}</b>: tin[${u}] = ${st.tin[u]}. It turns <b>gray</b> and sits on the stack until all its edges are scanned.`, LN.enter, viaK != null ? edot(viaK) : [], 1500);
+    for (const [v, id] of adj[u]) {
+      st.es = { [id]: "cur" }; st.ns = { [u]: "cur" }; st.now = t - 1 < st.tin[u] ? st.tin[u] : st.now;
+      let say, line;
+      if (st.color[v] === 0) { st.type[id] = "T"; say = `Scan ${u} → ${v}: ${v} is <b>white</b>, never seen. <b>Tree edge</b>: recurse into ${v}.`; line = LN.T; }
+      else if (st.color[v] === 1) { st.type[id] = "B"; say = `Scan ${u} → ${v}: ${v} is <b>gray</b>, so it is on the stack: an ancestor of ${u}. <b>Back edge</b> (it closes a cycle).`; line = LN.B; }
+      else if (st.tin[u] < st.tin[v]) { st.type[id] = "F"; say = `Scan ${u} → ${v}: ${v} is <b>black</b> and tin[${v}] = ${st.tin[v]} > tin[${u}] = ${st.tin[u]}: ${v} was finished inside ${u}'s subtree. <b>Forward edge</b>.`; line = LN.F; }
+      else { st.type[id] = "C"; say = `Scan ${u} → ${v}: ${v} is <b>black</b> and tin[${v}] = ${st.tin[v]} < tin[${u}] = ${st.tin[u]}: ${v}'s interval ended before ${u}'s began. <b>Cross edge</b>.`; line = LN.C; }
+      st.es[id] = TS[st.type[id]] === "done" ? "cur" : TS[st.type[id]];
+      const ivHi = {}; if (st.type[id] !== "T") { ivHi[u] = "cur"; ivHi[v] = TS[st.type[id]]; }
+      st.is = ivHi; snap(say, line, edot(id), 1700); st.is = null;
+      st.es[id] = TS[st.type[id]];
+      if (st.type[id] === "T") dfs(v, id);
+      st.ns = { [u]: "cur" };
+    }
+    st.color[u] = 2; st.tout[u] = t; st.now = t; t++; st.stack.pop(); st.ns = { [u]: "done" }; st.es = {};
+    const p = G.C.par[u];
+    snap(`All edges of <b>${u}</b> scanned: tout[${u}] = ${st.tout[u]}. It turns <b>black</b> and leaves the stack${p >= 0 ? `; back to ${p}` : ""}.`, LN.exit,
+      p >= 0 ? [{ t: "dot", id: "dot", path: [G.pos[u], G.pos[p]], s: "done" }] : [], 1500);
+  };
+  return {
+    G, st, frames, snap,
+    run() {
+      for (let s = 0; s < n; s++) if (st.color[s] === 0) {
+        st.ns = { [s]: "cur" }; st.es = {};
+        snap(s === 0 ? `Vertex 0 is white: start the first DFS tree at it.` : `Back in main: vertex ${s} is still white, so it roots a <b>new DFS tree</b> of the forest.`, LN.root, [], 1400);
+        dfs(s, null);
+      }
+      st.ns = {}; st.es = {}; E.forEach((e, k) => st.es[k] = TS[st.type[k]]); st.now = -1;
+      st.labelsOn = true;
+      frames.push({ say: `Done. Every edge has its type: <b>${st.type.map((x, k) => E[k][0] + "→" + E[k][1] + " " + TN[x]).join(", ")}</b>.`, line: LN.root, hold: 2600,
+        els: draw(G, { ...st, labels: true, stack: [] }) });
+      return st.type.join("");
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const N0 = 7;
+const E0 = [[0, 1], [0, 2], [0, 4], [1, 2], [1, 3], [2, 0], [4, 3], [5, 4], [5, 6], [6, 5]];
+const G0 = layout(N0, E0);
+const C0 = G0.C;
+const finalSt = o => ({ color: Array(N0).fill(2), tin: C0.tin.slice(), tout: C0.tout.slice(), type: C0.type.slice(), es: Object.fromEntries(E0.map((e, k) => [k, TS[C0.type[k]]])), ns: {}, now: -1, ...o });
+
+/* scene 1 */
+const s1 = [
+  { say: "Run DFS on a directed graph, scanning each vertex's edges in input order and restarting from every still-unvisited vertex.",
+    els: draw(G0, { color: Array(N0).fill(0), tin: Array(N0).fill(-1), tout: Array(N0).fill(-1), type: Array(E0.length).fill("?"), es: {}, ns: {}, timeline: false }) },
+  { say: "Output: entry and exit times <code>tin/tout</code> of every vertex, and the type of every edge: <b>tree</b>, <b>back</b>, <b>forward</b> or <b>cross</b>.",
+    els: draw(G0, finalSt({ labels: true, timeline: false })) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  // classify 4 -> 3 by definition: walk parent pointers from 4 to the root looking for 3, then from 3 looking for 4
+  const base = finalSt({ timeline: false, es: { 6: "cur" }, type: C0.type.map(() => "?") });
+  let steps = 0;
+  const walk = [4, 0];
+  walk.forEach((v, i) => { steps++; s2.push({ say: i === 0 ? "By definition: is 3 an ancestor of 4? Walk up the parent pointers from 4…" : "…to 0, the root. 3 never appeared, so it is not an ancestor.", hold: 1100,
+    els: draw(G0, { ...base, ns: { [v]: "cur", 3: "acc" } }).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "parent steps: ", value: steps, s: "active" }].concat(i ? [{ t: "dot", id: "d", path: [G0.pos[4], G0.pos[0]], s: "cur" }] : [])) }); });
+  [3, 1, 0].forEach((v, i) => { steps++; s2.push({ say: i === 0 ? "Is 4 a descendant of 3? Walk up from 3 as well…" : i === 1 ? "…through 1…" : "…to the root again. Neither: it is a cross edge, found after several walks.", hold: 1000,
+    els: draw(G0, { ...base, ns: { [v]: "cur", 4: "acc" } }).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "parent steps: ", value: steps, s: "active" }].concat(i ? [{ t: "dot", id: "d", path: [G0.pos[[3, 1, 0][i - 1]], G0.pos[v]], s: "cur" }] : [])) }); });
+  s2.push({ say: "Each edge can cost a walk of depth up to n. On a path-like DFS tree with m edges that is <b>n·m</b> steps, about 4·10<sup>10</sup> for n = m = 2·10<sup>5</sup>.",
+    els: draw(G0, { ...base, ns: {} }).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "steps ≈ ", from: steps, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 680, y: 170, label: "O(n·m)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "Stamp a clock when DFS <b>enters</b> a vertex (tin) and when it <b>leaves</b> (tout). The intervals [tin, tout] <b>nest like parentheses</b>: a subtree's interval sits inside its root's, siblings are disjoint.",
+    els: draw(G0, finalSt({})) });
+  const hi = (k, u, v, say) => { const st = finalSt({}); const es = {}; E0.forEach((e, q) => es[q] = q === k ? TS[C0.type[q]] : "idle");
+    s3.push({ say, els: draw(G0, { ...st, es, ns: { [u]: "cur", [v]: TS[C0.type[k]] }, is: Object.fromEntries([...Array(N0).keys()].map(w => [w, w === u ? "cur" : w === v ? TS[C0.type[k]] : "idle"])) }) }); };
+  hi(5, 2, 0, "While scanning u → v, the gray vertices are exactly the stack = the path from the root to u. <b>2 → 0</b>: 0 is gray, an ancestor. <b>Back edge</b>: [tin, tout] of 0 contains 2's.");
+  hi(1, 0, 2, "<b>0 → 2</b>: 2 is already black and its interval lies <b>inside</b> 0's (tin 2 > tin 0). A descendant reached by a shortcut: <b>forward edge</b>.");
+  hi(6, 4, 3, "<b>4 → 3</b>: 3 is black and its interval ended <b>before</b> 4's began (tin 4 < tin 7). Neither ancestor nor descendant: <b>cross edge</b>.");
+  s3.push({ say: "So one colour check (white / gray / black) plus one comparison of tin decides every edge in O(1) at the moment it is scanned. White means tree edge.",
+    els: draw(G0, finalSt({ labels: true })) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(N0, E0); R.snap("Adjacency lists keep input order: 0: [1, 2, 4], 1: [2, 3], 2: [0], 4: [3], 5: [4, 6], 6: [5]. Everyone starts white.", LN.read); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Parenthesis theorem.</b> DFS is a stack: if v is entered while u is gray, v leaves before u does. So two intervals are nested (ancestor / descendant) or disjoint, never crossing.",
+    "<b>Gray = ancestors.</b> The gray vertices are exactly the recursion stack, i.e. the tree path root → u. A gray v is an ancestor of u: back edge.",
+    "<b>Black, tin[v] > tin[u] ⇒ forward.</b> v was entered while u was gray (u is gray during its own scan), so v's interval is inside u's: a descendant, and v was not white, so this edge is not the tree edge.",
+    "<b>Black, tin[v] < tin[u] ⇒ cross.</b> v is not gray, so not an ancestor; it started before u, so not a descendant. Disjoint intervals, and the edge points back in time. (White-path theorem: an edge never points to a vertex discovered later in another branch.)"
+  ];
+  const ivs = w => Object.fromEntries([...Array(N0).keys()].map(x => [x, w.includes(x) ? "cur" : "idle"]));
+  s5.push({ say: "Claim 1: look at the time line: 2 and 3 sit inside 1, which sits inside 0; 4 is disjoint from 1. No two bars cross.", extra: H.claims(claims, 0), els: draw(G0, finalSt({ is: ivs([0, 1, 2, 3]) })) });
+  const R = Recorder(N0, E0); R.run(); const fr = R.frames.find(f => /Scan 2 → 0/.test(f.say));
+  s5.push({ say: "Claim 2: at the moment 2 → 0 is scanned, the stack is 0, 1, 2: exactly the gray path from the root.", extra: H.claims(claims, 1), els: fr.els });
+  s5.push({ say: "Claim 3: 0 → 2 lands inside 0's interval: forward.", extra: H.claims(claims, 2), els: draw(G0, finalSt({ is: ivs([0, 2]), es: { 1: "acc" }, ns: { 0: "cur", 2: "acc" } })) });
+  s5.push({ say: "Claim 4: 4 → 3 and 5 → 4 both point to intervals that ended earlier: cross edges point back in time.", extra: H.claims(claims, 3), els: draw(G0, finalSt({ is: ivs([3, 4, 5]), es: { 6: "hi", 7: "hi" }, ns: { 4: "cur", 5: "cur", 3: "hi" } })) });
+  s5.push({ say: "The four cases are exhaustive and exclusive, so the classification is exactly the definition.", extra: H.claims(claims, 4), els: draw(G0, finalSt({ labels: true })) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = draw(G0, finalSt({})).filter(e => e.id !== "cts");
+  s6.push({ say: "Every vertex is entered once and left once: 2n clock ticks.", els: fin.concat([{ t: "counter", id: "cv", x: 680, y: 110, size: 18, prefix: "ticks = ", from: 0, value: 2 * N0, s: "cur" }]) });
+  s6.push({ say: "Every edge is scanned exactly once, from its tail, with an O(1) decision.", els: fin.concat([{ t: "counter", id: "cv", x: 680, y: 110, size: 18, prefix: "ticks = ", value: 2 * N0, s: "done" }, { t: "counter", id: "cm", x: 680, y: 150, size: 18, prefix: "edge scans = ", from: 0, value: E0.length, s: "cur" }]) });
+  s6.push({ say: "Total O(n + m) time and memory. Recursion depth can reach n: mind the stack on 10<sup>6</sup>-vertex paths.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 680, y: 110, label: "time O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 150, label: "memory O(n + m)", s: "done" }, { t: "badge", id: "b3", x: 680, y: 190, label: "depth up to n", s: "active" }]) });
+}
+
+/* scene 7: code synced on a 4-vertex graph with all four types */
+const s7 = [];
+{ const E7 = [[0, 1], [1, 2], [2, 0], [0, 2], [0, 3], [3, 1]];
+  const R = Recorder(4, E7); R.snap("Four vertices, six edges, all four types will appear. Edges are pushed into <code>adj</code> in input order.", LN.read); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Two colours are not enough.</b> A plain visited flag cannot tell gray (back edge, cycle!) from black (cross / forward, harmless). Directed cycle detection needs all three.",
+  "<b>Undirected graphs.</b> Only tree and back edges exist. Skip the edge you came in on by its <b>id</b>, not by the parent vertex, or parallel edges vanish.",
+  "<b>Deep recursion.</b> A path of 10<sup>6</sup> vertices overflows the default stack. Use an explicit stack (keep an iterator per vertex) or raise the limit."
+];
+const trig = [
+  "\"Does the directed graph have a cycle?\" There is one iff DFS finds a back edge. Topological order = decreasing tout.",
+  "Subtree / ancestor queries: u is an ancestor of v iff tin[u] ≤ tin[v] and tout[v] ≤ tout[u]. Subtrees are contiguous in tin order.",
+  "Low-link algorithms (bridges, articulation points, Tarjan SCC) are built on the DFS tree and its back edges."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for the DFS tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v, u v, …</code> for directed edges u → v (vertices 0..n−1, n ≤ 8, at most 14 edges, no self-loops). Each vertex scans its edges in the order you list them.",
+  value: "6 | 0 1, 1 2, 2 3, 3 1, 0 3, 2 4, 4 5, 5 2, 4 3, 0 5",
+  tests: ["1 |", "3 | 0 1, 1 2, 2 0", "8 | 0 1, 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 0", "5 | 4 3, 3 2, 2 1, 1 0, 0 4, 1 3"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Use the form: n | u v, u v, …");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 8) throw new Error("n must be an integer from 1 to 8.");
+    const E = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (E.length > 14) throw new Error("Use at most 14 edges so the picture stays readable.");
+    for (const e of E) {
+      if (e.length !== 2 || e.some(v => !Number.isInteger(v) || v < 0 || v >= n)) throw new Error(`Each edge is two vertices between 0 and ${n - 1}.`);
+      if (e[0] === e[1]) throw new Error("Leave out self-loops: u → u is always a back edge.");
+    }
+    const R = Recorder(n, E); R.snap("Your graph, laid out by its DFS forest. Everyone starts white.", LN.read); R.run();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Round Trip II", url: "https://cses.fi/problemset/task/1678", judge: "CSES", level: "easy", note: "a back edge is a directed cycle" },
+  { name: "Course Schedule", url: "https://cses.fi/problemset/task/1679", judge: "CSES", level: "easy", note: "order by decreasing tout" },
+  { name: "Subtree Queries", url: "https://cses.fi/problemset/task/1137", judge: "CSES", level: "medium", note: "subtree = tin range" },
+  { name: "Bertown roads (118E)", url: "https://codeforces.com/problemset/problem/118/E", judge: "Codeforces", level: "medium", note: "tree edges down, back edges up" },
+  { name: "Almost Acyclic Graph (915D)", url: "https://codeforces.com/problemset/problem/915/D", judge: "Codeforces", level: "hard", note: "find one cycle, try removing its edges" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(G0, finalSt({ labels: true })) }];
+
+const TOPIC = {
+  title: "DFS tree and edge classification",
+  subtitle: "Entry and exit times turn the DFS into nested intervals. The colour of v at the moment u → v is scanned, plus one tin comparison, tells tree, back, forward and cross edges apart in O(1).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "tree edge / black (finished)"], ["active", "gray (on the stack)"], ["bad", "back edge"], ["acc", "forward edge"], ["hi", "cross edge"], ["cur", "current"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

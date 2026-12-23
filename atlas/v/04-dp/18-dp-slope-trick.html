@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slope trick (convex piecewise-linear dp as a heap of breakpoints) · CP Atlas</title>
+<meta name="description" content="When every dp layer is a convex piecewise-linear function with integer slopes, store only the points where the slope goes up by one: &quot;+|x − a|&quot; is two pushes, &quot;prefix min&quot; is one pop.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;slope trick&quot;,&quot;convex function&quot;,&quot;priority queue&quot;,&quot;dp optimisation&quot;,&quot;breakpoints&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Slope trick (convex piecewise-linear dp as a heap of breakpoints)
+// @blurb When every dp layer is a convex piecewise-linear function with integer slopes, store only the points where the slope goes up by one: "+|x − a|" is two pushes, "prefix min" is one pop.
+// @tags slope trick, convex function, priority queue, dp optimisation, breakpoints
+// @level expert
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// Change a into a non-decreasing b with minimum sum |a[i] - b[i]|; print the cost and one b.
+// g_i(x) = min cost of the prefix 0..i with b[i] <= x. It is convex, piecewise linear,
+// slope 0 on the far right and slope -1, -2, ... further left: store only its breakpoints.
+int main() {
+    int n; cin >> n;
+    vector<ll> a(n), opt(n);
+    for (auto& x : a) cin >> x;
+    priority_queue<ll> L;                    // breakpoints of g: slope rises by 1 at each
+    ll ans = 0;                              // min of g = its value right of L.top()
+    for (int i = 0; i < n; i++) {
+        L.push(a[i]); L.push(a[i]);          // + |x - a[i]| : slope +2 at a[i]
+        ans += L.top() - a[i];               // new minimum, reached at the new top
+        L.pop();                             // prefix min: cut the slope +1 tail on the right
+        opt[i] = L.top();                    // b[i] = opt[i] is optimal for this prefix
+    }
+    vector<ll> b(n);
+    b[n - 1] = opt[n - 1];
+    for (int i = n - 2; i >= 0; i--) b[i] = min(opt[i], b[i + 1]);   // walk back, stay sorted
+    cout << ans << "\n";
+    for (int i = 0; i < n; i++) cout << b[i] << " \n"[i == n - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  heap: L("priority_queue<ll> L;"), ans0: L("ll ans = 0;"), loop: L("for (int i = 0; i < n; i++) {"),
+  push: L("L.push(a[i]); L.push(a[i]);"), ans: L("ans += L.top() - a[i];"), pop: L("L.pop();"), opt: L("opt[i] = L.top();"),
+  bLast: L("b[n - 1] = opt[n - 1];"), back: L("b[i] = min(opt[i], b[i + 1]);"), out: L("cout << ans")
+};
+
+/* ---------- function helpers (exact, integer breakpoints) ---------- */
+// g(x) = base + sum over p in Lst of max(0, p - x)  (+ |x - add| when add != null)
+const fval = (base, Lst, x, add) => base + Lst.reduce((s, p) => s + Math.max(0, p - x), 0) + (add == null ? 0 : Math.abs(x - add));
+const slopeRight = (Lst, x, add) => -Lst.filter(p => p > x).length + (add == null ? 0 : (x >= add ? 1 : -1));
+
+/* ---------- geometry ---------- */
+const PL = 80, PR = 720, PT = 118, PB = 318;
+function geo(a, ymax) {
+  const n = a.length, xmin = Math.min(...a) - 1, xmax = Math.max(...a) + 1;
+  const P = Math.min(56, 560 / n), X0 = 400 - n * P / 2;
+  return { a, n, xmin, xmax, P, X0, cx: i => X0 + i * P + P / 2, px: x => PL + (x - xmin) / (xmax - xmin) * (PR - PL), py: v => PB - v / ymax * (PB - PT) };
+}
+
+/* st: {Lst:[{v,id}], base, add, curveS, as, hs, minpt, vee, recon:{opt,b,cur}, extra, heapOff} */
+function draw(G, st) {
+  const els = [];
+  G.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: 38, w: G.P - 10, h: 30, label: String(v), s: (st.as && st.as[i]) || "idle", sub: "a[" + i + "]" }));
+  // axes
+  els.push({ t: "edge", id: "xax", x1: PL - 14, y1: PB, x2: PR + 14, y2: PB, s: "idle", w: 1.2 });
+  for (let x = G.xmin; x <= G.xmax; x++) els.push({ t: "text", id: "tx" + x, x: G.px(x), y: PB + 16, size: 12, s: st.add === x ? "active" : "idle", label: String(x) });
+  els.push({ t: "text", id: "xl", x: PR + 20, y: PB + 16, anchor: "start", size: 12, s: "idle", label: "x" });
+  const vals = st.curveVals || st.Lst.map(o => o.v), xs = []; for (let x = G.xmin; x <= G.xmax; x++) xs.push(x);
+  if (st.vee != null) els.push({ t: "poly", id: "vee", closed: false, dash: true, s: "active", pts: xs.map(x => [G.px(x), G.py(Math.abs(x - st.vee))]) });
+  els.push({ t: "poly", id: "curve", closed: false, s: st.curveS || "done", pts: xs.map(x => [G.px(x), G.py(fval(st.base, vals, x, st.add))]) });
+  // slope labels on every linear piece
+  const br = [...new Set(vals.concat(st.add == null ? [] : [st.add]))].filter(x => x > G.xmin && x < G.xmax).sort((p, q) => p - q);
+  const cuts = [G.xmin].concat(br, [G.xmax]);
+  for (let q = 0; q + 1 < cuts.length; q++) {
+    const l = cuts[q], r = cuts[q + 1], m = (l + r) / 2, sl = slopeRight(vals, l, st.add);
+    els.push({ t: "text", id: "sl" + l, x: G.px(m), y: G.py(fval(st.base, vals, m, st.add)) - 14, size: 12, s: sl > 0 ? "bad" : sl === 0 ? "done" : "acc", label: (sl > 0 ? "+" : "") + sl });
+  }
+  // breakpoints of the stored part
+  [...new Set(vals.concat(st.add == null ? [] : [st.add]))].forEach(x => { const m = vals.filter(p => p === x).length + (x === st.add ? 2 : 0);
+    els.push({ t: "node", id: "bp" + x, x: G.px(x), y: G.py(fval(st.base, vals, x, st.add)), r: 5, label: "", s: x === st.add ? "active" : "acc", sub: m > 1 ? "×" + m : "" }); });
+  if (st.minpt) els.push({ t: "node", id: "minpt", x: G.px(st.minpt[0]), y: G.py(st.minpt[1]), r: 7, label: "", s: "done", sub: "min " + st.minpt[1], subPos: "top" });
+  if (!st.recon) {
+    // heap row: sorted ascending, top (max) at the right
+    els.push({ t: "text", id: "hl", x: 30, y: 362, anchor: "start", size: 13, s: "plain", label: "L = breakpoints (max-heap), sorted; top on the right" });
+    const sorted = st.Lst.slice().sort((p, q) => p.v - q.v || p.id - q.id);
+    sorted.forEach((o, q) => els.push({ t: "cell", id: "h" + o.id, x: 58 + q * 50, y: 400, w: 44, h: 32, label: String(o.v), s: (st.hs && st.hs[o.id]) || (q === sorted.length - 1 ? "cur" : "idle") }));
+    els.push({ t: "counter", id: "ans", x: 770, y: 400, anchor: "end", size: 20, prefix: "ans = ", value: st.ans, s: "done" });
+  } else {
+    const R = st.recon;
+    els.push({ t: "text", id: "ol", x: G.X0 - 8, y: 370, anchor: "end", size: 13, s: "plain", label: "opt" });
+    els.push({ t: "text", id: "blb", x: G.X0 - 8, y: 414, anchor: "end", size: 13, s: "plain", label: "b" });
+    R.opt.forEach((v, i) => els.push({ t: "cell", id: "o" + i, x: G.cx(i), y: 370, w: G.P - 10, h: 28, label: String(v), s: R.cur === i ? "active" : "idle" }));
+    R.b.forEach((v, i) => { if (v != null) els.push({ t: "cell", id: "b" + i, x: G.cx(i), y: 414, w: G.P - 10, h: 28, label: String(v), s: R.cur === i ? "cur" : "done" }); });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real heap algorithm and records frames */
+function Recorder(a) {
+  // pre-pass for the vertical scale
+  let ymax = 1;
+  { const Lst = []; let ans = 0; const xmin = Math.min(...a) - 1, xmax = Math.max(...a) + 1;
+    for (const v of a) { for (let x = xmin; x <= xmax; x++) ymax = Math.max(ymax, fval(ans, Lst, x, v)); Lst.push(v, v); Lst.sort((p, q) => p - q); ans += Lst[Lst.length - 1] - v; Lst.pop(); } }
+  const G = geo(a, ymax * 1.08), frames = [];
+  const st = { Lst: [], base: 0, ans: 0, as: {}, hs: {} };
+  let uid = 0; const opt = [];
+  const snap = (say, line, over) => frames.push({ say, line, els: draw(G, Object.assign({}, st, { Lst: st.Lst.slice(), as: { ...st.as }, hs: { ...st.hs } }, over || {})) });
+  const top = () => st.Lst.reduce((m, o) => o.v > m.v || (o.v === m.v && o.id > m.id) ? o : m);
+  return {
+    G, frames, snap, st, opt,
+    run(verbose = true) {
+      if (verbose) snap("g<sub>−1</sub>(x) = 0 everywhere: no breakpoints, slope 0, <code>ans = 0</code>.", LN.ans0, { curveS: "done" });
+      a.forEach((v, i) => {
+        st.as = {}; for (let j = 0; j < i; j++) st.as[j] = "done"; st.as[i] = "cur";
+        // + |x - v|  (curve h = g + |x - v|, heap shows the two new copies)
+        const before = st.Lst.slice(), bv = before.map(o => o.v), ids = [uid++, uid++], base = st.ans;
+        st.Lst = before.concat([{ v, id: ids[0] }, { v, id: ids[1] }]);
+        const hOver = (hs, more) => Object.assign({ curveVals: bv, add: v, base, curveS: "cur", hs }, more || {});
+        if (verbose) snap(`a[${i}] = ${v}: the new cost term <b>|x − ${v}|</b> (dashed) is added to the curve. Its slope jumps by 2 at ${v}, so push ${v} <b>twice</b>.`, LN.push,
+          hOver({ [ids[0]]: "active", [ids[1]]: "active" }, { vee: v }));
+        const t = top(), inc = t.v - v; st.ans += inc;
+        if (verbose) snap(inc > 0 ? `Top is ${t.v} > ${v}: just left of ${t.v} the slope is now 0 and right of it +1, so the minimum is at ${t.v}: <code>ans += ${t.v} − ${v} = ${inc}</code> → ${st.ans}.`
+                                  : `Top is ${v} itself (no old breakpoint is larger): the old curve is already flat at ${v}, so the minimum sits at ${v} at no extra cost: <code>ans += 0</code>.`, LN.ans,
+          hOver({ [t.id]: "cur" }, { minpt: [t.v, st.ans] }));
+        if (verbose) snap(`<b>Prefix min</b>: b[${i}] may be anything ≤ x, so the rising tail right of ${t.v} (slope +1, red) is flattened. That removes exactly one breakpoint: <b>pop the top</b>.`, LN.pop,
+          hOver({ [t.id]: "bad" }, { minpt: [t.v, st.ans] }));
+        st.Lst = st.Lst.filter(o => o.id !== t.id); st.base = st.ans; st.hs = {};
+        const nt = top(); opt.push(nt.v); st.hs = { [nt.id]: "cur" };
+        if (verbose) snap(`Now g<sub>${i}</sub>(x) = ${st.ans} + Σ max(0, p − x): flat (slope 0) right of the top ${nt.v}. Any b[${i}] in the flat part is optimal: record <code>opt[${i}] = ${nt.v}</code>.`, LN.opt,
+          { minpt: [nt.v, st.ans] });
+        st.hs = {};
+      });
+      st.as = {}; a.forEach((_, j) => st.as[j] = "done");
+      return st.ans;
+    },
+    recon() {
+      const n = a.length, b = new Array(n).fill(null);
+      b[n - 1] = opt[n - 1];
+      snap(`Answer <code>ans = ${st.ans}</code>. To build b, walk back: the last value is free, take <code>b[${n - 1}] = opt[${n - 1}] = ${opt[n - 1]}</code>.`, LN.bLast, { recon: { opt, b: b.slice(), cur: n - 1 }, minpt: null });
+      for (let i = n - 2; i >= 0; i--) {
+        b[i] = Math.min(opt[i], b[i + 1]);
+        snap(opt[i] <= b[i + 1] ? `b[${i}]: its own best ${opt[i]} already fits under b[${i + 1}] = ${b[i + 1]}, keep it.` : `b[${i}]: its best ${opt[i]} is above b[${i + 1}] = ${b[i + 1]}; the cost is convex, so the closest allowed value ${b[i]} is best.`, LN.back,
+          { recon: { opt, b: b.slice(), cur: i }, extra: [{ t: "dot", id: "dot", path: [[G.cx(i + 1), 414], [G.cx(i), 414]], s: "cur" }] });
+      }
+      const cost = a.reduce((s, v, i) => s + Math.abs(v - b[i]), 0);
+      snap(`b = ${b.join(" ")} is non-decreasing and Σ|a − b| = ${cost} = ans.`, LN.out, { recon: { opt, b: b.slice(), cur: -1 } });
+      return b;
+    }
+  };
+}
+/* ---------- scenes ---------- */
+const A = [3, 6, 2, 5, 1, 4];
+const RA = Recorder(A); RA.run(true); RA.recon();
+const G0 = RA.G;
+
+/* scene 1 */
+const s1 = [
+  { say: "Given an array a, change it into a <b>non-decreasing</b> array b. Changing a value by d costs |d|. Minimise the total cost.",
+    els: draw(G0, { Lst: [], base: 0, ans: 0, as: {} }).filter(e => /^a\d/.test(e.id)).concat([{ t: "text", id: "q", x: 400, y: 160, size: 20, s: "cur", label: "minimise Σ |a[i] − b[i]|  with  b[0] ≤ b[1] ≤ … ≤ b[n−1]" }]) },
+  { say: `Here the best costs <b>${RA.st.ans}</b>. Values go up to 10<sup>9</sup> and n to 2·10<sup>5</sup>, so a dp indexed by value is out of reach.`,
+    els: draw(G0, { Lst: [], base: 0, ans: 0, as: {} }).filter(e => /^a\d/.test(e.id)).concat([{ t: "text", id: "q", x: 400, y: 160, size: 20, s: "done", label: "best: b = " + RA.frames[RA.frames.length - 1].say.match(/b = ([-\d ]+) is/)[1] + "   cost " + RA.st.ans }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const V = [...new Set(A)].sort((p, q) => p - q), X = 230, Y = 120, W = 52, Hh = 40; let filled = 0;
+  const grid = upto => { const e = [{ t: "text", id: "gx", x: X + 2.5 * W, y: Y - 34, size: 13, s: "plain", label: "i = 0..n−1" }, { t: "text", id: "gy", x: X - 40, y: Y + 2.5 * Hh, anchor: "end", size: 13, s: "plain", label: "value v" }];
+    V.forEach((v, r) => A.forEach((_, i) => { const id = i * V.length + r; e.push({ t: "cell", id: "g" + i + "_" + r, x: X + i * W, y: Y + r * Hh, w: W - 6, h: Hh - 6, label: "", s: id < upto ? "done" : id === upto ? "cur" : "idle" }); }));
+    V.forEach((v, r) => e.push({ t: "text", id: "gv" + r, x: X - 34, y: Y + r * Hh, size: 12, s: "idle", label: String(v) })); return e; };
+  [3, 11, 20, 29].forEach((u, q) => {
+    filled = u + 1;
+    s2.push({ say: [
+      "Classic dp: an optimal b uses only values that appear in a. <code>dp[i][v] = |a[i] − v| + min over u ≤ v of dp[i−1][u]</code>.",
+      "Each column is a running prefix-min of the previous column plus the V shape |a[i] − v|: O(1) per cell with a running minimum.",
+      "Cheap cells, but a column has one cell per distinct value, and every column must be filled before the next.",
+      "Last column: n × (distinct values) cells in total, each one a tiny piece of the same curve."][q], hold: 1000,
+      els: grid(u).concat([{ t: "counter", id: "c", x: 400, y: 395, size: 22, prefix: "cells: ", value: filled, s: "active" }]) });
+  });
+  s2.push({ say: "With n = 2·10<sup>5</sup> distinct values that is 4·10<sup>10</sup> cells. But every column is the <b>same kind of curve</b>: convex, piecewise linear. Store the curve, not the cells.",
+    els: grid(1e9).map(e => e.t === "cell" ? { ...e, s: "bad" } : e).concat([{ t: "counter", id: "c", x: 400, y: 395, size: 22, prefix: "cells ≈ ", from: filled, value: 4e10, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 432, label: "O(n²)", s: "bad" }]) });
+}
+
+/* scene 3: key idea (frames taken from the real run at i = 3, with focused narration) */
+const s3 = [];
+{
+  const f = RA.frames, at = i => 1 + 4 * i;   // per element: push, ans, pop, opt
+  s3.push({ say: "Look at the dp as a <b>function of x</b>: g(x) = cheapest cost so far with b[i] ≤ x. It is convex and piecewise linear: slopes −3, −1, 0 here (labels on each piece).", els: f[at(2) + 3].els });
+  s3.push({ say: "So it is fully described by its minimum (<code>ans</code>) and the x where the slope rises by 1 (the <b>breakpoints</b>, repeated if it rises by 2: ×2 at x = 2). Those go in a max-heap.", els: f[at(2) + 3].els.map(e => /^h\d/.test(e.id) ? { ...e, s: "acc" } : e) });
+  s3.push({ say: "Adding the cost |x − a| bends the curve by +2 at a: push a twice. The far-right slope becomes +1 (red).", els: f[at(4)].els });
+  s3.push({ say: "The prefix min flattens that red tail: the rightmost breakpoint vanishes. <b>One pop.</b> The new minimum is <code>ans += top − a = 5 − 1</code>.", els: f[at(4) + 2].els });
+  s3.push({ say: "Every dp step is now push, push, read top, pop: O(log n) instead of O(n).", els: f[at(4) + 3].els });
+}
+
+/* scene 4: run */
+const s4 = RA.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Shape.</b> g<sub>i</sub>(x) = ans + Σ<sub>p∈L</sub> max(0, p − x). Each term is convex, non-increasing, so g is too; its slope at x is −#{p ∈ L : p > x}, and 0 right of the top.",
+    "<b>Adding |x − a|.</b> |x − a| = max(0, a − x) + max(0, x − a): the first part is one more L-term, the second adds +1 slope right of a. Together the slope jumps by 2 at a: push a twice.",
+    "<b>Prefix min = one pop.</b> After the pushes the far-right slope is +1, just left of the top it is 0. The minimum is at the top: h(top) = ans + max(0, top − a). Flattening the +1 tail removes exactly the top breakpoint.",
+    "<b>Recovery.</b> opt[i] = top after the pop minimises dp<sub>i</sub>. dp<sub>i</sub> is convex, so the best value ≤ b[i+1] is min(opt[i], b[i+1]); walking back keeps b sorted and every choice optimal."
+  ];
+  const f = RA.frames, at = i => 1 + 4 * i;
+  s5.push({ say: "Claim 1: the stored curve and the heap say the same thing; read slopes off the labels.", extra: H.claims(claims, 0), els: f[at(3) + 3].els });
+  s5.push({ say: "Claim 2: a = 1 arrives; the dashed V adds slope −1 left and +1 right of 1.", extra: H.claims(claims, 1), els: f[at(4)].els });
+  s5.push({ say: "Claim 3: top 5 > 1, the flat piece is [3, 5] (slope 0) at height 4 + 5 − 1 = 8.", extra: H.claims(claims, 2), els: f[at(4) + 1].els });
+  s5.push({ say: "Claim 3 (cont.): pop 5, the tail right of 5 becomes flat.", extra: H.claims(claims, 2), els: f[at(4) + 2].els });
+  const rec = f.filter(x => x.line === LN.back);
+  s5.push({ say: "Claim 4: walking back, each b[i] is its own optimum clipped by b[i+1].", extra: H.claims(claims, 3), els: rec[rec.length - 1].els });
+  s5.push({ say: "All four hold, so ans is the optimum and b achieves it.", extra: H.claims(claims, 4), els: f[f.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = RA.frames[RA.frames.length - 1].els;
+  s6.push({ say: "Per element: two pushes, one top, one pop. The heap never exceeds n + 1 items.", els: fin.concat([{ t: "counter", id: "c1", x: 640, y: 175, size: 20, prefix: "heap ops = ", from: 0, value: 3 * A.length, s: "cur" }]) });
+  s6.push({ say: "So O(n log n) time and O(n) memory, independent of the value range. The O(n²) dp is gone.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 640, y: 175, size: 20, prefix: "heap ops = ", from: 3 * A.length, value: 3 * A.length, s: "done" },
+      { t: "badge", id: "bg1", x: 640, y: 215, label: "time O(n log n)", s: "done" }, { t: "badge", id: "bg2", x: 640, y: 245, label: "memory O(n)", s: "done" }, { t: "badge", id: "bg3", x: 640, y: 275, label: "value dp: O(n²)", s: "bad" }]) });
+}
+
+/* scene 7: code synced (shorter input) */
+const s7 = [];
+{ const R = Recorder([4, 1, 3]); R.run(true); R.recon(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8 */
+const pit = [
+  "<b>Strictly increasing?</b> Use a[i] − i, solve the non-decreasing version, add i back (CF 713C). Same for \"at least d apart\": a[i] − i·d.",
+  "<b>Order of operations.</b> Push a twice first, then read top, then pop. Reading the top before pushing gives top − a < 0 when a is the new maximum; push first (or add max(0, top − a)).",
+  "<b>One heap is not always enough.</b> Here the right slope is always 0. If both sides matter (min over a window |x − y| ≤ d, suffix min), keep L and R heaps with lazy shift offsets."
+];
+const trig = [
+  "dp over a value x with transitions \"+|x − a|\", \"+max(0, x − a)\", prefix or suffix min, or min over [x − d, x + d]",
+  "Every layer stays convex, piecewise linear, integer slopes; values up to 10<sup>9</sup> so you cannot index by value",
+  "Make a sequence monotone at min cost, buy/sell with a heap, fireworks on a tree (merge heaps)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use slope trick when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type up to 8 integers between −12 and 12. The heap algorithm runs on them; then b is rebuilt from opt.",
+  value: "5 1 4 2 6 3",
+  tests: ["7", "1 2 3 4", "4 3 2 1", "0 0 0", "-12 12 -12 12 -12 12 -12 12"],
+  run(text) {
+    const a = text.split(/[\s,|]+/).filter(Boolean).map(Number);
+    if (!a.length || a.length > 8) throw new Error("Give between 1 and 8 numbers.");
+    if (a.some(x => !Number.isInteger(x) || Math.abs(x) > 12)) throw new Error("Numbers must be integers between -12 and 12.");
+    const R = Recorder(a); R.run(true); R.recon(); return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Sequence (13C)", url: "https://codeforces.com/problemset/problem/13/C", judge: "Codeforces", level: "easy", note: "exactly this problem" },
+  { name: "Sonya and Problem Wihtout a Legend (713C)", url: "https://codeforces.com/problemset/problem/713/C", judge: "Codeforces", level: "medium", note: "strictly increasing: a[i] − i" },
+  { name: "Buy Low Sell High (865D)", url: "https://codeforces.com/problemset/problem/865/D", judge: "Codeforces", level: "medium", note: "same heap move in disguise" },
+  { name: "Snuketoon (ABC217 H)", url: "https://atcoder.jp/contests/abc217/tasks/abc217_h", judge: "AtCoder", level: "hard", note: "two heaps with lazy shifts" },
+  { name: "APIO 2016 Fireworks", url: "https://oj.uz/problem/view/APIO16_fireworks", judge: "oj.uz", level: "hard", note: "slope trick on a tree, mergeable heaps" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: RA.frames[RA.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Slope trick",
+  subtitle: "A convex piecewise-linear dp layer is its minimum plus the multiset of points where the slope goes up by one. Adding |x − a| is two pushes, taking a prefix min is one pop.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "stored curve g / minimum"], ["cur", "curve being changed / heap top"], ["active", "new term |x − a|"], ["acc", "breakpoints, negative slopes"], ["bad", "slope +1 tail / popped"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

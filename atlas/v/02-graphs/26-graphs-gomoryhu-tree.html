@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gomory–Hu tree (all-pairs min cut) · CP Atlas</title>
+<meta name="description" content="n − 1 max flows build a weighted tree on the same vertices; the min cut between any two vertices is the lightest edge on their tree path.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;gomory-hu&quot;,&quot;cut tree&quot;,&quot;all pairs min cut&quot;,&quot;max flow&quot;,&quot;gusfield&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Gomory–Hu tree (all-pairs min cut)
+// @blurb n − 1 max flows build a weighted tree on the same vertices; the min cut between any two vertices is the lightest edge on their tree path.
+// @tags gomory-hu, cut tree, all pairs min cut, max flow, gusfield
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Dinic {
+    struct E { int to; long long cap; };
+    int n; vector<E> e; vector<vector<int>> g; vector<int> lvl, it;
+    Dinic(int n) : n(n), g(n), lvl(n), it(n) {}
+    void addUndirected(int u, int v, long long c) {   // capacity c both ways
+        g[u].push_back(e.size()); e.push_back({v, c});
+        g[v].push_back(e.size()); e.push_back({u, c});
+    }
+    bool bfs(int s, int t) {
+        fill(lvl.begin(), lvl.end(), -1); lvl[s] = 0;
+        queue<int> q; q.push(s);
+        while (!q.empty()) {
+            int v = q.front(); q.pop();
+            for (int id : g[v]) if (e[id].cap > 0 && lvl[e[id].to] < 0) {
+                lvl[e[id].to] = lvl[v] + 1; q.push(e[id].to);
+            }
+        }
+        return lvl[t] >= 0;
+    }
+    long long dfs(int v, int t, long long f) {
+        if (v == t) return f;
+        for (int& i = it[v]; i < (int)g[v].size(); i++) {
+            int id = g[v][i], to = e[id].to;
+            if (e[id].cap > 0 && lvl[to] == lvl[v] + 1) {
+                long long d = dfs(to, t, min(f, e[id].cap));
+                if (d > 0) { e[id].cap -= d; e[id ^ 1].cap += d; return d; }
+            }
+        }
+        return 0;
+    }
+    long long maxflow(int s, int t) {
+        long long flow = 0;
+        while (bfs(s, t)) {
+            fill(it.begin(), it.end(), 0);
+            while (long long f = dfs(s, t, LLONG_MAX)) flow += f;
+        }
+        return flow;
+    }
+    bool sourceSide(int v) { return lvl[v] >= 0; }   // after maxflow: reachable from s
+};
+
+// Gusfield's cut-tree algorithm: n - 1 max flows on the ORIGINAL graph, no contraction.
+// Tree edges are (v, par[v], fl[v]) for v = 1..n-1.
+vector<array<long long, 3>> gomoryHu(int n, const vector<array<long long, 3>>& edges) {
+    vector<int> par(n, 0);                    // every vertex starts hanging off vertex 0
+    vector<long long> fl(n, 0);
+    for (int s = 1; s < n; s++) {
+        int t = par[s];
+        Dinic D(n);
+        for (auto& [u, v, c] : edges) D.addUndirected(u, v, c);
+        long long f = D.maxflow(s, t);        // min cut between s and its current parent
+        fl[s] = f;
+        for (int i = 0; i < n; i++)           // s's side of the cut moves under s
+            if (i != s && par[i] == t && D.sourceSide(i)) par[i] = s;
+        if (D.sourceSide(par[t])) {           // t's parent is on s's side: swap s and t
+            par[s] = par[t]; par[t] = s;
+            fl[s] = fl[t]; fl[t] = f;
+        }
+    }
+    vector<array<long long, 3>> tree;
+    for (int v = 1; v < n; v++) tree.push_back({v, par[v], fl[v]});
+    return tree;
+}
+
+int main() {
+    int n, m;
+    cin >> n >> m;                            // vertices 1..n, n >= 2
+    vector<array<long long, 3>> edges(m);
+    for (auto& [u, v, c] : edges) { cin >> u >> v >> c; u--; v--; }
+    auto tree = gomoryHu(n, edges);
+    vector<vector<pair<int, long long>>> adj(n);
+    for (auto& [a, b, w] : tree) {
+        cout << a + 1 << " " << b + 1 << " " << w << "\\n";
+        adj[a].push_back({(int)b, w}); adj[b].push_back({(int)a, w});
+    }
+    int q; cin >> q;
+    while (q--) {                             // min cut(u, v) = lightest edge on the tree path
+        int u, v; cin >> u >> v; u--; v--;
+        vector<long long> best(n, -1); best[u] = LLONG_MAX;
+        vector<int> st = {u};
+        while (!st.empty()) {
+            int x = st.back(); st.pop_back();
+            for (auto [y, w] : adj[x]) if (best[y] < 0) { best[y] = min(best[x], w); st.push_back(y); }
+        }
+        cout << best[v] << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("every vertex starts hanging off vertex 0"), loop: L("for (int s = 1; s < n; s++)"), flow: L("D.maxflow(s, t)"), fl: L("fl[s] = f;"),
+  rehang: L("s's side of the cut moves under s"), rehang2: L("par[i] = s;"), swapIf: L("t's parent is on s's side"), swap: L("par[s] = par[t]; par[t] = s;"),
+  tree: L("tree.push_back({v, par[v], fl[v]})"), query: L("min cut(u, v) = lightest edge"), side: L("bool sourceSide")
+};
+
+/* ---------- small max flow (Edmonds-Karp) on the original graph, as in each step ---------- */
+function maxflow(n, E, s, t) {
+  const to = [], cap = [], g = [...Array(n)].map(() => []);
+  E.forEach(([u, v, c]) => { g[u].push(to.length); to.push(v); cap.push(c); g[v].push(to.length); to.push(u); cap.push(c); });
+  let flow = 0, lvl;
+  for (;;) {
+    lvl = Array(n).fill(-1); const pe = Array(n).fill(-1); lvl[s] = 0; const q = [s];
+    while (q.length) { const v = q.shift(); for (const id of g[v]) if (cap[id] > 0 && lvl[to[id]] < 0) { lvl[to[id]] = lvl[v] + 1; pe[to[id]] = id; q.push(to[id]); } }
+    if (lvl[t] < 0) break;
+    let f = Infinity; for (let v = t; v !== s; v = to[pe[v] ^ 1]) f = Math.min(f, cap[pe[v]]);
+    for (let v = t; v !== s; v = to[pe[v] ^ 1]) { cap[pe[v]] -= f; cap[pe[v] ^ 1] += f; }
+    flow += f;
+  }
+  const side = lvl.map(x => x >= 0);                       // reachable from s in the residual graph
+  // one flow-carrying s -> t path, for the travelling dot
+  const net = (id) => E[id >> 1][2] - cap[id];            // net flow along arc id
+  let path = null;
+  if (flow > 0) {
+    const seen = Array(n).fill(false), stack = [[s, [s]]];
+    while (stack.length && !path) { const [v, p] = stack.pop(); if (v === t) { path = p; break; } if (seen[v]) continue; seen[v] = true;
+      for (const id of g[v]) if (net(id) > 0 && !seen[to[id]]) stack.push([to[id], p.concat([to[id]])]); }
+  }
+  return { flow, side, path };
+}
+
+/* ---------- Gusfield, recorded ---------- */
+function GH(n, E, gpos, names, opt = {}) {
+  const par = Array(n).fill(0), fl = Array(n).fill(0), done = Array(n).fill(false); done[0] = true;
+  const frames = [];
+  const TX0 = opt.tx0 ?? 440, TX1 = opt.tx1 ?? 785;
+  const V = { s: -1, t: -1, side: null, cut: false, path: null, hiT: {}, hiE: {}, more: [] };
+  const nm = v => names[v];
+  function treePos() {
+    // sideways tidy layout: depth runs left to right, leaves are spread top to bottom
+    const dx = Math.min(110, (TX1 - TX0 - 20) / Math.max(1, depth()));
+    const lay = H.tree(par.map((p, v) => v === 0 ? -1 : p), { x: 70, x1: 320, y: TX0 + 10, dy: dx });
+    const leaves = lay.ch.filter(c => !c.length).length;
+    const dep = v => { let k = 0; for (let x = v; x !== 0 && k <= n; x = par[x]) k++; return k; };
+    const pos = {}; for (const v in lay.pos) pos[v] = [lay.pos[v][1], lay.pos[v][0] + (leaves <= 2 ? (dep(+v) % 2 ? 34 : -34) : 0)];
+    return pos;
+  }
+  function depth() { let d = 0; for (let v = 0; v < n; v++) { let k = 0, x = v; while (x !== 0 && k <= n) { x = par[x]; k++; } d = Math.max(d, k); } return d; }
+  function graphEls() {
+    const out = [];
+    E.forEach(([u, v, c], k) => {
+      if (u === v) return;
+      let s = "idle";
+      if (V.cut && V.side[u] !== V.side[v]) s = "bad";
+      if (V.cutMask && V.cutMask[u] !== V.cutMask[v]) s = "bad";
+      out.push({ t: "edge", id: "g" + k, x1: gpos[u][0], y1: gpos[u][1], x2: gpos[v][0], y2: gpos[v][1], r1: 18, r2: 18, label: String(c), s, bend: E.some(([a, b], j) => j < k && ((a === u && b === v) || (a === v && b === u))) ? 22 : 0 });
+    });
+    for (let v = 0; v < n; v++) {
+      let s = "idle";
+      if (V.side && V.cut) s = V.side[v] ? "hi" : "acc";
+      if (V.cutMask) s = V.cutMask[v] ? "hi" : "acc";
+      if (v === V.s) s = "cur"; if (v === V.t) s = V.cut ? "acc" : "active";
+      out.push({ t: "node", id: "n" + v, x: gpos[v][0], y: gpos[v][1], r: 18, label: nm(v), s, sub: v === V.s ? "s" : v === V.t ? "t" : "", subPos: "top" });
+    }
+    return out;
+  }
+  function treeEls() {
+    const P = treePos(), out = [];
+    for (let v = 1; v < n; v++) {
+      const p = par[v];
+      out.push({ t: "edge", id: "te" + v, x1: P[p][0], y1: P[p][1], x2: P[v][0], y2: P[v][1], r1: 17, r2: 17, label: done[v] ? String(fl[v]) : "", s: V.hiE[v] || (done[v] ? "done" : "idle") });
+    }
+    for (let v = 0; v < n; v++) out.push({ t: "node", id: "t" + v, x: P[v][0], y: P[v][1], r: 17, label: nm(v), s: V.hiT[v] || (v === V.s ? "cur" : v === V.t ? "acc" : (done[v] ? "done" : "idle")) });
+    return out;
+  }
+  function els(more) {
+    return [{ t: "text", id: "lg", x: 215, y: 24, size: 13, label: "graph (flows run here)", s: "plain" },
+      { t: "text", id: "lt", x: (TX0 + TX1) / 2, y: 24, size: 13, label: "tree being built", s: "plain" },
+      { t: "edge", id: "sep", x1: 418, y1: 45, x2: 418, y2: 335, s: "idle", w: 1 }]
+      .concat(graphEls(), treeEls(), V.more, more || []);
+  }
+  const snap = (say, line, more, hold) => frames.push({ say, line, els: els(more), hold });
+  function run(intro) {
+    if (intro) snap(intro, LN.init);
+    for (let s = 1; s < n; s++) {
+      const t = par[s];
+      V.s = s; V.t = t; V.cut = false; V.side = null;
+      const r = maxflow(n, E, s, t);
+      const dot = r.path ? [{ t: "dot", id: "dot", path: r.path.map(v => gpos[v]) }] : [];
+      snap(`Step ${s}: vertex <b>${nm(s)}</b> hangs under <b>${nm(t)}</b>. Run a max flow from ${nm(s)} to ${nm(t)} in the <b>original</b> graph: value <b>${r.flow}</b>.`, LN.flow, dot, 2200);
+      V.side = r.side; V.cut = true;
+      const X = []; for (let v = 0; v < n; v++) if (r.side[v]) X.push(nm(v));
+      snap(`Vertices still reachable from ${nm(s)} in the residual graph form its side of a minimum cut: {${X.join(",")}} (pink). The red edges are that cut, total ${r.flow}.`, LN.side);
+      fl[s] = r.flow; done[s] = true;
+      const moved = [];
+      const movedDone = [];
+      for (let i = 0; i < n; i++) if (i !== s && par[i] === t && r.side[i]) { par[i] = s; moved.push(nm(i)); if (done[i]) movedDone.push(nm(i)); }
+      V.hiE = { [s]: "cur" };
+      snap(`Tree edge <b>${nm(s)}–${nm(t)}</b> gets weight ${r.flow}. ` + (moved.length ? `${moved.join(", ")} hung under ${nm(t)} but ${moved.length > 1 ? "lie" : "lies"} on ${nm(s)}'s side, so ${moved.length > 1 ? "they move" : "it moves"} under ${nm(s)}.` + (movedDone.length ? ` ${movedDone.join(", ")} ${movedDone.length > 1 ? "were" : "was"} already processed: ${movedDone.length > 1 ? "they keep their" : "it keeps its"} weight, only the parent changes.` : "") : `Nobody else under ${nm(t)} lies on ${nm(s)}'s side, so nothing moves.`), [LN.fl, LN.rehang, LN.rehang2]);
+      if (t !== 0 && r.side[par[t]]) {
+        const pt = par[t];
+        par[s] = pt; par[t] = s; fl[s] = fl[t]; fl[t] = r.flow;
+        V.hiE = { [s]: "cur", [t]: "cur" };
+        snap(`${nm(t)}'s own parent ${nm(pt)} is on ${nm(s)}'s side too, so ${nm(s)} and ${nm(t)} swap places: ${nm(s)} takes ${nm(t)}'s old edge to ${nm(pt)}, and ${nm(t)} now hangs under ${nm(s)} with weight ${r.flow}.`, [LN.swapIf, LN.swap]);
+      }
+      V.hiE = {};
+    }
+    V.s = V.t = -1; V.cut = false; V.side = null;
+    snap(`Done after ${n - 1} max flows. Each tree edge's weight is the min cut between its ends, and removing it splits the vertices along a minimum cut.`, LN.tree);
+  }
+  // min cut query: path in the tree, lightest edge, and the cut it stands for
+  function query(u, v, line) {
+    const adj = [...Array(n)].map(() => []);
+    for (let x = 1; x < n; x++) { adj[x].push([par[x], x]); adj[par[x]].push([x, x]); }
+    const prev = Array(n).fill(null); prev[u] = [-1, -1]; const st = [u];
+    while (st.length) { const x = st.pop(); for (const [y, e] of adj[x]) if (!prev[y]) { prev[y] = [x, e]; st.push(y); } }
+    const pathE = []; const pathV = [v]; for (let x = v; x !== u; x = prev[x][0]) { pathE.push(prev[x][1]); pathV.push(prev[x][0]); }
+    let me = pathE[0]; pathE.forEach(e => { if (fl[e] < fl[me]) me = e; });
+    // component of u after deleting tree edge me
+    const comp = Array(n).fill(false); comp[u] = true; const st2 = [u];
+    while (st2.length) { const x = st2.pop(); for (const [y, e] of adj[x]) if (e !== me && !comp[y]) { comp[y] = true; st2.push(y); } }
+    let cw = 0; E.forEach(([a, b, c]) => { if (comp[a] !== comp[b]) cw += c; });
+    V.hiE = {}; pathE.forEach(e => V.hiE[e] = "active"); V.hiT = {}; pathV.forEach(x => V.hiT[x] = "active"); V.hiT[u] = V.hiT[v] = "cur";
+    const P = treePos();
+    snap(`Query: min cut between <b>${nm(u)}</b> and <b>${nm(v)}</b>. Walk the tree path ${pathV.slice().reverse().map(nm).join(" → ")}.`, line ?? LN.query,
+      [{ t: "dot", id: "dot", path: pathV.slice().reverse().map(x => P[x]) }]);
+    V.hiE[me] = "bad"; V.cutMask = comp;
+    snap(`The lightest edge on the path is <b>${fl[me]}</b>, so the min cut between ${nm(u)} and ${nm(v)} is ${fl[me]}. Cutting that tree edge splits the graph into the pink and purple sides: their crossing edges weigh exactly ${cw}.`, line ?? LN.query);
+    V.hiE = {}; V.hiT = {}; V.cutMask = null;
+    return { val: fl[me], cw };
+  }
+  return { run, query, frames, par, fl, snap, V };
+}
+
+/* ---------- example: the 6-vertex graph from the Gomory-Hu literature ---------- */
+const NAMES = ["1", "2", "3", "4", "5", "6"];
+const GPOS = [[55, 190], [160, 90], [160, 290], [290, 90], [290, 290], [385, 190]];
+const EX = [[0, 1, 1], [0, 2, 7], [1, 2, 1], [1, 3, 3], [1, 4, 2], [2, 4, 4], [3, 4, 1], [3, 5, 6], [4, 5, 2]];
+function built() { const R = GH(6, EX, GPOS, NAMES); R.run(); R.frames.length = 0; return R; }
+const lamBrute = (n, E, a, b) => { let best = Infinity; for (let m = 0; m < (1 << n); m++) if ((m >> a & 1) && !(m >> b & 1)) { let c = 0; E.forEach(([u, v, x]) => { if ((m >> u & 1) !== (m >> v & 1)) c += x; }); best = Math.min(best, c); } return best; };
+
+/* scene 1 */
+const s1 = [];
+{
+  const G = GH(6, EX, GPOS, NAMES); G.snap("", null); const g = G.frames[0].els.filter(e => e.id[0] === "n" || e.id[0] === "g");
+  s1.push({ say: "An undirected graph with edge capacities.", els: g });
+  s1.push({ say: "We want the min cut (= max flow) between <b>every</b> pair of vertices, answered instantly. Fifteen pairs here, and each one is a separate max flow problem.",
+    els: g.concat([{ t: "para", id: "pq", x: 440, y: 90, w: 330, h: 150, html: `λ(1,6) = ${lamBrute(6, EX, 0, 5)}<br>λ(2,6) = ${lamBrute(6, EX, 1, 5)}<br>λ(3,5) = ${lamBrute(6, EX, 2, 4)}<br>λ(4,6) = ${lamBrute(6, EX, 3, 5)}<br>… 15 pairs`, s: "cur" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const G = GH(6, EX, GPOS, NAMES); G.snap("", null); const g = G.frames[0].els.filter(e => e.id[0] === "n" || e.id[0] === "g");
+  const pairs = [[0, 5], [1, 5], [2, 4]];
+  pairs.forEach(([a, b], i) => {
+    const r = maxflow(6, EX, a, b);
+    s2.push({ say: i === 0 ? "The direct way runs one max flow per pair." : `Another pair, another full max flow: λ(${a + 1},${b + 1}) = ${r.flow}.`, hold: 1300,
+      els: g.map(e => e.t === "node" && (e.id === "n" + a || e.id === "n" + b) ? { ...e, s: e.id === "n" + a ? "cur" : "active" } : e).concat([
+        r.path ? { t: "dot", id: "dot", path: r.path.map(v => GPOS[v]) } : null,
+        { t: "counter", id: "cnt", x: 600, y: 190, size: 24, prefix: "flows run: ", value: i + 1, s: "active" }].filter(Boolean)) });
+  });
+  s2.push({ say: "n(n − 1)/2 flows. For n = 500 that is 124,750 max flows: far too many.", els: g.concat([
+    { t: "counter", id: "cnt", x: 600, y: 170, size: 24, prefix: "flows = ", from: 3, value: 124750, s: "bad" },
+    { t: "badge", id: "b1", x: 600, y: 220, label: "naive: n²/2 max flows", s: "bad" },
+    { t: "badge", id: "b2", x: 600, y: 260, label: "Gomory–Hu: n − 1 = 499 max flows", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = built();
+  const g0 = R.frames.length;
+  R.snap("", null); const fin = R.frames.pop().els;
+  s3.push({ say: "Gomory and Hu: every undirected graph has a weighted <b>tree</b> on the same vertices that stores all the min cuts. Only n − 1 numbers for n(n − 1)/2 answers.", els: fin });
+  R.query(0, 5); const q1 = R.frames.splice(g0);
+  s3.push({ say: q1[0].say.replace("Query:", "To answer a pair:"), els: q1[0].els });
+  s3.push({ say: q1[1].say, els: q1[1].els });
+  s3.push({ say: "Why so few distinct values? Any cut separating a from c must separate b from a or from c. So λ(a,c) ≥ min(λ(a,b), λ(b,c)): min cuts behave like bottleneck distances in a tree.",
+    els: fin.concat([{ t: "para", id: "tri", x: 440, y: 345, w: 340, h: 70, html: "λ(a,c) ≥ min(λ(a,b), λ(b,c)) for every a, b, c", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = GH(6, EX, GPOS, NAMES);
+  R.run("Start: every vertex hangs under vertex 1 (a star). Unprocessed tree edges are gray; an edge turns green once its flow is known.");
+  R.query(1, 5); R.query(2, 4);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Lower bound.</b> For a tree path u = x<sub>0</sub>, …, x<sub>k</sub> = v, repeated triangle inequality gives λ(u,v) ≥ min λ(x<sub>i</sub>, x<sub>i+1</sub>), and every tree edge's weight is λ of its ends.",
+    "<b>Upper bound.</b> In a cut tree, deleting an edge e splits the vertices into two sides whose cut in G weighs exactly w(e). Deleting the lightest edge of the u–v path separates u from v, so λ(u,v) ≤ that weight.",
+    "<b>Min cuts can be uncrossed.</b> If X is a min s–t cut and u, v ∈ X, some min u–v cut keeps all of V∖X on one side (submodularity: c(A) + c(B) ≥ c(A∩B) + c(A∪B)). So the far side can be treated as one vertex.",
+    "<b>Gusfield's invariant.</b> Every unprocessed vertex lies in the group of its tree parent; the flow for s splits that group with a min cut, the members on s's side move under s, and the swap repairs the tree when t's parent lands on s's side. This is Gomory–Hu's contraction, done without contracting.",
+    "<b>Count.</b> Each vertex 2..n is processed once with one max flow: n − 1 flows build the whole tree."
+  ];
+  const R = built(); const g0 = R.frames.length;
+  R.query(2, 4); const q = R.frames.splice(g0);
+  s5.push({ say: "Claim 1: walking the tree path, each hop is a real min cut, and λ can only stay above the bottleneck.", extra: H.claims(claims, 0), els: q[0].els });
+  s5.push({ say: "Claim 2: the lightest path edge is achieved by an actual cut: its two tree sides.", extra: H.claims(claims, 1), els: q[1].els });
+  const R2 = GH(6, EX, GPOS, NAMES); R2.run(); const cutF = R2.frames.find(f => /residual graph form/.test(f.say));
+  s5.push({ say: "Claim 3: after one min cut, the pink side and the purple side never need to be split by a cheaper crossing cut.", extra: H.claims(claims, 2), els: cutF.els });
+  const reh = R2.frames.find(f => /move under/.test(f.say)) || R2.frames[3];
+  s5.push({ say: "Claim 4: re-hanging the members of s's side is exactly the contraction step of Gomory and Hu.", extra: H.claims(claims, 3), els: reh.els });
+  s5.push({ say: "Claim 5: one flow per vertex except the root.", extra: H.claims(claims, 4), els: R2.frames[R2.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = built(); R.snap("", null); const fin = R.frames.pop().els;
+  s6.push({ say: "Building: n − 1 max flows, each on the full original graph.", els: fin.concat([{ t: "counter", id: "c1", x: 215, y: 395, size: 20, prefix: "flows: ", from: 0, value: 5, s: "cur" }, { t: "counter", id: "c2", x: 600, y: 395, size: 20, prefix: "pairs answered: ", from: 0, value: 15, s: "done" }]) });
+  s6.push({ say: "With Dinic: O(n · n²m) worst case, far less in practice. n = 500, m = 3000 runs comfortably.", els: fin.concat([{ t: "badge", id: "b1", x: 215, y: 380, label: "build: (n − 1) × maxflow", s: "done" }, { t: "badge", id: "b2", x: 600, y: 380, label: "query: O(n) walk, O(log n) with lifting", s: "done" }]) });
+  s6.push({ say: "All pairs at once: a DFS from every vertex carrying the running minimum gives the full n × n table in O(n²).", els: fin.concat([{ t: "badge", id: "b1", x: 215, y: 380, label: "build: (n − 1) × maxflow", s: "done" }, { t: "badge", id: "b2", x: 600, y: 380, label: "query: O(n) walk, O(log n) with lifting", s: "done" }, { t: "badge", id: "b3", x: 400, y: 420, label: "all pairs table: O(n²)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on 4 vertices */
+const s7 = [];
+{
+  const P = [[90, 110], [330, 110], [330, 290], [90, 290]];
+  const R = GH(4, [[0, 1, 5], [1, 2, 1], [2, 3, 4], [3, 0, 2], [1, 3, 3]], P, ["a", "b", "c", "d"]);
+  R.run("Four vertices a, b, c, d. Every line that runs is highlighted.");
+  R.query(0, 2);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Fresh capacities every step.</b> Each flow runs on the original graph, never on the previous residual graph.",
+  "<b>Take the side from the same flow, with s as source.</b> sourceSide = reachable from s in the final residual graph.",
+  "<b>The 4-line shortcut</b> (only j > s, no swap) gives correct values for every pair, but its tree edges are not real cuts. Fine for value queries only."
+];
+const trig = [
+  "Many min cut / max flow queries between pairs of an undirected graph",
+  "\"Sum of min cuts over all pairs\" or \"how many distinct min cut values\"",
+  "One global min cut only? Stoer–Wagner is simpler. A directed graph? No cut tree exists."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 150, html: p, s: "bad" })) },
+  { say: "Reach for a Gomory–Hu tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 150, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function leftCircle(n) { return [...Array(n)].map((_, i) => [215 + 150 * Math.cos(Math.PI + 2 * Math.PI * i / n), 195 + 135 * Math.sin(Math.PI + 2 * Math.PI * i / n)]); }
+const tryIt = {
+  hint: "Format: <code>n | u v w, u v w, … | a b</code> with vertices 1..n (2 ≤ n ≤ 7), capacities 0..99, and one query pair a b.",
+  value: "5 | 1 2 3, 2 3 4, 3 4 2, 4 5 5, 5 1 1, 2 4 2, 1 3 1 | 1 4",
+  tests: ["2 | 1 2 9 | 1 2", "4 | 1 2 1, 3 4 1 | 1 3", "7 | 1 2 5, 2 3 5, 3 1 5, 4 5 2, 5 6 2, 6 7 2, 7 4 2, 3 4 1 | 2 6"],
+  run(text) {
+    const parts = text.split("|");
+    const n = Number((parts[0] || "").trim());
+    if (!Number.isInteger(n) || n < 2 || n > 7) throw new Error("Start with n between 2 and 7, then a | .");
+    const E = [];
+    (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean).forEach(tok => {
+      const a = tok.split(/\s+/).map(Number);
+      if (a.length !== 3 || a.some(x => !Number.isInteger(x)) || a[0] < 1 || a[0] > n || a[1] < 1 || a[1] > n || a[2] < 0 || a[2] > 99) throw new Error(`Bad edge "${tok}": write u v w with 1 ≤ u, v ≤ ${n} and 0 ≤ w ≤ 99.`);
+      if (a[0] !== a[1]) E.push([a[0] - 1, a[1] - 1, a[2]]);
+    });
+    if (E.length > 16) throw new Error("Use at most 16 edges so the picture stays readable.");
+    const q = (parts[2] || "").trim().split(/\s+/).filter(Boolean).map(Number);
+    if (q.length !== 2 || q.some(x => !Number.isInteger(x) || x < 1 || x > n) || q[0] === q[1]) throw new Error(`Give a query pair "a b" of two different vertices in 1..${n}.`);
+    const R = GH(n, E, leftCircle(n), [...Array(n)].map((_, i) => String(i + 1)));
+    R.run("Your graph. Every vertex starts under vertex 1.");
+    R.query(q[0] - 1, q[1] - 1);
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Min cut tree template (P4897)", url: "https://www.luogu.com.cn/problem/P4897", judge: "Luogu", level: "easy", note: "build once, answer many pair queries" },
+  { name: "All Pairs Maximum Flow (UVa 11594)", url: "https://onlinejudge.org/external/115/11594.pdf", judge: "UVa", level: "easy", note: "print the whole n × n table" },
+  { name: "Different min cuts (P4123, CQOI 2016)", url: "https://www.luogu.com.cn/problem/P4123", judge: "Luogu", level: "medium", note: "count distinct tree edge weights" },
+  { name: "Pumping Stations (343E)", url: "https://codeforces.com/problemset/problem/343/E", judge: "Codeforces", level: "hard", note: "after the tree, a greedy on its lightest edge" }
+];
+const s10 = [{ say: "Practice, easy to hard. After the tree is built, every problem becomes a question about a weighted tree.", extra: H.practice(practice), els: s3[0].els }];
+
+const TOPIC = {
+  title: "Gomory–Hu tree: all-pairs min cut with n − 1 flows",
+  subtitle: "Gusfield's method runs n − 1 max flows on the original graph and re-hangs vertices in a tree. The min cut between any two vertices is the lightest edge on their tree path.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "s (source of this flow)"], ["active", "t / tree path"], ["hi", "s's side of the cut"], ["acc", "other side"], ["bad", "cut edges / lightest edge"], ["done", "finished tree edge"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Arbitrary-modulus convolution (three-prime NTT + CRT) · CP Atlas</title>
+<meta name="description" content="The true coefficients are below 10^25, so three exact NTTs mod three friendly primes pin each one down by CRT, and Garner reduces it mod any m without ever forming it.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;ntt&quot;,&quot;crt&quot;,&quot;garner&quot;,&quot;convolution&quot;,&quot;modulo 1e9+7&quot;,&quot;any modulus&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Arbitrary-modulus convolution (three-prime NTT + CRT)
+// @blurb The true coefficients are below 10^25, so three exact NTTs mod three friendly primes pin each one down by CRT, and Garner reduces it mod any m without ever forming it.
+// @tags ntt, crt, garner, convolution, modulo 1e9+7, any modulus
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+// Three NTT-friendly primes, each c * 2^k + 1 with primitive root 3.
+const ll P1 = 998244353, P2 = 167772161, P3 = 469762049;
+
+ll power(ll b, ll e, ll p) {
+    ll r = 1; b %= p;
+    for (; e > 0; e >>= 1, b = b * b % p)
+        if (e & 1) r = r * b % p;
+    return r;
+}
+
+void ntt(vector<ll>& a, bool invert, ll p) {
+    int n = a.size();
+    for (int i = 1, j = 0; i < n; i++) {          // bit-reversal permutation
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        ll wl = power(3, (p - 1) / len, p);
+        if (invert) wl = power(wl, p - 2, p);
+        for (int i = 0; i < n; i += len) {
+            ll w = 1;
+            for (int k = 0; k < len / 2; k++) {
+                ll u = a[i + k], v = a[i + k + len / 2] * w % p;
+                a[i + k] = u + v < p ? u + v : u + v - p;
+                a[i + k + len / 2] = u - v >= 0 ? u - v : u - v + p;
+                w = w * wl % p;
+            }
+        }
+    }
+    if (invert) {
+        ll ninv = power(n, p - 2, p);
+        for (ll& x : a) x = x * ninv % p;
+    }
+}
+
+// exact convolution mod one NTT prime p
+vector<ll> convMod(const vector<ll>& a, const vector<ll>& b, ll p) {
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n <<= 1;
+    vector<ll> fa(n), fb(n);
+    for (size_t i = 0; i < a.size(); i++) fa[i] = a[i] % p;
+    for (size_t i = 0; i < b.size(); i++) fb[i] = b[i] % p;
+    ntt(fa, false, p); ntt(fb, false, p);
+    for (int i = 0; i < n; i++) fa[i] = fa[i] * fb[i] % p;
+    ntt(fa, true, p);
+    fa.resize(need);
+    return fa;
+}
+
+// a, b already reduced to [0, m); m <= 2^31; sizes <= 2^20
+vector<ll> multiplyAnyMod(const vector<ll>& a, const vector<ll>& b, ll m) {
+    vector<ll> r1 = convMod(a, b, P1);            // c_k mod P1
+    vector<ll> r2 = convMod(a, b, P2);            // c_k mod P2
+    vector<ll> r3 = convMod(a, b, P3);            // c_k mod P3
+    const ll inv1 = power(P1 % P2, P2 - 2, P2);           // P1^-1 mod P2
+    const ll inv12 = power(P1 % P3 * P2 % P3, P3 - 2, P3); // (P1 P2)^-1 mod P3
+    const ll p12m = P1 % m * (P2 % m) % m;                 // P1 P2 mod m
+    vector<ll> res(r1.size());
+    for (size_t k = 0; k < r1.size(); k++) {
+        // Garner: c = r1 + P1*k1 + P1*P2*k2 with 0 <= k1 < P2, 0 <= k2 < P3
+        ll k1 = (r2[k] - r1[k] % P2 + P2) % P2 * inv1 % P2;
+        ll x12 = r1[k] + P1 * k1;                 // = c mod P1*P2, < 2^58
+        ll k2 = (r3[k] - x12 % P3 + P3) % P3 * inv12 % P3;
+        res[k] = (x12 % m + p12m * k2) % m;       // c mod m, never forming c
+    }
+    return res;
+}
+
+int main() {
+    int n, m; ll mod;
+    cin >> n >> m >> mod;
+    vector<ll> a(n), b(m);
+    for (auto& x : a) { cin >> x; x = ((x % mod) + mod) % mod; }
+    for (auto& x : b) { cin >> x; x = ((x % mod) + mod) % mod; }
+    vector<ll> c = multiplyAnyMod(a, b, mod);
+    for (size_t i = 0; i < c.size(); i++) cout << c[i] << " \\n"[i + 1 == c.size()];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  primes: L("const ll P1 = 998244353"), conv: L("vector<ll> convMod("), r1: L("// c_k mod P1"), r2: L("// c_k mod P2"), r3: L("// c_k mod P3"),
+  inv1: L("// P1^-1 mod P2"), inv12: L("// (P1 P2)^-1 mod P3"), p12m: L("// P1 P2 mod m"),
+  garner: L("// Garner: c = r1"), k1: L("ll k1 ="), x12: L("ll x12 ="), k2: L("ll k2 ="), res: L("// c mod m, never forming c"),
+  read: L("x = ((x % mod) + mod) % mod; }"), mul: L("vector<ll> c = multiplyAnyMod")
+};
+
+/* ---------- exact arithmetic ---------- */
+const mm = (a, b, p) => ((a * Math.floor(b / 65536)) % p * 65536 + a * (b % 65536)) % p;
+function pw(b, e, p) { let r = 1; b %= p; while (e > 0) { if (e % 2 === 1) r = mm(r, b, p); b = mm(b, b, p); e = Math.floor(e / 2); } return r; }
+const GEN = { 17: 3, 97: 5, 193: 5, 998244353: 3, 167772161: 3, 469762049: 3 };
+const TOY = [17, 97, 193], REAL = [998244353, 167772161, 469762049];
+function ntt(a, invert, p) {
+  const n = a.length, g = GEN[p];
+  for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { const t = a[i]; a[i] = a[j]; a[j] = t; } }
+  for (let len = 2; len <= n; len <<= 1) {
+    let wl = pw(g, (p - 1) / len, p); if (invert) wl = pw(wl, p - 2, p);
+    for (let i = 0; i < n; i += len) { let w = 1; for (let k = 0; k < len / 2; k++) { const u = a[i + k], v = mm(a[i + k + len / 2], w, p); a[i + k] = (u + v) % p; a[i + k + len / 2] = (u - v + p) % p; w = mm(w, wl, p); } }
+  }
+  if (invert) { const ni = pw(n, p - 2, p); for (let i = 0; i < n; i++) a[i] = mm(a[i], ni, p); }
+}
+function convMod(a, b, p) {
+  const need = a.length + b.length - 1; let n = 1; while (n < need) n <<= 1;
+  const fa = Array(n).fill(0), fb = Array(n).fill(0);
+  a.forEach((x, i) => fa[i] = x % p); b.forEach((x, i) => fb[i] = x % p);
+  ntt(fa, false, p); ntt(fb, false, p);
+  for (let i = 0; i < n; i++) fa[i] = mm(fa[i], fb[i], p);
+  ntt(fa, true, p);
+  return fa.slice(0, need);
+}
+const big = x => BigInt(x);
+
+/* ---------- recorder ---------- */
+function table(need) {
+  const step = Math.min(120, 600 / need), x0 = 175 + Math.min(52, (step - 8) / 2);
+  return { need, cx: k => x0 + k * step, w: Math.min(104, step - 8), rowY: [118, 168, 218], resY: 282 };
+}
+function anyModRec(a, b, m, primes, mode) {
+  const [P1, P2, P3] = primes, need = a.length + b.length - 1, T = table(need), frames = [];
+  const toy = primes === TOY, code = mode === "code";
+  const rows = [null, null, null], cs = {}, res = Array(need).fill(null);
+  let garner = [], extra = [];
+  const header = `a = [${a.join(", ")}]   b = [${b.join(", ")}]   m = ${m}`;
+  const draw = () => {
+    const els = [{ t: "text", id: "hdr", x: 400, y: 40, label: header, size: header.length > 70 ? 12 : 14, mono: true, s: "plain" }];
+    for (let k = 0; k < need; k++) els.push({ t: "text", id: "ck" + k, x: T.cx(k), y: 82, label: "c" + String(k).split("").map(d => "₀₁₂₃₄₅₆₇₈₉"[d]).join(""), size: 13, s: "idle" });
+    primes.forEach((p, r) => {
+      els.push({ t: "text", id: "rl" + r, x: 20, y: T.rowY[r], label: "mod " + p, size: 13, anchor: "start", s: rows[r] ? "done" : "idle", mono: true });
+      for (let k = 0; k < need; k++) els.push({ t: "cell", id: `r${r}_${k}`, x: T.cx(k), y: T.rowY[r], w: T.w, h: 34, label: rows[r] ? String(rows[r][k]) : "", s: cs[`${r}_${k}`] || (rows[r] ? "done" : "ghost") });
+    });
+    els.push({ t: "text", id: "rlm", x: 20, y: T.resY, label: "c mod " + m, size: 13, anchor: "start", s: "cur", mono: true });
+    for (let k = 0; k < need; k++) els.push({ t: "cell", id: "res" + k, x: T.cx(k), y: T.resY, w: T.w, h: 34, label: res[k] == null ? "" : String(res[k]), s: cs["m_" + k] || (res[k] == null ? "ghost" : "done") });
+    garner.forEach((g, i) => els.push({ t: "text", id: "g" + i, x: 20, y: 334 + i * 26, label: g, size: g.length > 82 ? 11.5 : 13, mono: true, anchor: "start", s: i === garner.length - 1 ? "cur" : "plain" }));
+    return els.concat(extra);
+  };
+  const snap = (say, line, more) => { const els = draw(); frames.push({ say, line, els: els.concat(more || []) }); };
+  snap(toy ? `Toy run: primes <b>17, 97, 193</b> (each c·2<sup>k</sup> + 1) stand in for the real three. Their product 318257 exceeds every true <code>c_k</code> here (max ${convExact(a, b).reduce((x, y) => x > y ? x : y)}), which is the only condition CRT needs.`
+    : `Inputs reduced into [0, m). The real primes are 998244353, 167772161 and 469762049; their product ≈ 7.9·10<sup>25</sup> beats any true <code>c_k ≤ n·(m−1)²</code>.`, [LN.read, LN.mul]);
+  const rl = [LN.r1, LN.r2, LN.r3];
+  primes.forEach((p, r) => {
+    rows[r] = convMod(a, b, p);
+    for (let k = 0; k < need; k++) cs[`${r}_${k}`] = "cur";
+    const dot = { t: "dot", id: "dn", path: [[400, 52], [T.cx(0), T.rowY[r]], [T.cx(need - 1), T.rowY[r]]], s: "active" };
+    snap(`NTT number ${r + 1}: the exact convolution <b>mod ${p}</b>. ${r === 0 ? "This is the previous topic verbatim; it is exact because p is NTT-friendly." : r === 1 ? "Different prime, different residues of the same unknown integers." : "Three residues per coefficient: enough to identify each true c_k."}`, rl[r], [dot]);
+    for (let k = 0; k < need; k++) cs[`${r}_${k}`] = "done";
+  });
+  const inv1 = pw(P1 % P2, P2 - 2, P2), inv12 = pw(mm(P1 % P3, P2 % P3, P3), P3 - 2, P3);
+  const p12 = big(P1) * big(P2), p12m = Number(p12 % big(m));
+  if (code) { garner = [`inv1 = P1⁻¹ mod P2 = ${inv1}`, `inv12 = (P1·P2)⁻¹ mod P3 = ${inv12}`, `p12m = P1·P2 mod m = ${p12m}`]; snap("Three constants, computed once with Fermat inverses (all moduli are prime). <code>p12m</code> lets us reduce <code>P1·P2·k2</code> mod m without overflow.", [LN.inv1, LN.inv12, LN.p12m]); }
+  for (let k = 0; k < need; k++) {
+    const r1 = rows[0][k], r2 = rows[1][k], r3 = rows[2][k];
+    const k1 = mm(((r2 - r1 % P2) % P2 + P2) % P2, inv1, P2);
+    const x12 = big(r1) + big(P1) * big(k1);
+    const k2 = mm(((r3 - Number(x12 % big(P3))) % P3 + P3) % P3, inv12, P3);
+    const c = x12 + p12 * big(k2), viaCode = (x12 % big(m) + big(p12m) * big(k2)) % big(m);
+    if (viaCode !== c % big(m)) throw new Error("internal Garner mismatch");
+    for (let r = 0; r < 3; r++) cs[`${r}_${k}`] = "active";
+    const P1s = toy ? "17" : "P1", P2s = toy ? "97" : "P2", P3s = toy ? "193" : "P3", P12s = toy ? "1649" : "P1·P2";
+    const g1 = toy ? `k1 = (${r2} − ${r1})·${P1s}⁻¹ mod ${P2s} = ${k1}` : `k1 = (r2 − r1)·P1⁻¹ mod P2 = ${k1}`;
+    const g2 = `x12 = r1 + ${P1s}·k1 = ${x12}`;
+    const g3 = toy ? `k2 = (${r3} − x12)·${P12s}⁻¹ mod ${P3s} = ${k2}` : `k2 = (r3 − x12)·(P1·P2)⁻¹ mod P3 = ${k2}`;
+    const g4 = `c${k} = x12 + ${P12s}·k2 = ${c}   →   mod ${m}: ${c % big(m)}`;
+    const dotG = { t: "dot", id: "dg", path: [[T.cx(k), T.rowY[0]], [T.cx(k), T.rowY[2]], [T.cx(k), T.resY]], s: "active" };
+    const detailed = k === 0;
+    if (detailed) {
+      garner = [g1, g2]; cs["m_" + k] = "cur";
+      snap(`Garner on column ${k}, first two primes: choose <code>k1</code> so that <code>x12 = r1 + ${P1s}·k1</code> is ≡ r1 (mod ${P1s}) and ≡ r2 (mod ${P2s}). That needs <code>${P1s}·k1 ≡ r2 − r1</code>, so multiply by <code>${P1s}⁻¹</code>.`, [LN.k1, LN.x12], [dotG]);
+      garner = [g1, g2, g3, g4]; res[k] = Number(c % big(m)); cs["m_" + k] = "cur";
+      snap(`Third prime: <code>c = x12 + ${P12s}·k2</code> keeps both earlier congruences and fixes the third. Result <b>c${k} = ${c}</b>, the true coefficient, and <b>${res[k]}</b> mod ${m}.${code ? " The C++ never builds c: it adds <code>x12 mod m</code> and <code>p12m·k2</code>." : ""}`, [LN.k2, LN.res], [dotG]);
+    } else {
+      garner = [g1, g2, g3, g4]; res[k] = Number(c % big(m)); cs["m_" + k] = "cur";
+      snap(`Column ${k}: residues (${r1}, ${r2}, ${r3}) give <code>k1 = ${k1}</code>, <code>k2 = ${k2}</code>, so <code>c${k} = ${c}</code> ≡ <b>${res[k]}</b> (mod ${m}).`, [LN.garner, LN.k1, LN.x12, LN.k2, LN.res], [dotG]);
+    }
+    for (let r = 0; r < 3; r++) cs[`${r}_${k}`] = "done"; cs["m_" + k] = "done";
+  }
+  const brute = convExact(a, b).map(x => Number(big(x) % big(m)));
+  garner = [];
+  snap(`Done: <b>c mod ${m} = [${res.join(", ")}]</b>${brute.join(",") === res.join(",") ? ", matching the schoolbook product reduced mod m" : " (schoolbook: " + brute.join(", ") + ")"}. Nine NTTs and O(n) Garner steps.`, LN.mul);
+  return { frames, res };
+}
+function convExact(a, b) { const c = Array(a.length + b.length - 1).fill(0n); a.forEach((x, i) => b.forEach((y, j) => c[i + j] += big(x) * big(y))); return c; }
+
+/* ---------- magnitude bar (log scale) ---------- */
+function logBar(hl) {
+  const X0 = 60, X1 = 740, lx = e => X0 + (X1 - X0) * e / 27, Y = 230, els = [];
+  els.push({ t: "edge", id: "axis", x1: X0, y1: Y, x2: X1, y2: Y, s: "idle", w: 2, dir: true });
+  for (let e = 0; e <= 27; e += 3) { els.push({ t: "edge", id: "tk" + e, x1: lx(e), y1: Y - 6, x2: lx(e), y2: Y + 6, s: "idle", w: 1.5 }); els.push({ t: "text", id: "tl" + e, x: lx(e), y: Y + 22, label: "10" + String(e).split("").map(d => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join(""), size: 12, s: "idle" }); }
+  const mark = (id, e, label, s, up, dy) => { els.push({ t: "edge", id: id + "m", x1: lx(e), y1: Y - (up ? 70 + (dy || 0) : -70 - (dy || 0)), x2: lx(e), y2: Y + (up ? -8 : 8), s, dir: true, r1: 0, r2: 0 }); els.push({ t: "text", id: id + "t", x: lx(e), y: Y - (up ? 82 + (dy || 0) : -82 - (dy || 0)), label, size: 13, s }); };
+  mark("m", Math.log10(1e9 + 7), "m ≈ 10⁹", "idle", true, 0);
+  mark("d", Math.log10(9.007e15), "doubles exact to 2⁵³ ≈ 9·10¹⁵", hl === 0 ? "bad" : "active", false, 0);
+  mark("c", Math.log10(1.15e24), "max c_k ≈ n·m² ≈ 10²⁴", hl === 1 || hl === 2 ? "cur" : "active", true, 40);
+  mark("p", Math.log10(7.87e25), "P1·P2·P3 ≈ 7.9·10²⁵", hl === 2 ? "done" : "idle", false, 40);
+  if (hl === 2) els.push({ t: "box", id: "safe", x: X0, y: Y - 14, w: lx(Math.log10(7.87e25)) - X0, h: 28, s: "done", label: "" });
+  return els;
+}
+
+/* ---------- example ---------- */
+const EA = [67, 345, 12], EB = [101, 89], EM = 1000;
+
+/* scene 1 */
+const s1 = [
+  { say: "Same convolution, but now the answer is wanted <b>mod an arbitrary m</b>: 10<sup>9</sup>+7, or a modulus given in the input.", els: [
+    { t: "text", id: "lA", x: 135, y: 110, label: "A", size: 18, bold: true, anchor: "end" }, ...H.arr("A", [123456789, 987654321, 5], { x: 150, y: 110, w: 110, gap: 10, s: "active" }),
+    { t: "text", id: "lB", x: 135, y: 200, label: "B", size: 18, bold: true, anchor: "end" }, ...H.arr("B", [1000000006, 2], { x: 150, y: 200, w: 110, gap: 10, s: "acc" }),
+    { t: "text", id: "mm", x: 600, y: 155, label: "m = 10⁹ + 7", size: 20, s: "cur" }] },
+  { say: "Output every <code>c_k = Σ a_i·b_(k−i) mod m</code>, with <code>0 ≤ a_i, b_j < m ≤ 2³¹</code> and lengths up to 10<sup>6</sup>.", els: [
+    { t: "text", id: "lA", x: 135, y: 110, label: "A", size: 18, bold: true, anchor: "end" }, ...H.arr("A", [123456789, 987654321, 5], { x: 150, y: 110, w: 110, gap: 10, s: "active" }),
+    { t: "text", id: "lB", x: 135, y: 200, label: "B", size: 18, bold: true, anchor: "end" }, ...H.arr("B", [1000000006, 2], { x: 150, y: 200, w: 110, gap: 10, s: "acc" }),
+    { t: "text", id: "mm", x: 600, y: 155, label: "m = 10⁹ + 7", size: 20, s: "cur" },
+    { t: "text", id: "fC", x: 400, y: 320, label: "c_k = Σ a_i · b_(k−i)   (mod m)", size: 18, s: "cur", mono: true }] }
+];
+
+/* scene 2 */
+const s2 = [
+  { say: "Schoolbook is <code>O(n·m)</code>: 10<sup>12</sup> at n = 10<sup>6</sup>.", els: [{ t: "counter", id: "ops", x: 400, y: 120, size: 22, prefix: "products: ", from: 0, value: 1e12, dur: 1400, s: "bad" }, { t: "badge", id: "b0", x: 400, y: 170, label: "O(n²)", s: "bad" }] },
+  { say: "NTT mod m directly? It needs <code>2^k | m − 1</code>. For 10<sup>9</sup>+7, <code>m − 1 = 2 · 500000003</code>: the longest transform has length 2.", els: [
+    { t: "counter", id: "ops", x: 400, y: 120, size: 22, prefix: "products: ", value: 1e12, s: "idle" },
+    { t: "text", id: "f1", x: 400, y: 200, label: "10⁹ + 6 = 2 · 500000003", size: 20, mono: true, s: "bad" },
+    { t: "badge", id: "b1", x: 400, y: 250, label: "no 4th root of unity mod 10⁹+7: NTT impossible", s: "bad" }] },
+  { say: "FFT in doubles? The true coefficient is up to <code>n·m² ≈ 10²⁴</code>, but a double is exact only to <code>2⁵³ ≈ 9·10¹⁵</code>. Rounding loses the low digits, and those are exactly what <code>mod m</code> needs.", els: logBar(0), hold: 2600 }
+];
+
+/* scene 3 */
+const s3 = [];
+{
+  s3.push({ say: "Key fact: <code>c_k</code> is an ordinary integer, and it is <b>small enough</b>: below <code>2²⁰·2⁶² = 2⁸²</code>. Three NTT primes multiply to <code>≈ 2⁸⁶</code>.", els: logBar(1), hold: 2400 });
+  s3.push({ say: "So compute <code>c_k mod P1</code>, <code>mod P2</code>, <code>mod P3</code> with three exact NTTs. By CRT, three residues determine an integer uniquely inside <code>[0, P1·P2·P3)</code>, and c_k lives there.", els: logBar(2), hold: 2400 });
+  const box = (id, x, label, sub, s) => ({ t: "cell", id, x, y: 190, w: 150, h: 54, label, sub, s, size: 15 });
+  s3.push({ say: "Rebuild it like a mixed-radix number (Garner): <code>c = r1 + P1·k1 + P1·P2·k2</code> with digits <code>k1 < P2</code>, <code>k2 < P3</code>. Each digit is fixed by one congruence, smallest prime first.",
+    els: [box("dg2", 190, "k2", "digit < P3, weight P1·P2", "acc"), box("dg1", 400, "k1", "digit < P2, weight P1", "active"), box("dg0", 610, "r1", "digit < P1, weight 1", "done"),
+      { t: "text", id: "dt", x: 400, y: 100, label: "c = r1 + P1·k1 + P1·P2·k2", size: 20, mono: true, bold: true, s: "plain" },
+      { t: "text", id: "d1", x: 400, y: 290, label: "mod P1:  c ≡ r1                      → r1 known", size: 14, mono: true, s: "done" },
+      { t: "text", id: "d2", x: 400, y: 318, label: "mod P2:  r1 + P1·k1 ≡ r2              → k1", size: 14, mono: true, s: "active" },
+      { t: "text", id: "d3", x: 400, y: 346, label: "mod P3:  r1 + P1·k1 + P1·P2·k2 ≡ r3    → k2", size: 14, mono: true, s: "acc" },
+      { t: "dot", id: "dd", path: [[610, 190], [400, 190], [190, 190]], s: "active" }] });
+  s3.push({ say: "And never form c (it needs 87 bits). We only want <code>c mod m</code>: reduce each term, <code>(r1 + P1·k1) mod m + (P1·P2 mod m)·k2</code>. Every product stays below 2⁶¹.",
+    els: [box("dg2", 190, "k2", "× (P1·P2 mod m)", "acc"), box("dg1", 400, "k1", "× P1", "active"), box("dg0", 610, "r1", "× 1", "done"),
+      { t: "text", id: "dt", x: 400, y: 100, label: "c mod m = (x12 mod m + p12m·k2) mod m", size: 18, mono: true, bold: true, s: "cur" },
+      { t: "text", id: "d1", x: 400, y: 290, label: "x12 = r1 + P1·k1 < P1·P2 ≈ 2⁵⁷", size: 14, mono: true, s: "done" },
+      { t: "text", id: "d2", x: 400, y: 318, label: "p12m·k2 < 2³¹ · 2²⁹ = 2⁶⁰", size: 14, mono: true, s: "done" },
+      { t: "text", id: "d3", x: 400, y: 346, label: "all in signed 64-bit", size: 14, mono: true, s: "done" }] });
+  const g = (id, x, y, lab, s) => ({ t: "cell", id, x, y, w: 120, h: 44, label: lab, s });
+  s3.push({ say: "The other classic route: split every value as <code>hi·2¹⁵ + lo</code>. Then <code>A·B = A_hi B_hi·2³⁰ + (A_hi B_lo + A_lo B_hi)·2¹⁵ + A_lo B_lo</code>, and each piece has coefficients ≤ <code>n·2³⁰ ≈ 10¹⁵</code>: just inside double precision, with careful FFT.",
+    els: [g("q00", 330, 170, "A_hi·B_hi", "acc"), g("q01", 470, 170, "A_hi·B_lo", "active"), g("q10", 330, 240, "A_lo·B_hi", "active"), g("q11", 470, 240, "A_lo·B_lo", "done"),
+      { t: "text", id: "qs1", x: 255, y: 170, label: "× 2³⁰", size: 14, s: "acc", anchor: "end" }, { t: "text", id: "qs2", x: 545, y: 170, label: "× 2¹⁵", size: 14, s: "active", anchor: "start" },
+      { t: "text", id: "qs4", x: 255, y: 240, label: "× 2¹⁵", size: 14, s: "active", anchor: "end" }, { t: "text", id: "qs3", x: 545, y: 240, label: "× 1", size: 14, s: "done", anchor: "start" },
+      { t: "text", id: "qh", x: 330, y: 125, label: "B_hi", size: 13, s: "idle" }, { t: "text", id: "ql", x: 470, y: 125, label: "B_lo", size: 13, s: "idle" },
+      { t: "badge", id: "qb1", x: 400, y: 330, label: "4 FFT products (fewer with complex packing), precision is the risk", s: "active" },
+      { t: "badge", id: "qb2", x: 400, y: 370, label: "three-prime NTT: 9 exact transforms, no precision worries", s: "done" }] });
+}
+
+/* scene 4 */
+const MAIN = anyModRec(EA, EB, EM, TOY, "show");
+const s4 = MAIN.frames;
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Bound.</b> With 0 ≤ a<sub>i</sub>, b<sub>j</sub> < m ≤ 2<sup>31</sup> and length ≤ 2<sup>20</sup>: 0 ≤ c<sub>k</sub> ≤ 2<sup>20</sup>(m−1)<sup>2</sup> < 2<sup>82</sup> < P1·P2·P3 ≈ 2<sup>86</sup>.",
+    "<b>Exact residues.</b> Each P<sub>i</sub> = c·2<sup>k</sup> + 1 with 2<sup>k</sup> ≥ 2<sup>23</sup> ≥ transform length, so each NTT returns c<sub>k</sub> mod P<sub>i</sub> exactly.",
+    "<b>CRT uniqueness.</b> If x ≡ y modulo three distinct primes then P1·P2·P3 divides x − y; two numbers in [0, P1·P2·P3) with equal residues are equal.",
+    "<b>Garner is that number.</b> k1 = (r2 − r1)·P1<sup>−1</sup> mod P2 makes x12 = r1 + P1·k1 ≡ r1, r2 with 0 ≤ x12 < P1·P2; k2 likewise gives c = x12 + P1P2·k2 in [0, P1P2P3) with all three residues, so by claim 3 it is the true c<sub>k</sub>.",
+    "<b>No overflow.</b> Every product is (< 2<sup>31</sup>)·(< 2<sup>30</sup>); x12 < 2<sup>58</sup>; c mod m = (x12 mod m + (P1P2 mod m)·k2) mod m never forms the 86-bit c."
+  ];
+  const fin = MAIN.frames[MAIN.frames.length - 1].els;
+  const nttFrame = MAIN.frames.find(f => /NTT number 3/.test(f.say)).els;
+  const garnerFrame = MAIN.frames.find(f => /Third prime/.test(f.say)).els;
+  s5.push({ say: "Claim 1: the integers we are after are small enough for three primes.", extra: H.claims(claims, 0), els: logBar(2) });
+  s5.push({ say: "Claim 2: each row of the table is an exact NTT result.", extra: H.claims(claims, 1), els: nttFrame });
+  s5.push({ say: "Claim 3: residues modulo coprime numbers identify an integer below their product.", extra: H.claims(claims, 2), els: logBar(2).map(e => e.id === "safe" ? { ...e, s: "cur", label: "one integer per residue triple" } : e) });
+  s5.push({ say: "Claim 4: Garner builds the unique candidate one prime at a time, so it is the true coefficient.", extra: H.claims(claims, 3), els: garnerFrame });
+  s5.push({ say: "Claim 5: the reduction to mod m is done term by term inside 64-bit integers.", extra: H.claims(claims, 4), els: fin });
+  s5.push({ say: "All five hold: the output is exactly <code>c_k mod m</code> for any modulus up to 2³¹.", extra: H.claims(claims, 5), els: fin });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  const fin = MAIN.frames[MAIN.frames.length - 1].els;
+  s6.push({ say: "Per prime: 2 forward NTTs + 1 inverse. Three primes: <b>9 NTTs</b> of length n.", els: fin.concat([{ t: "counter", id: "k1", x: 600, y: 360, size: 18, prefix: "NTTs = ", from: 0, value: 9, s: "cur" }]) });
+  s6.push({ say: "At n = 2²¹ that is about <code>9 · 2²⁰ · 21 ≈ 2·10⁸</code> modular multiplications: around a second, so precompute roots and keep the inner loop tight.", els: fin.concat([{ t: "counter", id: "k1", x: 600, y: 360, size: 18, prefix: "modmuls ≈ ", from: 9, value: 198180864, s: "done" }]) });
+  s6.push({ say: "Garner is O(1) per coefficient. Overall O(n log n), about 3× one NTT product; the 2¹⁵-split FFT is similar in speed but trades exactness for precision care.", els: fin.concat([
+    { t: "badge", id: "b1", x: 230, y: 420, label: "9 NTTs: O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 430, y: 420, label: "Garner: O(n)", s: "done" }, { t: "badge", id: "b3", x: 620, y: 420, label: "any m ≤ 2³¹", s: "cur" }]) });
+}
+
+/* scene 7 */
+const SMALL = anyModRec([987654321, 123456789], [999999999, 555555555], 1000000007, REAL, "code");
+const s7 = SMALL.frames;
+
+/* scene 8 */
+const pit = [
+  "<b>Check the bound.</b> Need min(n<sub>A</sub>, n<sub>B</sub>)·(m−1)<sup>2</sup> < 7.9·10<sup>25</sup>. Fine for m ≤ 2<sup>31</sup> up to the NTT length limit 2<sup>23</sup>; a 62-bit m needs more primes.",
+  "<b>Garner overflow.</b> <code>P1·P2·k2</code> is ~10<sup>26</sup>: reduce <code>P1·P2</code> mod m first. Reduce <code>r1</code> mod P2 before subtracting, since r1 can exceed P2.",
+  "<b>Unreduced inputs.</b> Bring a, b into [0, m) first (negatives too), or the bound and the NTT residues break. With the 2<sup>15</sup> split, plain doubles are too tight for large n: use long double or a careful FFT."
+];
+const trig = [
+  "A convolution and \"print it modulo 10<sup>9</sup>+7\" (or 10<sup>9</sup>+9, or any non-NTT prime)",
+  "The modulus is part of the input",
+  "You need the exact integer coefficients of a product up to ~10<sup>25</sup> (big-number multiplication in base 10<sup>9</sup>)"
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "bad" })) },
+  { say: "Use three-prime NTT when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>a | b | m</code>, integers (any sign, reduced mod m first), 2 ≤ m ≤ 2147483648. The product may have at most 6 coefficients. Uses the real three primes.",
+  value: "123456789 987654321 5 | 999999999 2 | 1000000007",
+  tests: ["12 345 67 | 89 101 | 1000", "-1 -1 | -1 1 | 7", "2147483647 2147483647 | 2147483647 2147483647 | 2147483648", "5 | 6 | 2"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 3) throw new Error("Use 'a | b | m', e.g. 1 2 3 | 4 5 | 1000000007.");
+    const m = Number(parts[2]);
+    if (!Number.isInteger(m) || m < 2 || m > 2147483648) throw new Error("m must be an integer between 2 and 2^31.");
+    const nums = s => s.split(/[\s,]+/).filter(Boolean).map(Number);
+    const a0 = nums(parts[0]), b0 = nums(parts[1]);
+    if (!a0.length || !b0.length) throw new Error("Both arrays need at least one number.");
+    if (a0.concat(b0).some(x => !Number.isSafeInteger(x))) throw new Error("Coefficients must be integers.");
+    if (a0.length + b0.length - 1 > 6) throw new Error("The product can have at most 6 coefficients so the table fits.");
+    const red = x => ((x % m) + m) % m;
+    return anyModRec(a0.map(red), b0.map(red), m, REAL, "show").frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Convolution (mod 1,000,000,007)", url: "https://judge.yosupo.jp/problem/convolution_mod_1000000007", judge: "Library Checker", level: "easy", note: "test the template" },
+  { name: "P4245 Arbitrary-modulus polynomial multiplication", url: "https://www.luogu.com.cn/problem/P4245", judge: "Luogu", level: "easy", note: "modulus read from input" },
+  { name: "Lightsabers (hard) (958F3)", url: "https://codeforces.com/problemset/problem/958/F3", judge: "Codeforces", level: "medium", note: "divide-and-conquer product, mod 1009" },
+  { name: "Transforming Sequence (623E)", url: "https://codeforces.com/problemset/problem/623/E", judge: "Codeforces", level: "hard", note: "doubling with convolutions mod 10^9+7" }
+];
+const s10 = [{ say: "Practice, easy to hard. The template is fixed; the work in the last two is the recurrence.", extra: H.practice(practice), els: logBar(2) }];
+
+const TOPIC = {
+  title: "Arbitrary-modulus convolution: three primes and CRT",
+  subtitle: "No NTT exists mod 10⁹+7 and doubles cannot hold 10²⁴. But each true coefficient is below the product of three NTT primes, so three exact NTTs plus Garner's CRT recover it mod any m.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

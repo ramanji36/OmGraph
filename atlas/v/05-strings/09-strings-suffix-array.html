@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Suffix array (prefix doubling) · CP Atlas</title>
+<meta name="description" content="The first 2k chars of suffix i are (first k chars of i, first k chars of i+k), so sorting rank pairs doubles the sorted prefix length each round.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;suffix array&quot;,&quot;prefix doubling&quot;,&quot;radix sort&quot;,&quot;strings&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Suffix array (prefix doubling)
+// @blurb The first 2k chars of suffix i are (first k chars of i, first k chars of i+k), so sorting rank pairs doubles the sorted prefix length each round.
+// @tags suffix array, prefix doubling, radix sort, strings
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// sa[r] = start of the r-th smallest suffix of s (0-indexed)
+vector<int> suffix_array(const string& s) {
+    int n = s.size();
+    vector<int> sa(n), rk(n), tmp(n), cnt(max(n, 256) + 1);
+    iota(sa.begin(), sa.end(), 0);
+    sort(sa.begin(), sa.end(), [&](int a, int b) { return s[a] < s[b]; });
+    for (int i = 0; i < n; i++) rk[i] = (unsigned char)s[i];    // round 0: rank = first char
+    for (int k = 1; k < n; k <<= 1) {
+        // goal: sort by the pair (rk[i], rk[i + k]), where rk[i + k] = -1 past the end
+        int p = 0;
+        for (int i = n - k; i < n; i++) tmp[p++] = i;            // second key empty: smallest
+        for (int r = 0; r < n; r++)
+            if (sa[r] >= k) tmp[p++] = sa[r] - k;                // old sa already orders rk[i + k]
+        fill(cnt.begin(), cnt.end(), 0);                         // stable counting sort by rk[i]
+        for (int i = 0; i < n; i++) cnt[rk[i]]++;
+        for (int c = 1; c < (int)cnt.size(); c++) cnt[c] += cnt[c - 1];
+        for (int j = n - 1; j >= 0; j--) sa[--cnt[rk[tmp[j]]]] = tmp[j];
+        // re-rank: equal pairs get equal ranks
+        auto second = [&](int i) { return i + k < n ? rk[i + k] : -1; };
+        tmp[sa[0]] = 0;
+        for (int r = 1; r < n; r++) {
+            int a = sa[r - 1], b = sa[r];
+            bool same = rk[a] == rk[b] && second(a) == second(b);
+            tmp[b] = tmp[a] + (same ? 0 : 1);
+        }
+        rk.swap(tmp);
+        if (rk[sa[n - 1]] == n - 1) break;                       // all ranks distinct: done
+    }
+    return sa;
+}
+
+int main() {
+    string s;
+    cin >> s;
+    vector<int> sa = suffix_array(s);
+    for (int i = 0; i < (int)sa.size(); i++) cout << sa[i] << " \\n"[i + 1 == (int)sa.size()];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("sort(sa.begin(), sa.end(), [&]"), r0: L("// round 0"), loop: L("for (int k = 1; k < n"),
+  goal: L("// goal: sort by the pair"), empty: L("// second key empty"), shift: L("// old sa already orders"),
+  csort: L("// stable counting sort"), place: L("sa[--cnt[rk[tmp[j]]]]"), rerank: L("// re-rank"),
+  same: L("bool same ="), swap: L("rk.swap(tmp)"), stop: L("// all ranks distinct")
+};
+
+/* ---------- geometry ---------- */
+function layout(n) {
+  const rowH = Math.min(42, 300 / n), cw = Math.min(30, 260 / n);
+  const G = { n, rowH, cw, ch: Math.min(30, rowH - 5), y: r => 100 + r * rowH, cx: j => 80 + j * cw + cw / 2 };
+  G.px = 80 + n * cw + 70; G.rx = G.px + 92; G.panel = 575;
+  G.sw = Math.min(36, 470 / n); G.sx = i => 80 + i * G.sw + G.sw / 2;
+  return G;
+}
+const fmtR = (v, round0) => v < 0 ? "-1" : round0 ? String.fromCharCode(v) : String(v);
+
+/* state -> elements. st: {s, sa, rk, round0, k, pairs, charS(i,j), rankS, strip, extra} */
+function draw(G, st) {
+  const els = [], n = st.s.length, pos = [];
+  st.sa.forEach((i, r) => pos[i] = r);
+  els.push({ t: "text", id: "hI", x: 48, y: 68, label: "i", s: "plain", size: 13 });
+  els.push({ t: "text", id: "hS", x: 80, y: 68, label: "suffix", s: "plain", size: 13, anchor: "start" });
+  if (st.pairs) els.push({ t: "text", id: "hP", x: G.px, y: 68, label: st.k ? `(rk[i], rk[i+${st.k}])` : "pair", s: "plain", size: 13 });
+  els.push({ t: "text", id: "hR", x: G.rx, y: 68, label: "rank", s: "plain", size: 13 });
+  const cnt = {}; st.rk.forEach(v => cnt[v] = (cnt[v] || 0) + 1);
+  for (let i = 0; i < n; i++) {
+    const y = G.y(pos[i]);
+    els.push({ t: "text", id: "ix" + i, x: 48, y, label: String(i), s: (st.ixS && st.ixS[i]) || "plain", size: 14, mono: true });
+    for (let j = 0; i + j < n; j++)
+      els.push({ t: "cell", id: `c${i}_${j}`, x: G.cx(j), y, w: G.cw - 3, h: G.ch, label: st.s[i + j], s: st.charS ? st.charS(i, j) : "idle", size: Math.min(15, G.cw * 0.6) });
+    if (st.pairs && st.pairs[i]) els.push({ t: "cell", id: "p" + i, x: G.px, y, w: 104, h: G.ch, label: st.pairs[i], s: (st.pairS && st.pairS[i]) || "acc", size: 13 });
+    els.push({ t: "cell", id: "r" + i, x: G.rx, y, w: 50, h: G.ch, label: fmtR(st.rk[i], st.round0), s: (st.rankS && st.rankS[i]) || (cnt[st.rk[i]] > 1 ? "hi" : "done"), size: 14 });
+  }
+  if (st.strip) {
+    els.push({ t: "text", id: "stl", x: 80, y: 395, label: st.strip.label, s: "plain", size: 12, anchor: "start" });
+    st.strip.v.forEach((v, q) => els.push({ t: "cell", id: "st" + q, x: G.sx(q), y: 422, w: G.sw - 4, h: 26, label: String(v), s: st.strip.s && st.strip.s[q] || "cur", size: 13 }));
+  }
+  els.push({ t: "text", id: "sT", x: G.panel, y: 40, label: "s = " + st.s, s: "cur", size: 18, anchor: "start", mono: true });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the exact C++ algorithm and records a frame at each meaningful step */
+function Recorder(s, opt) {
+  opt = opt || {};
+  const n = s.length, G = layout(n), frames = [];
+  let sa = [...Array(n).keys()], rk = [], k = 0, round0 = true, pairs = null, strip = null, known = 0, half = 0;
+  const panel = more => [{ t: "badge", id: "kB", x: G.panel + 95, y: 80, label: known >= n ? "whole suffixes sorted" : `sorted by first ${known} char${known > 1 ? "s" : ""}`, s: known >= n ? "done" : "active" }].concat(more || []);
+  const charS = (i, j) => j < known ? "done" : half && j < known + half ? "acc" : "idle";
+  const view = (more, o) => draw(G, Object.assign({ s, sa, rk, round0, k: half, pairs, strip, charS, extra: panel(more) }, o || {}));
+  const snap = (say, line, more, o) => frames.push({ say, line, els: view(more, o) });
+  const pairOf = i => `(${fmtR(rk[i], round0)}, ${i + half < n ? fmtR(rk[i + half], round0) : "-1"})`;
+  return {
+    G, frames, snap, view,
+    get state() { return { sa: sa.slice(), rk: rk.slice(), known, half, pairs }; },
+    run() {
+      sa.sort((a, b) => s.charCodeAt(a) - s.charCodeAt(b));
+      for (let i = 0; i < n; i++) rk[i] = s.charCodeAt(i);
+      known = 1;
+      snap("Round 0: sort the suffixes by their first character. The rank of a suffix is just that character for now.", LN.init);
+      for (k = 1; k < n; k <<= 1) {
+        half = k;
+        if (opt.verbose) {
+          pairs = {};
+          for (const i of sa) {
+            pairs[i] = pairOf(i);
+            const more = i + k < n ? [{ t: "dot", id: "dot", path: [[G.rx, G.y(sa.indexOf(i + k))], [G.px + 52, G.y(sa.indexOf(i))]] }] : [];
+            snap(i + k < n ? `Suffix ${i}: its first ${2 * k} chars are its own first ${k} (rank <b>${fmtR(rk[i], round0)}</b>) then the first ${k} of suffix ${i + k} (rank <b>${fmtR(rk[i + k], round0)}</b>).`
+              : `Suffix ${i} has only ${n - i} char${n - i > 1 ? "s" : ""} and nothing starts at ${i + k}: its second half is empty, key <b>-1</b>, below any real rank.`, LN.goal, more);
+          }
+        } else {
+          pairs = {}; for (const i of sa) pairs[i] = pairOf(i);
+          snap(`Round with k = ${k}: ranks know ${k} char${k > 1 ? "s" : ""}. Each suffix gets the pair (its rank, rank of suffix i+${k}): together they describe the first ${2 * k} chars.`, LN.goal);
+        }
+        // order by second key, exactly as the C++ does
+        const tmp = [];
+        for (let i = n - k; i < n; i++) tmp.push(i);
+        for (let r = 0; r < n; r++) if (sa[r] >= k) tmp.push(sa[r] - k);
+        strip = { label: "tmp = order by second key", v: tmp.slice(), s: tmp.map((v, q) => q < k ? "bad" : "cur") };
+        snap(`Order by the second key for free: ${k === 1 ? "suffix " + (n - 1) + " has" : "suffixes " + (n - k) + ".." + (n - 1) + " have"} an empty second half (red, key -1) so they go first; then walking the old order and taking <code>sa[r] - ${k}</code> lists the rest by <code>rk[i+${k}]</code>.`, [LN.empty, LN.shift]);
+        // stable counting sort by first key
+        const keys = [...new Set(rk)].sort((a, b) => a - b), cnt = new Map();
+        rk.forEach(v => cnt.set(v, (cnt.get(v) || 0) + 1));
+        let acc = 0; for (const v of keys) { acc += cnt.get(v); cnt.set(v, acc); }
+        const nsa = Array(n);
+        for (let j = n - 1; j >= 0; j--) { const v = rk[tmp[j]]; const c = cnt.get(v) - 1; cnt.set(v, c); nsa[c] = tmp[j]; }
+        sa = nsa;
+        snap(`Stable counting sort by the first key <code>rk[i]</code>. Ties keep their second-key order, so rows are now sorted by the whole pair.`, LN.place);
+        // re-rank
+        const sec = i => i + k < n ? rk[i + k] : -1, nrk = Array(n);
+        nrk[sa[0]] = 0;
+        for (let r = 1; r < n; r++) { const a = sa[r - 1], b = sa[r]; nrk[b] = nrk[a] + (rk[a] === rk[b] && sec(a) === sec(b) ? 0 : 1); }
+        rk = nrk; round0 = false; known = Math.min(n, 2 * k); half = 0; strip = null;
+        const distinct = rk[sa[n - 1]] === n - 1;
+        snap(`Re-rank: walk the sorted rows and bump the rank whenever the pair changes. ` + (distinct ? "No two pairs are equal, so no ties remain." : `Equal pairs (pink) share a rank: their first ${2 * k} chars are equal.`), [LN.rerank, LN.same], [], { pairs, pairS: Object.fromEntries(sa.map(i => [i, "idle"])), k: k });
+        pairs = null;
+        if (distinct) {
+          known = n;
+          snap(`All ${n} ranks are distinct, so the first ${Math.min(n, 2 * k)} chars already separate every suffix: the order is final. <code>sa = [${sa.join(", ")}]</code>.`, LN.stop);
+          return sa;
+        }
+      }
+      known = n;
+      snap(`Done: <code>sa = [${sa.join(", ")}]</code>.`, LN.loop);
+      return sa;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const S = "banana";
+const G0 = layout(S.length);
+
+/* scene 1 */
+const s1 = [];
+{
+  const sorted = [...Array(S.length).keys()].sort((a, b) => S.slice(a) < S.slice(b) ? -1 : 1);
+  const plain = draw(G0, { s: S, sa: [...Array(S.length).keys()], rk: Array(S.length).fill(0), rankS: {}, charS: () => "idle" }).filter(e => !/^r\d|^hR/.test(e.id));
+  s1.push({ say: "Take every suffix of <code>s</code>: suffix i starts at position i.", els: plain });
+  const done = draw(G0, { s: S, sa: sorted, rk: sorted.map((_, i) => sorted.indexOf(i)), charS: () => "done" }).filter(e => !/^hR|^r\d/.test(e.id));
+  s1.push({ say: "Sort them lexicographically. The array of start positions in that order, <code>sa = [" + sorted.join(", ") + "]</code>, is the suffix array. Build it in O(n log n).",
+    els: done.concat([{ t: "badge", id: "saB", x: 680, y: 140, label: "sa = [" + sorted.join(", ") + "]", s: "done" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const A = "aaaaaaaa", G = layout(A.length), sa = [...Array(A.length).keys()];
+  const base = (cs, extra) => draw(G, { s: A, sa, rk: sa.map(() => 0), charS: cs, extra }).filter(e => !/^hR|^r\d/.test(e.id));
+  let ops = 0;
+  s2.push({ say: "Naive: <code>sort</code> the suffixes with string comparison. Worst case is a string like <code>aaaaaaaa</code>.", els: base(() => "idle", [{ t: "counter", id: "ops", x: 680, y: 200, size: 24, prefix: "char compares: ", value: 0, s: "active" }]) });
+  for (const [a, b] of [[0, 1], [1, 2], [2, 3]]) {
+    const len = A.length - b; ops += len + 1;
+    s2.push({ say: `Comparing suffix ${a} with suffix ${b} walks ${len} equal chars before the shorter one ends.`, hold: 1300,
+      els: base((i, j) => (i === a || i === b) && j <= len ? "cur" : "idle", [
+        { t: "dot", id: "dot", path: [[G.cx(0), G.y(b) + 18], [G.cx(len), G.y(b) + 18]] },
+        { t: "counter", id: "ops", x: 680, y: 200, size: 24, prefix: "char compares: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "Each of the O(n log n) comparisons can cost O(n). For n = 2·10<sup>5</sup> that is about 7·10<sup>11</sup> char reads.",
+    els: base(() => "bad", [{ t: "counter", id: "ops", x: 680, y: 200, size: 24, prefix: "≈ ", from: ops, value: 720000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 680, y: 250, label: "O(n² log n)", s: "bad" }]) });
+  s2.push({ say: "The total length of all suffixes is already n(n+1)/2. We must never read a suffix char by char: compress each prefix into one integer, its <b>rank</b>.",
+    els: base(() => "idle", [{ t: "badge", id: "bo", x: 680, y: 250, label: "goal: O(n log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea (banana after the k = 1 round, i.e. ranks know 2 chars) */
+const s3 = [];
+{
+  // the state "ranks know 2 chars": round 0 plus the k = 1 round, computed for real
+  const st = (() => {
+    const n = S.length; let sa = [...Array(n).keys()].sort((a, b) => S.charCodeAt(a) - S.charCodeAt(b)), rk = [...S].map(c => c.charCodeAt(0));
+    const k = 1, sec = i => i + k < n ? rk[i + k] : -1;
+    sa = sa.slice().sort((a, b) => rk[a] - rk[b] || sec(a) - sec(b));
+    const nrk = Array(n); nrk[sa[0]] = 0;
+    for (let r = 1; r < n; r++) nrk[sa[r]] = nrk[sa[r - 1]] + (rk[sa[r]] === rk[sa[r - 1]] && sec(sa[r]) === sec(sa[r - 1]) ? 0 : 1);
+    return { sa, rk: nrk };
+  })();
+  const G = G0, pos = i => st.sa.indexOf(i), n = S.length;
+  const cs2 = (i, j) => j < 2 ? "done" : "idle";
+  const bdg = l => [{ t: "badge", id: "kB", x: G.panel + 95, y: 80, label: l, s: "active" }];
+  s3.push({ say: "Suppose the rows are already sorted by their first <b>k = 2</b> chars, and <code>rk[i]</code> is the rank of suffix i's first 2 chars (equal prefixes, equal ranks).",
+    els: draw(G, { s: S, sa: st.sa, rk: st.rk, charS: cs2, extra: bdg("sorted by first 2 chars") }) });
+  const i = 1, j = 3;
+  const hl = (a, b) => (x, y) => x === a && y < 2 ? "active" : x === a && y < 4 ? "acc" : x === b && y < 2 ? "acc" : y < 2 ? "done" : "idle";
+  const boxes = [
+    { t: "box", id: "bxA", x: G.cx(0) - G.cw / 2, y: G.y(pos(i)) - 18, w: 2 * G.cw, h: 36, s: "active" },
+    { t: "box", id: "bxB", x: G.cx(2) - G.cw / 2, y: G.y(pos(i)) - 18, w: 2 * G.cw, h: 36, s: "acc" },
+    { t: "box", id: "bxC", x: G.cx(0) - G.cw / 2, y: G.y(pos(j)) - 18, w: 2 * G.cw, h: 36, s: "acc" }];
+  s3.push({ say: "Look at suffix 1, <code>anana</code>. Its first 4 chars <code>anan</code> are <code>an</code> (its own first 2) followed by <code>an</code> = the first 2 chars of <b>suffix 3</b>.",
+    els: draw(G, { s: S, sa: st.sa, rk: st.rk, charS: hl(i, j), extra: bdg("sorted by first 2 chars").concat(boxes) }) });
+  const pr = {}; pr[i] = `(${st.rk[i]}, ${st.rk[j]})`;
+  s3.push({ say: "Both halves already have ranks. So the first 4 chars of suffix 1 are fully described by the integer pair <code>(rk[1], rk[3])</code>, no char reading needed.",
+    els: draw(G, { s: S, sa: st.sa, rk: st.rk, k: 2, pairs: pr, charS: hl(i, j), extra: bdg("sorted by first 2 chars").concat(boxes, [{ t: "dot", id: "dot", path: [[G.rx, G.y(pos(j))], [G.px + 52, G.y(pos(i))]] }]) }) });
+  const all = {}; for (let x = 0; x < n; x++) all[x] = `(${st.rk[x]}, ${x + 2 < n ? st.rk[x + 2] : -1})`;
+  s3.push({ say: "Do it for every suffix: comparing first-4-char prefixes = comparing pairs <code>(rk[i], rk[i+k])</code>. Sort the pairs and re-rank, and the sorted length doubles: <b>1 → 2 → 4 → 8</b>, so log n rounds.",
+    els: draw(G, { s: S, sa: st.sa, rk: st.rk, k: 2, pairs: all, charS: (x, y) => y < 2 ? "active" : y < 4 ? "acc" : "idle", extra: bdg("pairs describe first 4 chars") }) });
+}
+
+/* scene 4: run on banana */
+const s4 = [];
+{ const R = Recorder(S, { verbose: true }); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> After the round that reaches length k, <code>rk[i] &lt; rk[j]</code> iff the first k chars of suffix i are smaller (a suffix shorter than k is cut at the end, and a prefix is smaller than its extensions), and equal iff those prefixes are equal.",
+    "<b>Doubling.</b> The first 2k chars of suffix i are its first k chars followed by the first k chars of suffix i+k, so they compare exactly like the pairs <code>(rk[i], rk[i+k])</code>. A missing second half means the string ended: key -1 is below every real rank, matching \"prefix is smaller\".",
+    "<b>Radix order is right.</b> The old <code>sa</code> is sorted by rk, so <code>sa[r] - k</code> lists suffixes by <code>rk[i+k]</code>; the empty second halves come first. A <i>stable</i> counting sort by <code>rk[i]</code> then gives full lexicographic pair order.",
+    "<b>Stopping.</b> Once all ranks differ, the first k chars already decide every comparison, and longer prefixes cannot change it. At latest when k ≥ n every suffix is its own whole prefix, so ⌈log₂ n⌉ rounds suffice."
+  ];
+  const R = Recorder(S, {}); R.run(); const F = R.frames;
+  // F: [round0, (pairs, tmp, sort, rerank)*, stop]
+  s5.push({ say: "Claim 1: the green chars are what each rank currently knows; pink ranks are ties because those prefixes are equal.", extra: H.claims(claims, 0), els: F[4].els });
+  s5.push({ say: "Claim 2: a pair is the rank of the first half plus the rank of the second half.", extra: H.claims(claims, 1), els: F[5].els });
+  s5.push({ say: "Claim 3: second-key order comes from the previous array; the counting sort is stable.", extra: H.claims(claims, 2), els: F[6].els });
+  s5.push({ say: "Claim 4: distinct ranks mean the order is final.", extra: H.claims(claims, 3), els: F[F.length - 1].els });
+  s5.push({ say: "So every round produces exactly the sorted order by the first 2k chars, and the last one is the suffix array.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity (watch the known prefix double) */
+const s6 = [];
+{
+  const A = "abaabaabab", G = layout(A.length), R = Recorder(A); R.run();
+  const ranksFrames = R.frames.filter((f, i) => i === 0 || /Re-rank/.test(f.say) || /final/.test(f.say));
+  let rounds = 0;
+  ranksFrames.forEach((f, idx) => {
+    if (/Re-rank/.test(f.say)) rounds++;
+    const els = f.els.filter(e => !/^p\d|^hP|^kB/.test(e.id)).concat([
+      { t: "counter", id: "rc", x: 680, y: 160, size: 22, prefix: "rounds = ", value: rounds, s: "active" },
+      { t: "counter", id: "wc", x: 680, y: 200, size: 18, prefix: "linear passes ≈ ", value: 1 + 4 * rounds, s: "cur" }]);
+    s6.push({ say: idx === 0 ? "Each round is two linear passes plus a counting sort: O(n + Σ). Watch the sorted prefix length (green) double." :
+      (/final/.test(f.say) ? `All ranks distinct after ${rounds} rounds: stop. log₂ 10 ≈ 3.3, so never more than 4.` : `After round ${rounds}: ranks know the first ${Math.min(A.length, 1 << rounds)} chars (green).`), hold: 1400, els });
+  });
+  const last = s6[s6.length - 1].els.filter(e => !/^rc|^wc/.test(e.id));
+  s6.push({ say: "At most ⌈log₂ n⌉ rounds of O(n) each. For n = 2·10<sup>5</sup>: 18 rounds of a few linear passes. The <code>std::sort</code> version is O(n log² n), still fine up to about 2·10<sup>5</sup>.",
+    els: last.concat([{ t: "badge", id: "b1", x: 680, y: 160, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 200, label: "memory O(n + Σ)", s: "done" }, { t: "badge", id: "b3", x: 680, y: 240, label: "sort-based: O(n log² n)", s: "active" }]) });
+}
+
+/* scene 7: code synced on a second string */
+const s7 = [];
+{ const R = Recorder("abaab", {}); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>The past-the-end key must be the smallest.</b> \"a\" &lt; \"ab\". Use -1 (or shift ranks up by 1 and use 0). The cyclic variant instead needs a sentinel <code>$</code> appended.",
+  "<b>Start from a sorted sa.</b> The second-key trick reads the old sa, so round 0 must already sort by first char. And size <code>cnt</code> for max(n, 256) because round-0 ranks are char codes.",
+  "<b>Do not sort strings.</b> <code>sort</code> with substr compare is O(n² log n). Even pair <code>std::sort</code> is O(n log² n): fine for 2·10<sup>5</sup>, risky for 10<sup>6</sup>."
+];
+const trig = [
+  "Lexicographic order of suffixes or substrings: k-th smallest substring, smallest rotation",
+  "Many pattern-occurrence queries on one fixed text (binary search on sa)",
+  "Anything about repeats or common substrings: pair it with the LCP array (next topic)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for a suffix array when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type a string of 1 to 10 lowercase letters. Rows show the suffixes; watch each round double the sorted prefix length.",
+  value: "mississip",
+  tests: ["a", "aaaaaaaaaa", "abcabcab", "zyx"],
+  run(text) {
+    const s = text.trim();
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use only lowercase letters a-z, no spaces.");
+    if (s.length > 10) throw new Error("Use at most 10 letters so every suffix fits on screen.");
+    const R = Recorder(s, { verbose: s.length <= 5 });
+    R.run();
+    const want = [...Array(s.length).keys()].sort((a, b) => s.slice(a) < s.slice(b) ? -1 : 1);
+    R.snap(`Check against brute force (sorting the strings): <code>[${want.join(", ")}]</code>, identical.`, LN.stop);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Suffix Array", url: "https://judge.yosupo.jp/problem/suffixarray", judge: "Library Checker", level: "easy", note: "n = 5·10^5, tests your O(n log n)" },
+  { name: "Finding Patterns", url: "https://cses.fi/problemset/task/2102", judge: "CSES", level: "medium", note: "binary search each pattern on sa" },
+  { name: "Substring Order I", url: "https://cses.fi/problemset/task/2108", judge: "CSES", level: "medium", note: "k-th distinct substring; needs LCP too" },
+  { name: "String (128B)", url: "https://codeforces.com/problemset/problem/128/B", judge: "Codeforces", level: "hard", note: "k-th substring counting repeats" }
+];
+const fin = Recorder(S); fin.run();
+const s10 = [{ say: "Practice, easy to hard. From the second one on you will want the LCP array as well.", extra: H.practice(practice), els: fin.frames[fin.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Suffix array by prefix doubling",
+  subtitle: "Ranks of the first k chars give ranks of the first 2k chars by sorting pairs (rk[i], rk[i+k]). Double k until all ranks differ: O(n log n) with radix sort.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "chars the ranks already know"], ["active", "first half"], ["acc", "second half / pair"], ["hi", "tied rank"], ["bad", "empty second half"], ["cur", "current"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

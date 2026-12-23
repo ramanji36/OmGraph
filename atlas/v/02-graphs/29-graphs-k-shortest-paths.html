@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>K shortest paths (pop each vertex k times) · CP Atlas</title>
+<meta name="description" content="Dijkstra throws away later heap copies of a vertex; those copies are exactly its 2nd, 3rd, ... shortest walks, so let every vertex be popped k times.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;k shortest paths&quot;,&quot;k shortest walks&quot;,&quot;dijkstra&quot;,&quot;priority queue&quot;,&quot;eppstein&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title K shortest paths (pop each vertex k times)
+// @blurb Dijkstra throws away later heap copies of a vertex; those copies are exactly its 2nd, 3rd, ... shortest walks, so let every vertex be popped k times.
+// @tags k shortest paths, k shortest walks, dijkstra, priority queue, eppstein
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m, k; cin >> n >> m >> k;               // k cheapest walks from 1 to n
+    vector<vector<pair<int, long long>>> adj(n + 1);
+    for (int i = 0; i < m; i++) {
+        int a, b; long long w; cin >> a >> b >> w;  // directed a -> b, w >= 0
+        adj[a].push_back({b, w});
+    }
+    vector<int> cnt(n + 1, 0);                      // times v was popped (accepted)
+    priority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;
+    pq.push({0, 1});
+    vector<long long> ans;
+    while (!pq.empty() && cnt[n] < k) {
+        auto [d, u] = pq.top(); pq.pop();           // shortest walk still waiting
+        if (cnt[u] == k) continue;                  // u already has its k best: prune
+        cnt[u]++;                                   // d = the cnt[u]-th shortest walk to u
+        if (u == n) ans.push_back(d);
+        for (auto [v, w] : adj[u])
+            if (cnt[v] < k)                         // v can still use a new walk
+                pq.push({d + w, v});                // extend this walk by one edge
+    }
+    for (size_t i = 0; i < ans.size(); i++) cout << ans[i] << " ";
+    cout << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  push0: L("pq.push({0, 1});"), loop: L("while (!pq.empty() && cnt[n] < k)"), pop: L("auto [d, u] = pq.top()"),
+  prune: L("// u already has its k best"), acc: L("cnt[u]++;"), ans: L("if (u == n) ans.push_back(d);"),
+  forE: L("for (auto [v, w] : adj[u])"), cond: L("if (cnt[v] < k)"), push: L("pq.push({d + w, v});"), out: L("cout << ans[i]")
+};
+
+/* ---------- graph geometry helpers ---------- */
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    if (e.bend != null) return { ...e };
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (e.a === e.b) return { ...e, bend: 0 };
+    if (g.length === 1) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 30;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let q = 0; q <= 12; q++) { const t = q / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+
+/* ---------- example graphs ---------- */
+const EX = {
+  n: 5, k: 3,
+  pos: { 1: [60, 190], 2: [210, 80], 3: [210, 300], 4: [370, 190], 5: [505, 190] },
+  edges: withBends([
+    { a: 1, b: 2, w: 1 }, { a: 1, b: 3, w: 4 }, { a: 2, b: 3, w: 2 }, { a: 3, b: 2, w: 1 },
+    { a: 2, b: 4, w: 5 }, { a: 3, b: 4, w: 1 }, { a: 4, b: 5, w: 2 }, { a: 3, b: 5, w: 6, bend: 28 }
+  ])
+};
+const SMALL = {
+  n: 4, k: 2,
+  pos: { 1: [70, 190], 2: [250, 85], 3: [250, 295], 4: [450, 190] },
+  edges: withBends([{ a: 1, b: 2, w: 1 }, { a: 1, b: 3, w: 2 }, { a: 2, b: 3, w: 1 }, { a: 3, b: 4, w: 2 }, { a: 2, b: 4, w: 4 }])
+};
+
+/* ---------- drawing ---------- */
+// table of accepted pop lengths (row per vertex) on the right, heap as a row at the bottom
+function tableGeo(P) {
+  const n = P.n, k = P.k, dy = Math.min(38, 300 / n), cw = Math.min(46, 190 / k);
+  return { row: v => 78 + (v - 1) * dy, col: j => 618 + j * cw, cw, dy };
+}
+function draw(P, st, more) {
+  const els = [], T = tableGeo(P);
+  // target row highlight goes first (behind the cells)
+  els.push({ t: "box", id: "trow", x: 560, y: T.row(P.n) - T.dy / 2 + 1, w: 230, h: T.dy - 2, s: "acc", dash: true });
+  P.edges.forEach((e, i) => {
+    const A = P.pos[e.a], B = P.pos[e.b];
+    const s = (st.es && st.es[i]) || "idle";
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, dir: true, bend: e.bend, label: String(e.w), s });
+  });
+  let cy = 0; for (let v = 1; v <= P.n; v++) cy += P.pos[v][1] / P.n;
+  for (let v = 1; v <= P.n; v++) {
+    const c = st.best[v].length;
+    const s = st.cur === v ? (st.curBad ? "bad" : "cur") : c >= P.k ? "done" : c > 0 ? "active" : "idle";
+    els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s, sub: st.noSub ? "" : `${c}/${P.k}`, subPos: P.pos[v][1] < cy - 1 ? "top" : undefined });
+  }
+  // table
+  els.push({ t: "text", id: "tt", x: 675, y: 40, size: 13, label: `k = ${P.k} shortest walk lengths`, s: "idle" });
+  for (let v = 1; v <= P.n; v++) {
+    els.push({ t: "text", id: "rl" + v, x: 585, y: T.row(v) + 5, size: 14, bold: true, label: v === P.n ? v + " *" : String(v), s: v === P.n ? "acc" : "idle" });
+    for (let j = 0; j < P.k; j++) {
+      const val = st.best[v][j];
+      const fresh = st.fresh && st.fresh[0] === v && st.fresh[1] === j;
+      els.push({ t: "cell", id: "b" + v + "_" + j, x: T.col(j), y: T.row(v), w: T.cw - 5, h: T.dy - 8, label: val == null ? "" : String(val), s: val == null ? "idle" : fresh ? "cur" : "done" });
+    }
+  }
+  // heap row
+  const q = st.pq.slice().sort((x, y) => x.d - y.d || x.v - y.v || x.id - y.id);
+  els.push({ t: "text", id: "hl", x: 18, y: 405, size: 13, anchor: "start", label: "heap", s: "idle" });
+  q.slice(0, 9).forEach((en, i) => {
+    const doomed = st.best[en.v].length >= P.k;
+    els.push({ t: "cell", id: "q" + en.id, x: 95 + i * 78, y: 405, w: 72, h: 30, label: `(${en.d}, ${en.v})`, s: st.popId === en.id ? (doomed ? "bad" : "cur") : doomed ? "bad" : "active" });
+  });
+  if (q.length > 9) els.push({ t: "text", id: "hmore", x: 790, y: 440, size: 12, anchor: "end", label: `+${q.length - 9} more`, s: "idle" });
+  if (!q.length) els.push({ t: "text", id: "hempty", x: 95, y: 410, size: 13, label: "(empty)", s: "idle" });
+  els.push({ t: "text", id: "hc", x: 18, y: 441, size: 12.5, anchor: "start", label: `pushes ${st.pushes} · accepted pops ${st.accepted} · pruned ${st.pruned}`, s: "idle" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (same order as the C++: min (d, v), ties by vertex) */
+function Recorder(P, opts = {}) {
+  const adj = {}; for (let v = 1; v <= P.n; v++) adj[v] = [];
+  P.edges.forEach((e, i) => adj[e.a].push(i));
+  const st = { best: {}, pq: [], es: {}, cur: null, curBad: false, popId: null, fresh: null, pushes: 0, accepted: 0, pruned: 0 };
+  for (let v = 1; v <= P.n; v++) st.best[v] = [];
+  const recs = [];                         // accepted pops: {v, d, prev, edge}
+  const frames = [], quiet = !!opts.quiet;
+  let nid = 0;
+  const clone = () => ({ ...st, best: Object.fromEntries(Object.entries(st.best).map(([a, b]) => [a, b.slice()])), pq: st.pq.map(x => ({ ...x })), es: { ...st.es } });
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(P, clone(), more) }); };
+  const walkEdges = r => { const out = []; while (r != null && recs[r].edge != null) { out.push(recs[r].edge); r = recs[r].prev; } return out.reverse(); };
+  const walkVerts = r => { const out = []; while (r != null) { out.push(recs[r].v); r = recs[r].prev; } return out.reverse(); };
+  const pathOf = es => { let pts = [P.pos[1]]; es.forEach(i => { const e = P.edges[i]; pts = pts.concat(edgePath(P.pos[e.a], P.pos[e.b], e.bend).slice(1)); }); return pts; };
+  const popMin = () => { let bi = 0; st.pq.forEach((x, i) => { const b = st.pq[bi]; if (x.d < b.d || (x.d === b.d && (x.v < b.v || (x.v === b.v && x.id < b.id)))) bi = i; }); return st.pq.splice(bi, 1)[0]; };
+  const answers = [];
+  return {
+    st, frames, snap, clone, recs, answers, walkEdges, walkVerts, pathOf,
+    run(maxAccepted) {
+      st.pq.push({ d: 0, v: 1, id: nid++, prev: null, edge: null }); st.pushes++;
+      snap(`Push the empty walk <code>(0, 1)</code>. Every vertex may be popped up to <b>k = ${P.k}</b> times; the target is <b>${P.n}</b>.`, LN.push0);
+      while (st.pq.length && st.best[P.n].length < P.k) {
+        if (maxAccepted != null && st.accepted >= maxAccepted) return;
+        const top = popMin(); st.popId = top.id; st.pq.push(top); // keep it visible for this frame
+        const u = top.v;
+        if (st.best[u].length >= P.k) {
+          st.cur = u; st.curBad = true; st.es = {};
+          snap(`Pop <code>(${top.d}, ${u})</code>: vertex ${u} already holds its ${P.k} best walks (${st.best[u].join(", ")}), all ≤ ${top.d}. This walk can never be in anyone's top ${P.k}: <b>prune</b>.`, LN.prune);
+          st.pq = st.pq.filter(x => x.id !== top.id); st.pruned++; st.popId = null; st.cur = null; st.curBad = false; continue;
+        }
+        st.pq = st.pq.filter(x => x.id !== top.id); st.popId = null;
+        recs.push({ v: u, d: top.d, prev: top.prev, edge: top.edge }); const r = recs.length - 1;
+        st.best[u].push(top.d); st.accepted++; st.cur = u; st.fresh = [u, st.best[u].length - 1];
+        const we = walkEdges(r), es = {}; we.forEach(i => es[i] = "cur"); st.es = es;
+        const j = st.best[u].length, ord = ["1st", "2nd", "3rd", "4th", "5th"][j - 1] || j + "th";
+        const wtxt = we.length ? walkVerts(r).join("→") : "the empty walk";
+        const isT = u === P.n;
+        if (isT) answers.push({ d: top.d, r });
+        snap(`Pop <code>(${top.d}, ${u})</code>: the ${ord} time ${u} leaves the heap, so <b>${top.d}</b> is the <b>${ord} shortest walk</b> to ${u}: <code>${wtxt}</code>.` + (isT ? ` It reaches the target: answer #${answers.length}.` : ""),
+          isT ? [LN.acc, LN.ans] : LN.acc, we.length ? [{ t: "dot", id: "dot", path: pathOf(we), dur: 700 + 260 * we.length }] : []);
+        st.fresh = null;
+        if (isT && st.best[P.n].length >= P.k) break;
+        // pushes
+        const dots = [], es2 = { ...es }, pushed = [], skipped = [];
+        for (const i of adj[u]) {
+          const e = P.edges[i];
+          if (st.best[e.b].length < P.k) { st.pq.push({ d: top.d + e.w, v: e.b, id: nid++, prev: r, edge: i }); st.pushes++; es2[i] = "active"; pushed.push(`(${top.d + e.w}, ${e.b})`); dots.push({ t: "dot", id: "pd" + dots.length, path: edgePath(P.pos[e.a], P.pos[e.b], e.bend), dur: 800 }); }
+          else { es2[i] = "bad"; skipped.push(e.b); }
+        }
+        st.es = es2;
+        if (adj[u].length) snap((pushed.length ? `Extend this walk by every out-edge of ${u}: push ${pushed.join(", ")}.` : `Every out-neighbour of ${u} is already full.`) + (skipped.length ? ` Skip ${[...new Set(skipped)].join(", ")}: already has ${P.k} walks.` : ""), pushed.length ? [LN.forE, LN.push] : LN.cond, dots);
+        st.es = {}; st.cur = null;
+      }
+      st.cur = null; st.es = {};
+      const got = st.best[P.n];
+      snap(got.length >= P.k ? `<code>cnt[${P.n}] = ${P.k}</code>: stop. The ${P.k} shortest walks to ${P.n} have lengths <b>${got.join(", ")}</b>, found in increasing order.` :
+        `Heap empty: only ${got.length} walk${got.length === 1 ? "" : "s"} to ${P.n} exist${got.length ? " (" + got.join(", ") + ")" : ""}. The loop ends by itself because each vertex is expanded at most k times.`, LN.out);
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const empty = P => { const st = { best: {}, pq: [], es: {}, cur: null, pushes: 0, accepted: 0, pruned: 0, noSub: true }; for (let v = 1; v <= P.n; v++) st.best[v] = []; return st; };
+const fullR = Recorder(EX, { quiet: true }); fullR.run();
+const s1 = [];
+{
+  s1.push({ say: `A directed graph with non-negative weights. Find the <b>k = 3 cheapest routes</b> from 1 to ${EX.n}. Routes may revisit vertices and edges (they are <b>walks</b>), and equal lengths count separately.`, els: draw(EX, empty(EX)) });
+  fullR.answers.forEach((a, i) => {
+    const we = fullR.walkEdges(a.r), es = {}; we.forEach(x => es[x] = "done");
+    const st = fullR.clone(); st.es = es; st.cur = null; st.pq = []; st.best = {}; for (let v = 1; v <= EX.n; v++) st.best[v] = [];
+    st.best[EX.n] = fullR.answers.slice(0, i + 1).map(x => x.d); st.noSub = true;
+    s1.push({ say: `Route #${i + 1}: <code>${fullR.walkVerts(a.r).join("→")}</code>, length <b>${a.d}</b>.` + (i === 2 ? " Output 6 7 8. (CSES Flight Routes: n ≤ 10<sup>5</sup>, m ≤ 2·10<sup>5</sup>, k ≤ 10.)" : ""), els: draw(EX, st, [{ t: "dot", id: "dot", path: fullR.pathOf(we), dur: 1400 }]), hold: 2000 });
+  });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  // count walks out of vertex 1 by length with a real DP, to show the blow-up
+  const LMAX = 40, c = []; for (let l = 0; l <= LMAX; l++) { c.push({}); for (let v = 1; v <= EX.n; v++) c[l][v] = 0; }
+  c[0][1] = 1;
+  for (let l = 0; l <= LMAX; l++) EX.edges.forEach(e => { if (l - e.w >= 0) c[l][e.b] += c[l - e.w][e.a]; });
+  let tot = 0; const totals = []; for (let l = 0; l <= LMAX; l++) { for (let v = 1; v <= EX.n; v++) tot += c[l][v]; totals.push(tot); }
+  const st = empty(EX), es = {}; EX.edges.forEach((e, i) => es[i] = "active"); st.es = es;
+  [8, 16, 24, 40].forEach((Lm, i) => s2.push({ say: i === 0 ? "Naive: generate walks from 1 in order of length and keep the ones that end at the target. Count the walks of length ≤ L…" : `L = ${Lm}: the cycle 2→3→2 can be inserted again and again, and every insertion is a new walk.`, hold: 1100,
+    els: draw(EX, st, [{ t: "counter", id: "wc", x: 280, y: 365, size: 20, prefix: `walks of length ≤ ${Lm}: `, value: totals[Lm], from: i ? totals[[8, 16, 24, 40][i - 1]] : 0, s: "active" }]) }));
+  s2.push({ say: "With several cycles the count is exponential in L, and nothing tells you when the remaining walks are all too long to matter.",
+    els: draw(EX, empty(EX), [{ t: "badge", id: "bo", x: 280, y: 365, label: "enumerate walks: exponential", s: "bad" }]) });
+  // plain Dijkstra keeps only one value per vertex
+  const dj = { 1: 0, 2: 1, 3: 3, 4: 4, 5: 6 };
+  const st2 = empty(EX); for (let v = 1; v <= EX.n; v++) st2.best[v] = [dj[v]];
+  s2.push({ say: "Plain Dijkstra is fast but keeps <b>one</b> number per vertex. The 2nd best walk to 4 is 1→3→4 = 5, and Dijkstra never even pushes it: the walk 1→3 (length 4) pops as a \"stale\" entry and is thrown away unextended.",
+    els: draw(EX, st2, [{ t: "badge", id: "bo", x: 280, y: 365, label: "Dijkstra: one value per vertex", s: "active" }, { t: "badge", id: "b2", x: 672, y: 300, label: "goal: k values per vertex", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  // the stale entries of plain Dijkstra, listed in pop order (computed by a real run of plain Dijkstra)
+  const dist = { 1: 0 }; for (let v = 2; v <= EX.n; v++) dist[v] = Infinity;
+  const pq = [{ d: 0, v: 1 }], pops = [], done = {};
+  while (pq.length) {
+    pq.sort((x, y) => x.d - y.d || x.v - y.v); const { d, v } = pq.shift();
+    if (d !== dist[v]) { pops.push({ d, v, stale: true }); continue; }
+    pops.push({ d, v, stale: false });
+    EX.edges.forEach(e => { if (e.a === v && d + e.w < dist[e.b]) { dist[e.b] = d + e.w; pq.push({ d: dist[e.b], v: e.b }); } });
+  }
+  const cells = () => pops.map((p, i) => ({ t: "cell", id: "pp" + i, x: 70 + i * 82, y: 405, w: 74, h: 30, label: `(${p.d}, ${p.v})`, s: p.stale ? "bad" : "done", sub: p.stale ? "stale" : "settled" }));
+  const g0 = draw(EX, empty(EX)).filter(e => e.t === "edge" || e.t === "node").map(e => e.t === "node" ? { ...e, sub: "" } : e);
+  s3.push({ say: "Run plain Dijkstra and list every pop. The red ones are \"stale\": the vertex was already settled, so Dijkstra skips them.", els: g0.concat(cells(false), [{ t: "text", id: "cap", x: 18, y: 368, anchor: "start", size: 13, label: "plain Dijkstra, pops in order:", s: "idle" }]) });
+  const m3 = pops.findIndex(p => p.stale && p.v === 3);
+  const c2 = cells(false).map((c, i) => i === m3 ? { ...c, s: "acc", sub: "2nd best of 3" } : c);
+  const g1 = g0.map(e => e.id === "e1" || e.id === "e5" ? { ...e, s: "acc" } : e);
+  s3.push({ say: "A stale entry is still a <b>real walk</b>: <code>(4, 3)</code> is 1→3, the 2nd shortest walk to 3. Dijkstra drops it, so its extension 1→3→4 = 5, the real 2nd shortest walk to 4, is <b>never pushed</b>.", hold: 2400,
+    els: g1.concat(c2, [{ t: "text", id: "cap", x: 18, y: 368, anchor: "start", size: 13, label: "plain Dijkstra, pops in order:", s: "idle" }, { t: "text", id: "miss", x: 470, y: 300, size: 14, label: "1→3→4 = 5: never generated", s: "acc" },
+      { t: "dot", id: "dot", path: edgePath(EX.pos[1], EX.pos[3], 0).concat(edgePath(EX.pos[3], EX.pos[4], 0).slice(1)), dur: 1500 }]) });
+  // exchange picture: why the (k+1)-th pop of x is useless
+  const S = [90, 200], X = [380, 200], V = [640, 200];
+  const pre = [{ b: -70, w: 3, s: "done" }, { b: -25, w: 4, s: "done" }, { b: 25, w: 5, s: "done" }, { b: 70, w: 7, s: "bad" }];
+  const base = [{ t: "node", id: "xs", x: S[0], y: S[1], label: "1", s: "done" }, { t: "node", id: "xx", x: X[0], y: X[1], label: "x", s: "done", sub: "3/3" }, { t: "node", id: "xv", x: V[0], y: V[1], label: "v", s: "idle" }];
+  const ed = pre.map((p, i) => ({ t: "edge", id: "xp" + i, x1: S[0], y1: S[1], x2: X[0], y2: X[1], r1: 20, r2: 20, dir: true, bend: p.b, label: "walk " + p.w, s: p.s }));
+  const rest = { t: "edge", id: "xr", x1: X[0], y1: X[1], x2: V[0], y2: V[1], r1: 20, r2: 20, dir: true, label: "rest R", s: "idle" };
+  s3.push({ say: "Fix: treat every pop as a real walk and extend it, but let a vertex be popped at most <b>k</b> times. Here k = 3 and x already has walks 3, 4, 5. Now a 4th walk to x, of length 7, pops. Is it worth extending?", els: base.concat(ed, [rest]) });
+  const dots = pre.slice(0, 3).map((p, i) => ({ t: "dot", id: "xd" + i, path: edgePath(S, X, p.b).concat(edgePath(X, V, 0).slice(1)), dur: 1600 }));
+  s3.push({ say: "No. Any walk W = (7-walk) + R to v can swap its prefix for each of the 3 better ones: 3 + R, 4 + R, 5 + R are three different walks to v, none longer than W. So W is never among v's 3 best.", hold: 2600,
+    els: base.map(e => e.id === "xv" ? { ...e, s: "active" } : e).concat(ed, [{ ...rest, s: "done" }], dots, [{ t: "para", id: "xpa", x: 250, y: 330, w: 300, h: 80, s: "done", html: "|P<sub>i</sub> + R| ≤ |P<sub>bad</sub> + R| for i = 1..k<br>so k walks to v beat W" }]) });
+  s3.push({ say: "<b>The whole algorithm:</b> Dijkstra on walks, where a vertex is final after its k-th pop instead of its 1st. The j-th pop of v is the j-th shortest walk to v; pops beyond k are pruned. Stop when the target has k pops.",
+    els: base.map(e => e.id === "xx" ? { ...e, s: "bad", sub: "4th pop: prune" } : e).concat(ed, [rest], [{ t: "badge", id: "xb", x: 400, y: 370, label: "pop j of v = j-th shortest walk to v   (j ≤ k)", s: "cur" }]) });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Pops are non-decreasing.</b> Every push is d + w ≥ d with w ≥ 0, so the heap minimum never decreases. Hence the accepted pops of v are the smallest walks to v among all walks that were ever pushed.",
+    "<b>Pruning is safe (exchange).</b> If W reaches v through x using a prefix that is not among x's k shortest walks, replacing that prefix by each of the k shorter ones gives k distinct walks to v, each ≤ |W|. So v's k shortest lengths can be realised by walks whose every prefix is in its endpoint's top k.",
+    "<b>Every needed walk is generated.</b> Induct along such a walk: its prefix to x is in x's top k, so (by induction) it is accepted at x, and accepting it pushes the next edge (the target of that edge still had room, else it already had k walks ≤ this one).",
+    "<b>Conclusion.</b> By 1 and 3, the accepted pops at v are exactly the k smallest walk lengths to v, in order. At the target they are the answer; if fewer than k walks exist the heap empties first."
+  ];
+  // claim 1: the accepted sequence is sorted
+  const seq = fullR.recs.map(r => r.d);
+  const row = (hl) => seq.map((d, i) => ({ t: "cell", id: "sq" + i, x: 60 + i * 52, y: 400, w: 46, h: 30, label: String(d), s: hl ? "done" : "idle", sub: "v=" + fullR.recs[i].v }));
+  const fin = fullR.clone(); fin.cur = null; fin.pq = []; fin.es = {};
+  const drawNoHeap = (st, more) => draw(EX, st, more).filter(e => !/^q\d|^h/.test(e.id));
+  s5.push({ say: "Claim 1: the lengths of all accepted pops, in the order they happened, never go down.", extra: H.claims(claims, 0), els: drawNoHeap(fin, row(true).concat([{ t: "text", id: "sqt", x: 18, y: 362, anchor: "start", size: 13, label: "accepted pops in time order:", s: "done" }])) });
+  // claim 2: a pruned pop in the real run
+  const R2 = Recorder(EX); R2.run(); const pf = R2.frames.find(f => /prune/.test(f.say));
+  s5.push({ say: "Claim 2: a pruned entry (red). Its vertex already has k walks that are no longer, and each of them can replace it in front of any continuation.", extra: H.claims(claims, 1), els: pf ? pf.els : drawNoHeap(fin) });
+  // claim 3: the answer walks, prefix by prefix
+  const a = fullR.answers[fullR.answers.length - 1], we = fullR.walkEdges(a.r);
+  const es = {}; we.forEach(i => es[i] = "done"); const st3 = { ...fin, es };
+  s5.push({ say: `Claim 3: answer walk <code>${fullR.walkVerts(a.r).join("→")}</code>. Each of its prefixes was itself an accepted pop, and each acceptance pushed the next edge.`, extra: H.claims(claims, 2), els: drawNoHeap(st3, [{ t: "dot", id: "dot", path: fullR.pathOf(we), dur: 1600 }]) });
+  s5.push({ say: "Claim 4: the target's row holds the k smallest walk lengths, filled left to right in increasing order.", extra: H.claims(claims, 3), els: drawNoHeap(fin, [{ t: "box", id: "ansb", x: 596, y: tableGeo(EX).row(EX.n) - 16, w: 150, h: 32, s: "cur" }]) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const st = fullR.st, m = EX.edges.length, k = EX.k, n = EX.n;
+  const fin = fullR.clone(); fin.cur = null; fin.es = {};
+  s6.push({ say: "Each vertex is accepted at most k times, so the whole run makes at most k·n accepted pops.", els: draw(EX, fin, [{ t: "counter", id: "k1", x: 672, y: 290, size: 16, prefix: "accepted pops: ", from: 0, value: st.accepted, suffix: ` ≤ k·n = ${k * n}`, s: "active" }]) });
+  s6.push({ say: "An accepted pop of u pushes at most deg(u) entries. Summing over the ≤ k pops of every vertex: at most k·m pushes, and every pop (pruned ones included) removes a pushed entry.", els: draw(EX, fin, [
+    { t: "counter", id: "k1", x: 672, y: 290, size: 16, prefix: "accepted pops: ", value: st.accepted, suffix: ` ≤ k·n = ${k * n}`, s: "done" },
+    { t: "counter", id: "k2", x: 672, y: 320, size: 16, prefix: "pushes: ", from: 0, value: st.pushes, suffix: ` ≤ k·m + 1 = ${k * m + 1}`, s: "active" }]) });
+  s6.push({ say: "The heap never holds more than k·m entries, so each operation is O(log(km)). Total <b>O(k·m·log(k·m))</b> time and O(k·m) memory. For CSES (m = 2·10<sup>5</sup>, k = 10): about 2·10<sup>6</sup> pushes.",
+    els: draw(EX, fin, [{ t: "badge", id: "b1", x: 672, y: 290, label: "time O(k·m·log(k·m))", s: "done" }, { t: "badge", id: "b2", x: 672, y: 322, label: "memory O(k·m)", s: "done" }, { t: "badge", id: "b3", x: 672, y: 354, label: "Eppstein: O(m + n log n + k)", s: "cur" }]) });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{ const R = Recorder(SMALL); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Walks, not simple paths.</b> This finds the k shortest walks (cycles allowed). For k shortest <i>simple</i> paths use Yen's algorithm, O(k·n·(m + n log n)).",
+  "<b>No dist[] stale check.</b> Copy-pasting Dijkstra's <code>if (d != dist[u]) continue</code> kills it: the \"stale\" entries are the answers. The only filter is <code>cnt[u] == k</code>.",
+  "<b>Huge k needs Eppstein.</b> Cost grows like k·m. When k is up to 10<sup>5</sup>–10<sup>6</sup> with large m (Library Checker), use Eppstein's persistent-heap method: O(m + n log n + k log k)."
+];
+const trig = [
+  "\"Print the k cheapest flight routes / prices\" with small k (≤ 10–100); routes may repeat cities",
+  "\"Second shortest route\" is k = 2. If it must be <i>strictly</i> longer, also skip a pop whose length equals that vertex's previous accepted length",
+  "k-th shortest walk from s to t: add an A* potential (reverse Dijkstra from t) to pop fewer entries"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use pop-k-times Dijkstra when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseK(text) {
+  const parts = text.split("|");
+  if (parts.length !== 2) throw new Error("Write \"k | a b w, a b w, ...\".");
+  const k = Number(parts[0].trim());
+  if (!Number.isInteger(k) || k < 1 || k > 4) throw new Error("k must be an integer from 1 to 4.");
+  const items = parts[1].split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!items.length) throw new Error("Give at least one edge \"a b w\".");
+  if (items.length > 12) throw new Error("Use at most 12 edges so the picture stays readable.");
+  const edges = items.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > 6 || t[1] > 6) throw new Error("Vertices must be 1..6.");
+    if (t[2] < 0 || t[2] > 99) throw new Error("Weights must be 0..99 (non-negative, like Dijkstra).");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(2, ...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / n; pos[v] = [285 + 215 * Math.cos(ang), 190 + 125 * Math.sin(ang)]; }
+  return { n, k, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "<code>k | a b w, a b w, ...</code> with k ≤ 4, vertices 1..6, weights 0..99, at most 12 edges. Source 1, target = the largest vertex.",
+  value: "3 | 1 2 2, 1 3 1, 3 2 0, 2 4 3, 3 4 5, 4 2 1, 2 5 4, 4 5 1",
+  tests: ["1 | 1 2 5", "2 | 2 1 3", "4 | 1 2 1, 2 1 1, 2 3 1", "4 | 1 2 0, 1 2 0, 2 3 0, 1 3 0, 3 1 1, 3 4 2, 4 5 2, 5 6 2, 4 6 9, 1 6 30, 2 6 7, 6 1 1"],
+  run(text) { const P = parseK(text); const R = Recorder(P); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Flight Routes", url: "https://cses.fi/problemset/task/1196", judge: "CSES", level: "easy", note: "exactly this code" },
+  { name: "K-th Path (1196F)", url: "https://codeforces.com/problemset/problem/1196/F", judge: "Codeforces", level: "medium", note: "k-th among all pairs: only the k lightest edges matter" },
+  { name: "Remmarguts' Date", url: "http://poj.org/problem?id=2449", judge: "POJ", level: "medium", note: "k-th shortest s-t walk; A* with reverse Dijkstra" },
+  { name: "K-Shortest Walk", url: "https://judge.yosupo.jp/problem/k_shortest_walk", judge: "Library Checker", level: "hard", note: "k up to 3·10^5: needs Eppstein" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is where pop-k-times is too slow and Eppstein's persistent heaps take over.", extra: H.practice(practice), els: draw(EX, { ...fullR.clone(), cur: null, es: {} }) }];
+
+const TOPIC = {
+  title: "K shortest paths: pop each vertex k times",
+  subtitle: "Run Dijkstra over walks and let every vertex leave the heap up to k times. The j-th pop of v is the j-th shortest walk to v, and a (k+1)-th pop is provably useless, so it is pruned.",
+  code: CODE,
+  legend: [["done", "full (k pops) / found length"], ["active", "has some pops / in heap"], ["cur", "just popped / walk being extended"], ["bad", "pruned (vertex already full)"], ["acc", "target row"], ["idle", "not reached"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,536 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Flows with lower bounds (l &lt;= f &lt;= c) · CP Atlas</title>
+<meta name="description" content="Pay every lower bound up front (f = l + g); the forced units leave each vertex with a surplus or a debt, a super source and sink settle them, and an infinite t -> s edge turns the s-t flow into a circulation.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;max flow&quot;,&quot;lower bounds&quot;,&quot;circulation with demands&quot;,&quot;super source&quot;,&quot;min flow&quot;,&quot;feasible flow&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Flows with lower bounds (l <= f <= c)
+// @blurb Pay every lower bound up front (f = l + g); the forced units leave each vertex with a surplus or a debt, a super source and sink settle them, and an infinite t -> s edge turns the s-t flow into a circulation.
+// @tags max flow, lower bounds, circulation with demands, super source, min flow, feasible flow
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+const ll INF = (ll)1e18;
+
+struct Dinic {
+    struct Edge { int to; ll cap, orig; };
+    vector<Edge> e;
+    vector<vector<int>> g;
+    vector<int> level, it;
+    Dinic(int n) : g(n), level(n), it(n) {}
+    int addEdge(int u, int v, ll c) {    // returns the id of the forward edge
+        g[u].push_back(e.size()); e.push_back({v, c, c});
+        g[v].push_back(e.size()); e.push_back({u, 0, 0});
+        return (int)e.size() - 2;
+    }
+    ll flowOn(int id) { return e[id].orig - e[id].cap; }
+    bool bfs(int s, int t) {
+        fill(level.begin(), level.end(), -1);
+        queue<int> q; q.push(s); level[s] = 0;
+        while (!q.empty()) {
+            int u = q.front(); q.pop();
+            for (int id : g[u])
+                if (e[id].cap > 0 && level[e[id].to] < 0) { level[e[id].to] = level[u] + 1; q.push(e[id].to); }
+        }
+        return level[t] >= 0;
+    }
+    ll dfs(int u, int t, ll f) {
+        if (u == t) return f;
+        for (int& i = it[u]; i < (int)g[u].size(); i++) {
+            int id = g[u][i], v = e[id].to;
+            if (e[id].cap > 0 && level[v] == level[u] + 1) {
+                ll d = dfs(v, t, min(f, e[id].cap));
+                if (d > 0) { e[id].cap -= d; e[id ^ 1].cap += d; return d; }
+            }
+        }
+        return 0;
+    }
+    ll maxflow(int s, int t) {
+        ll total = 0;
+        while (bfs(s, t)) {
+            fill(it.begin(), it.end(), 0);
+            while (ll f = dfs(s, t, INF)) total += f;
+        }
+        return total;
+    }
+};
+
+int n, m, s, t;
+vector<array<ll, 4>> E;                      // u, v, low, cap
+
+// feasible flow with l <= f <= c, then push it to the max (or pull it to the min)
+bool solve(bool maximize, ll& value, vector<ll>& flow) {
+    Dinic D(n + 2);
+    int S = n, T = n + 1;                    // super source / super sink
+    vector<ll> excess(n, 0);
+    vector<int> id(m);
+    for (int i = 0; i < m; i++) {
+        auto [u, v, l, c] = E[i];
+        id[i] = D.addEdge(u, v, c - l);      // only the part above the lower bound is free
+        excess[v] += l;                      // l units are forced into v ...
+        excess[u] -= l;                      // ... and out of u
+    }
+    int ts = D.addEdge(t, s, INF);           // t -> s turns the s-t flow into a circulation
+    int st = D.addEdge(s, t, INF);           // (and s -> t, in case the value may be negative)
+    ll need = 0;
+    for (int v = 0; v < n; v++) {
+        if (excess[v] > 0) { D.addEdge(S, v, excess[v]); need += excess[v]; }   // demand node
+        if (excess[v] < 0) D.addEdge(v, T, -excess[v]);
+    }
+    if (D.maxflow(S, T) != need) return false;   // some lower bound cannot be met
+    value = D.flowOn(ts) - D.flowOn(st);     // a feasible flow of this value exists
+    D.e[ts].cap = D.e[ts ^ 1].cap = 0;       // delete the two helper edges
+    D.e[st].cap = D.e[st ^ 1].cap = 0;
+    if (maximize) value += D.maxflow(s, t);  // push more from s to t
+    else value -= D.maxflow(t, s);           // or pull back as much as possible
+    flow.assign(m, 0);
+    for (int i = 0; i < m; i++) flow[i] = E[i][2] + D.flowOn(id[i]);
+    return true;
+}
+
+int main() {
+    cin >> n >> m >> s >> t; s--; t--;
+    E.resize(m);
+    for (auto& [u, v, l, c] : E) { cin >> u >> v >> l >> c; u--; v--; }
+    ll mx, mn; vector<ll> fmax, fmin;
+    if (!solve(true, mx, fmax)) { cout << -1 << "\\n"; return 0; }
+    solve(false, mn, fmin);
+    cout << mx << " " << mn << "\\n";
+    for (int i = 0; i < m; i++) cout << fmax[i] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  main: L("cin >> n >> m >> s >> t;"), head: L("bool solve(bool maximize"),
+  addE: L("id[i] = D.addEdge(u, v, c - l);"), exIn: L("excess[v] += l;"), exOut: L("excess[u] -= l;"),
+  ts: L("int ts = D.addEdge(t, s, INF);"), st: L("int st = D.addEdge(s, t, INF);"),
+  sEdge: L("if (excess[v] > 0) { D.addEdge(S, v"), tEdge: L("if (excess[v] < 0) D.addEdge(v, T"),
+  check: L("if (D.maxflow(S, T) != need) return false;"), noFeas: L("cout << -1"),
+  val: L("value = D.flowOn(ts) - D.flowOn(st);"),
+  cut1: L("D.e[ts].cap = D.e[ts ^ 1].cap = 0;"), cut2: L("D.e[st].cap = D.e[st ^ 1].cap = 0;"),
+  mx: L("if (maximize) value += D.maxflow(s, t);"), mn: L("else value -= D.maxflow(t, s);"),
+  fin: L("flow[i] = E[i][2] + D.flowOn(id[i]);"),
+  bfs: L("while (bfs(s, t)) {"), dfs: L("ll d = dfs(v, t, min(f, e[id].cap));"), push: L("if (d > 0) { e[id].cap -= d;")
+};
+const INFJ = 1e9;   // stands in for INF: every capacity here is tiny, and doubles near 1e18 cannot count small flows
+const MINUS = "−";
+const sgn = x => x > 0 ? "+" + x : x < 0 ? MINUS + (-x) : "0";
+
+/* ---------- Dinic, same adjacency order and same DFS as sol.cpp ---------- */
+function Din(N) {
+  const e = [], g = [...Array(N)].map(() => []);
+  let level = [], it = [];
+  const D = {
+    e, g,
+    add(u, v, c) { g[u].push(e.length); e.push({ to: v, cap: c, orig: c }); g[v].push(e.length); e.push({ to: u, cap: 0, orig: 0 }); return e.length - 2; },
+    flowOn(id) { return e[id].orig - e[id].cap; },
+    bfs(s, t) {
+      level = Array(N).fill(-1); const q = [s]; level[s] = 0;
+      for (let h = 0; h < q.length; h++) { const u = q[h]; for (const id of g[u]) if (e[id].cap > 0 && level[e[id].to] < 0) { level[e[id].to] = level[u] + 1; q.push(e[id].to); } }
+      return level[t] >= 0;
+    },
+    dfs(u, t, f, path) {
+      if (u === t) return f;
+      for (; it[u] < g[u].length; it[u]++) {
+        const id = g[u][it[u]], v = e[id].to;
+        if (e[id].cap > 0 && level[v] === level[u] + 1) {
+          const d = D.dfs(v, t, Math.min(f, e[id].cap), path);
+          if (d > 0) { e[id].cap -= d; e[id ^ 1].cap += d; path.unshift(id); return d; }
+        }
+      }
+      return 0;
+    },
+    maxflow(s, t, onPhase, onPath) {
+      let total = 0;
+      while (D.bfs(s, t)) {
+        if (onPhase) onPhase(level.slice());
+        it = Array(N).fill(0);
+        for (;;) { const path = []; const f = D.dfs(s, t, INFJ, path); if (!f) break; total += f; if (onPath) onPath(path, f, total); }
+      }
+      return total;
+    }
+  };
+  return D;
+}
+
+/* ---------- geometry: s on the left, t on the right, S and T on top, the t->s helper as an arc below ---------- */
+const PS = [500, 38], PT = [300, 38];
+function geom(n, s, t, E, P) {
+  const cnt = {}, idx = {};
+  const key = (u, v) => Math.min(u, v) + "-" + Math.max(u, v);
+  E.forEach(([u, v]) => { cnt[key(u, v)] = (cnt[key(u, v)] || 0) + 1; });
+  const bend = E.map(([u, v]) => { const k = key(u, v); const j = idx[k] = (idx[k] ?? -1) + 1; return (j - (cnt[k] - 1) / 2) * 58 * (u < v ? 1 : -1); });
+  const PP = P.slice(); PP[n] = PS; PP[n + 1] = PT;
+  return { n, s, t, E, P: PP, bend, S: n, T: n + 1 };
+}
+const nm = (G, v) => v === G.s ? "s" : v === G.t ? "t" : v === G.S ? "S" : v === G.T ? "T" : String(v + 1);
+function bentMid(a, b, bend) { const dx = b[0] - a[0], dy = b[1] - a[1], Ln = Math.hypot(dx, dy) || 1; return [(a[0] + b[0]) / 2 - dy / Ln * bend, (a[1] + b[1]) / 2 + dx / Ln * bend]; }
+
+function lbDraw(G, st) {
+  const els = [], P = G.P;
+  (st.under || []).forEach(e => els.push(e));
+  if (st.stEdges) for (let v = 0; v < G.n; v++) {
+    const x = st.exc[v];
+    if (x > 0) els.push({ t: "edge", id: "sx" + v, x1: PS[0], y1: PS[1], x2: P[v][0], y2: P[v][1], r1: 19, r2: 21, dir: true, label: (st.fS[v] || 0) + "/" + x, s: st.es["sx" + v] || ((st.fS[v] || 0) === x ? "done" : "active"), w: 2 });
+    if (x < 0) els.push({ t: "edge", id: "xt" + v, x1: P[v][0], y1: P[v][1], x2: PT[0], y2: PT[1], r1: 21, r2: 19, dir: true, label: (st.fT[v] || 0) + "/" + (-x), s: st.es["xt" + v] || ((st.fT[v] || 0) === -x ? "done" : "active"), w: 2 });
+  }
+  if (st.help) els.push({ t: "edge", id: "ts", x1: P[G.t][0], y1: P[G.t][1], x2: P[G.s][0], y2: P[G.s][1], bend: -195, r1: 21, r2: 21, dir: true, label: st.net + "/∞", s: st.es.ts || (st.net ? "done" : "idle"), w: 2.6 });
+  G.E.forEach(([u, v, l, c], i) => {
+    const g = st.g[i]; let label, def;
+    if (st.mode === "bounds") { label = `[${l},${c}]`; def = l > 0 ? "acc" : "idle"; }
+    else if (st.mode === "g") { label = `${g}/${c - l}`; def = g === 0 ? "idle" : g === c - l ? "hi" : "done"; }
+    else { label = `${l + g}∈[${l},${c}]`; def = (l + g < l || l + g > c) ? "bad" : (l + g > 0 ? "done" : "idle"); }
+    els.push({ t: "edge", id: "e" + i, x1: P[u][0], y1: P[u][1], x2: P[v][0], y2: P[v][1], bend: G.bend[i], r1: 21, r2: 21, dir: true, label, s: st.es["e" + i] || def, w: st.mode !== "bounds" && l + g > 0 ? 3 : 2.2 });
+  });
+  for (let v = 0; v < G.n; v++) {
+    const ex = st.showExc ? st.exc[v] : null;
+    els.push({ t: "node", id: "n" + v, x: P[v][0], y: P[v][1], r: 21, label: nm(G, v), s: st.ns[v] || (v === G.s || v === G.t ? "acc" : "idle"),
+      sub: st.subs && st.subs[v] != null ? st.subs[v] : ex != null ? "exc " + sgn(ex) : "", subPos: P[v][1] < 200 ? "top" : "bottom" });
+  }
+  if (st.stEdges) {
+    els.push({ t: "node", id: "nS", x: PS[0], y: PS[1], r: 19, label: "S", s: st.ns.S || "cur" });
+    els.push({ t: "node", id: "nT", x: PT[0], y: PT[1], r: 19, label: "T", s: st.ns.T || "cur" });
+  }
+  if (st.val != null) els.push({ t: "counter", id: "fv", x: 22, y: 30, anchor: "start", size: 17, prefix: "flow value = ", value: st.val, s: "done" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records the real solve(maximize) of sol.cpp, one frame per meaningful step */
+function LBRec(G, opt = {}) {
+  const quiet = !!opt.quiet, maximize = opt.maximize !== false;
+  const { n, s, t, E, S, T } = G;
+  const D = Din(n + 2);
+  const st = { mode: "bounds", g: E.map(() => 0), exc: Array(n).fill(0), fS: {}, fT: {}, es: {}, ns: {}, help: false, net: 0, stEdges: false, showExc: false, val: null, extra: [], subs: null, under: [] };
+  const frames = [];
+  const snap = (say, line, more, tag) => { if (!quiet) frames.push({ say, line, tag, els: lbDraw(G, { ...st, extra: (st.extra || []).concat(more || []) }) }); };
+  const id = [], sId = {}, tId = {}, geo = {};
+  let ts = -1, stE = -1;
+  const sync = () => {
+    E.forEach((e, i) => st.g[i] = D.flowOn(id[i]));
+    if (ts >= 0) st.net = D.flowOn(ts) - D.flowOn(stE);
+    for (const v in sId) st.fS[v] = D.flowOn(sId[v]);
+    for (const v in tId) st.fT[v] = D.flowOn(tId[v]);
+  };
+  const dispId = fid => { const k = geo[fid]; return k ? k.disp : null; };
+  const pathPts = path => {
+    const pts = [];
+    path.forEach((pid, k) => {
+      const fid = pid & ~1, gg = geo[fid], from = D.e[pid ^ 1].to, to = D.e[pid].to;
+      if (k === 0) pts.push(G.P[from]);
+      pts.push(bentMid(G.P[gg.a], G.P[gg.b], gg.bend), G.P[to]);
+    });
+    return pts;
+  };
+  const pathNames = path => [nm(G, D.e[path[0] ^ 1].to)].concat(path.map(pid => nm(G, D.e[pid].to))).join(" → ");
+  const markPath = path => { st.es = {}; st.ns = {}; path.forEach(pid => { const d = dispId(pid & ~1); if (d) st.es[d] = "cur"; const w = D.e[pid].to; st.ns[w === S ? "S" : w === T ? "T" : w] = "cur"; }); const w0 = D.e[path[0] ^ 1].to; st.ns[w0 === S ? "S" : w0 === T ? "T" : w0] = "cur"; };
+  const levelSay = (lev, src) => { const by = {}; lev.forEach((d, v) => { if (d >= 0) (by[d] = by[d] || []).push(nm(G, v)); }); return Object.keys(by).slice(0, 6).map(d => by[d].join(",")).join(" | "); };
+
+  /* 1. f = l + g */
+  snap("The network. Each edge is labelled <code>[l, c]</code>; purple edges have a positive lower bound.", LN.main, [], "start");
+  st.mode = "g"; st.showExc = true;
+  snap("Pay every lower bound up front: write <code>f = l + g</code> with <code>0 ≤ g ≤ c − l</code>. Each edge now offers only its free part <code>c − l</code>.", LN.addE, [], "sub");
+  let anyL = false;
+  E.forEach(([u, v, l, c], i) => {
+    id[i] = D.add(u, v, c - l); geo[id[i]] = { a: u, b: v, bend: G.bend[i], disp: "e" + i };
+    st.exc[v] += l; st.exc[u] -= l;
+    if (l > 0) {
+      anyL = true; st.es = { ["e" + i]: "cur" }; st.ns = { [u]: "bad", [v]: "active" };
+      snap(`Edge ${nm(G, u)}→${nm(G, v)} is forced to carry <b>${l}</b>. Those units already sit in ${nm(G, v)} and must be passed on (<code>excess +${l}</code>); ${nm(G, u)} already sent them and must collect ${l} more (<code>excess ${MINUS}${l}</code>).`, [LN.exIn, LN.exOut],
+        [{ t: "dot", id: "dot", path: [G.P[u], bentMid(G.P[u], G.P[v], G.bend[i]), G.P[v]], dur: 900 }]);
+    }
+  });
+  if (!anyL) snap("No edge has a lower bound here, so every excess stays 0 and this is plain max flow.", LN.exIn);
+  st.es = {}; st.ns = {};
+  snap("Every vertex now has a net excess: positive means it holds units it must still send, negative means it owes units it must still receive.", LN.exIn, [], "exc");
+
+  /* 2. circulation + super source / sink */
+  ts = D.add(t, s, INFJ); geo[ts] = { a: t, b: s, bend: -195, disp: "ts" };
+  stE = D.add(s, t, INFJ); geo[stE] = { a: s, b: t, bend: 195, disp: "ts" };
+  st.help = true; st.es = { ts: "cur" };
+  snap("Add <code>t → s</code> with capacity ∞ (plus a mirror <code>s → t</code> ∞ so the value may be negative). Flow that reaches t can now return to s: s and t must conserve too, so we look for a <b>circulation</b>.", [LN.ts, LN.st],
+    [{ t: "dot", id: "dot", path: [G.P[t], [400, 420], G.P[s]], dur: 1100 }]);
+  let need = 0;
+  for (let v = 0; v < n; v++) {
+    if (st.exc[v] > 0) { sId[v] = D.add(S, v, st.exc[v]); geo[sId[v]] = { a: S, b: v, bend: 0, disp: "sx" + v }; need += st.exc[v]; }
+    if (st.exc[v] < 0) { tId[v] = D.add(v, T, -st.exc[v]); geo[tId[v]] = { a: v, b: T, bend: 0, disp: "xt" + v }; }
+  }
+  st.stEdges = true; st.es = {};
+  const needB = () => [{ t: "badge", id: "need", x: 690, y: 30, label: "need = " + need, s: "cur" }];
+  snap(`Super source <b>S</b> pays each surplus, super sink <b>T</b> collects each debt. The demands balance, so the total is <b>need = ${need}</b> on both sides.`, [LN.sEdge, LN.tEdge], needB(), "st");
+
+  /* 3. max flow S -> T */
+  let ph = 0;
+  const f1 = D.maxflow(S, T,
+    lev => { ph++; st.es = {}; st.ns = {}; lev.forEach((d, v) => { if (d >= 0) st.ns[v === S ? "S" : v === T ? "T" : v] = d === 0 ? "cur" : "acc"; });
+      snap(`Dinic phase ${ph} from S: BFS levels ${levelSay(lev)}. Only edges going one level deeper are used.`, LN.bfs, needB()); },
+    (path, f, tot) => { sync(); markPath(path);
+      snap(`Augment <b>${f}</b> along <code>${pathNames(path)}</code>.${path.some(p => dispId(p & ~1) === "ts") ? " It rides the ∞ edge back from t to s." : ""} Paid so far: ${tot} of ${need}.`, LN.dfs, needB().concat([{ t: "dot", id: "dot", path: pathPts(path), dur: 450 + 330 * path.length }])); });
+  sync(); st.es = {}; st.ns = {};
+  if (f1 !== need) {
+    for (const v in sId) if (st.fS[v] < st.exc[v]) st.es["sx" + v] = "bad";
+    snap(`Max flow S→T is <b>${f1}</b> &lt; need ${need}: a red S edge cannot be paid, so no flow meets every lower bound. Print <code>−1</code>.`, [LN.check, LN.noFeas], needB(), "infeasible");
+    return { frames, feasible: false, f1, need };
+  }
+  st.ns.S = "done"; st.ns.T = "done";
+  snap(`Max flow S→T = <b>${need}</b> = need: every S edge (and so every T edge) is saturated, every vertex balances, every lower bound holds. A feasible flow exists.`, LN.check, needB(), "feasible");
+  const val0 = st.net; st.val = val0; st.es = { ts: "cur" };
+  snap(`Its value is the net flow on the helper edge: <code>flowOn(ts) ${MINUS} flowOn(st) = ${val0}</code>. Everything leaving s comes back through t → s.`, LN.val, needB(), "value");
+
+  /* 4. remove the helpers and push from s to t (or pull back from t to s) */
+  D.e[ts].cap = D.e[ts ^ 1].cap = 0; D.e[stE].cap = D.e[stE ^ 1].cap = 0;
+  st.help = false; st.stEdges = false; st.showExc = false; st.es = {}; st.ns = {};
+  snap("Delete both ∞ edges. The S and T edges are saturated dead ends, so what is left is an ordinary residual graph around a <b>feasible</b> flow.", [LN.cut1, LN.cut2], [], "cut");
+  let ph2 = 0;
+  const from = maximize ? s : t, to = maximize ? t : s;
+  const f2 = D.maxflow(from, to,
+    lev => { ph2++; st.es = {}; st.ns = {}; lev.forEach((d, v) => { if (d >= 0 && v < n) st.ns[v] = d === 0 ? "cur" : "acc"; });
+      snap(`${maximize ? "Push more" : "Pull back"}: Dinic phase ${ph2} from ${nm(G, from)}, levels ${levelSay(lev)}.`, LN.bfs); },
+    (path, f, tot) => { sync(); markPath(path); st.val = maximize ? val0 + tot : val0 - tot;
+      snap(`${maximize ? "Augment" : "Cancel"} <b>${f}</b> along <code>${pathNames(path)}</code>. The free part g stays in <code>[0, c ${MINUS} l]</code>, so no bound breaks.`, maximize ? LN.mx : LN.mn,
+        [{ t: "dot", id: "dot", path: pathPts(path), dur: 450 + 330 * path.length }]); });
+  sync(); st.es = {}; st.ns = {};
+  const value = maximize ? val0 + f2 : val0 - f2; st.val = value;
+  if (!f2) snap(`No ${maximize ? "s → t" : "t → s"} path is left in the residual graph, so the feasible value ${val0} is already ${maximize ? "maximum" : "minimum"}.`, maximize ? LN.mx : LN.mn);
+  st.mode = "final";
+  snap(`Answer: <code>f = l + g</code> on every edge, all inside <code>[l, c]</code>. ${maximize ? "Maximum" : "Minimum"} value <b>${value}</b>.${opt.other != null ? ` Running solve again with <code>t → s</code> pull-back gives the ${maximize ? "minimum" : "maximum"}, <b>${opt.other}</b>.` : ""}`, LN.fin, [], "final");
+  return { frames, feasible: true, value, val0, need, st };
+}
+const solveLB = (G, maximize) => LBRec(G, { quiet: true, maximize });
+
+/* ---------- instances ---------- */
+const mkInst = (n, s, t, E1, P) => geom(n, s - 1, t - 1, E1.map(([u, v, l, c]) => [u - 1, v - 1, l, c]), P);
+const SPOS = [90, 225], TPOS = [710, 225];
+const EX = mkInst(4, 1, 4, [[1, 2, 0, 4], [1, 3, 1, 2], [2, 3, 2, 3], [2, 4, 0, 2], [3, 4, 1, 4], [3, 2, 1, 1]], [SPOS, [330, 145], [480, 315], TPOS]);
+const EX_MIN = solveLB(EX, false).value;
+
+/* layout for user graphs: try every assignment of the inner vertices to 8 slots, keep the one whose
+   edges and labels collide least (checked with the same geometry the engine draws) */
+const SLOTS = [[250, 130], [400, 125], [550, 130], [250, 325], [400, 330], [550, 325], [325, 228], [475, 228]];
+function layoutCost(G, exc) {
+  const segs = [];
+  G.E.forEach(([u, v], i) => segs.push([G.P[u], G.P[v], G.bend[i], `[${G.E[i][2]},${G.E[i][3]}]`.length, u, v]));
+  for (let v = 0; v < G.n; v++) { if (exc[v] > 0) segs.push([PS, G.P[v], 0, 3, G.S, v]); if (exc[v] < 0) segs.push([G.P[v], PT, 0, 3, v, G.T]); }
+  segs.push([G.P[G.t], G.P[G.s], -195, 3, G.t, G.s]);
+  let cost = 0; const labs = [];
+  for (const [a, b, bend, len, u, v] of segs) {
+    const m = bentMid(a, b, bend), cx = 2 * m[0] - (a[0] + b[0]) / 2, cy = 2 * m[1] - (a[1] + b[1]) / 2;
+    for (let w = 0; w < G.n + 2; w++) {
+      if (w === u || w === v) continue; const q = G.P[w];
+      for (let k = 1; k < 20; k++) { const tt = k / 20, x = (1 - tt) * (1 - tt) * a[0] + 2 * tt * (1 - tt) * cx + tt * tt * b[0], y = (1 - tt) * (1 - tt) * a[1] + 2 * tt * (1 - tt) * cy + tt * tt * b[1];
+        if (Math.hypot(x - q[0], y - q[1]) < 30) { cost += 10; break; } }
+    }
+    const hw = (len * 7 + 8) / 2 + 2; labs.push([m[0] - hw, m[0] + hw, m[1] - 11, m[1] + 11]);
+    for (let w = 0; w < G.n + 2; w++) { const q = G.P[w]; if (Math.abs(q[0] - m[0]) < hw + 20 && Math.abs(q[1] - m[1]) < 31) cost += 4; }
+  }
+  for (let i = 0; i < labs.length; i++) for (let j = i + 1; j < labs.length; j++) { const A = labs[i], B = labs[j]; if (Math.min(A[1], B[1]) > Math.max(A[0], B[0]) && Math.min(A[3], B[3]) > Math.max(A[2], B[2])) cost += 4; }
+  return cost;
+}
+function autoPos(n, s, t, E) {
+  const mids = []; for (let v = 0; v < n; v++) if (v !== s && v !== t) mids.push(v);
+  const exc = Array(n).fill(0); E.forEach(([u, v, l]) => { exc[v] += l; exc[u] -= l; });
+  let best = null, bestC = Infinity;
+  const P = []; P[s] = SPOS; P[t] = TPOS; const used = Array(SLOTS.length).fill(false);
+  (function rec(k) {
+    if (bestC === 0) return;
+    if (k === mids.length) { const c = layoutCost(geom(n, s, t, E, P), exc); if (c < bestC) { bestC = c; best = P.slice(); } return; }
+    for (let j = 0; j < SLOTS.length; j++) if (!used[j]) { used[j] = true; P[mids[k]] = SLOTS[j]; rec(k + 1); used[j] = false; }
+  })(0);
+  return best;
+}
+const recol = (els, map) => els.map(e => map[e.id] ? { ...e, s: map[e.id] } : e);
+const frameTag = (fr, tag) => fr.find(f => f.tag === tag);
+
+/* ---------- scene 1 ---------- */
+const base0 = lbDraw(EX, { mode: "bounds", g: EX.E.map(() => 0), exc: [], es: {}, ns: {}, fS: {}, fT: {}, extra: [] });
+const s1 = [
+  { say: "A directed network where every edge carries a <b>lower bound</b> l and a capacity c: its flow must satisfy <code>l ≤ f ≤ c</code>.", els: base0 },
+  { say: "Every vertex except s and t conserves flow. Find a feasible s-t flow, then the <b>maximum</b> (and <b>minimum</b>) value, or report that none exists.",
+    els: base0.concat([{ t: "badge", id: "goal", x: 400, y: 30, label: "max / min s-t flow with l ≤ f ≤ c, or −1", s: "cur" }]) }
+];
+
+/* ---------- scene 2: plain max flow and "start at l" both fail ---------- */
+const s2 = [];
+{
+  const n = EX.n, D = Din(n); const ids = EX.E.map(([u, v, l, c]) => D.add(u, v, c)); D.maxflow(EX.s, EX.t);
+  const fl = ids.map(i => D.flowOn(i)); const bad = {}; EX.E.forEach(([u, v, l], i) => { if (fl[i] < l) bad["e" + i] = "bad"; });
+  const els = lbDraw(EX, { mode: "final", g: EX.E.map((e, i) => fl[i] - e[2]), exc: [], es: bad, ns: {}, fS: {}, fT: {}, val: fl.reduce((a, f, i) => a + (EX.E[i][0] === EX.s ? f : 0) - (EX.E[i][1] === EX.s ? f : 0), 0), extra: [] });
+  s2.push({ say: "Plain max flow starts from f = 0 and only grows flow along s-t paths. It never needs the edge 3→2, which must carry 1: the result breaks a lower bound (red).", els });
+  const exc = Array(n).fill(0); EX.E.forEach(([u, v, l]) => { exc[v] += l; exc[u] -= l; });
+  const ns = {}; for (let v = 0; v < n; v++) if (exc[v] && v !== EX.s && v !== EX.t) ns[v] = "bad";
+  const subs = exc.map(x => "in−out " + sgn(x));
+  s2.push({ say: "Start every edge at <code>f = l</code> instead? Now the bounds hold but conservation breaks: vertices receive and send different forced amounts (red).",
+    els: lbDraw(EX, { mode: "final", g: EX.E.map(() => 0), exc, es: {}, ns, subs, fS: {}, fT: {}, extra: [] }) });
+  const prod = EX.E.reduce((a, [u, v, l, c]) => a * (c - l + 1), 1);
+  s2.push({ say: `Brute force tries every vector with <code>l ≤ f ≤ c</code>: <code>∏(c − l + 1) = ${prod}</code> here. Each check is easy; the count is not.`, hold: 1500,
+    els: base0.concat([{ t: "counter", id: "cnt", x: 400, y: 410, size: 22, prefix: "vectors tried: ", from: 0, value: prod, s: "active", dur: 1300 }]) });
+  s2.push({ say: "With 20 edges of capacity 10 that is 11<sup>20</sup> ≈ 6.7·10<sup>20</sup> vectors. We want one ordinary max-flow call instead.",
+    els: base0.concat([{ t: "counter", id: "cnt", x: 400, y: 410, size: 22, prefix: "vectors: ", from: prod, value: 672749994932560000000, s: "bad", dur: 1500 },
+      { t: "badge", id: "bo", x: 400, y: 30, label: "brute force O(∏(c − l + 1))", s: "bad" }]) });
+}
+
+/* ---------- scene 3: the key picture on a 4-vertex chain ---------- */
+const s3 = [];
+{
+  const K = geom(4, 0, 3, [[0, 1, 0, 5], [1, 2, 2, 5], [2, 3, 0, 5]], [[100, 250], [300, 250], [500, 250], [700, 250]]);
+  K.P[0] = [100, 250]; K.P[3] = [700, 250];
+  const P = K.P, u = 1, v = 2;
+  const nodes = (subs, ns) => [0, 1, 2, 3].map(w => ({ t: "node", id: "k" + w, x: P[w][0], y: P[w][1], r: 22, label: ["s", "u", "v", "t"][w], s: (ns && ns[w]) || (w === 0 || w === 3 ? "acc" : "idle"), sub: subs ? subs[w] : "", subPos: "bottom" }));
+  const ed = (labels, ss, ws) => [0, 1, 2].map(i => ({ t: "edge", id: "k" + i + "-" + (i + 1), x1: P[i][0], y1: P[i][1], x2: P[i + 1][0], y2: P[i + 1][1], r1: 22, r2: 22, dir: true, label: labels[i], s: ss[i], w: ws ? ws[i] : 2.4 }));
+  const Sx = [500, 80], Tx = [300, 80];
+  const sN = s => ({ t: "node", id: "kS", x: Sx[0], y: Sx[1], r: 20, label: "S", s });
+  const tN = s => ({ t: "node", id: "kT", x: Tx[0], y: Tx[1], r: 20, label: "T", s });
+  const sE = (lab, s) => ({ t: "edge", id: "kSv", x1: Sx[0], y1: Sx[1], x2: P[v][0], y2: P[v][1], r1: 20, r2: 22, dir: true, label: lab, s });
+  const tE = (lab, s) => ({ t: "edge", id: "kuT", x1: P[u][0], y1: P[u][1], x2: Tx[0], y2: Tx[1], r1: 22, r2: 20, dir: true, label: lab, s });
+  const arc = (lab, s) => ({ t: "edge", id: "kts", x1: P[3][0], y1: P[3][1], x2: P[0][0], y2: P[0][1], bend: -150, r1: 22, r2: 22, dir: true, label: lab, s, w: 2.6 });
+  s3.push({ say: "Zoom in on one edge: u → v must carry <b>at least 2</b>, at most 5. Max flow only knows upper bounds.",
+    els: ed(["[0,5]", "[2,5]", "[0,5]"], ["idle", "acc", "idle"]).concat(nodes()) });
+  s3.push({ say: "Pay the 2 units up front: <code>f = 2 + g</code>, <code>0 ≤ g ≤ 3</code>. Those 2 units already <b>arrived at v</b> and already <b>left u</b>.",
+    els: ed(["[0,5]", "g ≤ 3", "[0,5]"], ["idle", "cur", "idle"]).concat(nodes(["", "exc −2", "exc +2", ""], { 1: "bad", 2: "active" }),
+      [{ t: "dot", id: "d1", path: [P[u], P[v]], dur: 900 }]) });
+  s3.push({ say: "So v must send 2 more than it gets through g-edges: a super source <b>S</b> hands it those 2. And u must receive 2 more than it sends: it drains 2 to a super sink <b>T</b>.",
+    els: ed(["0/5", "0/3", "0/5"], ["idle", "idle", "idle"]).concat([sE("0/2", "active"), tE("0/2", "active")], nodes(["", "exc −2", "exc +2", ""], { 1: "bad", 2: "active" }), [sN("cur"), tN("cur")],
+      [{ t: "dot", id: "d1", path: [Sx, P[v]], dur: 800 }, { t: "dot", id: "d2", path: [P[u], Tx], dur: 800 }]) });
+  s3.push({ say: "Here the 2 units from v can only reach u by going <b>v → t → s → u</b>. The extra edge <code>t → s</code> with capacity ∞ lets flow that reaches t come back to s.",
+    els: ed(["0/5", "0/3", "0/5"], ["idle", "idle", "idle"]).concat([arc("0/∞", "cur"), sE("0/2", "active"), tE("0/2", "active")], nodes(["", "exc −2", "exc +2", ""], { 1: "bad", 2: "active" }), [sN("cur"), tN("cur")]) });
+  s3.push({ say: "Run max flow from S to T. It saturates S→v: every surplus is paid, so a flow meeting all bounds <b>exists</b>. Feasible ⇔ maxflow(S, T) = sum of surpluses.",
+    els: ed(["2/5", "0/3", "2/5"], ["done", "idle", "done"], [3, 2.4, 3]).concat([arc("2/∞", "done"), sE("2/2", "done"), tE("2/2", "done")], nodes(["", "exc −2", "exc +2", ""], { 1: "done", 2: "done" }), [sN("done"), tN("done")],
+      [{ t: "dot", id: "d1", path: [Sx, P[v], P[3], [400, 400], P[0], P[u], Tx], dur: 2200 }]), hold: 2600 });
+  s3.push({ say: "Translate back with <code>f = l + g</code>: every edge carries 2, value 2 (the flow on t → s). Then delete the helpers and run ordinary max flow from s to t on the residual graph.",
+    els: ed(["2∈[0,5]", "2∈[2,5]", "2∈[0,5]"], ["done", "done", "done"], [3, 3, 3]).concat(nodes(null, { 1: "done", 2: "done" }),
+      [{ t: "badge", id: "kb", x: 400, y: 120, label: "feasible ⇔ maxflow(S,T) = Σ surplus", s: "cur" }, { t: "badge", id: "kb2", x: 400, y: 160, label: "then: max flow s→t from that start", s: "done" }]) });
+}
+
+/* ---------- scene 4: the real run on the example ---------- */
+const RUN = LBRec(EX, { other: EX_MIN });
+const s4 = RUN.frames.map(f => ({ say: f.say, line: f.line, els: f.els }));
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Substitution is a bijection.</b> f ∈ [l, c] ⇔ g = f − l ∈ [0, c − l]. Conservation of f at v reads <code>out_g(v) − in_g(v) = in_l(v) − out_l(v) = excess(v)</code>.",
+    "<b>S and T edges encode exactly those demands.</b> In the new graph v conserves iff g plus its S or T edge balance, and with that edge saturated this is precisely the equation in claim 1.",
+    "<b>Feasible ⇔ maxflow(S, T) = need.</b> The cut {S} has capacity need, so the flow is at most need; it equals need iff a g meeting every demand exists.",
+    "<b>t → s with ∞ turns s-t flows into circulations.</b> A feasible s-t flow of value k plus k units on t → s conserves everywhere, and back. So its value is the net flow on the helper.",
+    "<b>Optimising from a feasible start is plain max flow.</b> The residual of g in [0, c − l] equals the residual of f in [l, c]. Augmenting s → t keeps every bound; with no augmenting path the value meets the cut bound <code>c(A→B) − l(B→A)</code>, so it is maximum. Pulling t → s gives the minimum the same way."
+  ];
+  const fExc = frameTag(RUN.frames, "exc").els, fFeas = frameTag(RUN.frames, "feasible").els, fVal = frameTag(RUN.frames, "value").els, fFin = frameTag(RUN.frames, "final").els;
+  const lEdges = {}; EX.E.forEach((e, i) => { if (e[2] > 0) lEdges["e" + i] = "cur"; });
+  const stMap = {}; fFeas.forEach(e => { if (/^(sx|xt)/.test(e.id)) stMap[e.id] = "cur"; });
+  s5.push({ say: "Claim 1: each forced edge (cyan) moves l units of excess from its tail to its head.", extra: H.claims(claims, 0), els: recol(fExc, lEdges) });
+  s5.push({ say: "Claim 2: a saturated S or T edge (cyan) is exactly the imbalance the forced units created.", extra: H.claims(claims, 1), els: recol(fFeas, stMap) });
+  s5.push({ say: "Claim 3: the dashed cut around S has capacity need; reaching it is the certificate of feasibility.", extra: H.claims(claims, 2),
+    els: [{ t: "box", id: "cutS", x: PS[0] - 36, y: 6, w: 72, h: 62, s: "cur", dash: true, label: "" }].concat(recol(fFeas, stMap)) });
+  s5.push({ say: "Claim 4: the units on the ∞ edge are exactly the units that left s and reached t.", extra: H.claims(claims, 3), els: recol(fVal, { ts: "cur" }) });
+  s5.push({ say: "Claim 5: after the helpers go, the final flow is a max flow that never left its bounds.", extra: H.claims(claims, 4), els: fFin });
+  s5.push({ say: "All five hold: one max flow decides feasibility, a second one optimises.", extra: H.claims(claims, 5), els: fFin });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const n = EX.n, m = EX.E.length, fin = frameTag(RUN.frames, "feasible").els;
+  const k = fin.filter(e => /^(sx|xt)/.test(e.id)).length;
+  s6.push({ say: `The auxiliary graph adds 2 vertices and at most n + 2 edges: here ${n + 2} vertices and ${m} + ${k} + 2 edges (original, S/T, the two \u221e helpers).`,
+    els: fin.concat([{ t: "counter", id: "cv", x: 690, y: 400, size: 18, prefix: "V = ", from: n, value: n + 2, s: "cur" }, { t: "counter", id: "ce", x: 690, y: 425, size: 18, prefix: "E = ", from: m, value: m + k + 2, s: "cur" }]) });
+  s6.push({ say: "Building it is linear. Then two max flows on that graph: one S → T for feasibility, one s → t to optimise (a third, t → s, if you also want the minimum).",
+    els: fin.concat([{ t: "counter", id: "cv", x: 690, y: 400, size: 18, prefix: "max-flow calls = ", from: 0, value: 2, s: "active" }]) });
+  s6.push({ say: "So the cost is that of the max-flow algorithm you plug in: Dinic is <code>O(V²E)</code> in general and much faster on unit-ish graphs. The reduction adds no log factor.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 640, y: 350, label: "reduction O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 385, label: "2 × maxflow(n + 2, m + n + 2)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 420, label: "Dinic: O(V²E)", s: "cur" }]) });
+}
+
+/* ---------- scene 7: code synced on a 3-vertex network ---------- */
+const EX2 = mkInst(3, 1, 3, [[1, 2, 1, 3], [2, 3, 2, 2], [1, 3, 0, 2]], [SPOS, [400, 300], TPOS]);
+const s7 = [{ say: "<code>solve(true, ...)</code> on a 3-vertex network: follow the highlighted lines.", line: LN.head, els: LBRec(EX2, { quiet: false }).frames[0].els }]
+  .concat(LBRec(EX2, { other: solveLB(EX2, false).value }).frames.map(f => ({ say: f.say, line: f.line, els: f.els })));
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Delete t → s before phase 2.</b> Left in, its reverse edge offers the feasible value again and maxflow(s, t) double counts it (and a kept s → t ∞ edge makes the answer infinite).",
+  "<b>Feasible means = need, not &gt; 0.</b> Compare maxflow(S, T) with the sum of positive excesses. Add l back at the end: the real flow is <code>l + g</code>.",
+  "<b>Min flow is a pull-back.</b> From the feasible flow, value − maxflow(t, s). Do not run max flow on a reversed graph from zero. Values can be negative, hence the mirror s → t edge."
+];
+const trig = [
+  "\"each edge must carry at least …\", \"every road used at least once\", ranges <code>[l, c]</code> on edges",
+  "Row and column sums that must lie in ranges (matrix rounding), circulation with demands, or a min path cover that uses every edge: min flow with l = 1",
+  "No s and t at all: skip the ∞ edge, it is a pure circulation. Costs too: same graph with min-cost flow."
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for this when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Format: <code>n s t | u v l c, u v l c, ...</code> with vertices 1..n (n ≤ 6, up to 9 edges, 0 ≤ l ≤ c ≤ 20, no self-loops). Vertices s and t are drawn as s and t.",
+  value: "4 1 4 | 1 2 0 4, 1 3 1 2, 2 3 2 3, 2 4 0 2, 3 4 1 4, 3 2 1 1",
+  tests: ["3 1 3 | 1 2 2 3, 2 3 0 1", "2 1 2 | 1 2 0 5", "3 1 3 | 3 1 2 2, 1 2 0 1, 2 3 0 1", "5 1 5 | 1 2 1 3, 2 3 0 2, 3 2 1 2, 3 5 0 4, 1 4 0 2, 4 5 1 1"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Write \"n s t | u v l c, u v l c, ...\".");
+    const head = parts[0].trim().split(/\s+/).map(Number);
+    if (head.length !== 3 || head.some(x => !Number.isInteger(x))) throw new Error("The first part must be three integers: n s t.");
+    const [n, s, t] = head;
+    if (n < 2 || n > 6) throw new Error("Use 2 to 6 vertices so the picture fits.");
+    if (s < 1 || s > n || t < 1 || t > n || s === t) throw new Error("s and t must be different vertices in 1..n.");
+    const E = parts[1].split(/[,;\n]/).map(x => x.trim()).filter(Boolean).map(x => x.split(/\s+/).map(Number));
+    if (!E.length || E.length > 9) throw new Error("Give 1 to 9 edges.");
+    for (const e of E) {
+      if (e.length !== 4 || e.some(x => !Number.isInteger(x))) throw new Error("Each edge is four integers: u v l c.");
+      const [u, v, l, c] = e;
+      if (u < 1 || u > n || v < 1 || v > n) throw new Error("Edge endpoints must be in 1..n.");
+      if (u === v) throw new Error("Self-loops are fine for the code but cannot be drawn here; leave them out.");
+      if (l < 0 || c > 20 || l > c) throw new Error("Need 0 ≤ l ≤ c ≤ 20 on every edge.");
+    }
+    const E0 = E.map(([u, v, l, c]) => [u - 1, v - 1, l, c]);
+    const G = geom(n, s - 1, t - 1, E0, autoPos(n, s - 1, t - 1, E0));
+    const mn = solveLB(G, false);
+    return LBRec(G, { other: mn.feasible ? mn.value : null }).frames.map(f => ({ say: f.say, line: f.line, els: f.els }));
+  }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "LOJ 115: feasible circulation with lower bounds", url: "https://loj.ac/p/115", judge: "LibreOJ", level: "easy", note: "no s and t: S, T only" },
+  { name: "LOJ 116: max s-t flow with lower bounds", url: "https://loj.ac/p/116", judge: "LibreOJ", level: "medium", note: "exactly this page" },
+  { name: "LOJ 117: min s-t flow with lower bounds", url: "https://loj.ac/p/117", judge: "LibreOJ", level: "medium", note: "the pull-back" },
+  { name: "Captain America (704D)", url: "https://codeforces.com/problemset/problem/704/D", judge: "Codeforces", level: "hard", note: "rows and columns as vertices, ranges on degrees" },
+  { name: "Red-Blue Graph (1288F)", url: "https://codeforces.com/problemset/problem/1288/F", judge: "Codeforces", level: "hard", note: "lower bounds plus min-cost flow" }
+];
+const s10 = [{ say: "Practice, easy to hard. The LOJ trio drills the three variants; the Codeforces ones hide the bounds inside a modelling step.", extra: H.practice(practice), els: frameTag(RUN.frames, "final").els }];
+
+const TOPIC = {
+  title: "Flows with lower bounds",
+  subtitle: "Pay each lower bound up front, settle the resulting surpluses and debts with a super source and sink, close s-t into a circulation with an infinite t → s edge, then optimise with ordinary max flow.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Difference arrays on trees (+1 at u, v; -1 at lca, parent(lca)) · CP Atlas</title>
+<meta name="description" content="Mark +1 at both ends and -1 at the lca and its parent; one bottom-up subtree sum then counts, for every vertex, the paths through it.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;difference array&quot;,&quot;lca&quot;,&quot;subtree sum&quot;,&quot;offline path updates&quot;,&quot;counting paths&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Difference arrays on trees (+1 at u, v; -1 at lca, parent(lca))
+// @blurb Mark +1 at both ends and -1 at the lca and its parent; one bottom-up subtree sum then counts, for every vertex, the paths through it.
+// @tags difference array, lca, subtree sum, offline path updates, counting paths
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int n, m; cin >> n >> m;
+    vector<vector<int>> adj(n + 1);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    // BFS from root 1: parents appear before children in \`order\`
+    vector<int> par(n + 1, 0), dep(n + 1, 0), order{1};
+    for (int i = 0; i < (int)order.size(); i++) {
+        int v = order[i];
+        for (int c : adj[v]) if (c != par[v]) { par[c] = v; dep[c] = dep[v] + 1; order.push_back(c); }
+    }
+    int LOG = 1; while ((1 << LOG) < n) LOG++;
+    vector<vector<int>> up(LOG + 1, vector<int>(n + 1, 0));   // up[k][v] = 2^k-th ancestor, 0 = none
+    up[0] = par;
+    for (int k = 1; k <= LOG; k++)
+        for (int v = 1; v <= n; v++) up[k][v] = up[k - 1][up[k - 1][v]];
+    auto lca = [&](int a, int b) {
+        if (dep[a] < dep[b]) swap(a, b);
+        for (int k = 0, d = dep[a] - dep[b]; d; k++, d >>= 1) if (d & 1) a = up[k][a];
+        if (a == b) return a;
+        for (int k = LOG; k >= 0; k--) if (up[k][a] != up[k][b]) a = up[k][a], b = up[k][b];
+        return up[0][a];
+    };
+    vector<int> diff(n + 1, 0);                 // diff[0] is a sink for parent(root)
+    while (m--) {
+        int a, b; cin >> a >> b;
+        int l = lca(a, b);
+        diff[a]++; diff[b]++;                   // +1 at both endpoints
+        diff[l]--; diff[par[l]]--;              // cancel above the lca: -1, -1
+    }
+    for (int i = n - 1; i > 0; i--) {           // reverse BFS: children before parents
+        int v = order[i];
+        diff[par[v]] += diff[v];                // subtree sum = paths through v
+    }
+    for (int v = 1; v <= n; v++) cout << diff[v] << " \\n"[v == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bfs: L("// BFS from root 1"), up: L("up[0] = par;"), lca: L("int l = lca(a, b);"), plus: L("diff[a]++; diff[b]++;"),
+  minus: L("diff[l]--; diff[par[l]]--;"), loop: L("for (int i = n - 1; i > 0; i--)"), acc: L("diff[par[v]] += diff[v];"), out: L("cout << diff[v]")
+};
+
+/* ---------- tree toolkit ---------- */
+function buildTree(n, edges) {
+  const adj = [...Array(n + 1)].map(() => []);
+  edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const par = Array(n + 1).fill(0), ch = [...Array(n + 1)].map(() => []), dep = Array(n + 1).fill(0);
+  (function rec(v, p) { for (const c of adj[v]) if (c !== p) { par[c] = v; dep[c] = dep[v] + 1; ch[v].push(c); rec(c, v); } })(1, 0);
+  const order = [1];                               /* BFS order exactly as the C++ builds it */
+  for (let i = 0; i < order.length; i++) for (const c of adj[order[i]]) if (c !== par[order[i]]) order.push(c);
+  return { n, adj, par, ch, dep, order };
+}
+function layoutTree(T, o) {
+  const maxd = Math.max(1, ...T.dep.slice(1)), dy = Math.min(o.dy, (o.y1 - o.y0) / maxd);
+  let leaf = 0; const X = {}, P = {};
+  (function rec(v) { if (!T.ch[v].length) { X[v] = leaf++; return; } T.ch[v].forEach(rec); X[v] = (X[T.ch[v][0]] + X[T.ch[v][T.ch[v].length - 1]]) / 2; })(1);
+  const Lf = Math.max(1, leaf - 1);
+  for (let v = 1; v <= T.n; v++) P[v] = [leaf === 1 ? (o.x0 + o.x1) / 2 : o.x0 + (o.x1 - o.x0) * X[v] / Lf, o.y0 + T.dep[v] * dy];
+  return P;
+}
+function geom(T) {
+  const P = layoutTree(T, { x0: 150, x1: 700, y0: 96, y1: 300, dy: 64 });
+  P[0] = [P[1][0], 36];
+  const m = T.n + 1, cw = Math.min(52, 680 / m - 6), gap = 6, x0 = 400 - (m * (cw + gap) - gap) / 2;
+  return { T, P, r: 18, cw, gap, x0, cx: i => x0 + i * (cw + gap) + cw / 2, rowY: 390 };
+}
+const fmt = x => (x > 0 ? "+" + x : x < 0 ? "−" + (-x) : "0");
+function lcaOf(T, a, b) { while (T.dep[a] > T.dep[b]) a = T.par[a]; while (T.dep[b] > T.dep[a]) b = T.par[b]; while (a !== b) { a = T.par[a]; b = T.par[b]; } return a; }
+function pathOf(T, a, b) { const l = lcaOf(T, a, b), A = [], B = []; for (let u = a; u !== l; u = T.par[u]) A.push(u); for (let u = b; u !== l; u = T.par[u]) B.push(u); return { l, verts: A.concat([l], B.reverse()) }; }
+
+/* state -> element list */
+function draw(G, st) {
+  const T = G.T, P = G.P, els = [];
+  els.push({ t: "edge", id: "e1", x1: P[0][0], y1: P[0][1], x2: P[1][0], y2: P[1][1], r1: 14, r2: G.r, s: (st.es && st.es[1]) || "idle" });
+  for (let v = 2; v <= T.n; v++) { const p = T.par[v]; els.push({ t: "edge", id: "e" + v, x1: P[p][0], y1: P[p][1], x2: P[v][0], y2: P[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || "idle" }); }
+  els.push({ t: "node", id: "n0", x: P[0][0], y: P[0][1], r: 14, label: "0", s: (st.ns && st.ns[0]) || "ghost" });
+  els.push({ t: "text", id: "sink", x: P[0][0] - 22, y: P[0][1] + 4, label: "parent(root) = 0, a sink", size: 12, anchor: "end", s: "idle" });
+  for (let v = 1; v <= T.n; v++) {
+    els.push({ t: "node", id: "n" + v, x: P[v][0], y: P[v][1], r: G.r, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+    if (st.diff) els.push({ t: "text", id: "d" + v, x: P[v][0] + G.r + 5, y: P[v][1] + (v === 1 ? -14 : 4), label: fmt(st.diff[v]), size: 13, anchor: "start", bold: true, s: (st.ds && st.ds[v]) || (st.diff[v] ? "acc" : "idle"), mono: true });
+  }
+  if (st.diff) els.push({ t: "text", id: "d0", x: P[0][0] + 22, y: P[0][1] + 4, label: fmt(st.diff[0]), size: 13, anchor: "start", bold: true, s: (st.ds && st.ds[0]) || "idle", mono: true });
+  if (st.lca) els.push({ t: "text", id: "lcaT", x: P[st.lca][0] - G.r - 6, y: P[st.lca][1] + (st.lca === 1 ? -14 : 4), label: "lca", size: 13, anchor: "end", s: "hi", bold: true });
+  (st.paths || []).forEach((p, i) => els.push({ t: "text", id: "pl" + i, x: 18, y: 26 + i * 21, label: `path ${p[0]}–${p[1]}`, size: 14, anchor: "start", mono: true, s: (st.ps && st.ps[i]) || "idle" }));
+  if (st.diff && st.rows !== false) {
+    els.push({ t: "text", id: "lR", x: G.x0 - 10, y: G.rowY + 4, label: "diff", size: 13, anchor: "end", s: "plain" });
+    for (let v = 0; v <= T.n; v++) els.push({ t: "cell", id: "c" + v, x: G.cx(v), y: G.rowY, w: G.cw, h: 40, label: fmt(st.diff[v]), s: (st.cs && st.cs[v]) || (v === 0 ? "ghost" : "idle"), sub: String(v) });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real marking + accumulation and records frames */
+function Recorder(T, paths) {
+  const G = geom(T), n = T.n;
+  const st = { diff: Array(n + 1).fill(0), ns: {}, es: {}, ds: {}, cs: {}, lca: 0, paths, ps: {}, extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, diff: st.diff.slice(), ns: { ...st.ns }, es: { ...st.es }, ds: { ...st.ds }, cs: { ...st.cs }, ps: { ...st.ps }, extra: (st.extra || []).concat(more || []) }) });
+  const clear = () => { st.ns = {}; st.es = {}; st.ds = {}; st.cs = {}; st.lca = 0; };
+  return {
+    G, st, frames, snap,
+    mark(i, verbose = true) {
+      const [a, b] = paths[i]; clear(); st.ps[i] = "cur";
+      const { l, verts } = pathOf(T, a, b);
+      verts.forEach(v => { st.ns[v] = "cur"; if (v !== l) st.es[v] = "cur"; }); st.lca = l;
+      if (verbose) snap(`Path <b>${a}–${b}</b>: its lca is <b>${l}</b>. We will not walk it; we leave four marks.`, LN.lca);
+      st.diff[a]++; st.diff[b]++; st.ds[a] = st.ds[b] = "active"; st.cs[a] = st.cs[b] = "active";
+      if (verbose) snap(a === b ? `+1 at ${a}, twice (both endpoints are ${a}).` : `+1 at both endpoints <b>${a}</b> and <b>${b}</b>.`, LN.plus);
+      st.diff[l]--; st.diff[T.par[l]]--; st.ds[l] = st.ds[T.par[l]] = "bad"; st.cs[l] = st.cs[T.par[l]] = "bad";
+      if (verbose) snap(`−1 at the lca <b>${l}</b> and −1 at its parent <b>${T.par[l]}</b>${T.par[l] ? "" : " (the sink)"}. Below l one endpoint is counted, at l two minus one, above l two minus two.`, LN.minus);
+      st.ps[i] = "done";
+    },
+    accumulate(verbose = true) {
+      clear();
+      if (verbose) snap("Now one pass bottom-up: reverse BFS order visits every child before its parent.", LN.loop);
+      for (let i = n - 1; i > 0; i--) {
+        const v = T.order[i], p = T.par[v];
+        st.diff[p] += st.diff[v];
+        st.ns[v] = "done"; st.ds[v] = "done"; st.cs[v] = "done"; st.es[v] = "done";
+        st.ns[p] = "active"; st.ds[p] = "active"; st.cs[p] = "active";
+        if (verbose) snap(`<code>diff[${p}] += diff[${v}]</code>. Vertex ${v} is final: <b>${st.diff[v]}</b> path${st.diff[v] === 1 ? "" : "s"} pass through it.`, LN.acc, [{ t: "dot", id: "dot", path: [G.P[v], G.P[p]], dur: 650 }]);
+        st.ns[p] = "idle"; st.ds[p] = undefined; st.cs[p] = undefined;
+      }
+      clear(); for (let v = 1; v <= n; v++) { st.ns[v] = "done"; st.ds[v] = "done"; st.cs[v] = "done"; if (v > 1) st.es[v] = "done"; }
+      snap(`Done: every vertex holds the number of paths through it (${st.diff.slice(1).join(" ")}). The sink is never added to anyone.`, LN.out);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const E = buildTree(8, [[1, 2], [1, 3], [1, 4], [2, 5], [2, 6], [4, 7], [6, 8]]);
+const PATHS = [[5, 8], [8, 7], [3, 4]];
+const G0 = geom(E);
+const plain = (ns, es, more, o) => draw(G0, Object.assign({ ns: ns || {}, es: es || {}, paths: PATHS, extra: more || [] }, o || {}));
+/* brute counts for scene 2 */
+function brute(T, paths) { const c = Array(T.n + 1).fill(0); paths.forEach(([a, b]) => pathOf(T, a, b).verts.forEach(v => c[v]++)); return c; }
+
+/* scene 1 */
+const s1 = [
+  { say: "A tree and <b>m paths</b> a–b.", els: plain() },
+  { say: "For <b>every vertex</b>, count how many of the paths pass through it. n, m up to 2·10<sup>5</sup>.",
+    els: plain({ 8: "cur", 6: "cur", 2: "cur", 1: "cur", 4: "cur", 7: "cur" }, { 8: "cur", 6: "cur", 2: "cur", 4: "cur", 7: "cur" }, [{ t: "text", id: "q", x: 470, y: 390, size: 17, s: "cur", label: "answer: one number per vertex", mono: true }], { ps: { 1: "cur" } }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const cnt = Array(9).fill(0); let ops = 0; const ps = {};
+  PATHS.forEach(([a, b], i) => {
+    const { verts } = pathOf(E, a, b); ps[i] = "cur";
+    verts.forEach(v => { cnt[v]++; ops++; });
+    const ns = {}, es = {}; verts.forEach(v => { ns[v] = "cur"; }); verts.forEach(v => { if (verts.includes(E.par[v])) es[v] = "cur"; });
+    s2.push({ say: i === 0 ? "The direct way walks each path and adds 1 to every vertex on it." : `Walk ${a}–${b}: ${verts.length} more vertex updates.`, hold: 1100,
+      els: draw(G0, { ns, es, paths: PATHS, ps: { ...ps }, diff: cnt.slice(), rows: false, extra: [{ t: "counter", id: "ops", x: 470, y: 390, size: 26, prefix: "vertex updates: ", value: ops, s: "active" }, { t: "dot", id: "dot", path: verts.map(v => G0.P[v]), dur: 300 * verts.length }] }) });
+    ps[i] = "done";
+  });
+  s2.push({ say: "Each path can have n vertices: <b>O(n·m)</b>, about <b>4·10<sup>10</sup></b> for n = m = 2·10<sup>5</sup>.",
+    els: draw(G0, { ns: {}, paths: PATHS, ps, diff: cnt.slice(), rows: false, extra: [{ t: "counter", id: "ops", x: 470, y: 380, size: 26, prefix: "worst case ≈ ", from: ops, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 470, y: 420, label: "O(path length) per path  →  O(n·m)", s: "bad" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const sums = marks => { const d = marks.slice(); for (let i = E.n - 1; i > 0; i--) { const v = E.order[i]; d[E.par[v]] += d[v]; } return d; };
+  const lit = d => { const ns = {}, es = {}; for (let v = 1; v <= 8; v++) if (d[v]) { ns[v] = "done"; if (d[E.par[v]] && v > 1) es[v] = "done"; } return { ns, es }; };
+  /* vertical path 8 .. 2 */
+  const m1 = Array(9).fill(0); m1[8] = 1; m1[1] = -1;
+  s3.push({ say: "1D trick first: add 1 on a range = <b>+1 at its start, −1 just past its end</b>, then prefix sums. On a tree, use <b>subtree sums</b> (sum flows upward). Vertical path 8 → 2: +1 at 8, −1 at parent(2) = 1.",
+    els: draw(G0, { ns: { 8: "active", 1: "bad" }, ds: { 8: "active", 1: "bad" }, diff: m1, paths: [], rows: false }) });
+  const d1 = sums(m1); const L1 = lit(d1);
+  s3.push({ say: "Subtree sums: 8, 6, 2 contain the +1 only, so they get 1. Vertex 1 contains +1 and −1: 0. Exactly the vertical path lights up.", hold: 2600,
+    els: draw(G0, { ...L1, ds: Object.fromEntries(Object.keys(L1.ns).map(k => [k, "done"])), diff: d1, paths: [], rows: false, extra: [{ t: "dot", id: "dot", path: [G0.P[8], G0.P[6], G0.P[2], G0.P[1]], dur: 1800 }] }) });
+  const m2 = Array(9).fill(0); m2[5] = 1; m2[8] = 1; m2[2] = -1; m2[1] = -1;
+  s3.push({ say: "Any path a–b is two vertical paths meeting at l = lca. Adding both would count l twice and stop at par(l) twice, so: <b>+1 at a, +1 at b, −1 at l, −1 at par(l)</b>. Path 5–8, l = 2.",
+    els: draw(G0, { ns: { 5: "active", 8: "active", 2: "bad", 1: "bad" }, ds: { 5: "active", 8: "active", 2: "bad", 1: "bad" }, lca: 2, diff: m2, paths: [], rows: false }) });
+  const d2 = sums(m2); const L2 = lit(d2);
+  s3.push({ say: "Subtree sums give 1 on 5, 2, 6, 8 and 0 elsewhere. Marks from different paths just add, so all m paths cost <b>O(1) marks each + one O(n) pass</b>.", hold: 2600,
+    els: draw(G0, { ...L2, ds: Object.fromEntries(Object.keys(L2.ns).map(k => [k, "done"])), diff: d2, lca: 2, paths: [], rows: false, extra: [{ t: "badge", id: "k1", x: 470, y: 380, label: "+1 a, +1 b, −1 lca, −1 parent(lca)", s: "done" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(E, PATHS);
+  R.snap("All counters start at 0. Root the tree at 1; vertex 0 stands for the parent of the root.", LN.bfs);
+  PATHS.forEach((_, i) => R.mark(i));
+  R.accumulate();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Pass = subtree sums.</b> Reverse BFS order lists every child before its parent, so when diff[v] is pushed up it already holds the sum of all marks in subtree(v).",
+    "<b>Off the path: 0.</b> If v is not an ancestor of a or of b, subtree(v) holds none of the four marks of this path.",
+    "<b>On a branch below l: 1.</b> v on the a-side strictly below l has a in its subtree, but not b, l or par(l): sum +1. Same for the b-side.",
+    "<b>At l: 1. Above l: 0.</b> subtree(l) holds a, b, l: +1 +1 −1. A proper ancestor of l holds all four: +1 +1 −1 −1.",
+    "<b>Linearity.</b> Marks of different paths are summed independently, so every vertex ends with the number of paths through it."
+  ];
+  const m = Array(9).fill(0); m[5] = 1; m[8] = 1; m[2] = -1; m[1] = -1;
+  const sums = mm => { const d = mm.slice(); for (let i = E.n - 1; i > 0; i--) { const v = E.order[i]; d[E.par[v]] += d[v]; } return d; };
+  const d = sums(m);
+  const R = Recorder(E, PATHS); R.mark(0, false); R.mark(1, false); R.mark(2, false); R.accumulate(false);
+  const fin = R.frames[R.frames.length - 1].els;
+  s5.push({ say: "Claim 1: the pass pushes each vertex's total to its parent only after all of its children are final.", extra: H.claims(claims, 0),
+    els: draw(G0, { ns: { 8: "done", 6: "done", 5: "done", 2: "active" }, es: { 8: "done", 6: "done", 5: "done" }, diff: d, ds: { 8: "done", 6: "done", 5: "done", 2: "active" }, lca: 2, paths: [[5, 8]], rows: false, extra: [{ t: "dot", id: "dot", path: [G0.P[8], G0.P[6], G0.P[2]], dur: 1200 }] }) });
+  s5.push({ say: "Claim 2: for path 5–8, vertices 3, 4, 7 have no marks below them: 0.", extra: H.claims(claims, 1),
+    els: draw(G0, { ns: { 3: "bad", 4: "bad", 7: "bad" }, diff: d, ds: { 3: "bad", 4: "bad", 7: "bad" }, lca: 2, paths: [[5, 8]], rows: false }) });
+  s5.push({ say: "Claim 3: 5, 6 and 8 see exactly one endpoint below them: 1.", extra: H.claims(claims, 2),
+    els: draw(G0, { ns: { 5: "cur", 6: "cur", 8: "cur" }, es: { 5: "cur", 6: "cur", 8: "cur" }, diff: d, ds: { 5: "cur", 6: "cur", 8: "cur" }, lca: 2, paths: [[5, 8]], rows: false }) });
+  s5.push({ say: "Claim 4: the lca 2 gets 1 + 1 − 1 = 1; the root 1 gets 1 + 1 − 1 − 1 = 0.", extra: H.claims(claims, 3),
+    els: draw(G0, { ns: { 2: "cur", 1: "bad" }, diff: d, ds: { 2: "cur", 1: "bad" }, lca: 2, paths: [[5, 8]], rows: false }) });
+  s5.push({ say: "Claim 5: with all three paths marked, one pass gives every count at once.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(E, PATHS); PATHS.forEach((_, i) => R.mark(i, false)); R.accumulate(false);
+  const fin = R.frames[R.frames.length - 1].els;
+  const ctr = (value, from, prefix, s) => ({ t: "counter", id: "ctr", x: 650, y: 26, size: 18, prefix, from, value, s });
+  s6.push({ say: "Binary lifting: <code>up[k][v]</code> for all k, v is <b>O(n log n)</b> once. Each lca is <b>O(log n)</b>.", els: fin.concat([ctr(18, 0, "LCA steps per path ≈ ", "cur")]) });
+  s6.push({ say: "Each path adds 4 marks: <b>O(1)</b> after its lca. The accumulation touches each vertex once: <b>O(n)</b>.", els: fin.concat([ctr(4, 0, "marks per path = ", "cur")]) });
+  s6.push({ say: "Total <b>O((n + m) log n)</b>, about 8·10<sup>6</sup> steps for n = m = 2·10<sup>5</sup>, against 4·10<sup>10</sup>.",
+    els: fin.concat([ctr(8000000, 0, "total ≈ ", "done"), { t: "badge", id: "k1", x: 190, y: 340, label: "lca O(log n)", s: "done" }, { t: "badge", id: "k2", x: 350, y: 340, label: "marks O(1)", s: "done" }, { t: "badge", id: "k3", x: 510, y: 340, label: "pass O(n)", s: "done" }, { t: "badge", id: "k4", x: 670, y: 340, label: "memory O(n log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a smaller tree */
+const s7 = [];
+{
+  const T7 = buildTree(6, [[1, 2], [1, 3], [2, 4], [2, 5], [3, 6]]);
+  const R = Recorder(T7, [[4, 6], [5, 2]]);
+  R.snap("BFS from 1 gives <code>par</code>, <code>dep</code> and an order where parents come first.", LN.bfs);
+  R.snap("<code>up[k][v] = up[k−1][up[k−1][v]]</code>: jump tables for the lca.", LN.up);
+  R.mark(0); R.mark(1); R.accumulate();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Don't forget −1 at parent(lca).</b> With only −1 at l, every ancestor above l keeps a +1. Root's parent: use index 0 as a sink (never summed into anyone).",
+  "<b>Children before parents.</b> Accumulate in reverse BFS order or DFS post-order. Forward BFS order pushes values that are not final yet.",
+  "<b>Vertices vs edges.</b> Counting edges (edge = its lower vertex): +1 at a, +1 at b, −2 at l. Using the vertex formula there counts the edge above l."
+];
+const trig = [
+  "Many \"add to every vertex/edge on the path a–b\" updates, and the values are only read at the end (offline)",
+  "\"For each vertex/edge, how many paths use it\" or the maximum load over all vertices",
+  "An ancestor segment (v up to some ancestor) per vertex: +1 at v, −1 above the top, then subtree sums"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for tree difference arrays when you see… If updates and reads interleave, keep the same four marks in a Fenwick tree over the Euler tour and read a vertex as its subtree sum; for range values on paths, use HLD.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parseTree(edgeText, maxN) {
+  const toks = edgeText.split(/[\s,]+/).filter(Boolean);
+  const edges = toks.map(t => {
+    const m = t.match(/^(\d+)-(\d+)$/);
+    if (!m) throw new Error(`Edges look like 1-2 3-1 ... ("${t}" is not an edge).`);
+    return [+m[1], +m[2]];
+  });
+  const n = edges.length ? Math.max(...edges.flat()) : 1;
+  if (n > maxN) throw new Error(`Use at most ${maxN} vertices so the drawing fits.`);
+  if (edges.length !== n - 1) throw new Error(`Vertices are 1..${n}, so a tree needs exactly ${n - 1} edges (got ${edges.length}).`);
+  if (edges.some(([a, b]) => a < 1 || b < 1 || a === b)) throw new Error("Vertices are numbered from 1 and an edge joins two different vertices.");
+  const adj = [...Array(n + 1)].map(() => []); edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const seen = Array(n + 1).fill(false), stk = [1]; seen[1] = true; let cnt = 1;
+  while (stk.length) { const v = stk.pop(); for (const c of adj[v]) if (!seen[c]) { seen[c] = true; cnt++; stk.push(c); } }
+  if (cnt !== n) throw new Error("Those edges are not connected, so they do not form a tree.");
+  return { n, edges };
+}
+const tryIt = {
+  hint: "Format: <code>edges | paths</code>. Edges like <code>1-2 1-3</code> (root 1, up to 12 vertices); paths like <code>4-5 6-6</code> (up to 6).",
+  value: "1-2 1-3 2-4 2-5 3-6 3-7 5-8 | 4-8 8-7 6-6 2-3",
+  tests: ["1-2 | 1-2 2-2", "1-2 2-3 3-4 4-5 | 1-5 2-4 3-3", "| 1-1", "1-2 1-3 1-4 1-5 1-6 1-7 1-8 1-9 1-10 1-11 1-12 | 2-3 4-5 6-6"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const { n, edges } = parseTree(parts[0] || "", 12);
+    const paths = (parts[1] || "").split(/[\s,]+/).filter(Boolean).map(t => {
+      const m = t.match(/^(\d+)-(\d+)$/);
+      if (!m || +m[1] < 1 || +m[2] < 1 || +m[1] > n || +m[2] > n) throw new Error(`Paths look like a-b with 1 <= a, b <= ${n} ("${t}" is not one).`);
+      return [+m[1], +m[2]];
+    });
+    if (!paths.length) throw new Error("Give at least one path after the |, e.g. | 2-3.");
+    if (paths.length > 6) throw new Error("Use at most 6 paths so the list fits.");
+    const T = buildTree(n, edges), R = Recorder(T, paths);
+    R.snap("Your tree, all counters 0.", LN.bfs);
+    paths.forEach((_, i) => R.mark(i, paths.length <= 3));
+    if (paths.length > 3) R.snap("All paths marked (steps skipped for many paths): +1, +1, −1, −1 each.", LN.minus);
+    R.accumulate(n <= 9);
+    const b = brute(T, paths);
+    R.snap(`Check by walking every path directly: ${b.slice(1).join(" ")}. ${b.slice(1).join(" ") === R.st.diff.slice(1).join(" ") ? "Same answer." : "Mismatch!"}`, LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Counting Paths", url: "https://cses.fi/problemset/task/1136", judge: "CSES", level: "easy", note: "exactly this page" },
+  { name: "Fools and Roads (191C)", url: "https://codeforces.com/problemset/problem/191/C", judge: "Codeforces", level: "medium", note: "edge version: −2 at the lca" },
+  { name: "Alyona and a tree (739B)", url: "https://codeforces.com/problemset/problem/739/B", judge: "Codeforces", level: "medium", note: "ancestor segments, top found by lifting" },
+  { name: "Vasya and a Tree (1076E)", url: "https://codeforces.com/problemset/problem/1076/E", judge: "Codeforces", level: "hard", note: "difference array on depths during DFS" }
+];
+const fin10 = (() => { const R = Recorder(E, PATHS); PATHS.forEach((_, i) => R.mark(i, false)); R.accumulate(false); return R.frames[R.frames.length - 1].els; })();
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: fin10 }];
+
+const TOPIC = {
+  title: "Difference arrays on trees",
+  subtitle: "For each path a–b put +1 at a and b, −1 at their lca and at the lca's parent. One bottom-up pass of subtree sums then tells every vertex how many paths cover it.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current path"], ["active", "+1 mark / being summed"], ["bad", "−1 mark"], ["done", "final count"], ["hi", "lca"], ["ghost", "sink (parent of root)"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -14,6 +14,8 @@ import os
 h=open("ui/index.src.html").read().replace("/*CLOUD*/",os.environ.get("CLOUD","")).replace("/*FONTS*/",css)
 for o in("desktop/ui/index.html","android/assets/index.html"): open(o,"w").write(h)
 P
+# CP Atlas files, shared by all three versions
+for d in desktop/atlas android/assets/atlas; do rm -rf $d; mkdir -p $d; cp -r atlas/v atlas/topics.js atlas/study.js atlas/study.css $d/; done
 # icons
 python3 - <<'P'
 s=open("art/icon.svg").read(); i=s.index(">")+1

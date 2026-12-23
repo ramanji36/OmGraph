@@ -1,0 +1,346 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rotating calipers (antipodal pairs, diameter) · CP Atlas</title>
+<meta name="description" content="Put a caliper flush on each hull edge in turn: the vertex farthest from that edge only ever moves forward, so all antipodal pairs come out in one O(h) two-pointer sweep.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;convex hull&quot;,&quot;rotating calipers&quot;,&quot;two pointers&quot;,&quot;diameter&quot;,&quot;farthest pair&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Rotating calipers (antipodal pairs, diameter)
+// @blurb Put a caliper flush on each hull edge in turn: the vertex farthest from that edge only ever moves forward, so all antipodal pairs come out in one O(h) two-pointer sweep.
+// @tags geometry, convex hull, rotating calipers, two pointers, diameter, farthest pair
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+struct P { ll x, y; };
+P operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }
+ll cross(P a, P b) { return a.x * b.y - a.y * b.x; }
+ll dist2(P a, P b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+
+// Andrew's monotone chain: CCW hull, collinear points dropped
+vector<P> hull(vector<P> p) {
+    sort(p.begin(), p.end(), [](P a, P b) { return a.x != b.x ? a.x < b.x : a.y < b.y; });
+    p.erase(unique(p.begin(), p.end(), [](P a, P b) { return a.x == b.x && a.y == b.y; }), p.end());
+    int n = p.size(), k = 0;
+    if (n < 3) return p;
+    vector<P> h(2 * n);
+    for (int i = 0; i < n; h[k++] = p[i++])
+        while (k >= 2 && cross(h[k - 1] - h[k - 2], p[i] - h[k - 2]) <= 0) k--;
+    for (int i = n - 2, t = k + 1; i >= 0; h[k++] = p[i--])
+        while (k >= t && cross(h[k - 1] - h[k - 2], p[i] - h[k - 2]) <= 0) k--;
+    h.resize(k - 1);
+    return h;
+}
+
+// squared diameter of a CCW convex polygon with rotating calipers
+ll diameter2(const vector<P>& h) {
+    int m = h.size();
+    if (m == 1) return 0;
+    if (m == 2) return dist2(h[0], h[1]);
+    ll best = 0;
+    for (int i = 0, j = 1; i < m; i++) {
+        int ni = (i + 1) % m;
+        P e = h[ni] - h[i];                              // caliper lies on edge i -> i+1
+        while (cross(e, h[(j + 1) % m] - h[i]) > cross(e, h[j] - h[i]))
+            j = (j + 1) % m;                             // advance to the farthest vertex
+        best = max({best, dist2(h[i], h[j]), dist2(h[ni], h[j])});  // antipodal pairs
+    }
+    return best;
+}
+
+int main() {
+    int n; cin >> n;
+    vector<P> p(n);
+    for (auto& q : p) cin >> q.x >> q.y;   // |coord| <= 1e9
+    cout << diameter2(hull(p)) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  hull: L("vector<P> hull(vector<P> p)"), diam: L("ll diameter2("), m1: L("if (m == 1) return 0"), m2: L("if (m == 2) return dist2"),
+  edge: L("P e = h[ni] - h[i];"), wh: L("while (cross(e, h[(j + 1) % m]"), adv: L("j = (j + 1) % m;"), best: L("best = max({best"), main: L("cout << diameter2")
+};
+
+/* ---------- exact helpers (same as the C++) ---------- */
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const cross = (a, b) => a[0] * b[1] - a[1] * b[0];
+const dist2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+function hull(p) {            // Andrew's monotone chain, identical to the C++
+  p = p.slice().sort((a, b) => a[0] !== b[0] ? a[0] - b[0] : a[1] - b[1]);
+  p = p.filter((q, i) => i === 0 || q[0] !== p[i - 1][0] || q[1] !== p[i - 1][1]);
+  const n = p.length; if (n < 3) return p;
+  const h = []; let k = 0;
+  for (let i = 0; i < n; h[k++] = p[i++]) while (k >= 2 && cross(sub(h[k - 1], h[k - 2]), sub(p[i], h[k - 2])) <= 0) k--;
+  for (let i = n - 2, t = k + 1; i >= 0; h[k++] = p[i--]) while (k >= t && cross(sub(h[k - 1], h[k - 2]), sub(p[i], h[k - 2])) <= 0) k--;
+  return h.slice(0, k - 1);
+}
+
+/* ---------- drawing ---------- */
+const CLIP = [12, 12, 552, 438];
+function fit(pts, box = [44, 44, 520, 406]) {
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const S = Math.min(42, (box[2] - box[0]) / Math.max(1, x1 - x0), (box[3] - box[1]) / Math.max(1, y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - S * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, P: p => [cx + p[0] * S, cy - p[1] * S] };
+}
+function lineThrough(a, d) {   // screen point a, screen direction d -> segment clipped to CLIP
+  let t0 = -1e9, t1 = 1e9;
+  for (const [o, v, lo, hi] of [[a[0], d[0], CLIP[0], CLIP[2]], [a[1], d[1], CLIP[1], CLIP[3]]]) {
+    if (Math.abs(v) < 1e-12) continue;
+    let u0 = (lo - o) / v, u1 = (hi - o) / v; if (u0 > u1) [u0, u1] = [u1, u0];
+    t0 = Math.max(t0, u0); t1 = Math.min(t1, u1);
+  }
+  return [a[0] + d[0] * t0, a[1] + d[1] * t0, a[0] + d[0] * t1, a[1] + d[1] * t1];
+}
+const info = lines => lines.map((l, i) => ({ t: "text", id: "i" + i, x: 572, y: 60 + i * 30, label: l[0], s: l[1] || "plain", size: 13, anchor: "start" }));
+
+function Recorder(pts) {
+  const G = fit(pts), h = hull(pts), m = h.length, frames = [];
+  const idxOf = new Map(h.map((p, i) => [p.join(","), i]));
+  const st = { hullShown: false, vs: {}, cal: null, pair: [], best: null, bestD: 0, foot: null, heights: null };
+  const draw = more => {
+    const els = [];
+    if (st.hullShown && m >= 2) els.push({ t: "poly", id: "hull", pts: h.map(G.P), s: "idle", filled: true, closed: m > 2 });
+    if (st.cal) {
+      const { i, j } = st.cal, ni = (i + 1) % m, A = G.P(h[i]), B = G.P(h[ni]), d = [B[0] - A[0], B[1] - A[1]];
+      const l1 = lineThrough(A, d), l2 = lineThrough(G.P(h[j]), d);
+      els.push({ t: "edge", id: "cal1", x1: l1[0], y1: l1[1], x2: l1[2], y2: l1[3], s: "acc", w: 2 });
+      els.push({ t: "edge", id: "cal2", x1: l2[0], y1: l2[1], x2: l2[2], y2: l2[3], s: "acc", w: 2 });
+      els.push({ t: "edge", id: "ed", x1: A[0], y1: A[1], x2: B[0], y2: B[1], s: "active", w: 4.5 });
+      if (st.foot != null && st.foot !== j) {   // parallel line through the vertex being tried: is it farther from the edge?
+        const l3 = lineThrough(G.P(h[st.foot]), d);
+        els.push({ t: "edge", id: "cal3", x1: l3[0], y1: l3[1], x2: l3[2], y2: l3[3], s: "hi", w: 1.6 });
+      }
+    }
+    if (st.best) { const [a, b] = st.best; els.push({ t: "edge", id: "best", x1: G.P(h[a])[0], y1: G.P(h[a])[1], x2: G.P(h[b])[0], y2: G.P(h[b])[1], s: "done", w: 3.5 }); }
+    st.pair.forEach(([a, b, s], k) => els.push({ t: "edge", id: "pr" + k, x1: G.P(h[a])[0], y1: G.P(h[a])[1], x2: G.P(h[b])[0], y2: G.P(h[b])[1], s, w: 2.4, label: String(dist2(h[a], h[b])) }));
+    pts.forEach((p, k) => {
+      const hi = idxOf.get(p.join(",")), onH = st.hullShown && hi !== undefined;
+      if (onH && pts.findIndex(q => q[0] === p[0] && q[1] === p[1]) !== k) return;   // duplicate point
+      const [x, y] = G.P(p);
+      els.push({ t: "node", id: onH ? "h" + hi : "pt" + k, x, y, r: onH ? 7 : 4, label: "", s: onH ? (st.vs[hi] || "idle") : "idle",
+        sub: onH ? (st.heights ? String(st.heights[hi]) : "h" + hi) : "", subPos: "top" });
+    });
+    return els.concat(more || []);
+  };
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  return {
+    G, h, m, frames, snap, st,
+    buildHull() {
+      snap(`${pts.length} points. Only the convex hull can hold the farthest pair, so build it first (monotone chain, collinear points dropped).`, LN.hull);
+      st.hullShown = true;
+      snap(`The hull has <b>${m}</b> vertices, h0..h${m - 1} counterclockwise.`, LN.hull);
+    },
+    calipers(verbose = true) {
+      if (m === 1) { snap("All points coincide: the diameter is 0.", LN.m1); return 0; }
+      if (m === 2) { st.best = [0, 1]; st.bestD = dist2(h[0], h[1]); snap(`All points are collinear: the answer is the two ends, ${st.bestD}.`, LN.m2); return st.bestD; }
+      let j = 1, moves = 0;
+      const inf = (i, extra) => info([[`edge h${i} → h${(i + 1) % m}`, "active"], [`j = h${j}   (j moves: ${moves})`, "cur"]].concat(extra || [], [[`best = ${st.bestD}`, "done"]]));
+      for (let i = 0; i < m; i++) {
+        const ni = (i + 1) % m, e = sub(h[ni], h[i]);
+        st.vs = { [i]: "active", [ni]: "active", [j]: "cur" }; st.cal = { i, j }; st.pair = []; st.foot = j;
+        if (verbose || i === 0) snap(i === 0 ? `Lay the caliper flush on edge h0→h1. Its partner line is parallel, through the current j = h${j}.` : `Rotate: the caliper now rests on edge h${i}→h${ni}. j stays where it was, h${j}.`, LN.edge, inf(i));
+        for (;;) {
+          const a1 = cross(e, sub(h[(j + 1) % m], h[i])), a0 = cross(e, sub(h[j], h[i]));
+          if (a1 > a0) {
+            st.foot = (j + 1) % m; st.vs = { [i]: "active", [ni]: "active", [j]: "cur", [(j + 1) % m]: "hi" };
+            if (verbose) snap(`h${(j + 1) % m} is higher above the edge line (${a1} &gt; ${a0}): its parallel line (pink) lies farther out, so move j forward.`, LN.wh, inf(i, [[`cross: next ${a1} > now ${a0}`, "hi"]]).concat([{ t: "dot", id: "dot", path: [G.P(h[j]), G.P(h[(j + 1) % m])] }]));
+            j = (j + 1) % m; moves++; st.cal = { i, j }; st.vs = { [i]: "active", [ni]: "active", [j]: "cur" };
+          } else {
+            const d1 = dist2(h[i], h[j]), d2 = dist2(h[ni], h[j]);
+            st.pair = [[i, j, "cur"], [ni, j, "cur"]]; st.foot = null;
+            const old = st.bestD; if (d1 > st.bestD) { st.bestD = d1; st.best = [i, j]; } if (d2 > st.bestD) { st.bestD = d2; st.best = [ni, j]; }
+            if (verbose) snap(`h${(j + 1) % m} is not higher (${a1} ≤ ${a0}), so h${j} touches the parallel caliper: (h${i}, h${j}) and (h${ni}, h${j}) are antipodal. Squared lengths ${d1} and ${d2}${st.bestD > old ? `: new best <b>${st.bestD}</b>` : ""}.`, LN.best,
+              inf(i, [[`cross: next ${a1} ≤ now ${a0}: stop`, "plain"]]));
+            break;
+          }
+        }
+      }
+      st.cal = null; st.pair = []; st.vs = { [st.best[0]]: "done", [st.best[1]]: "done" };
+      snap(`One full turn of the calipers: ${m} edges, j moved ${moves} times. Diameter² = <b>${st.bestD}</b>, between h${st.best[0]} and h${st.best[1]}.`, LN.main, info([[`answer = ${st.bestD}`, "done"], [`j moves = ${moves}  (≤ 2h)`, "cur"]]));
+      st.moves = moves; return st.bestD;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const PTS = [[1, 3], [3, 1], [7, 0], [11, 2], [13, 6], [12, 8], [8, 10], [4, 9], [1, 7], [5, 4], [9, 5], [6, 7], [3, 5], [10, 3]];
+const R0 = Recorder(PTS); R0.buildHull(); R0.calipers(false);
+const H0 = R0.h, M0 = R0.m, G0 = R0.G;
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(PTS);
+  R.snap("Given <b>n</b> points with integer coordinates up to 10<sup>9</sup>.", null);
+  R.st.hullShown = true; R.st.best = R0.st.best; R.st.bestD = R0.st.bestD; R.st.vs = { [R0.st.best[0]]: "done", [R0.st.best[1]]: "done" };
+  R.snap(`Find the farthest pair: the maximum squared distance, here <b>${R0.st.bestD}</b>. Exactly, in O(n log n).`, null, info([[`diameter² = ${R0.st.bestD}`, "done"]]));
+  R.frames.forEach(f => s1.push(f));
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const n = PTS.length, G = G0; let cnt = 0, best = 0, bp = null;
+  const pts = PTS.map((p, k) => ({ t: "node", id: "pt" + k, x: G.P(p)[0], y: G.P(p)[1], r: 4, label: "", s: "idle" }));
+  const show = [[0, 4], [1, 5], [2, 6], [5, 8], [0, 13]];
+  for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) { cnt++; const d = dist2(PTS[a], PTS[b]); if (d > best) { best = d; bp = [a, b]; } }
+  let c = 0;
+  show.forEach(([a, b], k) => {
+    c += 18;
+    s2.push({ say: k === 0 ? "Brute force: measure every pair and keep the largest." : `Pair ${k + 1}… squared distance ${dist2(PTS[a], PTS[b])}.`, hold: 800,
+      els: pts.concat([{ t: "edge", id: "try", x1: G.P(PTS[a])[0], y1: G.P(PTS[a])[1], x2: G.P(PTS[b])[0], y2: G.P(PTS[b])[1], s: "active", w: 2.4, label: String(dist2(PTS[a], PTS[b])) },
+        { t: "counter", id: "cnt", x: 670, y: 120, size: 22, prefix: "pairs: ", value: Math.min(c, cnt), s: "active" }]) });
+  });
+  s2.push({ say: `All ${cnt} pairs: n(n−1)/2. With n = 2·10<sup>5</sup> that is 2·10<sup>10</sup> distances. Even restricted to hull vertices it is O(h²), and h can be large.`,
+    els: pts.concat([{ t: "edge", id: "try", x1: G.P(PTS[bp[0]])[0], y1: G.P(PTS[bp[0]])[1], x2: G.P(PTS[bp[1]])[0], y2: G.P(PTS[bp[1]])[1], s: "done", w: 2.4, label: String(best) },
+      { t: "counter", id: "cnt", x: 670, y: 120, size: 22, prefix: "pairs ≈ ", from: cnt, value: 20000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 670, y: 180, label: "O(n²) pairs", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+s3.push(...(() => { const R = Recorder(PTS); R.st.hullShown = true; const e = sub(H0[1], H0[0]), hts = H0.map(p => cross(e, sub(p, H0[0]))), top = hts.indexOf(Math.max(...hts));
+  R.st.cal = { i: 0, j: top }; R.st.vs = { 0: "active", 1: "active", [top]: "cur" }; R.st.foot = top;
+  R.snap("Squeeze the hull between two parallel lines: one flush with an edge, the other touching the vertex farthest from that edge. Pairs that admit such lines are <b>antipodal</b>, and the diameter is one of them.", LN.edge);
+  R.st.heights = hts; R.st.foot = null;
+  R.snap(`Height of every vertex above edge h0→h1 (as cross products): ${hts.join(", ")}. It rises, then falls: <b>unimodal</b>, so walking j forward while the next one is higher finds the peak.`, LN.wh);
+  const e2 = sub(H0[2], H0[1]), hts2 = H0.map(p => cross(e2, sub(p, H0[1]))), top2 = hts2.indexOf(Math.max(...hts2));
+  R.st.cal = { i: 1, j: top2 }; R.st.heights = hts2; R.st.vs = { 1: "active", 2: "active", [top2]: "cur" };
+  R.snap(`Rotate to the next edge: the peak moves from h${top} to h${top2}, <b>forward, never back</b>. Edges and peak both go around once: two pointers, O(h) in total.`, LN.adv);
+  return R.frames; })());
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(PTS); R.buildHull(); R.calipers(true);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Both ends are hull vertices.</b> For fixed a, |a − x|² is convex in x, so its maximum over the hull is at a vertex; apply it to both ends.",
+    "<b>The farthest pair is antipodal.</b> If (a, b) is farthest, the lines through a and b perpendicular to ab bound every point (a point beyond them would be farther from the other end). So a and b admit parallel supporting lines.",
+    "<b>Every antipodal pair is seen.</b> Rotating the direction of the support lines through 360°, one of the two lines lies flush on some edge h<sub>i</sub>h<sub>i+1</sub> while the other touches the farthest vertex h<sub>j</sub>; the code checks (h<sub>i</sub>, h<sub>j</sub>) and (h<sub>i+1</sub>, h<sub>j</sub>).",
+    "<b>j is found correctly and only moves forward.</b> Heights above edge i are unimodal around a convex polygon, so stopping when the next is not higher gives the peak; as i turns CCW the peak turns CCW too, so j never needs to go back."
+  ];
+  const R = Recorder(PTS); R.st.hullShown = true;
+  const [a, b] = R0.st.best;
+  R.st.vs = Object.fromEntries(H0.map((_, k) => [k, "done"]));
+  R.snap("Claim 1: only the hull vertices (green) can be endpoints; interior points are never farthest.", null);
+  R.st.vs = { [a]: "done", [b]: "done" }; R.st.best = [a, b];
+  const A = G0.P(H0[a]), B = G0.P(H0[b]), d = [-(B[1] - A[1]), B[0] - A[0]];
+  const pa = lineThrough(A, d), pb = lineThrough(B, d);
+  R.snap("Claim 2: the two perpendiculars through the farthest pair enclose everything: a slab with a and b on its walls.", null,
+    [{ t: "edge", id: "cal1", x1: pa[0], y1: pa[1], x2: pa[2], y2: pa[3], s: "acc", w: 2 }, { t: "edge", id: "cal2", x1: pb[0], y1: pb[1], x2: pb[2], y2: pb[3], s: "acc", w: 2 }]);
+  R.st.best = null; R.st.cal = { i: 4, j: 0 }; R.st.vs = { 4: "active", 5: "active", 0: "cur" };
+  {
+    const e = sub(H0[5], H0[4]), hts = H0.map(p => cross(e, sub(p, H0[4]))); const top = hts.indexOf(Math.max(...hts)); R.st.cal = { i: 4, j: top }; R.st.vs = { 4: "active", 5: "active", [top]: "cur" };
+    R.snap(`Claim 3: turn the slab until one wall is flush with an edge, here h4→h5; the other wall touches h${top}. Those are exactly the pairs the loop checks.`, LN.best);
+    R.st.heights = hts;
+    R.snap(`Claim 4: heights above h4→h5 are ${hts.join(", ")}: one peak, at h${top}.`, LN.wh);
+  }
+  R.st.heights = null; R.st.cal = null; R.st.best = [a, b]; R.st.vs = { [a]: "done", [b]: "done" };
+  R.snap(`All four hold: the maximum over antipodal pairs is the diameter, ${R0.st.bestD}.`, LN.main);
+  const ks = [0, 1, 2, 3, 4];
+  R.frames.forEach((f, k) => s5.push({ ...f, extra: H.claims(claims, ks[k]) }));
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(PTS); R.buildHull(); R.calipers(false); const fin = R.frames[R.frames.length - 1].els.filter(e => !/^i\d/.test(e.id));
+  s6.push({ say: `i walks the ${M0} edges once. j only moves forward and wraps at most twice around: here it moved ${R.st.moves} times.`,
+    els: fin.concat([{ t: "counter", id: "c1", x: 670, y: 120, size: 20, prefix: "j moves = ", from: 0, value: R.st.moves, s: "cur" }, { t: "counter", id: "c2", x: 670, y: 160, size: 20, prefix: "edges = ", from: 0, value: M0, s: "active" }]) });
+  s6.push({ say: "So the calipers cost O(h) after the hull. The hull's sort is the bottleneck.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 670, y: 200, label: "hull O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 670, y: 240, label: "calipers O(h)", s: "done" }, { t: "badge", id: "b3", x: 670, y: 280, label: "vs O(n²) all pairs", s: "bad" }]) });
+}
+
+/* scene 7: code synced (smaller set, every step) */
+const s7 = [];
+{
+  const SP = [[0, 0], [6, 1], [8, 5], [3, 7], [-1, 4], [3, 3], [5, 4]];
+  const R = Recorder(SP);
+  R.snap("A 5-vertex hull. Follow the highlighted line: the while-loop is the whole algorithm.", LN.diam);
+  R.st.hullShown = true; R.calipers(true);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Advance by height, not by distance.</b> Distance from h<sub>i</sub> to h<sub>j</sub> is not unimodal; height above the edge line is. Compare cross products with the edge vector.",
+  "<b>Degenerate hulls.</b> Duplicates and all-collinear inputs give h = 1 or 2. Handle them first; otherwise the while-loop can spin or index nonsense.",
+  "<b>Overflow.</b> With coordinates up to 10<sup>9</sup>, cross reaches 8·10<sup>18</sup>: long long, no slack. Keep the squared distance and take sqrt only for printing."
+];
+const trig = [
+  "Farthest pair / diameter of a point set",
+  "Width of a set, smallest enclosing rectangle (area or perimeter), any \"rotate a pair of parallel lines\" quantity",
+  "Max or min distance between two convex polygons, bridges between two hulls"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for rotating calipers when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Points as <code>x y</code> pairs separated by commas, up to 16, coordinates between -20 and 20. Duplicates and collinear sets are fine.",
+  value: "0 0, 9 1, 12 5, 10 10, 4 11, -1 7, 5 5, 7 3, 3 8",
+  tests: ["2 2", "0 0, 2 1, 4 2, 6 3", "0 0, 5 0, 5 5, 0 5, 2 3", "-20 -20, 20 20, 20 -20, -20 20, 0 0, 0 0"],
+  run(text) {
+    const P = text.split(",").map(s => s.trim()).filter(Boolean).map(s => {
+      const v = s.split(/\s+/).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 20)) throw new Error(`"${s}" must be two integers between -20 and 20.`);
+      return v;
+    });
+    if (!P.length) throw new Error("Give at least one point, like: 0 0, 3 4");
+    if (P.length > 16) throw new Error("Use at most 16 points so the picture stays readable.");
+    const R = Recorder(P); R.buildHull(); R.calipers(R.m <= 10); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Beauty Contest (POJ 2187)", url: "http://poj.org/problem?id=2187", judge: "POJ", level: "easy", note: "the textbook farthest pair" },
+  { name: "Robert Hood", url: "https://open.kattis.com/problems/roberthood", judge: "Kattis", level: "easy", note: "farthest pair, print the distance" },
+  { name: "Fossil in the Ice (TFOSS)", url: "https://www.spoj.com/problems/TFOSS/", judge: "SPOJ", level: "medium", note: "hull + calipers on larger input" }
+];
+const s10 = [{ say: "Practice, easy to medium. Once this works, try the minimum-area enclosing rectangle with four calipers.", extra: H.practice(practice), els: R0.frames[R0.frames.length - 1].els.filter(e => !/^i\d/.test(e.id)) }];
+
+const TOPIC = {
+  title: "Rotating calipers: antipodal pairs and the diameter",
+  subtitle: "Rest a caliper on each hull edge in turn; the farthest vertex from that edge moves monotonically, so every antipodal pair, and the diameter, comes out in O(h).",
+  code: CODE,
+  tryIt,
+  legend: [["active", "caliper edge"], ["cur", "pointer j / candidate pair"], ["hi", "next vertex checked"], ["acc", "parallel support lines"], ["done", "best pair"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

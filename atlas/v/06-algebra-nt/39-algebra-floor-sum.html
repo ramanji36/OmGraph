@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Floor sum (sum of floor((a·i + b) / m)) · CP Atlas</title>
+<meta name="description" content="Count lattice points under a line by columns, flip the picture to count them by rows, and the slope goes from a/m to m/a: Euclid's algorithm in O(log m).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;floor sum&quot;,&quot;lattice points&quot;,&quot;euclid-like&quot;,&quot;number theory&quot;,&quot;acl&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Floor sum (sum of floor((a·i + b) / m))
+// @blurb Count lattice points under a line by columns, flip the picture to count them by rows, and the slope goes from a/m to m/a: Euclid's algorithm in O(log m).
+// @tags floor sum, lattice points, euclid-like, number theory, acl
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ull = unsigned long long;
+
+// sum_{i=0}^{n-1} floor((a*i + b) / m)   for a, b >= 0, m >= 1
+// Unsigned arithmetic: intermediate values wrap mod 2^64, the true answer fits.
+ull floor_sum_unsigned(ull n, ull m, ull a, ull b) {
+    ull ans = 0;
+    while (true) {
+        if (a >= m) {                          // peel the slope: floor(a/m) * i
+            ans += n * (n - 1) / 2 * (a / m);  // sum of i over 0..n-1 = n(n-1)/2
+            a %= m;
+        }
+        if (b >= m) {                          // peel the offset: floor(b/m) per column
+            ans += n * (b / m);
+            b %= m;
+        }
+        ull y_max = a * n + b;                 // the line's height at x = n, times m
+        if (y_max < m) break;                  // no lattice point left under the line
+        n = y_max / m;                         // rows become columns
+        b = y_max % m;
+        swap(m, a);                            // count by rows: slope m/a
+    }
+    return ans;
+}
+
+// any sign of a, b: shift them into [0, m) first (C++ % truncates toward zero)
+long long floor_sum(long long n, long long m, long long a, long long b) {
+    ull ans = 0;
+    if (a < 0) {
+        ull a2 = (a % m + m) % m;              // a = a2 + m * k with k = (a - a2) / m < 0
+        ans -= 1ULL * n * (n - 1) / 2 * ((a2 - a) / m);
+        a = a2;
+    }
+    if (b < 0) {
+        ull b2 = (b % m + m) % m;
+        ans -= 1ULL * n * ((b2 - b) / m);
+        b = b2;
+    }
+    return ans + floor_sum_unsigned(n, m, a, b);
+}
+
+int main() {
+    int t; cin >> t;
+    while (t--) {
+        long long n, m, a, b; cin >> n >> m >> a >> b;
+        cout << floor_sum(n, m, a, b) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  fn: L("ull floor_sum_unsigned(ull n"), loop: L("while (true) {"),
+  aIf: L("if (a >= m) {"), aAdd: L("ans += n * (n - 1) / 2 * (a / m);"), aMod: L("a %= m;"),
+  bIf: L("if (b >= m) {"), bAdd: L("ans += n * (b / m);"), bMod: L("b %= m;"),
+  ymax: L("ull y_max = a * n + b;"), brk: L("if (y_max < m) break;"),
+  nn: L("n = y_max / m;"), nb: L("b = y_max % m;"), sw: L("swap(m, a);"), ret: L("return ans;"),
+  neg: L("if (a < 0) {"), negb: L("if (b < 0) {"), main: L("cout << floor_sum(")
+};
+
+/* ---------- exact helpers (BigInt) ---------- */
+const big = x => BigInt(x);
+function bruteSum(n, m, a, b) { let s = 0n; for (let i = 0n; i < n; i++) s += (a * i + b) / m; return s; }
+
+/* ---------- lattice geometry ---------- */
+const X0 = 70, Y0 = 392;
+function geo(n, H) { const u = Math.min(58, 400 / (n + 0.6), 310 / (H + 0.7)); return { u, px: i => X0 + i * u, py: k => Y0 - k * u }; }
+
+/* Recorder: runs the real loop on BigInt state, keeps the lattice points (when small) in step with it. */
+function FS(n0, m0, a0, b0) {
+  let n = big(n0), m = big(m0), a = big(a0), b = big(b0), ans = 0n;
+  const frames = [], hist = [];
+  // decide whether the lattice can be drawn: simulate the levels first
+  let draw = n <= 24n && m > 0n;
+  if (draw) {
+    const tot = bruteSum(n, m, a, b); if (tot > 130n) draw = false;
+    let N = n, M = m, A = a, Bb = b;
+    for (let g = 0; g < 60 && draw; g++) {
+      if (N > 24n) { draw = false; break; }
+      const Hh = Number(A * N + Bb) / Number(M); if (geo(Number(N), Hh).u < 13) { draw = false; break; }
+      if (A >= M) A %= M; if (Bb >= M) Bb %= M;
+      const y = A * N + Bb; if (y < M) break; N = y / M; Bb = y % M; const t = M; M = A; A = t;
+    }
+  }
+  let pts = [];
+  if (draw) { let id = 0; for (let i = 0; i < Number(n); i++) { const c = Number((a * big(i) + b) / m); for (let k = 1; k <= c; k++) pts.push({ id: "p" + (id++), i, k, s: "idle" }); } }
+  const compact = !draw;
+  let G = draw ? geo(Number(n), Number(a * n + b) / Number(m)) : null;
+  hist.push({ n, m, a, b, a2: a, b2: b, add: 0n, s: "cur" });
+  const fmt = x => x.toString();
+  const sig = () => `(${fmt(n)}, ${fmt(m)}, ${fmt(a)}, ${fmt(b)})`;
+
+  function panel() {
+    const els = [];
+    if (draw) {
+      els.push({ t: "text", id: "ph", x: 545, y: 42, label: "state", anchor: "start", size: 14, bold: true, s: "acc" });
+      els.push({ t: "text", id: "pnm", x: 545, y: 72, label: `n = ${fmt(n)}    m = ${fmt(m)}`, anchor: "start", mono: true, size: 15 });
+      els.push({ t: "text", id: "pab", x: 545, y: 96, label: `a = ${fmt(a)}    b = ${fmt(b)}`, anchor: "start", mono: true, size: 15 });
+      els.push({ t: "counter", id: "pans", x: 545, y: 136, value: Number(ans), prefix: "ans = ", anchor: "start", size: 22, s: "done" });
+      els.push({ t: "text", id: "plh", x: 545, y: 176, label: "(n, m, a, b) → (a%m, b%m)   +ans", anchor: "start", size: 12, s: "acc" });
+      const rows = hist.slice(-9), off = hist.length - rows.length;
+      rows.forEach((r, j) => { const lab = `(${fmt(r.n)}, ${fmt(r.m)}, ${fmt(r.a)}, ${fmt(r.b)})` + (r.a2 !== r.a || r.b2 !== r.b ? ` → (${fmt(r.a2)}, ${fmt(r.b2)})` : "") + (r.add ? "  +" + fmt(r.add) : "");
+        els.push({ t: "text", id: "pl" + (off + j), x: 545, y: 200 + j * 22, anchor: "start", mono: true, size: lab.length > 30 ? Math.max(9, Math.floor(400 / lab.length)) : 13, s: r.s, label: lab }); });
+    } else {
+      els.push({ t: "text", id: "th", x: 20, y: 40, anchor: "start", mono: true, size: 11.5, s: "acc", label: "lvl" + ["n", "m", "a", "b", "a%m", "b%m"].map(h => h.padStart(12)).join("") + "+ans".padStart(22) });
+      const rows = hist.slice(-13), off = hist.length - rows.length;
+      rows.forEach((r, j) => els.push({ t: "text", id: "tl" + (off + j), x: 20, y: 68 + j * 24, anchor: "start", mono: true, size: 11.5, s: r.s,
+        label: String(off + j).padEnd(3) + [r.n, r.m, r.a, r.b, r.a2, r.b2].map(x => fmt(x).padStart(12)).join("") + (r.add ? "+" + fmt(r.add) : "").padStart(22) }));
+      els.push({ t: "text", id: "tans", x: 40, y: 410, anchor: "start", mono: true, size: 18, s: "done", label: "ans = " + fmt(ans) });
+    }
+    return els;
+  }
+  function lattice(extra) {
+    if (!draw) return [];
+    const els = [], N = Number(n), Hh = Number(a * n + b) / Number(m), top = Math.max(Hh, 1);
+    els.push({ t: "poly", id: "axes", pts: [[G.px(0) - G.u * 0.6, G.py(top + 0.6)], [G.px(0) - G.u * 0.6, G.py(0)], [G.px(N) + G.u * 0.2, G.py(0)]], closed: false, s: "idle" });
+    (extra.pre || []).forEach(e => els.push(e));
+    els.push({ t: "poly", id: "line", pts: [[G.px(0), G.py(Number(b) / Number(m))], [G.px(N), G.py(Hh)]], closed: false, s: "active" });
+    const r = Math.max(4, Math.min(9, G.u * 0.26));
+    pts.forEach(p => els.push({ t: "node", id: p.id, x: G.px(p.i), y: G.py(p.k), r, label: "", s: (extra.ps && extra.ps[p.id]) || p.s }));
+    if (N <= 16 && G.u >= 22) for (let i = 0; i < N; i++) els.push({ t: "text", id: "cc" + i, x: G.px(i), y: Y0 + 22, size: 13, s: "acc", label: String((a * big(i) + b) / m) });
+    els.push({ t: "text", id: "fl", x: 40, y: 438, anchor: "start", size: 13, s: "plain", label: `y = (${fmt(a)}·x + ${fmt(b)}) / ${fmt(m)}` + (N <= 16 && G.u >= 22 ? "     column counts shown under the axis" : "") });
+    return els;
+  }
+  const snap = (say, line, extra = {}) => frames.push({ say, line, els: lattice(extra).concat(panel(), extra.post || []) });
+
+  const api = {
+    frames, get draw() { return draw; }, get ans() { return ans; }, snap,
+    start(say) { snap(say || `Level 0: count the lattice points <code>(i, k)</code> with <code>0 ≤ i &lt; n</code> and <code>1 ≤ k ≤ (a·i + b)/m</code>. Column <code>i</code> holds exactly <code>⌊(a·i + b)/m⌋</code> of them.`, LN.fn); },
+    peelA(say1, say2) {
+      const q = a / m, add = n * (n - 1n) / 2n * q;
+      const ps = {}, Q = Number(q); pts.forEach(p => { if (p.k <= Q * p.i) ps[p.id] = "done"; });
+      const tri = draw ? [{ t: "poly", id: "tri", pts: [[G.px(0), G.py(0)], [G.px(Number(n) - 1), G.py(Q * (Number(n) - 1))], [G.px(Number(n) - 1), G.py(0)]], s: "done", filled: true, dash: true }] : [];
+      ans += add; hist[hist.length - 1].add += add;
+      if (!compact) snap(say1 || `<code>a = ${fmt(a)} ≥ m = ${fmt(m)}</code>: since <code>(a·i + b)/m ≥ ⌊a/m⌋·i</code>, column <code>i</code> surely holds the ${fmt(q)}·i points under <code>y = ${fmt(q)}·i</code>. Their total is <code>⌊a/m⌋·n(n−1)/2 = ${fmt(add)}</code>.`, LN.aAdd, { pre: tri, ps });
+      pts = pts.filter(p => !ps[p.id]); pts.forEach(p => { p.k -= Q * p.i; });
+      a %= m; hist[hist.length - 1].a2 = a; if (draw) G = geo(Number(n), Number(a * n + b) / Number(m));
+      snap(compact ? `Peel the slope: <code>⌊a/m⌋ = ${fmt(q)}</code> adds <code>${fmt(q)}·n(n−1)/2 = ${fmt(add)}</code>, then <code>a ← a mod m = ${fmt(a)}</code>.` : say2 || `Remove them and shear every column down by ${fmt(q)}·i. What is left is the same kind of sum with <code>a mod m = ${fmt(a)}</code>: slope below 1.`, compact ? [LN.aAdd, LN.aMod] : LN.aMod);
+    },
+    peelB(say1, say2) {
+      const r = b / m, add = n * r, R = Number(r);
+      const ps = {}; pts.forEach(p => { if (p.k <= R) ps[p.id] = "done"; });
+      const box = draw ? [{ t: "box", id: "bbox", x: G.px(0) - G.u * 0.4, y: G.py(R) - G.u * 0.4, w: (Number(n) - 1) * G.u + G.u * 0.8, h: (R - 1) * G.u + G.u * 0.8, s: "done", dash: true }] : [];
+      ans += add; hist[hist.length - 1].add += add;
+      if (!compact) snap(say1 || `<code>b = ${fmt(b)} ≥ m = ${fmt(m)}</code>: every column starts with <code>⌊b/m⌋ = ${fmt(r)}</code> sure points, <code>n·⌊b/m⌋ = ${fmt(add)}</code> in total.`, LN.bAdd, { pre: box, ps });
+      pts = pts.filter(p => !ps[p.id]); pts.forEach(p => { p.k -= R; });
+      b %= m; hist[hist.length - 1].b2 = b; if (draw) G = geo(Number(n), Number(a * n + b) / Number(m));
+      snap(compact ? `Peel the offset: <code>n·⌊b/m⌋ = ${fmt(add)}</code>, then <code>b ← b mod m = ${fmt(b)}</code>.` : say2 || `Drop that rectangle and shift down by ${fmt(r)}: now <code>b = ${fmt(b)} &lt; m</code>.`, compact ? [LN.bAdd, LN.bMod] : LN.bMod);
+    },
+    skip(say) { snap(say || `<code>a = ${fmt(a)} &lt; m</code> and <code>b = ${fmt(b)} &lt; m</code>: nothing to peel, the line is already flat and low.`, [LN.aIf, LN.bIf]); },
+    // returns false when the loop stops
+    flip(sayY, sayRows, sayFlip, sayStop) {
+      const y = a * n + b;
+      if (y < m) {
+        hist[hist.length - 1].s = "done";
+        snap(sayStop || `<code>y_max = a·n + b = ${fmt(y)} &lt; m = ${fmt(m)}</code>: the line stays below height 1 on <code>[0, n)</code>, so no points remain. Answer: <b>${fmt(ans)}</b>.`, LN.brk);
+        return false;
+      }
+      const n2 = y / m, b2 = y % m;
+      if (!compact) snap(sayY || `<code>y_max = a·n + b = ${fmt(y)}</code>: at <code>x = n</code> the line is at height <code>${fmt(y)}/${fmt(m)}</code>, so the points sit in rows <code>1..${fmt(n2)}</code>.`, LN.ymax,
+        draw ? { post: [{ t: "dot", id: "ydot", path: [[G.px(Number(n)), G.py(0)], [G.px(Number(n)), G.py(Number(y) / Number(m))]] }] } : {});
+      // colour by row, show row counts read from the top: row k <-> j = n2 - k
+      const ps = {}, rowBoxes = [];
+      if (draw) {
+        pts.forEach(p => { ps[p.id] = (p.k % 2) ? "acc" : "cur"; });
+        for (let k = 1; k <= Number(n2); k++) {
+          const cnt = Number((m * big(Number(n2) - k) + b2) / a);
+          rowBoxes.push({ t: "text", id: "rl" + k, x: G.px(Number(n)) + G.u * 0.5 + 8, y: G.py(k) + 4, anchor: "start", size: 12.5, s: (k % 2) ? "acc" : "cur", label: `${cnt}` });
+        }
+      }
+      if (draw) rowBoxes.push({ t: "text", id: "rlh", x: G.px(Number(n)) + G.u * 0.5 + 2, y: G.py(Number(n2)) - G.u * 0.5 - 6, anchor: "start", size: 12, s: "plain", label: "per row" });
+      if (!compact) snap(sayRows || `Now count the same points <b>by rows</b>. Row <code>k</code> holds the <code>i</code> with <code>m·k ≤ a·i + b</code>, which is <code>⌊(y_max − m·k)/a⌋</code> points. Reading rows from the top, <code>j = ${fmt(n2)} − k</code>, that is <code>⌊(m·j + ${fmt(b2)})/a⌋</code>.`, [LN.nn, LN.nb], { ps, post: rowBoxes });
+      const nOld = Number(n), n2N = Number(n2);
+      n = n2; b = b2; const t = m; m = a; a = t;
+      hist[hist.length - 1].s = "done"; hist.push({ n, m, a, b, a2: a, b2: b, add: 0n, s: "cur" });
+      if (draw) { pts.forEach(p => { const i2 = n2N - p.k, k2 = nOld - p.i; p.i = i2; p.k = k2; }); G = geo(Number(n), Number(a * n + b) / Number(m)); }
+      snap(compact ? `<code>y_max = ${fmt(y)}</code>: count by rows instead. Swap to <code>${sig()}</code>.` : sayFlip || `Flip the picture across its anti-diagonal: rows become columns. Same points, new sum <code>${sig()}</code>, slope <code>m/a</code> instead of <code>a/m</code>.`, LN.sw, { ps });
+      return true;
+    },
+    run(verbose) {
+      for (let g = 0; g < 200; g++) {
+        const doA = a >= m, doB = b >= m;
+        if (doA) api.peelA(); if (doB) api.peelB();
+        if (!doA && !doB && verbose) api.skip();
+        if (!api.flip()) break;
+      }
+      return ans;
+    }
+  };
+  return api;
+}
+
+/* ---------- scenes ---------- */
+const EX = [6, 5, 3, 2]; // 0+1+1+2+2+3 = 9
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = FS(...EX);
+  R.snap(`Compute <code>f(n, m, a, b) = Σ<sub>i=0</sub><sup>n−1</sup> ⌊(a·i + b)/m⌋</code> with <code>n, m, a, b</code> up to 10<sup>9</sup>, often for 10<sup>5</sup> queries.`, LN.fn);
+  R.snap(`Picture it: term <code>i</code> is the number of lattice points in column <code>i</code> strictly above the axis and on or below the line <code>y = (a·x + b)/m</code>. Here <code>(n, m, a, b) = (6, 5, 3, 2)</code> gives <b>9</b> points.`, LN.fn,
+    { ps: Object.fromEntries(Array.from({ length: 9 }, (_, j) => ["p" + j, "cur"])) });
+  R.frames.forEach(f => s1.push(f));
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const vals = [0, 1, 1, 2, 2, 3];
+  for (let i = 0; i < 6; i++) {
+    const st = vals.map((_, j) => j < i ? "done" : j === i ? "cur" : "idle");
+    s2.push({ say: i === 0 ? "The direct way evaluates every term: one division per <code>i</code>." : `Term ${i}: <code>⌊(3·${i} + 2)/5⌋ = ${vals[i]}</code>. Still one term at a time.`, hold: 800,
+      els: H.arr("v", vals, { x: 260, y: 180, w: 46, h: 40, gap: 8, states: st, subs: vals.map((_, j) => "i=" + j) }).concat([
+        { t: "counter", id: "ops", x: 400, y: 300, size: 28, prefix: "divisions: ", value: i + 1, s: "active" }]) });
+  }
+  s2.push({ say: "With <code>n = 10<sup>9</sup></code> and <code>10<sup>5</sup></code> queries that is <b>10<sup>14</sup></b> divisions. There is no periodicity to exploit when <code>m</code> is huge too.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 190, size: 28, prefix: "divisions ≈ ", from: 6, value: 1e14, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 250, label: "O(n) per query", s: "bad" },
+      { t: "badge", id: "b2", x: 400, y: 295, label: "goal: O(log m) per query, like gcd", s: "cur" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = FS(...EX);
+  R.snap(`The sum counts lattice points under a line. Counting <b>by columns</b> is the slow sum we were given: 0 + 1 + 1 + 2 + 2 + 3.`, LN.fn);
+  R.flip(
+    `Where does the line end? At <code>x = n = 6</code> it reaches <code>(3·6 + 2)/5 = 4</code>, so every point sits in rows 1..4.`,
+    `Count the <b>same</b> points by rows instead (colours mark rows). From the top the rows hold 0, 1, 3, 5 points, and that is <code>⌊(5·j + 0)/3⌋</code> for <code>j = 0..3</code>: another floor sum, with <code>a</code> and <code>m</code> swapped.`,
+    `Flip the picture: rows become columns. Same 9 points, new problem <code>(n, m, a, b) = (4, 3, 5, 0)</code>. The slope went from 3/5 to 5/3.`);
+  R.peelA(
+    `A slope above 1 is easy to tame: column <code>j</code> surely holds <code>⌊5/3⌋·j = j</code> points (green). Their sum is a closed form, <code>1·(0+1+2+3) = 6</code>.`,
+    `Remove them and shear down: slope <code>5 mod 3 = 2</code>, over 3. Flip + peel turned <code>(m, a) = (5, 3)</code> into <code>(3, 2)</code>: <b>one step of Euclid's algorithm</b>. Repeat until no point is left.`);
+  R.frames.forEach(f => s3.push(f));
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = FS(...EX);
+  R.start();
+  R.run(true);
+  R.snap(`Done: <b>${R.ans}</b>, which matches 0 + 1 + 1 + 2 + 2 + 3. Four levels instead of six terms; with <code>n = m = 10<sup>9</sup></code> it is still only about 40 levels.`, LN.ret);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Peel a.</b> Write a = q·m + a'. Then ⌊(a·i + b)/m⌋ = q·i + ⌊(a'·i + b)/m⌋ because q·i is an integer, so the sum gains q·n(n−1)/2 and keeps its shape with a' &lt; m.",
+    "<b>Peel b.</b> The same with b = r·m + b': every term gains r, total n·r.",
+    "<b>Row count.</b> With a, b &lt; m, row k (k ≥ 1) holds the i &lt; n with a·i ≥ m·k − b, i.e. n − ⌈(m·k − b)/a⌉ = ⌊(a·n + b − m·k)/a⌋ points. Rows exist for k ≤ n' = ⌊(a·n + b)/m⌋; for larger k the count is 0.",
+    "<b>Same form.</b> Put j = n' − k and y = a·n + b = m·n' + b'. Then a·n + b − m·k = m·j + b', so the total is Σ<sub>j&lt;n'</sub> ⌊(m·j + b')/a⌋ = f(n', a, m, b').",
+    "<b>Termination.</b> After the swap the new modulus is the old a &lt; old m, and the next peel replaces the new slope by (old m) mod (old a): the pair (m, a) runs Euclid, so it reaches a = 0 (then y_max = b &lt; m) in O(log m) rounds."
+  ];
+  const mk = (fn) => { const R = FS(...EX); fn(R); return R.frames[R.frames.length - 1].els; };
+  // claim 1: level 1 with the green triangle
+  const f1 = (() => { const R = FS(...EX); R.flip(); const k = R.frames.length; R.peelA(); return R.frames[k].els; })();
+  s5.push({ say: "Claim 1: the green triangle is exactly <code>Σ q·i</code>; what is left has slope below 1.", extra: H.claims(claims, 0), els: f1 });
+  // claim 2: level 2 rectangle
+  const f2 = (() => { const R = FS(...EX); R.flip(); R.peelA(); R.flip(); R.peelA(); const k = R.frames.length; R.peelB(); return R.frames[k].els; })();
+  s5.push({ say: "Claim 2: a big offset only adds the same number of points to every column.", extra: H.claims(claims, 1), els: f2 });
+  const f3 = (() => { const R = FS(...EX); R.flip(); return R.frames[1].els; })();
+  s5.push({ say: "Claim 3: count row by row; each row is a suffix of columns because the line goes up.", extra: H.claims(claims, 2), els: f3 });
+  const f4 = (() => { const R = FS(...EX); R.flip(); return R.frames[2].els; })();
+  s5.push({ say: "Claim 4: reading rows from the top gives a floor sum of the same form, so one loop handles every level.", extra: H.claims(claims, 3), els: f4 });
+  const f5 = mk(R => { R.run(false); });
+  s5.push({ say: "Claim 5: read <code>(m, a mod m)</code> down the ladder: (5, 3), (3, 2), (2, 1), (1, 0). That is exactly Euclid on <code>gcd(5, 3)</code>.", extra: H.claims(claims, 4),
+    els: [{ t: "box", id: "lad", x: 535, y: 186, w: 258, h: 98, s: "cur", dash: true }].concat(f5) });
+}
+
+/* scene 6: complexity (Fibonacci worst case, table mode) */
+const s6 = [];
+{
+  const fib = [1, 1]; while (fib.length < 45) fib.push(fib[fib.length - 1] + fib[fib.length - 2]);
+  const m = fib[43], a = fib[42]; // 701408733, 433494437
+  const R = FS(1e9, m, a, 0); R.run(false);
+  const fin = R.frames[R.frames.length - 1].els;
+  const rounds = R.frames.filter(f => f.line === LN.sw).length;
+  s6.push({ say: `Worst case is the same as for gcd: consecutive Fibonacci numbers. <code>(n, m, a) = (10<sup>9</sup>, F<sub>44</sub>, F<sub>43</sub>)</code> still finishes in ${rounds} flips.`, els: fin.concat([{ t: "counter", id: "rc", x: 640, y: 410, size: 20, prefix: "flips = ", from: 0, value: rounds, s: "cur" }]) });
+  s6.push({ say: "Each flip costs O(1) arithmetic, and the pair <code>(m, a)</code> follows Euclid, which needs at most about log<sub>φ</sub>(m) + 2 ≈ 45 rounds for m ≤ 10<sup>9</sup>.",
+    els: fin.concat([{ t: "counter", id: "rc", x: 640, y: 410, size: 20, prefix: "≤ log_φ m + 2 ≈ ", from: rounds, value: 45, s: "done" }]) });
+  s6.push({ say: "Memory is O(1). Values stay below <code>a·n + b &lt; m·(n + 1)</code>, so 64 bits suffice when <code>n, m &lt; 2<sup>32</sup></code>.",
+    els: [{ t: "badge", id: "c1", x: 400, y: 150, label: "per query: O(log min(a, m)) after the first peel", s: "done" },
+      { t: "badge", id: "c2", x: 400, y: 195, label: "T queries: O(T log m)", s: "done" },
+      { t: "badge", id: "c3", x: 400, y: 240, label: "memory: O(1)", s: "done" },
+      { t: "badge", id: "c4", x: 400, y: 285, label: "naive: O(n) per query", s: "bad" }] });
+}
+
+/* scene 7: code synced (a >= m and b >= m on entry) */
+const s7 = [];
+{
+  const R = FS(4, 3, 4, 4);
+  R.start(`Trace <code>floor_sum(4, 3, 4, 4)</code> = 1 + 2 + 4 + 5 = 12 line by line. Both <code>a</code> and <code>b</code> start at or above <code>m</code>.`);
+  R.run(true);
+  R.snap(`<code>return ans</code> gives <b>${R.ans}</b>. The signed wrapper first moves negative <code>a, b</code> into <code>[0, m)</code> the same way, subtracting what it added.`, [LN.ret, LN.neg]);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Negative a or b.</b> C++ / and % round toward zero. Shift into [0, m) with ((x % m) + m) % m and correct the sum, or the peel is wrong.",
+  "<b>Overflow.</b> a·n + b and n(n−1)/2·q exceed 64 bits easily. ACL keeps n, m &lt; 2<sup>32</sup> and lets unsigned wrap; use __int128 or a modulus otherwise.",
+  "<b>Off by one.</b> The sum runs over i = 0..n−1. For i = 1..n use f(n, m, a, a + b); for i in [L, R) shift b by a·L."
+];
+const trig = [
+  "Σ ⌊(a·i + b)/m⌋, or Σ (a·i + b) mod m = Σ (a·i + b) − m·Σ ⌊…⌋",
+  "Count lattice points in a triangle or under a segment, or pairs with a·x + b·y ≤ c",
+  "Count i with (a·i + b) mod m &lt; c: it is ⌊(a·i + b)/m⌋ − ⌊(a·i + b − c)/m⌋ summed. For huge n with small m, plain periodicity is simpler."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for floor sum when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n m a b</code> with 1 ≤ m, 0 ≤ n, a, b ≤ 10<sup>9</sup>. Small inputs (n ≤ 24, at most 130 points) draw the lattice; larger ones show the level table.",
+  value: "7 4 3 1",
+  tests: ["0 5 3 2", "10 1 0 0", "1000000000 701408733 433494437 0", "12 7 10 9", "5 100 1 1"],
+  run(text) {
+    const v = text.trim().split(/[\s,]+/).filter(Boolean);
+    if (v.length !== 4 || v.some(x => !/^\d+$/.test(x))) throw new Error("Give four non-negative integers: n m a b.");
+    const [n, m, a, b] = v.map(Number);
+    if (m < 1) throw new Error("m must be at least 1.");
+    if ([n, m, a, b].some(x => x > 1e9)) throw new Error("Keep every value at most 10^9.");
+    const R = FS(n, m, a, b);
+    R.start(R.draw ? undefined : `Level 0 is <code>(${n}, ${m}, ${a}, ${b})</code>. Too many points to draw, so watch the level table instead.`);
+    R.run(true);
+    const ok = n <= 200000 ? bruteSum(big(n), big(m), big(a), big(b)) : null;
+    R.snap(`Result <b>${R.ans}</b>` + (ok === null ? "." : ok === R.ans ? ` – the direct O(n) sum agrees (${ok}).` : ` – MISMATCH with the direct sum ${ok}.`), LN.ret);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Floor Sum (practice2 C)", url: "https://atcoder.jp/contests/practice2/tasks/practice2_c", judge: "AtCoder", level: "easy", note: "the bare function" },
+  { name: "Sum of Floor of Linear", url: "https://judge.yosupo.jp/problem/sum_of_floor_of_linear", judge: "Library Checker", level: "easy" },
+  { name: "Ax + By < C (ABC 372 G)", url: "https://atcoder.jp/contests/abc372/tasks/abc372_g", judge: "AtCoder", level: "medium", note: "lower envelope of lines, one floor sum per piece" },
+  { name: "Simple Math 3 (ARC 111 E)", url: "https://atcoder.jp/contests/arc111/tasks/arc111_e", judge: "AtCoder", level: "hard", note: "count i whose interval misses a multiple of D" },
+  { name: "Popcount Sum (ABC 283 Ex)", url: "https://atcoder.jp/contests/abc283/tasks/abc283_h", judge: "AtCoder", level: "hard", note: "bit k of x is ⌊x/2^k⌋ − 2⌊x/2^(k+1)⌋" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last three are about turning a count into floor sums.", extra: H.practice(practice), els: (() => { const R = FS(...EX); R.snap("", null); return R.frames[0].els; })() }];
+
+const TOPIC = {
+  title: "Floor sum: Σ ⌊(a·i + b)/m⌋ in O(log m)",
+  subtitle: "Count lattice points under a line by columns, then by rows: the slope flips from a/m to m/a, the integer part peels off in closed form, and (m, a) runs Euclid's algorithm.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kruskal + MST cut and cycle properties · CP Atlas</title>
+<meta name="description" content="The lightest edge across any cut is always safe and the heaviest edge on any cycle is never needed; Kruskal scans edges light to heavy and a DSU tells which of the two each edge is.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;minimum spanning tree&quot;,&quot;kruskal&quot;,&quot;dsu&quot;,&quot;cut property&quot;,&quot;cycle property&quot;,&quot;exchange argument&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Kruskal + MST cut and cycle properties
+// @blurb The lightest edge across any cut is always safe and the heaviest edge on any cycle is never needed; Kruskal scans edges light to heavy and a DSU tells which of the two each edge is.
+// @tags minimum spanning tree, kruskal, dsu, cut property, cycle property, exchange argument
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct DSU {
+    vector<int> p, sz;
+    DSU(int n) : p(n + 1), sz(n + 1, 1) { iota(p.begin(), p.end(), 0); }
+    int find(int x) { return p[x] == x ? x : p[x] = find(p[x]); }   // path compression
+    bool unite(int a, int b) {
+        a = find(a); b = find(b);
+        if (a == b) return false;                   // same component: edge closes a cycle
+        if (sz[a] < sz[b]) swap(a, b);              // union by size
+        p[b] = a; sz[a] += sz[b];
+        return true;
+    }
+};
+
+int main() {
+    int n, m; cin >> n >> m;                        // vertices 1..n
+    vector<array<long long, 3>> e(m);               // {w, a, b}
+    for (auto& [w, a, b] : e) cin >> a >> b >> w;
+    sort(e.begin(), e.end());                       // lightest edge first
+    DSU dsu(n);
+    long long total = 0; int used = 0;
+    for (auto [w, a, b] : e) {
+        if (dsu.unite(a, b)) {                      // joins two components: take it
+            total += w; used++;
+        }                                           // else: heaviest on its cycle, drop it
+    }
+    if (used == n - 1) cout << total << "\\n";
+    else cout << "IMPOSSIBLE\\n";                    // graph is not connected
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  find: L("int find(int x)"), same: L("// same component: edge closes a cycle"), size: L("// union by size"), link: L("p[b] = a; sz[a] += sz[b];"),
+  sort: L("sort(e.begin(), e.end());"), loop: L("for (auto [w, a, b] : e) {"), take: L("// joins two components: take it"), add: L("total += w; used++;"),
+  drop: L("// else: heaviest on its cycle, drop it"), check: L("if (used == n - 1)"), imp: L("else cout << \"IMPOSSIBLE")
+};
+
+/* ---------- geometry ---------- */
+function region(pts, pad) {
+  const K = 28, h = [], U = [];
+  for (let k = 0; k < K; k++) { const a = 2 * Math.PI * k / K, u = [Math.cos(a), Math.sin(a)]; U.push(u); h.push(Math.max(...pts.map(p => p[0] * u[0] + p[1] * u[1])) + pad); }
+  const out = [];
+  for (let k = 0; k < K; k++) {
+    const u1 = U[k], u2 = U[(k + 1) % K], h1 = h[k], h2 = h[(k + 1) % K], det = u1[0] * u2[1] - u1[1] * u2[0];
+    out.push([(h1 * u2[1] - h2 * u1[1]) / det, (u1[0] * h2 - u2[0] * h1) / det]);
+  }
+  return out;
+}
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    if (e.bend != null) return { ...e };
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (g.length === 1 || e.a === e.b) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 34;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let q = 0; q <= 12; q++) { const t = q / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+function loopPts(P) { const [x, y] = P; const pts = []; for (let i = 0; i <= 14; i++) { const a = Math.PI * 0.5 + 2 * Math.PI * i / 14; pts.push([x + 15 * Math.cos(a), y - 33 + 15 * Math.sin(a)]); } return pts; }
+function walkEdge(P, i, x) { const e = P.edges[i]; if (e.a === e.b) return loopPts(P.pos[e.a]); const pts = edgePath(P.pos[e.a], P.pos[e.b], e.bend); return x === e.a ? pts : pts.slice().reverse(); }
+
+/* ---------- example graphs ---------- */
+const EX = {
+  n: 7,
+  pos: { 1: [70, 105], 2: [215, 55], 3: [360, 105], 4: [90, 290], 5: [230, 195], 6: [375, 295], 7: [495, 195] },
+  edges: withBends([[1, 2, 4], [1, 4, 3], [1, 5, 6], [2, 3, 7], [2, 5, 2], [3, 5, 5], [3, 7, 9], [4, 5, 8], [4, 6, 10], [5, 6, 1], [6, 7, 6]].map(([a, b, w]) => ({ a, b, w })))
+};
+const SMALL = {
+  n: 4,
+  pos: { 1: [90, 110], 2: [300, 80], 3: [120, 300], 4: [330, 280] },
+  edges: withBends([[1, 2, 3], [1, 3, 1], [2, 4, 2], [3, 4, 2], [1, 4, 4]].map(([a, b, w]) => ({ a, b, w })))
+};
+const idx = (P, a, b) => P.edges.findIndex(e => (e.a === a && e.b === b) || (e.a === b && e.b === a));
+
+/* ---------- drawing ---------- */
+function sortedOrder(P) { return P.edges.map((e, i) => i).sort((x, y) => { const A = P.edges[x], B = P.edges[y]; return A.w - B.w || A.a - B.a || A.b - B.b; }); }
+function draw(P, st, more) {
+  const els = [], n = P.n;
+  // component regions first (behind everything)
+  if (st.p && !st.noRegions) {
+    const comp = {};
+    for (let v = 1; v <= n; v++) { let r = v; while (st.p[r] !== r) r = st.p[r]; (comp[r] = comp[r] || []).push(v); }
+    Object.keys(comp).forEach(r => els.push({ t: "poly", id: "R" + r, pts: region(comp[r].map(v => P.pos[v]), 28), s: "acc", filled: true }));
+  }
+  (st.under || []).forEach(e => els.push(e));
+  P.edges.forEach((e, i) => {
+    const s = (st.es && st.es[i]) || "idle";
+    if (e.a === e.b) { els.push({ t: "poly", id: "e" + i, pts: loopPts(P.pos[e.a]), closed: false, s }); els.push({ t: "text", id: "el" + i, x: P.pos[e.a][0] + 24, y: P.pos[e.a][1] - 46, size: 12, label: String(e.w), s: "idle" }); return; }
+    const A = P.pos[e.a], B = P.pos[e.b];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, bend: e.bend, label: String(e.w), s, w: s === "done" ? 3.5 : 2.2 });
+  });
+  for (let v = 1; v <= n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+  if (!st.noPanel) {
+    const ord = sortedOrder(P), dy = Math.min(27, 290 / ord.length);
+    els.push({ t: "text", id: "lt", x: 668, y: 26, size: 13, label: "edges, sorted by weight", s: "idle" });
+    ord.forEach((i, r) => { const e = P.edges[i]; els.push({ t: "cell", id: "l" + i, x: 668, y: 50 + r * dy, w: 150, h: dy - 4, size: 13, label: `w ${e.w}:  ${e.a}–${e.b}`, s: (st.ls && st.ls[i]) || "idle" }); });
+    const y2 = 50 + ord.length * dy + 14;
+    els.push({ t: "text", id: "tot", x: 668, y: y2 + 4, size: 15, bold: true, label: `taken ${st.used || 0}/${n - 1} · weight ${st.total || 0}`, s: (st.used || 0) === n - 1 ? "done" : "active" });
+  }
+  if (st.p && !st.noDsu) {
+    els.push({ t: "text", id: "pl", x: 18, y: 405, size: 13, anchor: "start", label: "parent", s: "idle" });
+    for (let v = 1; v <= n; v++) els.push({ t: "cell", id: "p" + v, x: 100 + (v - 1) * 52, y: 405, w: 44, h: 30, label: String(st.p[v]), s: (st.ps && st.ps[v]) || (st.p[v] === v ? "acc" : "idle"), sub: "p[" + v + "]" });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm: same sort order and the same DSU as the C++ */
+function Recorder(P, opts = {}) {
+  const n = P.n, quiet = !!opts.quiet;
+  const st = { p: {}, sz: {}, es: {}, ls: {}, ns: {}, ps: {}, used: 0, total: 0 };
+  for (let v = 1; v <= n; v++) { st.p[v] = v; st.sz[v] = 1; }
+  const frames = [], taken = new Set();
+  const clone = () => ({ ...st, p: { ...st.p }, sz: { ...st.sz }, es: { ...st.es }, ls: { ...st.ls }, ns: { ...st.ns }, ps: { ...st.ps } });
+  const snap = (say, line, more) => { if (!quiet) frames.push({ say, line, els: draw(P, clone(), more) }); };
+  const find = x => { if (st.p[x] === x) return x; const r = find(st.p[x]); if (st.p[x] !== r) st.ps[x] = "cur"; st.p[x] = r; return r; };
+  // path between a and b inside the taken forest (edge ids)
+  const forestPath = (a, b) => {
+    const prev = {}; prev[a] = null; const q = [a];
+    while (q.length) { const u = q.shift(); if (u === b) break; for (const i of taken) { const e = P.edges[i]; const v = e.a === u ? e.b : e.b === u ? e.a : null; if (v != null && !(v in prev)) { prev[v] = [u, i]; q.push(v); } } }
+    const ids = [], vs = [b]; let x = b; while (prev[x]) { ids.push(prev[x][1]); x = prev[x][0]; vs.push(x); }
+    return { ids: ids.reverse(), vs: vs.reverse() };
+  };
+  return {
+    st, frames, snap, clone, taken, forestPath,
+    run() {
+      const ord = sortedOrder(P);
+      snap(`Sort the ${P.edges.length} edges by weight. Every vertex starts as its own component (purple blob), <code>p[v] = v</code>.`, LN.sort);
+      for (const i of ord) {
+        const e = P.edges[i]; st.ps = {};
+        st.ls[i] = "cur"; st.es[i] = "cur";
+        const ra = find(e.a), rb = find(e.b);
+        if (e.a === e.b || ra === rb) {
+          // reject: show the cycle it would close
+          st.es[i] = "bad"; st.ls[i] = "bad";
+          if (e.a === e.b) { snap(`<code>${e.a}–${e.b}</code> is a self-loop: <code>find</code> gives the same root, drop it.`, LN.same); continue; }
+          const fp = forestPath(e.a, e.b), es = { ...st.es }; fp.ids.forEach(x => es[x] = "hi");
+          const save = st.es; st.es = es;
+          let pts = [P.pos[e.a]]; for (let k = 0; k < fp.ids.length; k++) pts = pts.concat(walkEdge(P, fp.ids[k], fp.vs[k]).slice(1)); pts = pts.concat(walkEdge(P, i, e.b).slice(1));
+          snap(`<code>${e.a}–${e.b}</code> (w ${e.w}): <code>find(${e.a}) = find(${e.b}) = ${ra}</code>, already connected by ${fp.vs.join("–")}, all of weight ≤ ${e.w}. It would close a cycle on which it is the <b>heaviest</b>: drop it.`, [LN.same, LN.drop], [{ t: "dot", id: "dot", path: pts, dur: 600 * (fp.ids.length + 1), s: "bad" }]);
+          st.es = save; continue;
+        }
+        // accept: union by size, the bigger root stays
+        let a = ra, b = rb; if (st.sz[a] < st.sz[b]) [a, b] = [b, a];
+        st.p[b] = a; st.sz[a] += st.sz[b]; st.ps[b] = "cur";
+        taken.add(i); st.used++; st.total += e.w; st.es[i] = "done"; st.ls[i] = "done";
+        snap(`<code>${e.a}–${e.b}</code> (w ${e.w}): roots ${ra} ≠ ${rb}, different components. Nothing lighter leaves either component, so it is a lightest edge across that cut: <b>take it</b> and link root ${b} under ${a}. Total ${st.total}.`, [LN.take, LN.add, LN.link], [{ t: "dot", id: "dot", path: walkEdge(P, i, e.a), dur: 800 }]);
+        st.ps = {};
+      }
+      st.ps = {};
+      snap(st.used === n - 1 ? `Done: ${n - 1} edges taken, one component. MST weight <b>${st.total}</b>.` : `Only ${st.used} edges taken for ${n} vertices: the graph is disconnected, print <b>IMPOSSIBLE</b>.`, st.used === n - 1 ? LN.check : LN.imp);
+    }
+  };
+}
+
+/* ---------- scene 1 ---------- */
+const FIN = Recorder(EX, { quiet: true }); FIN.run();
+const s1 = [];
+{
+  s1.push({ say: "A connected undirected graph with edge weights. Pick n − 1 edges that connect all vertices with the <b>smallest total weight</b>: a minimum spanning tree.", els: draw(EX, { noPanel: true }) });
+  const es = {}; FIN.taken.forEach(i => es[i] = "done");
+  s1.push({ say: `Here the MST weighs <b>${FIN.st.total}</b>. Find it for n, m up to 2·10<sup>5</sup> (CSES Road Reparation), or report that the graph is disconnected.`, els: draw(EX, { noPanel: true, es }, [{ t: "badge", id: "b", x: 660, y: 190, label: `MST weight = ${FIN.st.total}`, s: "done" }]) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  [4, 7, 10, 14].forEach((nn, i) => s2.push({ say: i === 0 ? "Naive: try every spanning tree. Cayley: the complete graph K<sub>n</sub> has n<sup>n−2</sup> of them." : `n = ${nn}: n<sup>n−2</sup> spanning trees.`, hold: 1000,
+    els: draw(EX, { noPanel: true }, [{ t: "counter", id: "cc", x: 660, y: 190, size: 18, prefix: `trees of K${nn}: `, from: i ? Math.pow([4, 7, 10, 14][i - 1], [4, 7, 10, 14][i - 1] - 2) : 0, value: Math.pow(nn, nn - 2), s: i < 2 ? "active" : "bad" }]) }));
+  s2.push({ say: "Hopeless. We need a rule that can decide each edge <b>locally and once</b>: \"this edge is definitely in some MST\" or \"this edge is never needed\". The cut and cycle properties are exactly those two rules.",
+    els: draw(EX, { noPanel: true }, [{ t: "badge", id: "b1", x: 660, y: 170, label: "all spanning trees: n^(n−2)", s: "bad" }, { t: "badge", id: "b2", x: 660, y: 210, label: "goal: O(m log m)", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const S = new Set([1, 2, 4]);
+  const cutPoly = { t: "poly", id: "cut", pts: region([1, 2, 4].map(v => EX.pos[v]), 34), s: "cur", dash: true, label: "" };
+  const cross = []; EX.edges.forEach((e, i) => { if (S.has(e.a) !== S.has(e.b)) cross.push(i); });
+  const light = cross.reduce((b, i) => EX.edges[i].w < EX.edges[b].w ? i : b, cross[0]);
+  const es1 = {}; cross.forEach(i => es1[i] = i === light ? "done" : "active");
+  s3.push({ say: `<b>Cut property.</b> Split the vertices into S = {1, 2, 4} and the rest. Some tree edge must cross the dashed cut. The <b>lightest crossing edge</b> (2–5, weight 2) is in some MST.`, els: draw(EX, { noPanel: true, es: es1, under: [cutPoly] }, [{ t: "text", id: "sl", x: 28, y: 80, size: 14, label: "S", s: "cur" }]) });
+  // exchange: a non-minimal spanning tree T without 2-5
+  const T = [[5, 6], [1, 4], [1, 2], [3, 5], [6, 7], [1, 5]].map(([a, b]) => idx(EX, a, b)), wT = T.reduce((s, i) => s + EX.edges[i].w, 0);
+  const esT = {}; T.forEach(i => esT[i] = "done");
+  s3.push({ say: `Why: take any spanning tree T that avoids 2–5 (this one weighs ${wT}).`, els: draw(EX, { noPanel: true, es: esT, under: [cutPoly] }, [{ t: "counter", id: "wt", x: 660, y: 190, size: 20, prefix: "weight(T) = ", value: wT, s: "active" }]) });
+  const e25 = idx(EX, 2, 5), e15 = idx(EX, 1, 5), e12 = idx(EX, 1, 2);
+  const esC = { ...esT, [e25]: "hi", [e15]: "bad", [e12]: "hi" };
+  s3.push({ say: "Add 2–5: it closes a cycle 2–5–1–2. A cycle that crosses the cut must cross it <b>again</b>: here at 1–5 (weight 6 ≥ 2).", els: draw(EX, { noPanel: true, es: esC, under: [cutPoly] }, [{ t: "counter", id: "wt", x: 660, y: 190, size: 20, prefix: "weight(T) = ", value: wT, s: "active" }, { t: "dot", id: "dot", path: [EX.pos[2], EX.pos[5], EX.pos[1], EX.pos[2]], dur: 2000, loop: true }]), hold: 2400 });
+  const esN = { ...esT }; delete esN[e15]; esN[e25] = "done";
+  s3.push({ say: `Swap: T + (2–5) − (1–5) is still a spanning tree and weighs ${wT} − 6 + 2 = ${wT - 4}. So a lightest crossing edge never hurts: some MST contains it (<b>exchange argument</b>).`, els: draw(EX, { noPanel: true, es: esN, under: [cutPoly] }, [{ t: "counter", id: "wt", x: 660, y: 190, size: 20, prefix: "weight(T) = ", from: wT, value: wT - 4, s: "done" }]), hold: 2400 });
+  // cycle property
+  const cyc = [[1, 4], [4, 5], [5, 2], [2, 1]].map(([a, b]) => idx(EX, a, b)), e45 = idx(EX, 4, 5);
+  const esY = {}; cyc.forEach(i => esY[i] = i === e45 ? "bad" : "hi");
+  s3.push({ say: "<b>Cycle property.</b> On any cycle, a strictly <b>heaviest</b> edge (here 4–5, weight 8) is in no MST: if a tree used it, removing it splits the tree, the rest of the cycle has an edge crossing that split, and that edge is lighter, so swapping improves the tree.",
+    els: draw(EX, { noPanel: true, es: esY }, [{ t: "dot", id: "dot", path: [EX.pos[1], EX.pos[4], EX.pos[5], EX.pos[2], EX.pos[1]], dur: 2400, loop: true }, { t: "badge", id: "cb", x: 660, y: 190, label: "heaviest on a cycle: never needed", s: "bad" }]), hold: 2800 });
+  s3.push({ say: "<b>Kruskal</b> applies both rules greedily: scan edges from light to heavy. If the endpoints are in <b>different components</b>, the edge is a lightest one leaving its component (cut property): take it. If they are <b>already connected</b>, the edge is the heaviest on the cycle it closes (cycle property): drop it. A DSU answers \"same component?\" in near O(1).",
+    els: draw(EX, { noPanel: true, es: Object.fromEntries([...FIN.taken].map(i => [i, "done"])) }, [{ t: "para", id: "kp", x: 560, y: 130, w: 225, h: 100, s: "cur", html: "for e in edges by weight:<br>&nbsp; find(a) ≠ find(b) → take, unite<br>&nbsp; find(a) = find(b) → drop" }]), hold: 3000 });
+}
+
+/* ---------- scene 4: run ---------- */
+const s4 = [];
+{ const R = Recorder(EX); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Cut property.</b> For any cut (S, V∖S) and any set F inside some MST with no edge crossing the cut, a lightest crossing edge e can be added: an MST T ⊇ F without e gets a cycle from e, the cycle crosses the cut again at some f ∉ F with w(f) ≥ w(e), and T + e − f is a spanning tree no heavier.",
+    "<b>Cycle property.</b> If e is a heaviest edge on some cycle, some MST avoids e: if T uses e, T − e splits into two sides, the rest of the cycle crosses them at some f with w(f) ≤ w(e), and T − e + f is no heavier.",
+    "<b>Every taken edge is safe.</b> Let S be a's component when e = (a, b) is taken. A lighter edge crossing S was scanned earlier with endpoints in different components (components only merge), so it was taken and S would not be a component. So e is a lightest edge leaving S: by claim 1, F + e still lies in an MST.",
+    "<b>Every dropped edge is unneeded, and the result spans.</b> A dropped edge closes a cycle whose other edges were all taken earlier (lighter or equal): claim 2. After the scan, every edge lies inside a component, so if the graph is connected the forest has n − 1 edges; otherwise it never reaches n − 1."
+  ];
+  const R = Recorder(EX); R.run();
+  const drop = R.frames.find(f => /drop it/.test(f.say)) || R.frames[6];
+  const S = new Set([1, 2, 4]);
+  const cutPoly = { t: "poly", id: "cut", pts: region([1, 2, 4].map(v => EX.pos[v]), 34), s: "cur", dash: true };
+  const cross = {}; EX.edges.forEach((e, i) => { if (S.has(e.a) !== S.has(e.b)) cross[i] = "active"; }); cross[idx(EX, 2, 5)] = "done";
+  s5.push({ say: "Claim 1: the exchange that proves the cut property (any cut, any crossing minimum).", extra: H.claims(claims, 0), els: draw(EX, { noPanel: true, es: cross, under: [cutPoly] }) });
+  const cyc = [[1, 4], [4, 5], [5, 2], [2, 1]].map(([a, b]) => idx(EX, a, b)), e45 = idx(EX, 4, 5);
+  const esY = {}; cyc.forEach(i => esY[i] = i === e45 ? "bad" : "hi");
+  s5.push({ say: "Claim 2: the heaviest edge of a cycle can always be swapped out.", extra: H.claims(claims, 1), els: draw(EX, { noPanel: true, es: esY }) });
+  {
+    const T3 = [[5, 6], [2, 5], [1, 4]].map(([a, b]) => idx(EX, a, b)), e12 = idx(EX, 1, 2), es = {}, ls = {};
+    [[1, 2], [1, 5], [4, 5], [4, 6]].forEach(([a, b]) => es[idx(EX, a, b)] = "active");
+    T3.forEach(i => { es[i] = "done"; ls[i] = "done"; }); es[e12] = "cur"; ls[e12] = "cur";
+    const p = { 1: 1, 2: 5, 3: 3, 4: 1, 5: 5, 6: 5, 7: 7 };
+    s5.push({ say: "Claim 3: just before Kruskal takes 1–2, {1, 4} is a component. Every edge leaving it (amber: 1–2, 1–5, 4–5, 4–6) is still unscanned, so 1–2 (w 4) is a lightest one.", extra: H.claims(claims, 2), els: draw(EX, { p, es, ls, used: 3, total: 6 }) });
+  }
+  s5.push({ say: "Claim 4: a dropped edge and the lighter forest path it would close into a cycle.", extra: H.claims(claims, 3), els: drop.els });
+  s5.push({ say: "By induction over the scan, the taken edges always lie inside some MST, and at the end they are one: Kruskal is optimal.", extra: H.claims(claims, 4), els: R.frames[R.frames.length - 1].els });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [];
+{
+  const R = Recorder(EX); R.run(); const fin = R.frames[R.frames.length - 1].els, m = EX.edges.length;
+  s6.push({ say: `Sorting costs O(m log m). Then each of the m = ${m} edges does two <code>find</code>s and at most one link.`, els: fin.concat([{ t: "counter", id: "k1", x: 625, y: 405, size: 16, prefix: "finds: ", from: 0, value: 2 * m, suffix: " = 2m", s: "active" }]) });
+  s6.push({ say: "With path compression and union by size, a find costs amortised O(α(n)), at most 4 or 5 for any real n. So the DSU part is almost linear.", els: fin.concat([{ t: "counter", id: "k1", x: 625, y: 405, size: 16, prefix: "finds: ", value: 2 * m, suffix: " = 2m, each O(α(n))", s: "done" }]) });
+  s6.push({ say: "Total <b>O(m log m)</b>, dominated by the sort; memory O(n + m). For dense graphs (m ≈ n²) Prim with an array, O(n²), is faster; Borůvka is O(m log n) and parallel-friendly.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 548, y: 405, label: "time O(m log m)", s: "done" }, { t: "badge", id: "b2", x: 695, y: 405, label: "dense: Prim O(n²)", s: "cur" }]) });
+}
+
+/* ---------- scene 7: code synced ---------- */
+const s7 = [];
+{ const R = Recorder(SMALL); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8: pitfalls ---------- */
+const pit = [
+  "<b>Check that it spans.</b> If fewer than n − 1 edges get taken, the graph is disconnected: print IMPOSSIBLE (or you built a minimum spanning forest).",
+  "<b>Use a real DSU.</b> Without path compression and union by size, a find can walk a chain of length n: O(nm). Also keep the total in <code>long long</code>.",
+  "<b>Equal weights mean many MSTs.</b> \"Is edge e in some / every MST?\" needs the weight classes processed together (CF 160D), not one arbitrary sort order."
+];
+const trig = [
+  "\"Connect everything at minimum total cost\" (roads, cables), or a maximum spanning tree (sort descending)",
+  "\"Minimise the largest edge on a path\": paths in the MST are minimum-bottleneck paths",
+  "Edges added in increasing weight with component queries: Kruskal order, the Kruskal reconstruction tree, offline \"weight ≤ x\" queries"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Use Kruskal and its two properties when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+function parseW(text) {
+  const items = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!items.length) throw new Error("Give undirected edges as \"a b w\" separated by commas.");
+  if (items.length > 12) throw new Error("Use at most 12 edges so the sorted list fits.");
+  const edges = items.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > 7 || t[1] > 7) throw new Error("Vertices must be 1..7.");
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / Math.max(n, 2); pos[v] = [275 + 205 * Math.cos(ang), 185 + 125 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Undirected edges <code>a b w</code> separated by commas (vertices 1..7, weights -99..99, at most 12 edges). Ties are broken like the C++ sort: by weight, then a, then b.",
+  value: "1 2 5, 1 3 2, 2 3 4, 2 4 7, 3 4 3, 3 5 8, 4 5 1, 4 6 6, 5 6 2, 2 6 9",
+  tests: ["1 2 3", "1 1 4, 1 2 2", "1 2 1, 3 4 1", "1 2 5, 1 2 3, 2 3 3, 1 3 3, 3 4 -2, 4 1 0"],
+  run(text) { const P = parseW(text); const R = Recorder(P); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10: practice ---------- */
+const practice = [
+  { name: "Road Reparation", url: "https://cses.fi/problemset/task/1675", judge: "CSES", level: "easy", note: "exactly this code" },
+  { name: "Minimum spanning tree for each edge (609E)", url: "https://codeforces.com/problemset/problem/609/E", judge: "Codeforces", level: "medium", note: "force an edge in, drop the max on its tree path" },
+  { name: "Edges in MST (160D)", url: "https://codeforces.com/problemset/problem/160/D", judge: "Codeforces", level: "hard", note: "any / at least one / none: weight classes + bridges" },
+  { name: "Envy (891C)", url: "https://codeforces.com/problemset/problem/891/C", judge: "Codeforces", level: "hard", note: "can these edges be in one MST? cut property per weight" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last three are all about the cut and cycle properties, not about running Kruskal.", extra: H.practice(practice), els: draw(EX, { noPanel: true, es: Object.fromEntries([...FIN.taken].map(i => [i, "done"])) }) }];
+
+const TOPIC = {
+  title: "Kruskal + MST cut and cycle properties",
+  subtitle: "The lightest edge across any cut is safe; the heaviest edge on any cycle is never needed. Kruskal scans edges light to heavy and a DSU tells it which rule applies to each edge.",
+  code: CODE,
+  legend: [["done", "taken (in the MST)"], ["cur", "edge being decided / cut"], ["bad", "dropped: heaviest on a cycle"], ["hi", "the cycle it would close"], ["acc", "component (DSU root)"], ["active", "crossing edge"], ["idle", "not scanned yet"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

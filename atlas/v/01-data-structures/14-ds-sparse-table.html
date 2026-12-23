@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sparse table (overlapping power-of-two blocks) · CP Atlas</title>
+<meta name="description" content="Store the min of every block of length 2^k; any range is two such blocks that may overlap, and overlap is harmless because min(x, x) = x.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;sparse table&quot;,&quot;rmq&quot;,&quot;range minimum&quot;,&quot;idempotent&quot;,&quot;static array&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Sparse table (overlapping power-of-two blocks)
+// @blurb Store the min of every block of length 2^k; any range is two such blocks that may overlap, and overlap is harmless because min(x, x) = x.
+// @tags sparse table, rmq, range minimum, idempotent, static array
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct SparseTable {
+    vector<vector<int>> sp;                   // sp[k][i] = min of a[i .. i + 2^k - 1]
+    SparseTable(const vector<int>& a) {
+        int n = a.size(), LOG = __lg(n) + 1;
+        sp.assign(LOG, vector<int>(n));
+        sp[0] = a;                                // blocks of length 1
+        for (int k = 1; k < LOG; k++)
+            for (int i = 0; i + (1 << k) <= n; i++)   // block must fit in the array
+                sp[k][i] = min(sp[k - 1][i], sp[k - 1][i + (1 << (k - 1))]);   // two halves
+    }
+    int query(int l, int r) {                     // min of a[l..r], O(1)
+        int k = __lg(r - l + 1);                  // largest 2^k <= length
+        return min(sp[k][l], sp[k][r - (1 << k) + 1]);   // two blocks may overlap: fine for min
+    }
+};
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<int> a(n);
+    for (auto& x : a) cin >> x;
+    SparseTable st(a);
+    while (q--) {
+        int l, r; cin >> l >> r;
+        cout << st.query(l, r) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  ctor: L("SparseTable(const vector<int>& a)"), row0: L("sp[0] = a;"), kLoop: L("for (int k = 1; k < LOG"), fit: L("// block must fit"),
+  comb: L("// two halves"), qHead: L("int query(int l, int r)"), qk: L("int k = __lg(r - l + 1)"), qRet: L("return min(sp[k][l]")
+};
+
+/* ---------- geometry ---------- */
+function layout(n) {
+  const LOG = Math.floor(Math.log2(n)) + 1;
+  const w = Math.min(50, Math.floor(640 / n) - 4), gap = 4, X0 = 128;
+  const cx = i => X0 + i * (w + gap) + w / 2;
+  const left = i => X0 + i * (w + gap) - 2, right = i => X0 + i * (w + gap) + w + 2;
+  const rowY = k => 78 + k * 60;
+  return { n, LOG, w, gap, X0, cx, left, right, rowY, barY: rowY(LOG - 1) + 50 };
+}
+const lg = x => 31 - Math.clz32(x);
+
+/* state -> element list */
+function draw(G, st) {
+  const els = [];
+  for (let k = 0; k < G.LOG; k++) {
+    els.push({ t: "text", id: "rl" + k, x: 14, y: G.rowY(k) + 5, anchor: "start", size: 13, label: `k=${k} · len ${1 << k}`, s: (st.rowS && st.rowS[k]) || "plain" });
+    for (let i = 0; i + (1 << k) <= G.n; i++) {
+      const row = st.sp[k], v = row ? row[i] : null, key = k + "_" + i;
+      els.push({ t: "cell", id: "c" + key, x: G.cx(i), y: G.rowY(k), w: G.w, h: 40, label: v == null ? "" : String(v), s: (st.cs && st.cs[key]) || (v == null ? "ghost" : "idle"), sub: k === 0 ? String(i) : undefined, subPos: "top" });
+    }
+  }
+  (st.bars || []).forEach(b => {
+    const w = G.right(b.j) - G.left(b.i), fit = s => s.length * 7.3 + 8 <= w;
+    const label = [b.label, b.short, `${b.i}..${b.j}`].find(s => s && fit(s)) || "";
+    els.push({ t: "cell", id: b.id, x: (G.left(b.i) + G.right(b.j)) / 2, y: b.y, w, h: 24, size: 12, label, s: b.s });
+  });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames by actually running build and query */
+function Recorder(a) {
+  const G = layout(a.length), n = a.length;
+  const st = { sp: [a.slice()], cs: {}, bars: [], extra: [], rowS: {} };
+  for (let k = 1; k < G.LOG; k++) st.sp[k] = Array(n - (1 << k) + 1).fill(null);
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, sp: st.sp.map(r => r.slice()), cs: { ...st.cs }, bars: st.bars.slice(), rowS: { ...st.rowS }, extra: st.extra.concat(more || []) }) });
+  const cellEdge = (id, k1, i1, k2, i2, s) => ({ t: "edge", id, x1: G.cx(i1), y1: G.rowY(k1) + 20, x2: G.cx(i2), y2: G.rowY(k2) - 20, r1: 0, r2: 0, s, dir: true });
+  return {
+    G, st, frames, snap,
+    build(detail) {
+      for (let k = 1; k < G.LOG; k++) {
+        const h = 1 << (k - 1), len = 1 << k;
+        st.rowS = { [k]: "cur" };
+        for (let i = 0; i + len <= n; i++) {
+          const x = st.sp[k - 1][i], y = st.sp[k - 1][i + h];
+          st.sp[k][i] = Math.min(x, y);
+          if (i < detail) {
+            st.cs = { [(k - 1) + "_" + i]: "acc", [(k - 1) + "_" + (i + h)]: "acc", [k + "_" + i]: "cur" };
+            for (let j = 0; j < i; j++) st.cs[k + "_" + j] = "done";
+            st.bars = [{ id: "bcov", i, j: i + len - 1, y: G.barY, s: "cur", label: `sp[${k}][${i}] = min a[${i}..${i + len - 1}]`, short: `a[${i}..${i + len - 1}]` }];
+            snap(`<code>sp[${k}][${i}] = min(sp[${k - 1}][${i}], sp[${k - 1}][${i + h}]) = min(${x}, ${y}) = <b>${st.sp[k][i]}</b></code>: a block of length ${len} is two blocks of length ${h}.`, LN.comb,
+              [cellEdge("eA", k - 1, i, k, i, "acc"), cellEdge("eB", k - 1, i + h, k, i, "acc"), { t: "dot", id: "dot", path: [[G.cx(i + h), G.rowY(k - 1)], [G.cx(i), G.rowY(k)]] }]);
+          }
+        }
+        st.cs = {}; for (let i = 0; i + len <= n; i++) st.cs[k + "_" + i] = "done";
+        st.bars = [];
+        snap(`Row <code>k=${k}</code> complete: ${n - len + 1} blocks of length ${len}, each one <code>min</code> of two entries of the row above.`, LN.kLoop);
+      }
+      st.cs = {}; st.rowS = {}; st.bars = [];
+    },
+    query(l, r) {
+      const len = r - l + 1, k = lg(len), p = 1 << k, j = r - p + 1;
+      const v1 = st.sp[k][l], v2 = st.sp[k][j], ans = Math.min(v1, v2);
+      st.cs = {}; st.rowS = { [k]: "cur" };
+      for (let i = l; i <= r; i++) st.cs["0_" + i] = "cur";
+      st.bars = [{ id: "bq", i: l, j: r, y: G.barY, s: "cur", label: `query [${l}, ${r}] · length ${len}`, short: `[${l}, ${r}]` }];
+      snap(`Query <code>[${l}, ${r}]</code> has length ${len}, so <code>k = __lg(${len}) = ${k}</code>: the largest power of two that fits is <b>${p}</b>.`, LN.qk);
+      st.cs = { [k + "_" + l]: "acc" };
+      for (let i = l; i <= r; i++) st.cs["0_" + i] = i < l + p ? "acc" : "cur";
+      st.bars.push({ id: "bl", i: l, j: l + p - 1, y: G.barY + 34, s: "acc", label: `sp[${k}][${l}] = ${v1}`, short: String(v1) });
+      snap(`Left block starts at <code>l</code>: <code>sp[${k}][${l}] = ${v1}</code> is the min of <code>a[${l}..${l + p - 1}]</code>.`, LN.qRet,
+        [{ t: "dot", id: "dot", path: [[G.cx(l), G.rowY(k)], [(G.left(l) + G.right(l + p - 1)) / 2, G.barY + 34]] }]);
+      st.cs[k + "_" + j] = "hi";
+      for (let i = j; i <= r; i++) st.cs["0_" + i] = i < l + p ? "active" : "hi";
+      st.bars.push({ id: "br", i: j, j: r, y: G.barY + 68, s: "hi", label: `sp[${k}][${j}] = ${v2}`, short: String(v2) });
+      const ov = l + p - 1 - j + 1;
+      snap(`Right block ends at <code>r</code>: <code>sp[${k}][${j}] = ${v2}</code> covers <code>a[${j}..${r}]</code>. ${ov > 0 ? `${ov === 1 ? "The amber cell sits" : `The ${ov} amber cells sit`} in both blocks, and min does not care.` : "The two blocks just touch."}`, LN.qRet,
+        [{ t: "dot", id: "dot", path: [[G.cx(j), G.rowY(k)], [(G.left(j) + G.right(r)) / 2, G.barY + 68]] }]);
+      snap(`Answer <code>min(${v1}, ${v2}) = <b>${ans}</b></code>: two lookups and one <code>min</code>, whatever the length.`, LN.qRet,
+        [{ t: "text", id: "ans", x: 790, y: Math.min(440, G.barY + 104), anchor: "end", size: 16, label: `min[${l}, ${r}] = ${ans}`, s: "done", bold: true }]);
+      st.rowS = {};
+      return ans;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [6, 5, 1, 4, 7, 3, 8, 5, 9, 6, 2, 7];
+const G0 = layout(A.length);
+function built() { const R = Recorder(A); R.build(0); R.frames.length = 0; return R; }
+const rowOnly = els => els.filter(e => e.t === "cell" && /^c0_/.test(e.id));
+
+/* scene 1 */
+const s1 = [
+  { say: "A <b>static</b> array of n numbers: it never changes.", els: rowOnly(draw(G0, { sp: [A], cs: {} })) },
+  { say: "Then up to 10<sup>6</sup> queries: <b>min of a[l..r]</b>. We want each one in <b>O(1)</b> after preprocessing.",
+    els: rowOnly(draw(G0, { sp: [A], cs: { "0_2": "cur", "0_3": "cur", "0_4": "cur", "0_5": "cur", "0_6": "cur", "0_7": "cur", "0_8": "cur", "0_9": "cur", "0_10": "cur" } }))
+      .concat([{ t: "text", id: "q", x: 400, y: 220, size: 20, mono: true, label: "min(2, 10) = ?    min(5, 7) = ?    min(0, 11) = ?", s: "cur" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0;
+  for (let i = 2; i <= 10; i++) {
+    ops++; const cs = {}; for (let j = 2; j < i; j++) cs["0_" + j] = "done"; cs["0_" + i] = "cur";
+    s2.push({ say: i === 2 ? "Scanning the range touches every cell of it." : `Reading <code>a[${i}]</code>... one query costs its length.`, hold: 750,
+      els: rowOnly(draw(G0, { sp: [A], cs })).concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 30, prefix: "cells read: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "With n = q = 10<sup>6</sup> and long ranges that is about <b>10<sup>12</sup></b> reads.",
+    els: rowOnly(draw(G0, { sp: [A], cs: Object.fromEntries(A.map((_, i) => ["0_" + i, "bad"])) })).concat([
+      { t: "counter", id: "ops", x: 400, y: 190, size: 30, prefix: "total reads ≈ ", from: 9, value: 1e12, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 245, label: "scan: O(n) per query", s: "bad" }]) });
+  s2.push({ say: "Storing all n<sup>2</sup>/2 answers makes queries O(1) but needs 5·10<sup>11</sup> cells. We want something in between.",
+    els: rowOnly(draw(G0, { sp: [A], cs: {} })).concat([{ t: "badge", id: "b1", x: 400, y: 245, label: "all answers: O(n²) memory", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 290, label: "goal: O(n log n) memory, O(1) query", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = built(), st = R.st;
+  const col = { "0_2": "acc", "1_2": "acc", "2_2": "acc", "3_2": "cur" };
+  s3.push({ say: "Row <code>k</code> stores the min of <b>every block of length 2<sup>k</sup></b>: <code>sp[k][i] = min a[i..i+2<sup>k</sup>−1]</code>. Only log n rows.",
+    els: draw(G0, { ...st, cs: col, bars: [{ id: "bl", i: 2, j: 9, y: G0.barY + 34, s: "cur", label: "sp[3][2] = min a[2..9] = 1" }] }) });
+  const q = [{ id: "bq", i: 2, j: 10, y: G0.barY, s: "cur", label: "query [2, 10] · length 9" }];
+  const csq = {}; for (let i = 2; i <= 10; i++) csq["0_" + i] = "cur";
+  s3.push({ say: "A query of length 9 is not a power of two. Take <b>k = 3</b>, the largest with 2<sup>k</sup> ≤ 9.", els: draw(G0, { ...st, cs: csq, bars: q }) });
+  const cs3 = { "3_2": "acc", "3_3": "hi", "0_2": "acc", "0_10": "hi" }; for (let i = 3; i <= 9; i++) cs3["0_" + i] = "active";
+  const bars3 = q.concat([{ id: "bl", i: 2, j: 9, y: G0.barY + 34, s: "acc", label: "sp[3][2] = 1" }, { id: "br", i: 3, j: 10, y: G0.barY + 68, s: "hi", label: "sp[3][3] = 2" }]);
+  s3.push({ say: "One block <b>starts at l</b>, one <b>ends at r</b>. Since 2·8 ≥ 9 they cover the range; they overlap on the amber cells 3..9.", els: draw(G0, { ...st, cs: cs3, bars: bars3 }) });
+  s3.push({ say: "Overlap is harmless for min: <code>min(x, x) = x</code> (<b>idempotent</b>). So <code>min(1, 2) = 1</code> is exact with two lookups. A sum would count cells 3..9 twice.",
+    els: draw(G0, { ...st, cs: cs3, bars: bars3, extra: [{ t: "badge", id: "bi", x: 575, y: 432, label: "min, max, gcd, and, or: O(1)", s: "done" }, { t: "badge", id: "bs", x: 215, y: 432, label: "sum, xor, product: overlap breaks it", s: "bad" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.snap("Row 0 is the array itself. Rows above are empty (dashed) until built.", LN.row0);
+  R.build(2);
+  R.query(2, 10);
+  R.query(5, 7);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Table is right.</b> By induction on k: the block [i, i+2<sup>k</sup>) is the disjoint union of [i, i+2<sup>k−1</sup>) and [i+2<sup>k−1</sup>, i+2<sup>k</sup>), whose mins are row k−1 entries.",
+    "<b>Two blocks cover [l, r].</b> With k = ⌊log₂ len⌋ we have 2<sup>k</sup> ≤ len, so both blocks lie inside [l, r], and len < 2<sup>k+1</sup>, so the left block ends at l+2<sup>k</sup>−1 ≥ r−2<sup>k</sup>: no gap before the right block.",
+    "<b>Overlap is free for idempotent ops.</b> min over a union equals min of the two mins even when the parts share cells, because min(x, x) = x. Sum, xor and product break here.",
+    "<b>Static only.</b> Changing a[p] changes every entry whose block contains p: up to 2<sup>k</sup> per row, about 2n in total. Updates cost O(n)."
+  ];
+  const R = built(), st = R.st;
+  s5.push({ say: "Claim 1: each entry is built from two correct entries of the row above.", extra: H.claims(claims, 0),
+    els: draw(G0, { ...st, cs: { "2_4": "cur", "1_4": "acc", "1_6": "acc" }, bars: [{ id: "bl", i: 4, j: 7, y: G0.barY + 34, s: "cur", label: "sp[2][4] = min a[4..7] = 3" }],
+      extra: [{ t: "edge", id: "eA", x1: G0.cx(4), y1: G0.rowY(1) + 20, x2: G0.cx(4), y2: G0.rowY(2) - 20, r1: 0, r2: 0, s: "acc", dir: true }, { t: "edge", id: "eB", x1: G0.cx(6), y1: G0.rowY(1) + 20, x2: G0.cx(4), y2: G0.rowY(2) - 20, r1: 0, r2: 0, s: "acc", dir: true }] }) });
+  const q = Recorder(A); q.build(0); q.frames.length = 0; q.query(2, 10);
+  const fin = q.frames[q.frames.length - 1].els;
+  s5.push({ say: "Claim 2: 2<sup>3</sup> = 8 ≤ 9 < 16, so the left block ends at 9 and the right one starts at 3: no gap, nothing outside.", extra: H.claims(claims, 1), els: fin });
+  s5.push({ say: "Claim 3: the amber cells are read twice, which changes nothing for min.", extra: H.claims(claims, 2), els: fin.concat([{ t: "badge", id: "bi", x: 160, y: 432, label: "min(x, x) = x", s: "done" }]) });
+  const cs4 = {}; let touched = 0;
+  for (let k = 0; k < G0.LOG; k++) for (let i = 0; i + (1 << k) <= A.length; i++) if (i <= 5 && 5 <= i + (1 << k) - 1) { cs4[k + "_" + i] = "bad"; touched++; }
+  s5.push({ say: `Claim 4: setting <code>a[5]</code> would change all ${touched} red entries, about 2n for large n. Use a segment tree if the array changes.`, extra: H.claims(claims, 3),
+    els: draw(G0, { ...st, cs: cs4, bars: [] }).concat([{ t: "counter", id: "cnt", x: 400, y: G0.barY + 40, size: 22, prefix: "entries containing index 5: ", from: 0, value: touched, s: "bad" }]) });
+  s5.push({ say: "So: exact O(1) answers for any idempotent operation on a static array.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = built(), st = R.st;
+  let total = 0; const per = [];
+  for (let k = 0; k < G0.LOG; k++) { per.push(A.length - (1 << k) + 1); }
+  const cs = {};
+  per.forEach((c, k) => {
+    for (let i = 0; i < c; i++) cs[k + "_" + i] = "done";
+    const from = total; total += c;
+    s6.push({ say: k === 0 ? "Count the table: row k has n − 2<sup>k</sup> + 1 entries." : `Row ${k} adds ${c} more entries, one <code>min</code> each.`, hold: 1100,
+      els: draw(G0, { ...st, cs: { ...cs } }).concat([{ t: "counter", id: "cnt", x: 400, y: G0.barY + 40, size: 24, prefix: "entries = ", from, value: total, s: "active" },
+        { t: "text", id: "nl", x: 400, y: G0.barY + 80, size: 14, label: `n·(⌊log₂ n⌋+1) = ${A.length * G0.LOG}`, s: "plain" }]) });
+  });
+  s6.push({ say: "So build is O(n log n) time and memory. A query is <code>__lg</code> (one instruction), two reads and one min: O(1).",
+    els: draw(G0, { ...st, cs }).concat([{ t: "badge", id: "b1", x: 170, y: G0.barY + 40, label: "build O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: G0.barY + 40, label: "query O(1)", s: "done" }, { t: "badge", id: "b3", x: 630, y: G0.barY + 40, label: "update O(n): static only", s: "bad" },
+      { t: "text", id: "nl", x: 400, y: G0.barY + 80, size: 14, label: "n = 10⁶: 20 rows × 10⁶ ints ≈ 80 MB, check the memory limit", s: "active" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(A);
+  R.snap("Constructor: <code>LOG = __lg(n) + 1</code> rows, and row 0 is a copy of the array.", LN.row0);
+  R.build(1);
+  R.snap("Now <code>query(1, 6)</code>.", LN.qHead);
+  R.query(1, 6);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Only idempotent ops.</b> Sum, xor, product or matrix product double-count the overlap. Use prefix sums or a disjoint sparse table.",
+  "<b>Off by one.</b> The right block starts at <code>r − (1 &lt;&lt; k) + 1</code>, and a row loop runs while <code>i + (1 &lt;&lt; k) &lt;= n</code>.",
+  "<b>Memory and layout.</b> Use <code>sp[LOG][n]</code>, not <code>sp[n][LOG]</code>: rows are read in order, which is cache friendly. 10<sup>6</sup> × 20 ints is 80 MB."
+];
+const trig = [
+  "Many min / max / gcd queries on an array that never changes (often 10<sup>6</sup> queries)",
+  "LCA by Euler tour + RMQ, or LCP of two suffixes with a suffix array",
+  "Binary search or two pointers that ask \"min / gcd of a[l..r]\" O(n log n) times"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 190, html: p, s: "bad" })) },
+  { say: "Use a sparse table when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 190, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Sum, xor, product or matrices?</b> Prefix sums when there is an inverse, else a disjoint sparse table.","<b>The array changes?</b> A segment tree: O(log n) per query and per update.","<b>n up to 10⁷ or memory tight?</b> Sparse table over block minima plus in-block bitmasks: O(n) memory, O(1) query."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | l r</code> (0-indexed, 1 to 14 numbers). Add more <code>| l r</code> parts for more queries.",
+  value: "7 3 9 2 8 6 4 5 1 6 3 | 1 8 | 4 6",
+  tests: ["5 | 0 0", "4 2 | 0 1 | 1 1", "9 8 7 6 5 4 3 2 1 0 -1 -2 -3 -4 | 0 13 | 3 10 | 6 6"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 14) throw new Error("Use at most 14 numbers so the table fits on screen.");
+    const qs = parts.slice(1).filter(Boolean).map(p => p.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Add at least one query, like \"| 0 3\".");
+    if (qs.length > 4) throw new Error("Use at most 4 queries.");
+    for (const q of qs) if (q.length !== 2 || q.some(x => !Number.isInteger(x)) || q[0] < 0 || q[1] >= a.length || q[0] > q[1]) throw new Error(`Each query is "l r" with 0 <= l <= r <= ${a.length - 1}.`);
+    const R = Recorder(a);
+    R.snap("Your array is row 0. Building the rows above…", LN.row0);
+    R.build(a.length <= 8 ? 2 : 1);
+    qs.forEach(q => R.query(q[0], q[1]));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Static Range Minimum Queries", url: "https://cses.fi/problemset/task/1647", judge: "CSES", level: "easy" },
+  { name: "Pair of Numbers (359D)", url: "https://codeforces.com/problemset/problem/359/D", judge: "Codeforces", level: "medium", note: "min and gcd tables + binary search on length" },
+  { name: "Friends and Subsequences (689D)", url: "https://codeforces.com/problemset/problem/689/D", judge: "Codeforces", level: "medium", note: "max of a vs min of b, binary search per l" },
+  { name: "Integers Have Friends (1549D)", url: "https://codeforces.com/problemset/problem/1549/D", judge: "Codeforces", level: "hard", note: "gcd table on differences + two pointers" },
+  { name: "CGCDSSQ (475D)", url: "https://codeforces.com/problemset/problem/475/D", judge: "Codeforces", level: "hard", note: "count subarrays per gcd value" }
+];
+const s10 = [{ say: "Practice, easy to hard. All need a static table of an idempotent op.", extra: H.practice(practice), els: draw(G0, { ...built().st, cs: {} }) }];
+
+const TOPIC = {
+  title: "Sparse table: overlapping power-of-two blocks",
+  subtitle: "Precompute the min of every block of length 2^k in O(n log n). A query is two blocks, one starting at l and one ending at r; they may overlap, which is free because min is idempotent.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,413 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Disjoint sparse table (O(1) for any associative op) · CP Atlas</title>
+<meta name="description" content="At every level, each block stores suffixes to its mid and prefixes from it; the highest bit where l and r differ names the one mid between them, so a query is two disjoint pieces.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;disjoint sparse table&quot;,&quot;range query&quot;,&quot;associative&quot;,&quot;static array&quot;,&quot;bit tricks&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Disjoint sparse table (O(1) for any associative op)
+// @blurb At every level, each block stores suffixes to its mid and prefixes from it; the highest bit where l and r differ names the one mid between them, so a query is two disjoint pieces.
+// @tags disjoint sparse table, range query, associative, static array, bit tricks
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+long long P;                                      // modulus, any value >= 1 (not necessarily prime)
+long long op(long long x, long long y) { return x * y % P; }   // any associative op
+
+struct DisjointSparseTable {
+    int N, LOG;
+    vector<vector<long long>> d;                  // d[h][i]: level h, blocks of size 2^(h+1)
+    vector<long long> a;
+    DisjointSparseTable(vector<long long> v) {
+        LOG = 1;
+        while ((1 << LOG) < (int)v.size()) LOG++;
+        N = 1 << LOG;
+        a = v; a.resize(N, 1 % P);                // pad with the identity
+        d.assign(LOG, vector<long long>(N));
+        for (int h = 0; h < LOG; h++) {
+            int half = 1 << h;
+            for (int c = 0; c < N; c += 2 * half) {   // block [c, c + 2*half)
+                int mid = c + half;                   // split point of this block
+                d[h][mid - 1] = a[mid - 1];
+                for (int i = mid - 2; i >= c; i--)    // left half: suffix toward mid
+                    d[h][i] = op(a[i], d[h][i + 1]);
+                d[h][mid] = a[mid];
+                for (int i = mid + 1; i < c + 2 * half; i++)   // right half: prefix from mid
+                    d[h][i] = op(d[h][i - 1], a[i]);
+            }
+        }
+    }
+    long long query(int l, int r) {
+        if (l == r) return a[l];                  // l ^ r = 0 has no highest bit
+        int h = __lg(l ^ r);                      // highest bit where l and r differ
+        return op(d[h][l], d[h][r]);              // suffix [l, mid) then prefix [mid, r]
+    }
+};
+
+int main() {
+    int n, q; cin >> n >> q >> P;
+    vector<long long> v(n);
+    for (auto& x : v) { cin >> x; x %= P; }
+    DisjointSparseTable t(v);
+    while (q--) {
+        int l, r; cin >> l >> r;
+        cout << t.query(l, r) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  op: L("long long op("), pad: L("// pad with the identity"), hLoop: L("for (int h = 0; h < LOG; h++)"), block: L("// block [c, c + 2*half)"), mid: L("// split point"),
+  lStart: L("d[h][mid - 1] = a[mid - 1];"), lSweep: L("d[h][i] = op(a[i], d[h][i + 1]);"), rStart: L("d[h][mid] = a[mid];"), rSweep: L("d[h][i] = op(d[h][i - 1], a[i]);"),
+  qEq: L("if (l == r) return a[l];"), qH: L("int h = __lg(l ^ r);"), qRet: L("return op(d[h][l], d[h][r]);")
+};
+
+/* ---------- geometry ---------- */
+function layout(N, LOG, n) {
+  const w = Math.min(64, Math.floor(620 / N) - 4), gap = 4, X0 = 150;
+  const cx = i => X0 + i * (w + gap) + w / 2;
+  const left = i => X0 + i * (w + gap) - 2, right = i => X0 + i * (w + gap) + w + 2;
+  const rowY = h => 140 + h * 60;                       // h = 0 is right under the array
+  const barY = rowY(LOG - 1) + 46;
+  return { N, LOG, n, w, gap, X0, cx, left, right, rowY, arrY: 70, barY, bitY1: barY + 32, bitY2: barY + 60 };
+}
+const bin = (x, b) => x.toString(2).padStart(b, "0");
+
+function draw(G, st) {
+  const els = [];
+  els.push({ t: "text", id: "lab_a", x: 14, y: G.arrY + 5, anchor: "start", size: 13, label: `a (mod ${st.P})`, s: "plain" });
+  for (let i = 0; i < G.N; i++) {
+    const pad = i >= G.n;
+    els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.w, h: 40, label: String(st.a[i]), s: st.ac[i] || (pad ? "ghost" : "idle"), sub: pad ? "pad" : (G.N <= 8 ? `${i} = ${bin(i, G.LOG)}` : bin(i, G.LOG)), subPos: "top" });
+  }
+  for (let h = 0; h < G.LOG; h++) {
+    const y = G.rowY(h), half = 1 << h;
+    els.push({ t: "text", id: "lab" + h, x: 14, y: y + 5, anchor: "start", size: 13, label: `h=${h} · block ${2 * half}`, s: (st.rowS && st.rowS[h]) || "plain" });
+    for (let i = 0; i < G.N; i++) {
+      const v = st.d[h][i];
+      els.push({ t: "cell", id: "d" + h + "_" + i, x: G.cx(i), y, w: G.w, h: 40, label: v == null ? "" : String(v), s: st.cs[h + "_" + i] || (v == null ? "ghost" : "idle") });
+    }
+    for (let i = 1; i < G.N; i++) {                  // separators: block edges (thin) and mids (bold)
+      const isMid = i % (2 * half) === half, isEdge = i % (2 * half) === 0;
+      if (!isMid && !isEdge) continue;
+      const xs = (G.right(i - 1) + G.left(i)) / 2;
+      els.push({ t: "edge", id: "sep" + h + "_" + i, x1: xs, y1: y - 26, x2: xs, y2: y + 26, r1: 0, r2: 0, w: isMid ? 3 : 1, s: isMid ? (st.sep[h + "_" + i] || "acc") : "idle" });
+    }
+  }
+  (st.bars || []).forEach(b => {
+    const w = G.right(b.j) - G.left(b.i), fit = s => s.length * 7.3 + 8 <= w;
+    els.push({ t: "cell", id: b.id, x: (G.left(b.i) + G.right(b.j)) / 2, y: G.barY, w, h: 24, size: 12, label: [b.label, b.short].find(s => s && fit(s)) || "", s: b.s });
+  });
+  if (st.bits) {
+    const { l, r, h } = st.bits, bx = b => G.X0 + 14 + (G.LOG - 1 - b) * 30;
+    els.push({ t: "text", id: "bl_l", x: G.X0 - 8, y: G.bitY1 + 5, anchor: "end", size: 14, label: `l = ${l}`, s: "acc" });
+    els.push({ t: "text", id: "bl_r", x: G.X0 - 8, y: G.bitY2 + 5, anchor: "end", size: 14, label: `r = ${r}`, s: "hi" });
+    for (let b = G.LOG - 1; b >= 0; b--) {
+      const lb = (l >> b) & 1, rb = (r >> b) & 1;
+      const s = h == null ? "idle" : b > h ? "done" : b === h ? "cur" : "idle";
+      els.push({ t: "cell", id: "bit_l" + b, x: bx(b), y: G.bitY1, w: 24, h: 24, size: 14, label: String(lb), s });
+      els.push({ t: "cell", id: "bit_r" + b, x: bx(b), y: G.bitY2, w: 24, h: 24, size: 14, label: String(rb), s });
+    }
+    if (h != null) {
+      els.push({ t: "box", id: "bitbox", x: bx(h) - 16, y: G.bitY1 - 17, w: 32, h: G.bitY2 - G.bitY1 + 34, s: "cur" });
+      els.push({ t: "text", id: "bitsay", x: G.X0 + 14 + G.LOG * 30 + 10, y: (G.bitY1 + G.bitY2) / 2 + 5, anchor: "start", size: 14, label: `l ^ r = ${bin(l ^ r, G.LOG)}  →  h = ${h}`, s: "cur" });
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames by running the real build and query */
+function Recorder(v, P) {
+  const n = v.length; let LOG = 1; while ((1 << LOG) < n) LOG++; const N = 1 << LOG;
+  const op = (x, y) => x * y % P;
+  const a = v.map(x => x % P).concat(Array(N - n).fill(1 % P));
+  const G = layout(N, LOG, n);
+  const st = { P, a, d: [...Array(LOG)].map(() => Array(N).fill(null)), cs: {}, ac: {}, sep: {}, rowS: {}, bars: [], bits: null, extra: [] };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, d: st.d.map(r => r.slice()), cs: { ...st.cs }, ac: { ...st.ac }, sep: { ...st.sep }, rowS: { ...st.rowS }, bars: st.bars.slice(), extra: st.extra.concat(more || []) }) });
+  const rowDot = (h, from, to) => ({ t: "dot", id: "dot", path: [[G.cx(from), G.rowY(h)], [G.cx(to), G.rowY(h)]] });
+  return {
+    G, st, frames, snap, N, LOG, op, a,
+    build(detail) {
+      for (let h = 0; h < LOG; h++) {
+        const half = 1 << h; st.rowS = { [h]: "cur" };
+        for (let c = 0; c < N; c += 2 * half) {
+          const mid = c + half, e = c + 2 * half - 1;
+          // left half: suffix products toward the mid
+          st.d[h][mid - 1] = a[mid - 1];
+          const perCell = detail && h === LOG - 1;
+          if (perCell) {
+            st.cs = { [h + "_" + (mid - 1)]: "cur" }; st.ac = { [mid - 1]: "cur" }; st.sep = { [h + "_" + mid]: "cur" };
+            snap(`Top level, mid = ${mid}. Start the left side at the mid: <code>d[${h}][${mid - 1}] = a[${mid - 1}] = ${a[mid - 1]}</code>.`, LN.lStart);
+          }
+          for (let i = mid - 2; i >= c; i--) {
+            st.d[h][i] = op(a[i], st.d[h][i + 1]);
+            if (perCell) {
+              st.cs = {}; for (let j = i + 1; j < mid; j++) st.cs[h + "_" + j] = "acc"; st.cs[h + "_" + i] = "cur";
+              st.ac = {}; for (let j = i; j < mid; j++) st.ac[j] = "acc";
+              snap(`<code>d[${h}][${i}] = a[${i}] · d[${h}][${i + 1}] = ${a[i]} · ${st.d[h][i + 1]} = <b>${st.d[h][i]}</b></code>: the product of <code>a[${i}..${mid - 1}]</code>, growing away from the mid.`, LN.lSweep, [rowDot(h, i + 1, i)]);
+            }
+          }
+          st.d[h][mid] = a[mid];
+          if (perCell) {
+            st.cs = {}; for (let j = c; j < mid; j++) st.cs[h + "_" + j] = "acc"; st.cs[h + "_" + mid] = "cur"; st.ac = { [mid]: "cur" };
+            snap(`Right side starts at the mid too: <code>d[${h}][${mid}] = a[${mid}] = ${a[mid]}</code>.`, LN.rStart);
+          }
+          for (let i = mid + 1; i <= e; i++) {
+            st.d[h][i] = op(st.d[h][i - 1], a[i]);
+            if (perCell) {
+              for (let j = mid; j < i; j++) st.cs[h + "_" + j] = "hi"; st.cs[h + "_" + i] = "cur";
+              st.ac = {}; for (let j = mid; j <= i; j++) st.ac[j] = "hi";
+              snap(`<code>d[${h}][${i}] = d[${h}][${i - 1}] · a[${i}] = ${st.d[h][i - 1]} · ${a[i]} = <b>${st.d[h][i]}</b></code>: the product of <code>a[${mid}..${i}]</code>.`, LN.rSweep, [rowDot(h, i - 1, i)]);
+            }
+          }
+          if (detail && !perCell && h > 0) {
+            st.cs = {}; st.ac = {}; st.sep = { [h + "_" + mid]: "cur" };
+            for (let j = c; j < mid; j++) { st.cs[h + "_" + j] = "acc"; st.ac[j] = "acc"; }
+            for (let j = mid; j <= e; j++) { st.cs[h + "_" + j] = "hi"; st.ac[j] = "hi"; }
+            snap(`Block <code>[${c}, ${e}]</code>, mid ${mid}: purple cells hold products from i to the mid (<code>${st.d[h].slice(c, mid).join(", ")}</code>), pink cells from the mid to i (<code>${st.d[h].slice(mid, e + 1).join(", ")}</code>).`, [LN.lSweep, LN.rSweep],
+              [{ t: "dot", id: "dot", path: [[G.cx(mid - 1), G.rowY(h)], [G.cx(c), G.rowY(h)]] }, { t: "dot", id: "dot2", path: [[G.cx(mid), G.rowY(h)], [G.cx(e), G.rowY(h)]] }]);
+          }
+        }
+        if (detail && h === 0) {
+          st.cs = {}; st.ac = {}; st.sep = {};
+          for (let i = 0; i < N; i++) st.cs["0_" + i] = i % 2 ? "hi" : "acc";
+          snap(`Level 0: blocks of 2 with the mid between the pair, so <code>d[0][i] = a[i]</code>. Trivial, but it serves every query with <code>r = l + 1</code> across the pair.`, LN.hLoop);
+        }
+        if (detail) {
+          st.cs = {}; st.ac = {}; st.sep = {};
+          for (let i = 0; i < N; i++) st.cs[h + "_" + i] = "done";
+          snap(`Level ${h} done: N = ${N} entries, one <code>op</code> each.`, LN.hLoop);
+        }
+      }
+      st.cs = {}; st.ac = {}; st.sep = {}; st.rowS = {};
+    },
+    query(l, r) {
+      st.cs = {}; st.ac = {}; st.sep = {}; st.rowS = {}; st.bars = []; st.bits = { l, r, h: null };
+      const ansText = s => [{ t: "text", id: "ans", x: 790, y: G.bitY2 + 5, anchor: "end", size: 17, bold: true, label: s, s: "done" }];
+      if (l === r) {
+        st.ac = { [l]: "cur" };
+        snap(`<code>l == r = ${l}</code>: <code>l ^ r = 0</code> has no highest bit, so answer <code>a[${l}] = ${a[l]}</code> directly.`, LN.qEq, ansText(`answer = ${a[l]}`));
+        st.bits = null; return a[l];
+      }
+      const h = 31 - Math.clz32(l ^ r), half = 1 << h, c = (l >> (h + 1)) << (h + 1), mid = c + half;
+      for (let i = l; i <= r; i++) st.ac[i] = "cur";
+      st.bits = { l, r, h };
+      snap(`Query <code>[${l}, ${r}]</code>. ${h === LOG - 1 ? `No bits above bit ${h}, so the block is the whole array` : `Bits above ${h} agree (green): both lie in block`} <code>[${c}, ${c + 2 * half - 1}]</code>. At bit ${h}, l has 0 and r has 1: l is left of mid ${mid}, r is right of it.`, LN.qH);
+      st.rowS = { [h]: "cur" }; st.sep = { [h + "_" + mid]: "cur" };
+      for (let i = l; i < mid; i++) st.ac[i] = "acc";
+      st.cs = { [h + "_" + l]: "acc" };
+      st.bars = [{ id: "bl", i: l, j: mid - 1, s: "acc", label: `a[${l}..${mid - 1}] = ${st.d[h][l]}`, short: String(st.d[h][l]) }];
+      snap(`Left piece: <code>d[${h}][${l}] = ${st.d[h][l]}</code> is the product of <code>a[${l}..${mid - 1}]</code>, from l up to the mid.`, LN.qRet, [{ t: "dot", id: "dot", path: [[G.cx(l), G.rowY(h)], [(G.left(l) + G.right(mid - 1)) / 2, G.barY]] }]);
+      for (let i = mid; i <= r; i++) st.ac[i] = "hi";
+      st.cs[h + "_" + r] = "hi";
+      st.bars.push({ id: "br", i: mid, j: r, s: "hi", label: `a[${mid}..${r}] = ${st.d[h][r]}`, short: String(st.d[h][r]) });
+      snap(`Right piece: <code>d[${h}][${r}] = ${st.d[h][r]}</code> is the product of <code>a[${mid}..${r}]</code>. The pieces touch at the mid and never overlap.`, LN.qRet, [{ t: "dot", id: "dot", path: [[G.cx(r), G.rowY(h)], [(G.left(mid) + G.right(r)) / 2, G.barY]] }]);
+      const res = op(st.d[h][l], st.d[h][r]);
+      snap(`Answer <code>op(${st.d[h][l]}, ${st.d[h][r]}) = ${st.d[h][l]} · ${st.d[h][r]} mod ${P} = <b>${res}</b></code>: one <code>__lg</code>, two reads, one op.`, LN.qRet, ansText(`answer = ${res}`));
+      st.bits = null; st.bars = []; st.rowS = {};
+      return res;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [3, 7, 2, 5, 4, 9, 6, 8], PM = 100;
+function built() { const R = Recorder(A, PM); R.build(false); return R; }
+const G0 = built().G;
+const only = (els, re) => els.filter(e => re.test(e.id));
+
+/* scene 1 */
+const s1 = [
+  { say: "A static array and an <b>associative</b> operation, here product mod 100.", els: only(draw(G0, { ...built().st }), /^(a\d|lab_a)/) },
+  { say: "Answer many queries <b>a[l] · a[l+1] · … · a[r] mod m</b> in O(1) each. m need not be prime.",
+    els: only(draw(G0, { ...built().st, ac: { 1: "cur", 2: "cur", 3: "cur", 4: "cur", 5: "cur", 6: "cur" } }), /^(a\d|lab_a)/).concat([{ t: "text", id: "q", x: 400, y: 220, size: 19, mono: true, label: "prod(1, 6) = ?    prod(5, 7) = ?    prod(2, 2) = ?", s: "cur" }]) }
+];
+
+/* scene 2: why the usual tools fail */
+const s2 = [];
+{
+  const base = built().st;
+  let ops = 0, prod = 1;
+  for (let i = 1; i <= 6; i++) {
+    ops++; prod = prod * A[i] % PM; const ac = {}; for (let j = 1; j < i; j++) ac[j] = "done"; ac[i] = "cur";
+    s2.push({ say: i === 1 ? "Scanning multiplies the whole range: O(n) per query." : `Running product ${prod} after <code>a[${i}]</code>.`, hold: 800,
+      els: only(draw(G0, { ...base, ac }), /^(a\d|lab_a)/).concat([{ t: "counter", id: "ops", x: 400, y: 200, size: 28, prefix: "multiplications: ", value: ops, s: "active" }]) });
+  }
+  const acS = { 1: "acc", 2: "bad", 3: "bad", 4: "hi" };
+  s2.push({ say: "A sparse table covers [1, 4] with blocks [1, 2] and [3, 4]? Fine. But [1, 3] needs [1, 2] and [2, 3]: <code>a[2]</code> gets multiplied <b>twice</b>. Product is not idempotent.",
+    els: only(draw(G0, { ...base, ac: { 1: "acc", 2: "bad", 3: "hi" } }), /^(a\d|lab_a)/).concat([
+      { t: "cell", id: "ov1", x: (G0.left(1) + G0.right(2)) / 2, y: 150, w: G0.right(2) - G0.left(1), h: 24, size: 12, label: "7 · 2", s: "acc" },
+      { t: "cell", id: "ov2", x: (G0.left(2) + G0.right(3)) / 2, y: 182, w: G0.right(3) - G0.left(2), h: 24, size: 12, label: "2 · 5", s: "hi" },
+      { t: "text", id: "w", x: 400, y: 240, size: 17, label: "14 · 10 = 140 ≡ 40, but the true product is 70", s: "bad" }]) });
+  s2.push({ say: "Prefix products and division? <code>pre[3] = 10</code>, <code>pre[5] = 60</code>, so <code>prod(4, 5)</code> solves <code>10·x ≡ 60 (mod 100)</code>: ten solutions, no inverse. Dead too.",
+    els: only(draw(G0, { ...base, ac: { 0: "idle", 4: "cur", 5: "cur" } }), /^(a\d|lab_a)/).concat([
+      { t: "text", id: "w", x: 400, y: 200, size: 17, label: "10 · x ≡ 60 (mod 100)  →  x ∈ {6, 16, 26, …, 96}", s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 250, label: "scan O(n) · sparse table needs idempotence · prefixes need inverses", s: "bad" },
+      { t: "badge", id: "b2", x: 400, y: 290, label: "goal: O(1) per query with associativity only", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = built(), st = R.st, h = 2, mid = 4;
+  const cs = {}, ac = {};
+  for (let i = 0; i < 4; i++) { cs[h + "_" + i] = "acc"; } for (let i = 4; i < 8; i++) cs[h + "_" + i] = "hi";
+  s3.push({ say: "Fix one split point, mid = 4. Store every <b>suffix product ending at 3</b> (purple) and every <b>prefix product starting at 4</b> (pink). That is N numbers.",
+    els: draw(G0, { ...st, cs, ac: {}, sep: { "2_4": "cur" }, rowS: { 2: "cur" } }) });
+  const csq = { "2_1": "acc", "2_6": "hi" }; for (let i = 1; i <= 6; i++) ac[i] = i < 4 ? "acc" : "hi";
+  s3.push({ say: "Any range that <b>crosses</b> the mid, like [1, 6], is suffix [1, 3] times prefix [4, 6]: <code>d[2][1] · d[2][6] = 70 · 16</code>. Two disjoint pieces, in order.",
+    els: draw(G0, { ...st, cs: csq, ac, sep: { "2_4": "cur" }, rowS: { 2: "cur" }, bars: [{ id: "bl", i: 1, j: 3, s: "acc", label: "a[1..3] = 70" }, { id: "br", i: 4, j: 6, s: "hi", label: "a[4..6] = 16" }] }) });
+  s3.push({ say: "A range inside one half, like [5, 7], misses mid 4. So each half gets its own mid (level 1), each quarter too (level 0): <b>log N levels × N numbers</b>.",
+    els: draw(G0, { ...st, cs: { "1_5": "acc", "1_7": "hi" }, ac: { 5: "acc", 6: "hi", 7: "hi" }, sep: { "1_6": "cur" }, rowS: { 1: "cur" }, bars: [{ id: "bl", i: 5, j: 5, s: "acc", label: "9" }, { id: "br", i: 6, j: 7, s: "hi", label: "a[6..7] = 48" }] }) });
+  s3.push({ say: "Which level? The block tree is the binary trie of indices. <b>The highest bit where l and r differ</b> is where their paths split: they share the block above it, and that block's mid separates them.",
+    els: draw(G0, { ...st, cs: { "1_5": "acc", "1_7": "hi" }, ac: { 5: "acc", 6: "hi", 7: "hi" }, sep: { "1_6": "cur" }, rowS: { 1: "cur" }, bits: { l: 5, r: 7, h: 1 }, bars: [{ id: "bl", i: 5, j: 5, s: "acc", label: "9" }, { id: "br", i: 6, j: 7, s: "hi", label: "a[6..7] = 48" }] })
+      .concat([{ t: "text", id: "ans", x: 790, y: G0.bitY2 + 5, anchor: "end", size: 17, bold: true, label: "9 · 48 = 432 ≡ 32", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A, PM);
+  R.snap("Empty table: one row per level h, blocks of size 2<sup>h+1</sup>, bold lines are mids. N = 8 is already a power of two.", LN.pad);
+  R.build(true);
+  R.query(1, 6);
+  R.query(5, 7);
+  R.query(2, 3);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Entries.</b> In block [c, c+2<sup>h+1</sup>) with mid m = c+2<sup>h</sup>: d[h][i] = op(a[i..m−1]) for i &lt; m and op(a[m..i]) for i ≥ m. Both sweeps extend a product by one element at its outer end, so order is kept.",
+    "<b>Same block.</b> h = highest bit of l ^ r, so l and r agree on all bits above h: l &gt;&gt; (h+1) = r &gt;&gt; (h+1), both in the level-h block starting at c = that prefix · 2<sup>h+1</sup>.",
+    "<b>Opposite sides of the mid.</b> At bit h, l &lt; r forces l to have 0 and r to have 1, so l &lt; m = c+2<sup>h</sup> ≤ r.",
+    "<b>Exact answer.</b> [l, r] = [l, m−1] ∪ [m, r], disjoint and in order, so op(d[h][l], d[h][r]) = op(a[l..r]) by associativity alone: no idempotence, no commutativity, no inverses. l = r is answered as a[l]."
+  ];
+  const q = Recorder(A, PM); q.build(false); q.query(1, 6);
+  const fr = q.frames;
+  const R = built(); const cs = {}; for (let i = 0; i < 4; i++) cs["2_" + i] = "acc"; for (let i = 4; i < 8; i++) cs["2_" + i] = "hi";
+  s5.push({ say: "Claim 1: each row is a set of sweeps outward from the mids.", extra: H.claims(claims, 0), els: draw(G0, { ...R.st, cs, sep: { "2_4": "cur" }, rowS: { 2: "cur" } }) });
+  s5.push({ say: "Claim 2: 1 = 001 and 6 = 110 share no bits above bit 2, so their block is the whole array at level 2.", extra: H.claims(claims, 1), els: fr[0].els });
+  s5.push({ say: "Claim 3: bit 2 is 0 for l and 1 for r: 1 &lt; 4 ≤ 6.", extra: H.claims(claims, 2), els: fr[1].els });
+  s5.push({ say: "Claim 4: the two pieces tile [1, 6] exactly, in order.", extra: H.claims(claims, 3), els: fr[3].els });
+  s5.push({ say: "So every query with l &lt; r reads exactly one level, two cells.", extra: H.claims(claims, 4), els: fr[3].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = built(); let total = 0;
+  const cs = {};
+  for (let h = 0; h < R.LOG; h++) {
+    for (let i = 0; i < R.N; i++) cs[h + "_" + i] = "done";
+    const from = total; total += R.N;
+    s6.push({ say: h === 0 ? "Each level holds exactly N entries (every index is in one block, on one side of its mid)." : `Level ${h}: another ${R.N} entries, one op each.`, hold: 1100,
+      els: draw(G0, { ...R.st, cs: { ...cs } }).concat([{ t: "counter", id: "cnt", x: 400, y: G0.barY + 10, size: 22, prefix: "entries = ", from, value: total, s: "active" }]) });
+  }
+  s6.push({ say: "Build: N log N op calls and memory. Query: <code>__lg</code> of <code>l ^ r</code>, two reads, one op: <b>O(1)</b>, even for ops that are not idempotent.",
+    els: draw(G0, { ...R.st, cs }).concat([{ t: "badge", id: "b1", x: 190, y: G0.barY + 10, label: "build O(N log N)", s: "done" }, { t: "badge", id: "b2", x: 400, y: G0.barY + 10, label: "query O(1)", s: "done" }, { t: "badge", id: "b3", x: 610, y: G0.barY + 10, label: "N = next power of two", s: "active" },
+      { t: "text", id: "nt", x: 400, y: G0.barY + 50, size: 14, label: "compare: segment tree O(log n) per query, sparse table O(1) but idempotent ops only", s: "plain" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([4, 9, 6, 8, 3, 7, 2, 5], 1000);
+  R.snap("Constructor: N = 8 (already a power of two), P = 1000. The level loop runs h = 0, 1, 2.", LN.pad);
+  R.build(true);
+  R.snap("Now <code>query(3, 5)</code>.", LN.qEq);
+  R.query(3, 5);
+  R.query(6, 6);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>l == r.</b> <code>__lg(0)</code> is undefined (it returns −1). Handle a single cell before computing <code>l ^ r</code>.",
+  "<b>Pad to a power of two</b> with the identity (1 for product, 0 for sum, identity matrix…). Without padding the block math breaks at the end.",
+  "<b>Order of operands.</b> For non-commutative ops (matrices, string hashes, function composition) keep a[i] on the left in the suffix sweep and op(left, right) in the query."
+];
+const trig = [
+  "Range queries of an associative op that is not idempotent and has no inverse: product mod composite m, matrix product, affine maps",
+  "Static array, huge number of queries where O(log n) per query is too slow",
+  "Offline \"divide at the mid\" solutions: the same mid-split idea works with D&amp;C when storing every level costs too much memory"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Use a disjoint sparse table when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Idempotent op (min, max, gcd)?</b> A plain sparse table is simpler and needs no padding.","<b>Op has an inverse (sum, xor, product mod a prime)?</b> Prefix arrays: O(n) memory, O(1) query.","<b>Updates, or memory tight?</b> A segment tree. N log N longs at N = 2²⁰ is already 160 MB."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | m | l r</code> (0-indexed, 1 to 16 numbers, modulus 1..1000). Add more <code>| l r</code> parts for more queries.",
+  value: "5 3 8 2 7 4 9 6 3 2 | 97 | 1 8 | 8 9",
+  tests: ["7 | 10 | 0 0", "2 3 | 1000 | 0 1", "1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 | 100 | 0 15 | 3 12 | 7 8", "6 4 | 1 | 0 1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 0 || x > 9999)) throw new Error("Numbers must be integers between 0 and 9999.");
+    if (a.length > 16) throw new Error("Use at most 16 numbers so the table fits on screen.");
+    const P = Number(parts[1]);
+    if (!Number.isInteger(P) || P < 1 || P > 1000) throw new Error("The modulus m must be an integer between 1 and 1000.");
+    const qs = parts.slice(2).filter(Boolean).map(p => p.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Add at least one query, like \"| 0 3\".");
+    if (qs.length > 4) throw new Error("Use at most 4 queries.");
+    for (const q of qs) if (q.length !== 2 || q.some(x => !Number.isInteger(x)) || q[0] < 0 || q[1] >= a.length || q[0] > q[1]) throw new Error(`Each query is "l r" with 0 <= l <= r <= ${a.length - 1}.`);
+    const R = Recorder(a, P);
+    R.snap(`Your array mod ${P}${R.N > a.length ? `, padded to N = ${R.N} with the identity ${1 % P}` : ""}. Building ${R.LOG} levels…`, LN.pad);
+    R.build(R.N <= 8);
+    if (R.N > 8) R.snap("Table built (per-cell steps skipped for 16 cells).", LN.hLoop);
+    qs.forEach(q => R.query(q[0], q[1]));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Static Range Sum Queries", url: "https://cses.fi/problemset/task/1646", judge: "CSES", level: "easy", note: "warm-up: implement it with op = +" },
+  { name: "Static Range Minimum Queries", url: "https://cses.fi/problemset/task/1647", judge: "CSES", level: "easy", note: "same code with op = min" },
+  { name: "Product on the segment by modulo (SEGPROD)", url: "https://www.codechef.com/problems/SEGPROD", judge: "CodeChef", level: "hard", note: "the canonical problem: composite modulus, 2·10<sup>7</sup> queries" },
+  { name: "Ivan and Burgers (1100F)", url: "https://codeforces.com/problemset/problem/1100/F", judge: "Codeforces", level: "hard", note: "xor basis per suffix and prefix around mids, offline D&amp;C" }
+];
+const s10 = [{ say: "Practice, easy to hard. SEGPROD is the problem this structure is famous for.", extra: H.practice(practice), els: draw(G0, { ...built().st }) }];
+
+const TOPIC = {
+  title: "Disjoint sparse table: O(1) for any associative op",
+  subtitle: "Each level cuts the array into blocks and stores, for every index, the product from it to its block's mid. The highest bit of l ^ r picks the level whose mid lies between l and r, so a query is two disjoint pieces.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Monotone decision optimisation (binary-search queue) · CP Atlas</title>
+<meta name="description" content="When the cost satisfies the quadrangle inequality, a newer decision can only steal a suffix of future states, so the owners form a deque of bands and each newcomer finds its band by one binary search.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;dp optimisation&quot;,&quot;quadrangle inequality&quot;,&quot;decision monotonicity&quot;,&quot;deque&quot;,&quot;binary search&quot;,&quot;1D/1D&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Monotone decision optimisation (binary-search queue)
+// @blurb When the cost satisfies the quadrangle inequality, a newer decision can only steal a suffix of future states, so the owners form a deque of bands and each newcomer finds its band by one binary search.
+// @tags dp optimisation, quadrangle inequality, decision monotonicity, deque, binary search, 1D/1D
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef __int128 i128;
+
+// dp[i] = min over j < i of dp[j] + w(j, i),   w(j, i) = |S[i] - S[j] - L|^3
+// (split a[1..n] into consecutive lines; a line far from length L is punished cubically)
+int n; long long L;
+vector<long long> S, dp;
+
+i128 cost(int j, int i) {                     // value of decision j for state i
+    i128 x = S[i] - S[j] - L;
+    if (x < 0) x = -x;
+    return (i128)dp[j] + x * x * x;
+}
+
+int main() {
+    scanf("%d %lld", &n, &L);
+    S.assign(n + 1, 0); dp.assign(n + 1, 0);
+    for (int i = 1; i <= n; i++) { long long a; scanf("%lld", &a); S[i] = S[i - 1] + a; }
+
+    struct Seg { int j, l, r; };              // decision j is the best known for every i in [l, r]
+    deque<Seg> q;
+    q.push_back({0, 1, n});                   // at first only j = 0 exists: it owns everything
+    for (int i = 1; i <= n; i++) {
+        dp[i] = (long long)cost(q.front().j, i);   // the front segment always contains i
+        if (i == n) break;
+        if (q.front().r == i) q.pop_front();       // front segment is used up
+        else q.front().l = i + 1;
+        // newcomer i: if it already wins at the start of the last segment, it wins on all of it
+        while (!q.empty() && cost(i, q.back().l) <= cost(q.back().j, q.back().l)) q.pop_back();
+        if (q.empty()) { q.push_back({i, i + 1, n}); continue; }
+        // otherwise binary search the first position of the last segment where i wins
+        int lo = q.back().l + 1, hi = q.back().r + 1;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (cost(i, mid) <= cost(q.back().j, mid)) hi = mid; else lo = mid + 1;
+        }
+        q.back().r = lo - 1;                       // the old owner keeps [l, lo - 1]
+        if (lo <= n) q.push_back({i, lo, n});      // i owns [lo, n] (maybe nothing)
+    }
+    printf("%lld\\n", dp[n]);
+}`;
+const lineAt = s => H.lineOf(CODE, s);
+const LN = {
+  cost: lineAt("i128 cost(int j, int i)"), init: lineAt("q.push_back({0, 1, n});"), take: lineAt("dp[i] = (long long)cost(q.front().j, i);"),
+  brk: lineAt("if (i == n) break;"), popf: lineAt("if (q.front().r == i) q.pop_front();"), shr: lineAt("else q.front().l = i + 1;"),
+  popb: lineAt("while (!q.empty() && cost(i, q.back().l)"), empty: lineAt("if (q.empty()) { q.push_back"), bsInit: lineAt("int lo = q.back().l + 1"),
+  mid: lineAt("int mid = (lo + hi) / 2;"), cmp: lineAt("if (cost(i, mid) <= cost(q.back().j, mid)) hi = mid;"), cut: lineAt("q.back().r = lo - 1;"),
+  push: lineAt("if (lo <= n) q.push_back({i, lo, n});"), out: lineAt("printf(\"%lld\\n\", dp[n]);"), loop: 0
+};
+LN.loop = lineAt("dp[i] = (long long)cost(q.front().j, i);") - 1;
+
+/* ---------- geometry ---------- */
+const Y = { title: 30, bandLbl: 74, band: 86, bandH: 40, cell: 180, S: 226, mid: 252, lo: 270, hi: 288, dqLbl: 314, dq: 342, c1: 404, c2: 428 };
+function layout(n) {
+  const W = Math.min(74, 700 / (n + 2)), X0 = (800 - (n + 2) * W) / 2;
+  return { n, W, X0, cx: i => X0 + i * W + W / 2, cw: W - 10 };
+}
+const cube = x => x * x * x;
+const prefix = a => { const S = [0]; a.forEach(x => S.push(S[S.length - 1] + x)); return S; };
+
+/* state -> element list */
+function draw(G, st) {
+  const els = [], n = G.n;
+  els.push({ t: "text", id: "bandLbl", x: G.X0 + 4, y: Y.bandLbl, anchor: "start", size: 13, label: "owner of each future state (one band per deque entry)", s: "idle" });
+  st.q.forEach(b => {
+    const s = st.bandS[b.j] || "acc";
+    els.push({ t: "box", id: "band" + b.j, x: G.cx(b.l) - G.W / 2 + 2, y: Y.band, w: (b.r - b.l + 1) * G.W - 4, h: Y.bandH, s });
+  });
+  st.q.forEach(b => {
+    const span = (b.r - b.l + 1) * G.W;
+    els.push({ t: "text", id: "bandT" + b.j, x: (G.cx(b.l) + G.cx(b.r)) / 2, y: Y.band + Y.bandH / 2 + 5, size: span >= 60 ? 14 : 12, bold: true, label: "j=" + b.j, s: "plain" });
+  });
+  for (let i = 0; i <= n; i++) {
+    const known = st.dp[i] != null;
+    els.push({ t: "cell", id: "c" + i, x: G.cx(i), y: Y.cell, w: G.cw, h: 42, label: known ? String(st.dp[i]) : "?", s: st.cellS[i] || (known ? "done" : "idle"), sub: "i=" + i, subPos: "top" });
+    els.push({ t: "text", id: "S" + i, x: G.cx(i), y: Y.S, size: 12, label: "S=" + st.S[i], s: "idle" });
+  }
+  if (st.ptr) {
+    const p = st.ptr, px = k => G.cx(Math.min(k, n + 1));
+    if (p.mid != null) els.push({ t: "text", id: "pmid", x: px(p.mid), y: Y.mid, size: 13, bold: true, label: "mid", s: "cur" });
+    els.push({ t: "text", id: "plo", x: px(p.lo), y: Y.lo, size: 13, label: "lo", s: "active" });
+    els.push({ t: "text", id: "phi", x: px(p.hi), y: Y.hi, size: 13, label: p.hi > n ? "hi (n+1 = never)" : "hi", s: "active" });
+  }
+  els.push({ t: "text", id: "dqLbl", x: 20, y: Y.dqLbl, anchor: "start", size: 13, label: "deque, front to back:", s: "idle" });
+  const k = st.q.length, dw = Math.min(110, 600 / Math.max(1, k)), dx0 = 190;
+  st.q.forEach((b, idx) => els.push({ t: "cell", id: "dq" + b.j, x: dx0 + idx * (dw + 8) + dw / 2, y: Y.dq, w: dw, h: 34, label: "j=" + b.j, sub: "[" + b.l + ", " + b.r + "]", s: st.bandS[b.j] || "acc" }));
+  if (!k) els.push({ t: "text", id: "dqEmpty", x: 190, y: Y.dq + 5, anchor: "start", size: 13, label: "(empty)", s: "idle" });
+  if (st.title) els.push({ t: "text", id: "title", x: 400, y: Y.title, size: 17, bold: true, label: st.title, s: "cur" });
+  if (st.cmp[0]) els.push({ t: "text", id: "cmp1", x: 400, y: Y.c1, size: 14, mono: true, label: st.cmp[0], s: "plain" });
+  if (st.cmp[1]) els.push({ t: "text", id: "cmp2", x: 400, y: Y.c2, size: 14, mono: true, label: st.cmp[1], s: st.cmpS || "plain" });
+  if (st.dot) { const [f, t] = st.dot; els.push({ t: "dot", id: "dot", path: [[G.cx(f), Y.cell - 22], [(G.cx(f) + G.cx(t)) / 2, Y.cell - 58], [G.cx(t), Y.cell - 22]] }); }
+  return els;
+}
+
+/* runs the real algorithm (same as sol.cpp) and records a frame at every decision */
+function Recorder(a, Lc) {
+  const n = a.length, G = layout(n), S = prefix(a);
+  const st = { S, dp: Array(n + 1).fill(null), q: [], cellS: {}, bandS: {}, ptr: null, cmp: ["", ""], cmpS: null, title: "", dot: null };
+  st.dp[0] = 0;
+  const frames = [], marks = {};
+  let evals = 0, pushes = 0, pops = 0;
+  const cost = (j, i) => { evals++; return st.dp[j] + cube(Math.abs(S[i] - S[j] - Lc)); };
+  const expl = (j, i) => `dp[${j}] + |${S[i]} − ${S[j]} − ${Lc}|³ = ${st.dp[j]} + ${cube(Math.abs(S[i] - S[j] - Lc))}`;
+  const snap = (say, line, mark) => {
+    if (mark && marks[mark] == null) marks[mark] = frames.length;
+    frames.push({ say, line, els: draw(G, { ...st, q: st.q.map(b => ({ ...b })), cellS: { ...st.cellS }, bandS: { ...st.bandS } }) });
+  };
+  const clear = () => { st.cellS = {}; st.bandS = {}; st.ptr = null; st.cmp = ["", ""]; st.cmpS = null; st.dot = null; };
+  function run(opt) {
+    opt = opt || {};
+    st.q = [{ j: 0, l: 1, r: n }]; pushes = 1; clear();
+    st.title = `n = ${n}, L = ${Lc}: only decision 0 exists`;
+    st.bandS[0] = "hi";
+    snap(`Start: <code>dp[0] = 0</code> is the only decision, so it owns every state <code>1..${n}</code>. The deque holds one band.`, LN.init, "start");
+    for (let i = 1; i <= n; i++) {
+      clear();
+      const f = st.q[0], v = cost(f.j, i);
+      st.dp[i] = v;
+      st.title = `i = ${i}: read dp[${i}] from the front band`;
+      st.cellS[i] = "cur"; st.cellS[f.j] = "cur"; st.bandS[f.j] = "cur"; st.dot = [f.j, i];
+      st.cmp = [`dp[${i}] = ${expl(f.j, i)} = ${v}`, ""];
+      snap(`State ${i} lies in the front band, owned by <b>j = ${f.j}</b>. That owner is the best of all decisions <code>0..${i - 1}</code> for state ${i}, so no scan: <code>dp[${i}] = ${v}</code>.`, LN.take, "take" + i);
+      if (i === n) {
+        clear(); st.title = `done: dp[${n}] = ${v}`; st.cellS[n] = "cur";
+        st.cmp = [`answer dp[${n}] = ${v}`, `cost evaluations: ${evals}   (naive: ${n * (n + 1) / 2})`];
+        snap(`Last state reached: the answer is <code>dp[${n}] = ${v}</code>. We evaluated the cost only ${evals} times; the naive scan needs ${n * (n + 1) / 2}.`, LN.brk, "end");
+        break;
+      }
+      st.dot = null; st.cmp = ["", ""];
+      if (f.r === i) {
+        st.bandS[f.j] = "bad";
+        st.title = `i = ${i}: front band [${f.l}, ${f.r}] is used up`;
+        snap(`State ${i} was the last state of band <b>j = ${f.j}</b>. Nothing ahead belongs to it any more: pop it from the front.`, LN.popf);
+        st.q.shift(); pops++; delete st.bandS[f.j];
+      } else {
+        f.l = i + 1;
+        st.title = `i = ${i}: state ${i} is finished`;
+        snap(`State ${i} is finished, so the front band shrinks to <code>[${f.l}, ${f.r}]</code>. Bands always cover exactly the states still to come.`, LN.shr);
+      }
+      // the newcomer i challenges the back band
+      let lost = false;
+      while (st.q.length) {
+        const b = st.q[st.q.length - 1];
+        clear();
+        const ci = cost(i, b.l), cb = cost(b.j, b.l);
+        st.title = `newcomer j = ${i} vs back band j = ${b.j} at its left end ${b.l}`;
+        st.cellS[i] = "hi"; st.cellS[b.l] = "active"; st.bandS[b.j] = "active"; st.dot = [i, b.l];
+        st.cmp = [`via ${i}: ${expl(i, b.l)} = ${ci}`, `via ${b.j}: ${expl(b.j, b.l)} = ${cb}`];
+        if (ci <= cb) {
+          st.bandS[b.j] = "bad"; st.cmpS = "done";
+          snap(`At state ${b.l}, the newcomer <b>${i}</b> costs ${ci} ≤ ${cb}. A later decision that wins once keeps winning, so ${i} wins on all of <code>[${b.l}, ${b.r}]</code>: pop the whole band and challenge the next one.`, LN.popb, "pop");
+          st.q.pop(); pops++; delete st.bandS[b.j];
+        } else {
+          st.cmpS = "bad"; lost = true;
+          break;
+        }
+      }
+      if (!lost) {
+        st.q.push({ j: i, l: i + 1, r: n }); pushes++;
+        clear(); st.bandS[i] = "hi"; st.cellS[i] = "hi";
+        st.title = `newcomer j = ${i} swallowed every band`;
+        snap(`The deque is empty: the newcomer beat everyone, so it owns every future state <code>[${i + 1}, ${n}]</code>.`, LN.empty, "empty");
+        continue;
+      }
+      const b = st.q[st.q.length - 1];
+      let lo = b.l + 1, hi = b.r + 1;
+      st.ptr = { lo, hi };
+      snap(`At state ${b.l} the owner <b>${b.j}</b> still wins (${st.cmp[1].split("= ").pop()} &lt; ${st.cmp[0].split("= ").pop()}). So ${i} wins nowhere left of ${b.l}, and inside this band its winning states form a suffix. Binary search the switch point in <code>[${lo}, ${hi}]</code>; ${hi === n + 1 ? `<code>${n + 1}</code> means "never"` : `<code>${hi}</code> means "never inside this band"`}.`, LN.bsInit, "lose");
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        clear(); st.ptr = { lo, hi, mid };
+        const ci = cost(i, mid), cb = cost(b.j, mid), win = ci <= cb;
+        st.title = `binary search: newcomer ${i} vs owner ${b.j} at mid = ${mid}`;
+        st.cellS[i] = "hi"; st.cellS[mid] = "active"; st.bandS[b.j] = "active"; st.dot = [i, mid];
+        st.cmp = [`via ${i}: ${expl(i, mid)} = ${ci}`, `via ${b.j}: ${expl(b.j, mid)} = ${cb}`]; st.cmpS = win ? "done" : "bad";
+        snap(win ? `At mid = ${mid} the newcomer wins (${ci} ≤ ${cb}): the switch point is at or before ${mid}, so <code>hi = ${mid}</code>.`
+                 : `At mid = ${mid} the owner still wins (${ci} &gt; ${cb}): the switch point is after ${mid}, so <code>lo = ${mid + 1}</code>.`, LN.cmp, "bs");
+        if (win) hi = mid; else lo = mid + 1;
+      }
+      clear();
+      b.r = lo - 1;
+      if (lo <= n) { st.q.push({ j: i, l: lo, r: n }); pushes++; }
+      st.bandS[b.j] = "acc"; if (lo <= n) st.bandS[i] = "hi"; st.cellS[i] = "hi";
+      st.title = lo <= n ? `switch point ${lo}: decision ${i} takes [${lo}, ${n}]` : `newcomer ${i} never wins: discard it`;
+      snap(lo <= n ? `Switch point <b>${lo}</b>: owner ${b.j} keeps <code>[${b.l}, ${lo - 1}]</code>, newcomer ${i} is pushed with <code>[${lo}, ${n}]</code>. The bands stay sorted by j.`
+                   : `<code>lo = ${n + 1}</code>: the newcomer ${i} is never strictly better than the current owners, so it is not stored at all.`, lo <= n ? LN.push : LN.cut, lo <= n ? "split" : "never");
+    }
+  }
+  return { G, st, frames, marks, run, stats: () => ({ evals, pushes, pops }) };
+}
+
+/* plain run (no frames) used for counts */
+function countEvals(a, Lc) {
+  const n = a.length, S = prefix(a), dp = Array(n + 1).fill(0); let ev = 0;
+  const cost = (j, i) => { ev++; return dp[j] + cube(Math.abs(S[i] - S[j] - Lc)); };
+  let q = [{ j: 0, l: 1, r: n }], head = 0;
+  for (let i = 1; i <= n; i++) {
+    dp[i] = cost(q[head].j, i); if (i === n) break;
+    if (q[head].r === i) head++; else q[head].l = i + 1;
+    while (q.length > head && cost(i, q[q.length - 1].l) <= cost(q[q.length - 1].j, q[q.length - 1].l)) q.pop();
+    if (q.length === head) { q.push({ j: i, l: i + 1, r: n }); continue; }
+    const b = q[q.length - 1]; let lo = b.l + 1, hi = b.r + 1;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (cost(i, m) <= cost(b.j, m)) hi = m; else lo = m + 1; }
+    b.r = lo - 1; if (lo <= n) q.push({ j: i, l: lo, r: n });
+  }
+  return ev;
+}
+
+/* ---------- example ---------- */
+const A = [2, 3, 1, 4, 2, 3, 1, 2], LEN = 5;
+const SA = prefix(A), NA = A.length, G0 = layout(NA);
+const full = Recorder(A, LEN); full.run();
+const DPA = full.st.dp.slice();
+const OPT = [null]; for (let i = 1; i <= NA; i++) { let b = 0, bv = Infinity; for (let j = 0; j < i; j++) { const v = DPA[j] + cube(Math.abs(SA[i] - SA[j] - LEN)); if (v < bv) { bv = v; b = j; } } OPT.push(b); }
+const fr = k => full.frames[full.marks[k]];
+const cellsOnly = (els) => els.filter(e => e.t === "cell" && /^c\d/.test(e.id) || /^S\d/.test(e.id));
+
+/* scene 1: problem */
+const wx = i => 100 + i * 80;
+const words = (st, extra) => A.map((v, i) => ({ t: "cell", id: "w" + i, x: wx(i) + 30, y: 200, w: 60, h: 44, label: String(v), s: (st && st[i]) || "idle", sub: "a[" + (i + 1) + "]" })).concat(extra || []);
+const groups = []; { let i = NA; while (i > 0) { const j = OPT[i]; groups.unshift([j, i]); i = j; } }
+const s1 = [
+  { say: "Words of lengths <code>a[1..n]</code> must be printed in order on lines. A line holding words <code>j+1..i</code> has length <code>S[i] − S[j]</code>.", els: words() },
+  { say: `Ideal line length is <b>L = ${LEN}</b>; a line of length <code>len</code> costs <code>|len − L|³</code>. Minimise the total. Here the best split costs <b>${DPA[NA]}</b>.`,
+    els: words(Object.fromEntries(A.map((_, i) => [i, "done"])), groups.map(([j, i], k) => ({ t: "box", id: "g" + k, x: wx(j) + 2, y: 160, w: (i - j) * 80 - 4, h: 80, s: "cur", label: `len ${SA[i] - SA[j]} → cost ${cube(Math.abs(SA[i] - SA[j] - LEN))}` }))) },
+  { say: "As a DP over prefixes: <code>dp[i] = min over j &lt; i of dp[j] + w(j, i)</code> with <code>w(j, i) = |S[i] − S[j] − L|³</code>. Each <b>decision</b> j offers a price to every later <b>state</b> i.",
+    els: words(null, [{ t: "text", id: "f1", x: 400, y: 320, size: 20, mono: true, label: "dp[i] = min  dp[j] + w(j, i)", s: "cur" }, { t: "text", id: "f2", x: 400, y: 350, size: 14, label: "j < i", s: "idle" }, { t: "text", id: "f3", x: 400, y: 390, size: 15, label: "w(j, i) = |S[i] − S[j] − L|³  is not linear in anything: no convex hull trick", s: "active" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let total = 0;
+  const base = (cs) => { const els = []; for (let i = 0; i <= NA; i++) els.push({ t: "cell", id: "c" + i, x: G0.cx(i), y: Y.cell, w: G0.cw, h: 42, label: String(DPA[i]), s: cs[i] || "idle", sub: "i=" + i, subPos: "top" }); return els; };
+  for (let i = 1; i <= NA; i++) {
+    total += i; const cs = {}; for (let j = 0; j < i; j++) cs[j] = "active"; cs[i] = "cur";
+    const path = []; for (let j = 0; j < i; j++) path.push([G0.cx(j), Y.cell - 22]); path.push([G0.cx(i), Y.cell - 22]); if (path.length < 2) path.unshift([G0.cx(0) - 20, Y.cell - 22]);
+    s2.push({ say: i === 1 ? "The direct way: for each state i, try every earlier decision j." : `State ${i} tries all ${i} decisions <code>0..${i - 1}</code>.`, hold: 900, line: LN.take,
+      els: base(cs).concat([{ t: "dot", id: "dot", path, dur: 300 + 120 * i }, { t: "counter", id: "ops", x: 400, y: 320, size: 28, prefix: "cost evaluations: ", value: total, s: "active" }]) });
+  }
+  s2.push({ say: "That is <code>n(n+1)/2</code> evaluations. With <b>n = 10<sup>5</sup></b> it is 5·10<sup>9</sup>: far too slow, and the cubic cost kills the convex hull trick.",
+    els: base({}).concat([{ t: "counter", id: "ops", x: 400, y: 320, size: 28, prefix: "cost evaluations ≈ ", from: total, value: 5000050000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 370, label: "naive: O(n²)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const j1 = 0, j2 = 1, xs = []; for (let i = j2 + 1; i <= NA; i++) xs.push(i);
+  const via = j => i => DPA[j] + cube(Math.abs(SA[i] - SA[j] - LEN));
+  const rowY = { a: 150, b: 210, d: 290, w: 370 };
+  const lbl = (id, y, t, s) => ({ t: "text", id, x: 16, y: y + 5, anchor: "start", size: 13, label: t, s: s || "idle" });
+  const head = xs.map(i => ({ t: "text", id: "h" + i, x: G0.cx(i), y: 112, size: 13, label: "i=" + i, s: "idle" }));
+  const row = (p, y, f, sf) => xs.map(i => ({ t: "cell", id: p + i, x: G0.cx(i), y, w: G0.cw, h: 38, label: String(f(i)), s: sf(i) }));
+  const v1 = via(j1), v2 = via(j2), win2 = i => v2(i) <= v1(i);
+  const first = xs.find(win2);
+  const A1 = [lbl("la", rowY.a, "via j=0"), lbl("lb", rowY.b, "via j=1")];
+  const r1 = row("ra", rowY.a, v1, () => "idle"), r2 = row("rb", rowY.b, v2, () => "idle");
+  s3.push({ say: "Take two decisions <b>j₁ = 0 &lt; j₂ = 1</b> and write the price each offers to every later state <code>dp[j] + w(j, i)</code>.", els: head.concat(A1, r1, r2) });
+  const r1c = row("ra", rowY.a, v1, i => win2(i) ? "idle" : "acc"), r2c = row("rb", rowY.b, v2, i => win2(i) ? "done" : "idle");
+  s3.push({ say: `Decision 0 is cheaper up to state ${first - 1}; from state <b>${first}</b> on, decision 1 is cheaper, and it <b>never gives the lead back</b>. The later decision wins a <b>suffix</b> of states.`,
+    els: head.concat(A1, r1c, r2c, [{ t: "box", id: "suf", x: G0.cx(first) - G0.W / 2 + 1, y: rowY.a - 30, w: (NA - first + 1) * G0.W - 2, h: rowY.b - rowY.a + 60, s: "done", label: "decision 1 wins from here on" }]) });
+  const d = i => v1(i) - v2(i);
+  const rd = row("rd", rowY.d, d, i => d(i) >= 0 ? "done" : "bad");
+  s3.push({ say: "Why: the <b>advantage</b> of the later decision, <code>[dp[0] + w(0, i)] − [dp[1] + w(1, i)]</code>, is non-decreasing in i. That is exactly the <b>quadrangle inequality</b> <code>w(a, c) + w(b, d) ≤ w(a, d) + w(b, c)</code> for a ≤ b ≤ c ≤ d. Once it crosses 0 it stays ≥ 0.",
+    els: head.concat(A1, r1c, r2c, [lbl("ld", rowY.d, "advantage of 1", "cur")], rd, xs.slice(1).map(i => ({ t: "edge", id: "ad" + i, x1: G0.cx(i - 1), y1: rowY.d + 26, x2: G0.cx(i), y2: rowY.d + 26, s: "cur", dir: true }))) });
+  const optRow = []; for (let i = 1; i <= NA; i++) optRow.push({ t: "cell", id: "op" + i, x: G0.cx(i), y: rowY.w, w: G0.cw, h: 38, label: String(OPT[i]), s: "cur", sub: "opt(" + i + ")" });
+  s3.push({ say: "Apply this to every pair: among all decisions, the best one for each state is <b>non-decreasing</b> in the state. So the owners of future states form <b>bands ordered by j</b>, like <code>opt</code> below.",
+    els: head.concat(A1, r1c, r2c, [lbl("ld", rowY.d, "advantage of 1", "cur")], rd, [lbl("lo", rowY.w, "best j", "cur")], optRow) });
+  const f1 = fr("pop"); 
+  s3.push({ say: "The algorithm: keep the bands in a <b>deque</b>. Read <code>dp[i]</code> from the front band. A newcomer i can only steal a suffix, so test it at the <b>left end of the back band</b>: if it wins there, it takes the whole band (pop, repeat).", line: f1.line, els: f1.els });
+  const f2 = full.frames[full.marks["split"]];
+  s3.push({ say: "If it loses there, it takes a suffix of that band only: <b>one binary search</b> finds the switch point and the newcomer is pushed at the back. Bands stay sorted, every decision enters and leaves once.", line: f2.line, els: f2.els });
+}
+
+/* scene 4: full run */
+const s4 = full.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Suffix lemma.</b> For j₁ &lt; j₂ &lt; i &lt; i′: if j₂ is at least as good as j₁ at i, it is at i′ too. Quadrangle inequality on (j₁, j₂, i, i′): w(j₂,i′) − w(j₁,i′) ≤ w(j₂,i) − w(j₁,i) ≤ dp[j₁] − dp[j₂].",
+    "<b>Invariant.</b> After inserting decisions 0..i, the bands partition [i+1, n] left to right with increasing j, and each band's owner is a best decision among 0..i for every state in it.",
+    "<b>Popping is safe.</b> If the newcomer i wins at the back band's left end l, the lemma gives a win at every state ≥ l, so the whole band (and everything after it) belongs to i.",
+    "<b>Stopping and searching are safe.</b> If i loses to the back owner b at l, then for any p &lt; l: a win of i over b at p would force a win at l, so i loses to b, which is no better than p's owner. Inside the band, \"i wins\" is a suffix predicate: binary search is valid.",
+    "<b>Reading the front is exact.</b> When state i is processed, decisions 0..i−1 are all inserted and i is in the front band, so its owner gives the true minimum. dp[j] is final before j ever competes."
+  ];
+  const lemma = s3[2].els;
+  s5.push({ say: "Claim 1: the advantage of the later decision only grows, so its winning set is a suffix.", extra: H.claims(claims, 0), els: lemma });
+  const inv = full.frames[full.marks["take5"]];
+  s5.push({ say: "Claim 2: the bands tile the future states, owners sorted by j.", extra: H.claims(claims, 1), els: inv.els });
+  s5.push({ say: "Claim 3: winning at the left end means winning on the whole band.", extra: H.claims(claims, 2), els: fr("pop").els });
+  s5.push({ say: "Claim 4: losing at the left end means a binary search inside this band only.", extra: H.claims(claims, 3), els: fr("lose").els });
+  s5.push({ say: "Claim 5: so the front band always answers dp[i] exactly.", extra: H.claims(claims, 4), els: fr("take8").els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const st = full.stats();
+  let seed = 12345; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  const big = []; for (let i = 0; i < 4000; i++) big.push(1 + Math.floor(rnd() * 9));
+  const evBig = countEvals(big, 25), nB = big.length, naiveB = nB * (nB + 1) / 2;
+  const lg = Math.ceil(Math.log2(nB));
+  const endEls = fr("end").els.filter(e => !/^cmp/.test(e.id));
+  s6.push({ say: `Deque operations: every decision is pushed at most once and popped at most once. On our run: ${st.pushes} pushes, ${st.pops} pops, so all the <code>while</code> loops together run O(n) times.`,
+    els: endEls.concat([{ t: "counter", id: "k1", x: 250, y: 410, size: 20, prefix: "pushes: ", from: 0, value: st.pushes, s: "done" }, { t: "counter", id: "k2", x: 550, y: 410, size: 20, prefix: "pops: ", from: 0, value: st.pops, s: "bad" }]) });
+  s6.push({ say: `Each insertion does at most one binary search inside one band: ≤ ⌈log₂ n⌉ + 1 cost evaluations. Total ${st.evals} evaluations here versus ${NA * (NA + 1) / 2} naive.`,
+    els: endEls.concat([{ t: "counter", id: "k1", x: 250, y: 410, size: 20, prefix: "evaluations: ", from: 0, value: st.evals, s: "cur" }, { t: "counter", id: "k2", x: 550, y: 410, size: 20, prefix: "naive: ", from: 0, value: NA * (NA + 1) / 2, s: "bad" }]) });
+  s6.push({ say: `Bigger: the same code on n = ${nB} random words (L = 25) makes ${evBig.toLocaleString("en-US")} cost evaluations, against ${naiveB.toLocaleString("en-US")} for the naive scan. That is about n·(log₂ n + 3), log₂ n ≈ ${lg}.`,
+    els: [{ t: "counter", id: "k1", x: 400, y: 170, size: 30, prefix: "this method: ", from: 0, value: evBig, dur: 1400, s: "done" }, { t: "counter", id: "k2", x: 400, y: 240, size: 30, prefix: "naive: ", from: 0, value: naiveB, dur: 1400, s: "bad" }] });
+  s6.push({ say: "Final bounds. Memory is the dp array plus a deque of at most n bands.",
+    els: [{ t: "counter", id: "k1", x: 400, y: 170, size: 30, prefix: "this method: ", value: evBig, s: "done" }, { t: "counter", id: "k2", x: 400, y: 240, size: 30, prefix: "naive: ", value: naiveB, s: "bad" },
+      { t: "badge", id: "b1", x: 250, y: 320, label: "time O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 550, y: 320, label: "memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 370, label: "needs: quadrangle inequality", s: "cur" }] });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([1, 3, 2, 2, 1, 3], 4);
+  R.st.title = "cost(j, i) = dp[j] + |S[i] − S[j] − L|³";
+  R.frames.push({ say: "<code>cost(j, i)</code> is the price decision j offers to state i, computed in <code>__int128</code> because cubes overflow quickly. Watch the highlighted line as the run proceeds on <code>a = 1 3 2 2 1 3</code>, L = 4.", line: LN.cost, els: draw(R.G, { ...R.st, q: [] }) });
+  R.run(); R.frames.forEach(f => s7.push(f));
+  const last = s7[s7.length - 1];
+  s7.push({ say: "Print <code>dp[n]</code>. Notice this run hit every branch: a band used up, double pop until empty, pop then search, and a newcomer that never wins.", line: LN.out, els: last.els });
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Check the inequality first.</b> Convex functions of S[i] − S[j] (|x|ᵖ with p ≥ 1, x², max with −√) satisfy it. If it is reversed, the later decision wins a <i>prefix</i>: use a monotone stack with the same binary search.",
+  "<b>Insert j only after dp[j] is final</b>, and search in [l + 1, r + 1] where r + 1 means never. An off-by-one here still passes small tests and fails big ones.",
+  "<b>Overflow.</b> |x|³ of a 10⁵-sized length is 10¹⁵ per line; sums go past 64 bits. Compare in __int128 or long double (the Poet problem caps at 10¹⁸)."
+];
+const trig = [
+  "<b>dp[i] = min over j &lt; i of dp[j] + w(j, i)</b>, dp depends on itself (1D/1D), and w is not of the form a_j·b_i (else use the convex hull trick, O(n)).",
+  "<b>Costs like |len − L|ᵖ, √|i − j|, squares of sums</b>: test the quadrangle inequality on a brute force table if you cannot prove it.",
+  "<b>Siblings.</b> Layered dp (layer k from layer k−1): divide and conquer optimisation is simpler. Window constraint only: monotone queue. Interval dp: Knuth. k groups: add the Aliens trick on top."
+];
+const s8 = [
+  { say: "Three traps that cost contests.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 240, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for the binary-search queue when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 240, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>a1 a2 ... an | L</code> with 1 ≤ n ≤ 12, word lengths 1..9 and 1 ≤ L ≤ 30. The real algorithm runs and every band change is drawn.",
+  value: "3 1 4 1 5 2 2 6 1 | 7",
+  tests: ["5 | 5", "1 1 1 1 1 1 1 1 1 1 1 1 | 30", "9 9 9 9 9 9 9 9 9 9 9 9 | 1", "1 3 2 2 1 3 | 4"],
+  run(text) {
+    const parts = String(text).split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write the word lengths, a bar, then L, for example: 3 1 4 1 | 5");
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    const Lc = Number(parts[1]);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 1 || x > 9)) throw new Error("Word lengths must be integers from 1 to 9.");
+    if (a.length > 12) throw new Error("Use at most 12 words so the bands fit on screen.");
+    if (!Number.isInteger(Lc) || Lc < 1 || Lc > 30) throw new Error("L must be an integer from 1 to 30.");
+    const R = Recorder(a, Lc); R.run(); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "[HNOI2008] Toy Bricks (P3195)", url: "https://www.luogu.com.cn/problem/P3195", judge: "Luogu", level: "easy", note: "squared cost: solve it with this queue, then with CHT" },
+  { name: "[POI2011] Lightning Conductor (P3515)", url: "https://www.luogu.com.cn/problem/P3515", judge: "Luogu", level: "medium", note: "max of a_j + √|i − j|, run both directions" },
+  { name: "[NOI2009] Poet (P1912)", url: "https://www.luogu.com.cn/problem/P1912", judge: "Luogu", level: "hard", note: "|len − L|ᵖ, exactly this page; use long double" },
+  { name: "[JSOI2011] Lemon (P5504)", url: "https://www.luogu.com.cn/problem/P5504", judge: "Luogu", level: "hard", note: "the reversed case: monotone stack per colour" }
+];
+const s10 = [{ say: "Practice, easy to hard. Toy Bricks lets you check this method against a convex hull trick you trust; Poet is the cubic-style cost from this page.", extra: H.practice(practice), els: fr("end").els }];
+
+const TOPIC = {
+  title: "Monotone decision optimisation (binary-search queue)",
+  subtitle: "If w satisfies the quadrangle inequality, a newer decision that wins once keeps winning. The best decisions form sorted bands in a deque; a newcomer pops whole bands or splits one by binary search: O(n log n).",
+  code: CODE,
+  legend: [["cur", "front owner / state being computed"], ["active", "band being challenged"], ["hi", "newcomer decision"], ["bad", "popped / loses"], ["acc", "other bands"], ["done", "dp known"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

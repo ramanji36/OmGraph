@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bridge tree (2-edge-connected components) · CP Atlas</title>
+<meta name="description" content="Find bridges with low-links, contract every 2-edge-connected component to one node, and the bridges are exactly the edges of the tree that remains.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;bridges&quot;,&quot;bridge tree&quot;,&quot;2-edge-connected components&quot;,&quot;low-link&quot;,&quot;tarjan&quot;,&quot;lca&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Bridge tree (2-edge-connected components)
+// @blurb Find bridges with low-links, contract every 2-edge-connected component to one node, and the bridges are exactly the edges of the tree that remains.
+// @tags bridges, bridge tree, 2-edge-connected components, low-link, tarjan, lca
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m; cin >> n >> m;
+    vector<vector<pair<int, int>>> adj(n);         // (neighbour, edge id)
+    vector<int> eu(m), ev(m);
+    for (int i = 0; i < m; i++) {
+        cin >> eu[i] >> ev[i];
+        adj[eu[i]].push_back({ev[i], i});
+        adj[ev[i]].push_back({eu[i], i});
+    }
+    vector<int> tin(n, -1), low(n);
+    vector<bool> isBridge(m, false);
+    int timer = 0;
+    auto dfs = [&](auto&& self, int v, int pe) -> void {
+        tin[v] = low[v] = timer++;
+        for (auto [to, id] : adj[v]) {
+            if (id == pe) continue;                // skip the edge we came by (by id)
+            if (tin[to] != -1) {                   // already seen: back edge
+                low[v] = min(low[v], tin[to]);
+            } else {                               // tree edge: go down
+                self(self, to, id);
+                low[v] = min(low[v], low[to]);
+                if (low[to] > tin[v]) isBridge[id] = true;  // subtree cannot climb past v
+            }
+        }
+    };
+    for (int v = 0; v < n; v++)
+        if (tin[v] == -1) dfs(dfs, v, -1);
+    vector<int> comp(n, -1);                       // 2-edge-connected component of v
+    int C = 0, B = 0;
+    for (int s = 0; s < n; s++) {
+        if (comp[s] != -1) continue;
+        comp[s] = C;
+        vector<int> st = {s};
+        while (!st.empty()) {                      // flood fill, never crossing a bridge
+            int v = st.back(); st.pop_back();
+            for (auto [to, id] : adj[v])
+                if (!isBridge[id] && comp[to] == -1) { comp[to] = C; st.push_back(to); }
+        }
+        C++;
+    }
+    vector<vector<int>> tree(C);                   // the bridge tree (a forest)
+    for (int i = 0; i < m; i++)
+        if (isBridge[i]) {
+            B++;
+            tree[comp[eu[i]]].push_back(comp[ev[i]]);
+            tree[comp[ev[i]]].push_back(comp[eu[i]]);
+        }
+    cout << C << " " << B << "\\n";
+    int LOG = 1;
+    while ((1 << LOG) < C) LOG++;
+    vector<vector<int>> up(LOG, vector<int>(C));
+    vector<int> dep(C, -1), tid(C);                // tid = which tree of the forest
+    for (int r = 0; r < C; r++) {
+        if (dep[r] != -1) continue;
+        dep[r] = 0; up[0][r] = r; tid[r] = r;
+        vector<int> q = {r};
+        for (size_t h = 0; h < q.size(); h++)
+            for (int c : tree[q[h]])
+                if (dep[c] == -1) { dep[c] = dep[q[h]] + 1; up[0][c] = q[h]; tid[c] = r; q.push_back(c); }
+    }
+    for (int j = 1; j < LOG; j++)
+        for (int x = 0; x < C; x++) up[j][x] = up[j - 1][up[j - 1][x]];
+    auto lca = [&](int a, int b) {
+        if (dep[a] < dep[b]) swap(a, b);
+        for (int j = LOG - 1; j >= 0; j--)
+            if (dep[a] - (1 << j) >= dep[b]) a = up[j][a];
+        if (a == b) return a;
+        for (int j = LOG - 1; j >= 0; j--)
+            if (up[j][a] != up[j][b]) { a = up[j][a]; b = up[j][b]; }
+        return up[0][a];
+    };
+    int q; cin >> q;
+    while (q--) {
+        int a, b; cin >> a >> b;
+        int x = comp[a], y = comp[b];
+        if (tid[x] != tid[y]) { cout << -1 << "\\n"; continue; }   // not connected
+        cout << dep[x] + dep[y] - 2 * dep[lca(x, y)] << "\\n";     // bridges on the path
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  adj: L("// (neighbour, edge id)"), enter: L("tin[v] = low[v] = timer++;"), skipPe: L("// skip the edge we came by (by id)"), back: L("low[v] = min(low[v], tin[to]);"),
+  down: L("self(self, to, id);"), lowUp: L("low[v] = min(low[v], low[to]);"), bridge: L("// subtree cannot climb past v"), outer: L("if (tin[v] == -1) dfs(dfs, v, -1);"),
+  flood: L("// flood fill, never crossing a bridge"), treeE: L("tree[comp[eu[i]]].push_back(comp[ev[i]]);"), treeDecl: L("// the bridge tree (a forest)"),
+  bfs: L("dep[c] = dep[q[h]] + 1;"), disc: L("// not connected"), ans: L("// bridges on the path")
+};
+const CS = ["done", "acc", "hi", "active"];
+
+/* ---------- geometry ---------- */
+function circlePos(n) {
+  const P = []; for (let v = 0; v < n; v++) { const t = -Math.PI / 2 + 2 * Math.PI * v / n; P.push([400 + 170 * Math.cos(t), 215 + 165 * Math.sin(t)]); }
+  return P;
+}
+/* put a label above a node when an edge leaves it steeply downward (and none steeply upward) */
+function subSide(x, y, nbrs) {
+  /* how vertical is the steepest edge leaving downward / upward (smaller = worse for a label there) */
+  let dn = Infinity, upv = Infinity;
+  nbrs.forEach(([a, b]) => { const dx = Math.abs(a - x), dy = b - y; if (dy > 0) dn = Math.min(dn, dx / dy); else if (dy < 0) upv = Math.min(upv, dx / -dy); });
+  return dn < 0.6 && upv > dn ? "top" : undefined;
+}
+function draw(R, st) {
+  const { n, edges } = R, els = [];
+  (st.boxes || []).forEach(b => els.push(b));
+  const at = v => st.collapsed ? st.cpos[R.comp[v]] : st.pos[v];
+  edges.forEach(e => {
+    if (e.u === e.v || st.hideE[e.i]) return;
+    const a = at(e.u), b = at(e.v), s = st.es[e.i] || "idle";
+    els.push({ t: "edge", id: "ge" + e.i, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: st.collapsed ? 26 : 17, r2: st.collapsed ? 26 : 17, bend: st.collapsed ? 0 : R.bend[e.i], s, w: s === "idle" ? 2.2 : 3.2 });
+  });
+  if (!st.collapsed) for (let v = 0; v < n; v++) {
+    if (st.hideV) continue;
+    const nb = edges.filter(e => e.u !== e.v && (e.u === v || e.v === v) && !st.hideE[e.i]).map(e => st.pos[e.u === v ? e.v : e.u]);
+    els.push({ t: "node", id: "g" + v, x: st.pos[v][0], y: st.pos[v][1], r: 17, label: String(v), s: st.vs[v] || "idle", sub: st.vsub[v], subPos: subSide(st.pos[v][0], st.pos[v][1], nb) });
+  }
+  (st.cnodes || []).forEach(c => {
+    const k = +c.id.slice(1), nb = [];
+    if (R.tree) R.tree[k].forEach(j => nb.push(st.cpos[j]));
+    els.push({ ...c, subPos: subSide(c.x, c.y, nb) });
+  });
+  if (st.status) els.push({ t: "text", id: "status", x: 400, y: 440, label: st.status, size: 14, s: "cur" });
+  return els;
+}
+
+/* ---------- the recorder runs the same DFS, flood fill and tree build as the C++ ---------- */
+function Recorder(n, edges, gpos) {
+  const R = { n, edges, frames: [] };
+  const P0 = gpos || circlePos(n);
+  const seen = {}; R.bend = {};
+  edges.forEach(e => { const k = Math.min(e.u, e.v) + "-" + Math.max(e.u, e.v); const c = seen[k] = (seen[k] || 0) + 1; R.bend[e.i] = c === 1 ? 0 : (c % 2 ? 1 : -1) * 22 * Math.floor(c / 2); });
+  const adj = [...Array(n)].map(() => []);
+  edges.forEach(e => { adj[e.u].push([e.v, e.i]); adj[e.v].push([e.u, e.i]); });
+  const st = { pos: P0.map(p => p.slice()), vs: {}, vsub: {}, es: {}, hideE: {}, boxes: [], cnodes: [], status: "", collapsed: false };
+  const snap = (say, line, more, hold) => R.frames.push({ say, line, hold, els: draw(R, { ...st, vs: { ...st.vs }, vsub: { ...st.vsub }, es: { ...st.es }, hideE: { ...st.hideE } }).concat(more || []) });
+  R.snap = snap; R.st = st;
+  const tin = Array(n).fill(-1), low = Array(n).fill(0), isBridge = Array(edges.length).fill(false);
+  R.tin = tin; R.low = low; R.isBridge = isBridge;
+  let timer = 0;
+  const sub = v => tin[v] < 0 ? undefined : tin[v] + "/" + low[v];
+  R.dfsAll = (verbose = true) => {
+    const stack = [];
+    const dfs = (v, pe, p) => {
+      tin[v] = low[v] = timer++; st.vsub[v] = sub(v); stack.push(v);
+      stack.forEach(x => st.vs[x] = "active"); st.vs[v] = "cur"; if (pe >= 0) st.es[pe] = "active";
+      st.status = `enter ${v}: tin = low = ${tin[v]}`;
+      if (verbose) snap(p < 0 ? `Start a DFS at <b>${v}</b>: <code>tin = low = ${tin[v]}</code>. Labels under vertices read <code>tin/low</code>.` : `Go down the tree edge ${p}–${v}. Enter <b>${v}</b>: <code>tin = low = ${tin[v]}</code>.`,
+        LN.enter, p < 0 ? [] : [{ t: "dot", id: "dot", path: [st.pos[p], st.pos[v]] }], 1100);
+      for (const [to, id] of adj[v]) {
+        if (id === pe) continue;
+        if (tin[to] !== -1) {
+          const old = low[v]; low[v] = Math.min(low[v], tin[to]); st.vsub[v] = sub(v);
+          if (st.es[id] !== "done" && st.es[id] !== "bad") st.es[id] = "acc";
+          if (tin[to] < tin[v]) {
+            st.status = `back edge ${v}–${to}: low[${v}] = ${low[v]}`;
+            if (verbose) snap(to === p ? `Edge ${v}–${to} goes to the parent but has a <b>different id</b> (${id}, we came by ${pe}): a parallel edge is a genuine back edge. <code>low[${v}] = min(${old}, ${tin[to]}) = ${low[v]}</code>.`
+              : `Back edge ${v}–${to} jumps up to an ancestor with <code>tin = ${tin[to]}</code>: <code>low[${v}] = min(${old}, ${tin[to]}) = ${low[v]}</code>.`, LN.back, [{ t: "dot", id: "dot", path: [st.pos[v], st.pos[to]] }]);
+          }
+          /* tin[to] > tin[v]: the same back edge seen from its top end; low cannot drop, no frame */
+        } else {
+          dfs(to, id, v);
+          const old = low[v]; low[v] = Math.min(low[v], low[to]); st.vsub[v] = sub(v);
+          stack.forEach(x => st.vs[x] = "active"); st.vs[v] = "cur"; st.vs[to] = "done";
+          const br = low[to] > tin[v];
+          if (br) isBridge[id] = true;
+          st.es[id] = br ? "bad" : "done";
+          st.status = br ? `bridge ${v}–${to}: low[${to}] = ${low[to]} > tin[${v}] = ${tin[v]}` : `back at ${v}: low[${v}] = ${low[v]}`;
+          if (verbose) snap(`Back at ${v} from ${to}: <code>low[${v}] = min(${old}, low[${to}]) = ${low[v]}</code>. ` + (br
+            ? `<code>low[${to}] = ${low[to]} &gt; tin[${v}] = ${tin[v]}</code>: nothing in ${to}'s subtree climbs to ${v} or higher, so <b>${v}–${to} is a bridge</b>.`
+            : `<code>low[${to}] = ${low[to]} ≤ tin[${v}] = ${tin[v]}</code>: a back edge from below reaches ${v} or above, so ${v}–${to} lies on a cycle.`),
+            br ? LN.bridge : LN.lowUp, [{ t: "dot", id: "dot", path: [st.pos[to], st.pos[v]] }]);
+        }
+      }
+      stack.pop(); st.vs[v] = "done";
+    };
+    for (let v = 0; v < n; v++) if (tin[v] === -1) {
+      if (v > 0 && verbose) { st.status = `${v} unvisited: new DFS`; snap(`Vertex ${v} was never reached: the graph is disconnected, start another DFS there.`, LN.outer); }
+      dfs(v, -1, -1);
+    }
+    st.status = "";
+  };
+  R.components = (verbose = true) => {
+    const comp = Array(n).fill(-1); let C = 0; const members = [];
+    for (let s = 0; s < n; s++) {
+      if (comp[s] !== -1) continue;
+      comp[s] = C; const stck = [s], mem = [s];
+      while (stck.length) { const v = stck.pop(); for (const [to, id] of adj[v]) if (!isBridge[id] && comp[to] === -1) { comp[to] = C; stck.push(to); mem.push(to); } }
+      members.push(mem.sort((a, b) => a - b)); C++;
+    }
+    R.comp = comp; R.C = C; R.members = members;
+    /* boxes only if they do not overlap */
+    const bx = members.map((m, k) => [m, k]).filter(([m]) => m.length > 1).map(([m, k]) => { const xs = m.map(v => st.pos[v][0]), ys = m.map(v => st.pos[v][1]); return { x: Math.min(...xs) - 28, y: Math.min(...ys) - 28, w: Math.max(...xs) - Math.min(...xs) + 56, h: Math.max(...ys) - Math.min(...ys) + 62, k }; });
+    const inter = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    const okBoxes = !bx.some((a, i) => bx.some((b, j) => j > i && inter(a, b)));
+    R.boxEls = okBoxes ? bx.map(b => ({ t: "box", id: "cb" + b.k, x: Math.max(2, b.x), y: Math.max(14, b.y), w: b.w, h: b.h, s: CS[b.k % CS.length], dash: true, label: "C" + b.k })) : [];
+    st.vs = {}; st.status = "";
+    members.forEach((m, k) => {
+      const s = CS[k % CS.length];
+      m.forEach(v => st.vs[v] = s);
+      edges.forEach(e => { if (!isBridge[e.i] && comp[e.u] === k && e.u !== e.v) st.es[e.i] = s; });
+      st.boxes = R.boxEls.filter(b => +b.id.slice(2) <= k);
+      st.status = `C${k} = {${m.join(", ")}}`;
+      if (verbose) snap(`Flood fill from ${m[0]} without ever crossing a bridge: component <b>C${k} = {${m.join(", ")}}</b>.`, LN.flood);
+    });
+    st.boxes = R.boxEls; st.status = "";
+  };
+  R.contract = (verbose = true) => {
+    const { comp, C, members } = R;
+    /* tree exactly as the C++ builds it: bridges in input order, BFS from each unvisited component */
+    const tree = [...Array(C)].map(() => []), tedge = {};
+    edges.forEach(e => { if (isBridge[e.i]) { const a = comp[e.u], b = comp[e.v]; tree[a].push(b); tree[b].push(a); tedge[a + "-" + b] = tedge[b + "-" + a] = e.i; } });
+    const dep = Array(C).fill(-1), par = Array(C).fill(-1), tid = Array(C).fill(0), roots = [];
+    for (let r = 0; r < C; r++) {
+      if (dep[r] !== -1) continue; dep[r] = 0; tid[r] = r; roots.push(r); const q = [r];
+      for (let h = 0; h < q.length; h++) for (const c of tree[q[h]]) if (dep[c] === -1) { dep[c] = dep[q[h]] + 1; par[c] = q[h]; tid[c] = r; q.push(c); }
+    }
+    Object.assign(R, { tree, tedge, dep, par, tid });
+    const cen = members.map(m => [m.reduce((s, v) => s + st.pos[v][0], 0) / m.length, m.reduce((s, v) => s + st.pos[v][1], 0) / m.length]);
+    /* final layout: centroids if they are well apart, otherwise a tidy forest layout */
+    let fin = cen;
+    const close = cen.some((a, i) => cen.some((b, j) => j > i && Math.hypot(a[0] - b[0], a[1] - b[1]) < 62));
+    if (close) {
+      const ch = [...Array(C)].map(() => []); for (let x = 0; x < C; x++) if (par[x] >= 0) ch[par[x]].push(x);
+      const X = {}; let leaf = 0; const md = Math.max(...dep);
+      const dfs = x => { if (!ch[x].length) { X[x] = leaf++; return; } ch[x].forEach(dfs); X[x] = (X[ch[x][0]] + X[ch[x][ch[x].length - 1]]) / 2; };
+      roots.forEach(dfs);
+      const dy = Math.min(95, 320 / Math.max(1, md));
+      fin = [...Array(C)].map((_, x) => [leaf <= 1 ? 400 : 60 + 680 * X[x] / (leaf - 1), 60 + dep[x] * dy]);
+    }
+    R.cpos = fin;
+    const cnode = (k, p, withDep) => ({ t: "node", id: "c" + k, x: p[0], y: p[1], r: 26, label: "C" + k, s: CS[k % CS.length], sub: withDep ? `{${members[k].join(",")}} · dep ${dep[k]}` : `{${members[k].join(",")}}` });
+    /* slide */
+    edges.forEach(e => { if (!isBridge[e.i]) st.hideE[e.i] = true; });
+    st.boxes = []; st.vsub = {};
+    members.forEach((m, k) => m.forEach(v => st.pos[v] = cen[k].slice()));
+    st.status = "contract every component to one point";
+    if (verbose) snap("Contract: every component shrinks to a single point. Only the bridges are left between the points.", LN.treeDecl, [], 1400);
+    st.collapsed = true; st.cpos = cen; st.cnodes = members.map((m, k) => cnode(k, cen[k], false));
+    st.status = `${C} nodes, ${edges.filter(e => isBridge[e.i]).length} bridges`;
+    if (verbose) snap(`Each point becomes a node of the bridge tree. <b>${C}</b> nodes and <b>${edges.filter(e => isBridge[e.i]).length}</b> bridges${roots.length > 1 ? `: a forest of ${roots.length} trees with ${C - roots.length} edges` : `: a tree, ${C - 1} edges for ${C} nodes`}.`, LN.treeE);
+    st.cpos = fin; st.cnodes = members.map((m, k) => cnode(k, fin[k], true));
+    st.status = "BFS from each root: depths for LCA";
+    snap(`BFS from each root gives depths${roots.length > 1 ? " and a tree id per node (the graph is disconnected)" : ""}. Now any path question about bridges is a path question in this tree.`, LN.bfs);
+    st.status = "";
+  };
+  R.query = (a, b) => {
+    const { comp, dep, par, tid, tedge, members } = R;
+    const x = comp[a], y = comp[b];
+    const base = R.frames.length ? null : null;
+    const marks = {}; const ces = {};
+    const show = (say, line, more) => {
+      st.cnodes = members.map((m, k) => ({ t: "node", id: "c" + k, x: R.cpos[k][0], y: R.cpos[k][1], r: 26, label: "C" + k, s: marks[k] || "idle", sub: `{${m.join(",")}} · dep ${dep[k]}` }));
+      const save = { ...st.es }; Object.keys(st.es).forEach(i => { if (R.isBridge[i]) st.es[i] = ces[i] || "bad"; });
+      snap(say, line, more); st.es = save;
+    };
+    marks[x] = "cur"; marks[y] = "cur";
+    st.status = `query (${a}, ${b}): comp ${a} = C${x}, comp ${b} = C${y}`;
+    show(`How many bridges must every path from <b>${a}</b> to <b>${b}</b> cross? Look up their components: <code>C${x}</code> and <code>C${y}</code>.`, LN.ans);
+    if (tid[x] !== tid[y]) { st.status = "different trees: -1"; show(`C${x} and C${y} are in different trees: ${a} cannot reach ${b} at all, print <b>-1</b>.`, LN.disc); return -1; }
+    const up = (u) => { const r = [u]; while (par[u] >= 0) { u = par[u]; r.push(u); } return r; };
+    const A = up(x), Bs = new Set(up(y)), l = A.find(z => Bs.has(z)), B = up(y);
+    const pa = A.slice(0, A.indexOf(l) + 1), pb = B.slice(0, B.indexOf(l) + 1);
+    pa.concat(pb).forEach(z => marks[z] = "active"); marks[x] = marks[y] = "cur"; marks[l] = marks[l] === "cur" ? "cur" : "done";
+    for (let i = 0; i + 1 < pa.length; i++) ces[tedge[pa[i] + "-" + pa[i + 1]]] = "cur";
+    for (let i = 0; i + 1 < pb.length; i++) ces[tedge[pb[i] + "-" + pb[i + 1]]] = "cur";
+    const k = dep[x] + dep[y] - 2 * dep[l];
+    const path = pa.map(z => R.cpos[z]).concat(pb.slice(0, -1).reverse().map(z => R.cpos[z]));
+    st.status = `dep ${dep[x]} + dep ${dep[y]} − 2·dep ${dep[l]} = ${k}`;
+    show(x === y ? `Same component: there are two edge-disjoint routes between any two vertices inside it, so <b>0</b> bridges are unavoidable.`
+      : `The tree path C${x} → C${y} goes through LCA C${l}: <code>${dep[x]} + ${dep[y]} − 2·${dep[l]} = ${k}</code>. Each of these <b>${k}</b> bridges must be crossed, and no other bridge has to be.`,
+      LN.ans, path.length >= 2 ? [{ t: "dot", id: "dot", path, dur: 1500 }] : []);
+    return k;
+  };
+  return R;
+}
+
+/* ---------- the example ---------- */
+const N0 = 11;
+const E0 = [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 5], [5, 6], [6, 3], [5, 7], [7, 8], [8, 9], [9, 7], [6, 10]].map(([u, v], i) => ({ u, v, i }));
+const GP0 = [[70, 120], [70, 290], [190, 205], [320, 205], [410, 115], [500, 205], [410, 295], [630, 205], [730, 120], [730, 290], [520, 385]];
+function full(stage) { const R = Recorder(N0, E0, GP0); R.dfsAll(false); if (stage > 0) R.components(false); if (stage > 1) R.contract(false); return R; }
+const plain = R => draw(R, { ...R.st, vs: {}, vsub: {}, es: {}, hideE: {}, boxes: [], cnodes: [], status: "", collapsed: false, pos: GP0 });
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(N0, E0, GP0);
+  s1.push({ say: "An undirected graph. Some edges are <b>critical</b>: delete one and the graph falls apart. Those are the <b>bridges</b>.", els: plain(R) });
+  const F = full(0);
+  s1.push({ say: "Questions: which edges are bridges, and for many pairs (a, b): how many edges must <b>every</b> a–b path use (delete any of them and a, b separate)?",
+    els: draw(F, { ...F.st, vs: { 0: "cur", 8: "cur" }, vsub: {}, es: {}, status: "must-cross edges between 0 and 8 = ?" }) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(N0, E0, GP0); let tried = 0;
+  for (const i of [0, 3, 4]) {
+    tried++;
+    const e = E0[i], br = i === 3;
+    const vs = {}; if (br) { [0, 1, 2].forEach(v => vs[v] = "acc"); } else for (let v = 0; v < N0; v++) vs[v] = "done";
+    s2.push({ say: `Delete edge ${e.u}–${e.v} and BFS: ${br ? "the graph splits, so it is a bridge." : "still connected, not a bridge."} Then put it back and try the next edge.`, hold: 1100,
+      els: draw(R, { ...R.st, vs, vsub: {}, es: { [i]: br ? "bad" : "cur" }, hideE: {}, status: "" }).concat([{ t: "counter", id: "ops", x: 400, y: 440, size: 16, prefix: "edges tried: ", value: tried, s: "active" }]) });
+  }
+  s2.push({ say: "That is one O(n + m) BFS per edge, O(m·(n + m)) just to list bridges, and per-pair questions repeat it. For n, m = 2·10<sup>5</sup>: about 8·10<sup>10</sup>.",
+    els: plain(R).concat([{ t: "counter", id: "ops", x: 400, y: 425, size: 18, prefix: "≈ ", from: 3, value: 80000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 380, y: 395, label: "delete-and-BFS: O(m·(n+m))", s: "bad" }]) });
+  s2.push({ say: "Goal: all bridges in one DFS, O(n + m), then answer each pair in O(log n).", els: plain(R).concat([{ t: "badge", id: "b1", x: 400, y: 410, label: "goal: O(n + m) build, O(log n) per query", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const F = full(0);
+  s3.push({ say: "A bridge is exactly an edge that lies on <b>no cycle</b>. Here: 2–3, 5–7 and 6–10. Every other edge has a detour around it.", els: draw(F, { ...F.st, vs: {}, vsub: {}, es: { 3: "bad", 8: "bad", 12: "bad" }, status: "" }) });
+  const G = full(1);
+  s3.push({ say: "Delete the bridges. What stays connected are the <b>2-edge-connected components</b>: inside each, every edge is on a cycle, so no single deletion can separate two of its vertices.", els: draw(G, { ...G.st, vsub: {} }) });
+  const K = Recorder(N0, E0, GP0); K.dfsAll(false); K.components(false); K.contract(true);
+  K.frames.forEach((f, i) => s3.push({ ...f, say: i === 0 ? "Squash each component to a point. Cycles disappear, because each cycle lived inside one component." : i === 1 ? "What remains has no cycle at all: a <b>tree</b> (the bridge tree). Its edges are exactly the bridges." : "Now \"which edges must every a–b path use?\" = \"the edges on the tree path from comp(a) to comp(b)\": a tree path, answered with LCA." }));
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0, E0, GP0);
+  R.snap("One DFS. <code>tin[v]</code> = entry time, <code>low[v]</code> = the smallest tin reachable from v's subtree using tree edges down and <b>one</b> back edge up.", LN.enter);
+  R.dfsAll(true);
+  R.snap("DFS done: three bridges (red), exactly the tree edges whose child could not climb above its parent.", LN.bridge);
+  R.components(true);
+  R.contract(true);
+  R.query(0, 8);
+  R.query(4, 6);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>No cross edges.</b> In an undirected DFS every non-tree edge joins a vertex to its ancestor. So a non-tree edge closes a cycle with the tree path and is never a bridge.",
+    "<b>Low-link test.</b> Tree edge p–v is on a cycle iff some back edge leaves v's subtree and lands at p or above, iff <code>low[v] ≤ tin[p]</code>. So it is a bridge iff <code>low[v] &gt; tin[p]</code>.",
+    "<b>Pieces are 2-edge-connected.</b> A non-bridge e lies on a cycle; that cycle uses no bridge (bridges are on no cycle), so it stays inside e's piece and e is not a bridge there.",
+    "<b>Contraction is a forest.</b> A cycle of components would lift to a cycle in G through its bridges (enter and leave each component inside it), contradicting claim 1–2.",
+    "<b>Answer = tree distance.</b> Every a–b path maps to a walk covering the whole tree path, so it crosses those bridges. Deleting any other bridge leaves the tree path, so a, b stay connected."
+  ];
+  const D = full(0);
+  const vsAll = {}; for (let v = 0; v < N0; v++) vsAll[v] = "idle";
+  const subs = {}; for (let v = 0; v < N0; v++) subs[v] = D.tin[v] + "/" + D.low[v];
+  const esTree = { 0: "done", 1: "done", 3: "bad", 4: "done", 5: "done", 6: "done", 8: "bad", 9: "done", 10: "done", 12: "bad", 2: "acc", 7: "acc", 11: "acc" };
+  s5.push({ say: "Claim 1: the purple edges (2–0, 6–3, 9–7) are the non-tree edges; each goes straight up to an ancestor.", extra: H.claims(claims, 0), els: draw(D, { ...D.st, vs: vsAll, vsub: subs, es: esTree, status: "" }) });
+  s5.push({ say: "Claim 2: at 2–3, <code>low[3] = 3 &gt; tin[2] = 2</code>: nothing below 3 reaches 2 or higher. At 4–5, <code>low[5] = 3 ≤ tin[4] = 4</code> thanks to back edge 6–3.", extra: H.claims(claims, 1),
+    els: draw(D, { ...D.st, vs: { ...vsAll, 2: "cur", 3: "cur", 4: "active", 5: "active", 6: "active" }, vsub: subs, es: { ...esTree, 3: "bad", 7: "cur" }, status: "" }) });
+  const G = full(1);
+  s5.push({ say: "Claim 3: inside C1 = {3, 4, 5, 6} every edge is on the 4-cycle, which uses no bridge.", extra: H.claims(claims, 2), els: draw(G, { ...G.st, vsub: {} }) });
+  const T = full(2);
+  s5.push({ say: "Claim 4: four nodes, three edges, connected: a tree.", extra: H.claims(claims, 3), els: draw(T, T.st) });
+  const Q = full(2); Q.query(1, 10);
+  s5.push({ say: "Claim 5: 1 → 10 must cross 2–3 and 6–10. Deleting 5–7 does not hurt them: it is off the tree path.", extra: H.claims(claims, 4), els: Q.frames[Q.frames.length - 1].els });
+  s5.push({ say: "All five hold: one DFS finds the bridges, and tree distance in the bridge tree answers every pair.", extra: H.claims(claims, 5), els: Q.frames[Q.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const D = full(0); const base = draw(D, { ...D.st, vsub: {}, status: "" });
+  s6.push({ say: "The DFS enters each vertex once and looks at each edge twice (once from each end).", els: base.concat([{ t: "counter", id: "c1", x: 400, y: 440, size: 16, prefix: "adjacency entries scanned: ", from: 0, value: 2 * E0.length, s: "cur" }]) });
+  s6.push({ say: "The flood fill also scans each adjacency entry once, and building the tree touches each bridge once: O(n + m) so far.", els: base.concat([{ t: "badge", id: "b1", x: 400, y: 425, label: "bridges + components: O(n + m)", s: "done" }]) });
+  const T = full(2);
+  s6.push({ say: "The bridge tree has C ≤ n nodes. Binary lifting costs O(C log C) to build and O(log C) per query.",
+    els: draw(T, T.st).concat([{ t: "badge", id: "b1", x: 230, y: 425, label: "build O(n + m + n log n)", s: "done" }, { t: "badge", id: "b2", x: 570, y: 425, label: "query O(log n)", s: "done" }]) });
+}
+
+/* scene 7: code synced, with a parallel edge */
+const s7 = [];
+{
+  const E7 = [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 5], [5, 4]].map(([u, v], i) => ({ u, v, i }));
+  const R = Recorder(6, E7);
+  R.snap("A smaller graph with a <b>double edge</b> 4–5 (ids 5 and 6). Adjacency lists store the edge id next to the neighbour.", LN.adj);
+  R.dfsAll(true);
+  R.components(true);
+  R.contract(true);
+  R.query(0, 5);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Skip the parent edge by id, not by vertex.</b> With a double edge u–v, skipping \"to == parent\" calls it a bridge. It is not.",
+  "<b>Recursion depth.</b> A path of 2·10<sup>5</sup> vertices recurses that deep. Raise the stack or write the DFS with an explicit stack.",
+  "<b>Bridges are not cut vertices.</b> Edge test: <code>low[to] &gt; tin[v]</code>. Vertex test: <code>low[to] ≥ tin[v]</code>, and that leads to the block-cut tree instead."
+];
+const trig = [
+  "\"Which roads are necessary?\", \"how many edges must every a–b path use?\": bridges and tree distance.",
+  "\"Add one edge to destroy as many bridges as possible\": the diameter of the bridge tree.",
+  "\"Orient every edge so the graph is strongly connected\": possible iff there is no bridge (DFS tree down, back edges up)."
+];
+const sib = [
+  "<b>Vertex failures</b> (\"which cities are critical?\"): articulation points and the block-cut tree, not this.",
+  "<b>Make the graph 2-edge-connected with fewest new edges:</b> ⌈leaves / 2⌉ of the bridge tree (when it has 2+ nodes).",
+  "<b>Edges only get added online?</b> Keep the bridge forest with DSU and merge cycles as they appear, instead of rebuilding."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Use a bridge tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) },
+  { say: "…and the neighbouring tools.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v, u v, ... | a b; a b</code>. Vertices 0..n−1, n ≤ 12, at most 18 edges (repeat an edge to make a double edge), up to 3 queries.",
+  value: "8 | 0 1, 1 2, 2 0, 2 3, 3 4, 4 5, 5 3, 5 6, 6 7, 7 6 | 0 7; 3 4",
+  tests: ["1 | | 0 0", "2 | 0 1 | 0 1", "6 | 0 1, 2 3, 3 4, 4 2 | 0 3; 2 4", "12 | 0 1, 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 9, 9 10, 10 11 | 0 11; 3 7", "5 | 0 1, 1 2, 2 3, 3 4, 4 0, 0 2 | 1 3"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length < 3) throw new Error("Give three parts separated by |: n, the edge list, the queries.");
+    const n = Number(parts[0]);
+    if (!Number.isInteger(n) || n < 1 || n > 12) throw new Error("n must be an integer from 1 to 12.");
+    const edges = parts[1] ? parts[1].split(",").map(s => s.trim()).filter(Boolean).map((s, i) => {
+      const a = s.split(/\s+/).map(Number);
+      if (a.length !== 2 || a.some(x => !Number.isInteger(x))) throw new Error(`Edge "${s}" must be two integers: u v.`);
+      if (a.some(x => x < 0 || x >= n)) throw new Error(`Edge "${s}": vertices must be in 0..${n - 1}.`);
+      if (a[0] === a[1]) throw new Error(`Edge "${s}" is a self-loop; leave it out (it never affects bridges).`);
+      return { u: a[0], v: a[1], i };
+    }) : [];
+    if (edges.length > 18) throw new Error("Use at most 18 edges so the drawing stays readable.");
+    const qs = parts[2].split(";").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!qs.length || qs.length > 3) throw new Error("Give 1 to 3 queries \"a b\" separated by ;.");
+    qs.forEach(q => { if (q.length !== 2 || q.some(x => !Number.isInteger(x) || x < 0 || x >= n)) throw new Error(`Each query is "a b" with vertices in 0..${n - 1}.`); });
+    const R = Recorder(n, edges);
+    R.snap("Your graph. One DFS computes tin/low and marks bridges.", LN.enter);
+    R.dfsAll(edges.length <= 10);
+    if (edges.length > 10) R.snap("DFS done (steps skipped for long edge lists). Red edges are bridges.", LN.bridge);
+    R.components(true);
+    R.contract(true);
+    qs.forEach(q => R.query(q[0], q[1]));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Necessary Roads", url: "https://cses.fi/problemset/task/2076", judge: "CSES", level: "easy", note: "list the bridges" },
+  { name: "Bertown roads (118E)", url: "https://codeforces.com/problemset/problem/118/E", judge: "Codeforces", level: "medium", note: "orientable iff no bridge" },
+  { name: "We Need More Bosses (1000E)", url: "https://codeforces.com/problemset/problem/1000/E", judge: "Codeforces", level: "medium", note: "diameter of the bridge tree" },
+  { name: "Pursuit For Artifacts (652E)", url: "https://codeforces.com/problemset/problem/652/E", judge: "Codeforces", level: "medium", note: "artifacts inside components or on bridges" },
+  { name: "Case of Computer Network (555E)", url: "https://codeforces.com/problemset/problem/555/E", judge: "Codeforces", level: "hard", note: "orient tree paths with LCA + difference counts" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(full(2), full(2).st) }];
+
+const TOPIC = {
+  title: "Bridge tree",
+  subtitle: "One DFS with low-links finds every bridge. Contract each 2-edge-connected component to a node: no cycles survive, so the bridges form a tree, and \"edges every a–b path must use\" becomes a tree path.",
+  code: CODE,
+  tryIt,
+  legend: [["bad", "bridge"], ["cur", "current"], ["active", "on the DFS stack / tree path"], ["done", "finished / a component"], ["acc", "back edge / a component"], ["idle", "not visited"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

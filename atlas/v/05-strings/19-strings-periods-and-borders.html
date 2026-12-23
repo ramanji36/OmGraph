@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Periods and borders (one chain gives them all) · CP Atlas</title>
+<meta name="description" content="Sliding s over itself by p matches exactly when the overlap, a prefix of length n − p, equals a suffix: period p iff border n − p, so the prefix-function chain lists every period, and Fine–Wilf says two short periods force their gcd.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;periods&quot;,&quot;borders&quot;,&quot;prefix function&quot;,&quot;fine-wilf&quot;,&quot;primitive root&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Periods and borders (one chain gives them all)
+// @blurb Sliding s over itself by p matches exactly when the overlap, a prefix of length n − p, equals a suffix: period p iff border n − p, so the prefix-function chain lists every period, and Fine–Wilf says two short periods force their gcd.
+// @tags periods, borders, prefix function, fine-wilf, primitive root
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    string s;
+    cin >> s;
+    int n = s.size();
+    vector<int> pi(n, 0);                 // prefix function
+    for (int i = 1; i < n; i++) {
+        int k = pi[i - 1];
+        while (k > 0 && s[i] != s[k]) k = pi[k - 1];
+        if (s[i] == s[k]) k++;
+        pi[i] = k;
+    }
+    vector<int> borders;                  // every border, longest first
+    for (int b = pi[n - 1]; b > 0; b = pi[b - 1])
+        borders.push_back(b);
+    reverse(borders.begin(), borders.end());
+    vector<int> periods;                  // period p  <=>  border n - p
+    for (int b : borders) periods.push_back(n - b);
+    periods.push_back(n);                 // n is always a period (empty border)
+    sort(periods.begin(), periods.end());
+    int p0 = periods[0];                  // shortest period
+    int root = (n % p0 == 0) ? p0 : n;    // s = (root)^(n / root)
+    for (int b : borders) cout << b << ' ';
+    cout << "\\n";
+    for (int p : periods) cout << p << ' ';
+    cout << "\\n" << root << "\\n";
+}
+`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  pi: L("vector<int> pi(n, 0);"), piLoop: L("for (int i = 1; i < n; i++) {"), piWhile: L("while (k > 0 && s[i] != s[k]) k = pi[k - 1];"), piSet: L("pi[i] = k;"),
+  chain: L("for (int b = pi[n - 1]; b > 0; b = pi[b - 1])"), push: L("borders.push_back(b);"), per: L("for (int b : borders) periods.push_back(n - b);"),
+  perN: L("periods.push_back(n);"), p0: L("int p0 = periods[0];"), root: L("int root = (n % p0 == 0) ? p0 : n;")
+};
+
+/* ---------- geometry ---------- */
+const SY = 112, CY = 178, PY = 262;
+function geo(n) { const cols = 2 * n - 1, W = Math.min(46, 720 / cols), X0 = Math.max(56, (800 - W * cols) / 2); return { n, W, X0, cx: t => X0 + t * W + W / 2, ex: t => X0 + t * W }; }
+function bar(G, id, a, b, y, s, label) { return { t: "box", id, x: G.ex(a) + 2, y, w: Math.max(0, (b - a) * G.W - 4), h: 7, s, label: label || "" }; }
+function periodsOf(s) { const n = s.length, r = []; for (let p = 1; p <= n; p++) { let ok = true; for (let i = 0; i + p < n; i++) if (s[i] !== s[i + p]) { ok = false; break; } if (ok) r.push(p); } return r; }
+function piOf(s) { const n = s.length, pi = new Array(n).fill(0); for (let i = 1; i < n; i++) { let k = pi[i - 1]; while (k > 0 && s[i] !== s[k]) k = pi[k - 1]; if (s[i] === s[k]) k++; pi[i] = k; } return pi; }
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+
+/* o: {copy: p, pi: [], ps:{}, cs:{}, bars:[[a,b,s,label]], extra, lists:{b:[],p:[]}} */
+function draw(G, s, o) {
+  const n = G.n, els = [];
+  els.push({ t: "text", id: "lblS", x: G.X0 - 10, y: SY + 5, label: "s", s: "idle", anchor: "end", mono: true });
+  (o.bars || []).forEach(([a, b, st, lab], q) => els.push(bar(G, "bar" + q, a, b, q % 2 ? SY + 26 : SY - 50, st, lab)));
+  for (let t = 0; t < n; t++) {
+    let st = (o.cs && o.cs[t]) || "idle";
+    if (o.copy != null && t >= o.copy && !(o.cs && o.cs[t])) st = s[t] === s[t - o.copy] ? "done" : "bad";
+    els.push({ t: "cell", id: "s" + t, x: G.cx(t), y: SY, w: G.W - 5, h: 38, label: s[t], s: st, sub: String(t), subPos: "top" });
+  }
+  if (o.copy != null) {
+    const p = o.copy;
+    els.push({ t: "text", id: "lblC", x: G.ex(p) - 10, y: CY + 5, label: (G.ex(p) - 10 < 100 ? "shift " : "s shifted by ") + p, s: "acc", anchor: "end", size: 13 });
+    for (let t = 0; t < n; t++) {
+      const st = t + p < n ? (s[t] === s[t + p] ? "done" : "bad") : "idle";
+      els.push({ t: "cell", id: "c" + t, x: G.cx(t + p), y: CY, w: G.W - 5, h: 38, label: s[t], s: st });
+    }
+    if (p < n) {
+      els.push({ t: "box", id: "ov", x: G.ex(p) - 2, y: SY - 22, w: (n - p) * G.W + 4, h: CY - SY + 46, s: o.ovS || "acc", dash: true });
+      els.push({ t: "text", id: "ovT", x: (G.ex(p) + G.ex(n)) / 2, y: CY + 42, label: `overlap: ${n - p} chars`, s: o.ovS === "bad" ? "bad" : o.ovS === "done" ? "done" : "acc", size: 13 });
+    }
+  }
+  if (o.pi) {
+    els.push({ t: "text", id: "lblP", x: G.X0 - 10, y: PY + 5, label: "pi", s: "idle", anchor: "end", mono: true });
+    for (let t = 0; t < n; t++) els.push({ t: "cell", id: "p" + t, x: G.cx(t), y: PY, w: G.W - 5, h: 34, label: o.pi[t] == null ? "" : String(o.pi[t]), s: (o.ps && o.ps[t]) || (o.pi[t] == null ? "ghost" : "done") });
+  }
+  if (o.lists) {
+    els.push({ t: "text", id: "lb", x: 60, y: 338, label: "borders: " + (o.lists.b.length ? o.lists.b.join("  ") : "-"), s: "acc", size: 16, mono: true, anchor: "start" });
+    els.push({ t: "text", id: "lp", x: 60, y: 368, label: "periods: " + (o.lists.p.length ? o.lists.p.join("  ") : "-"), s: "done", size: 16, mono: true, anchor: "start" });
+  }
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames by running the real code: prefix function, then the border chain */
+function Recorder(s, opt = {}) {
+  const n = s.length, G = geo(n), frames = [], pi = new Array(n).fill(null);
+  const lists = { b: [], p: [] };
+  const snap = (say, line, o) => frames.push({ say, line, els: draw(G, s, { pi: pi.slice(), lists: { b: lists.b.slice(), p: lists.p.slice() }, ...o }) });
+  return {
+    G, frames, pi, lists,
+    run(verbose = true) {
+      pi[0] = 0;
+      for (let i = 1; i < n; i++) {
+        let k = pi[i - 1], jumps = 0;
+        while (k > 0 && s[i] !== s[k]) { k = pi[k - 1]; jumps++; }
+        if (s[i] === s[k]) k++;
+        pi[i] = k;
+        if (verbose && !opt.fastPi) snap(`<code>pi[${i}] = ${k}</code>${jumps ? ` after ${jumps} fallback jump${jumps > 1 ? "s" : ""}` : ""}: the longest border of <code>${s.slice(0, i + 1)}</code>${k ? " is <code>" + s.slice(0, k) + "</code>" : " is empty"}.`,
+          jumps ? [LN.piWhile, LN.piSet] : LN.piSet, { ps: { [i]: "cur" }, cs: { [i]: "cur" }, bars: k ? [[0, k, "acc"], [i + 1 - k, i + 1, "acc"]] : [] });
+      }
+      if (verbose && opt.fastPi) snap(`Prefix function first (see its own topic): <code>pi = [${pi.join(", ")}]</code>. The last value is the longest border of the whole string.`, LN.piSet, { ps: { [n - 1]: "cur" } });
+      for (let b = pi[n - 1], from = n - 1; b > 0; from = b - 1, b = pi[b - 1]) {
+        lists.b.unshift(b); lists.p.push(n - b);
+        if (verbose) snap(`Border <code>${s.slice(0, b)}</code> (length ${b}) ⇔ period <b>${n - b}</b>: slide s right by ${n - b} and the ${b}-character overlap matches. Next border: <code>pi[${b - 1}] = ${pi[b - 1]}</code>.`,
+          [LN.chain, LN.push], { copy: n - b, ps: { [from]: "hi" }, bars: [[0, b, "acc", "border " + b], [n - b, n, "acc"]] });
+      }
+      lists.p.push(n);
+      const p0 = Math.min(...lists.p), root = n % p0 === 0 ? p0 : n;
+      if (verbose) snap(`The empty border gives the trivial period <b>${n}</b>. Shortest period <code>p0 = n − pi[n−1] = ${p0}</code>. ${root < n ? `It divides n, so s = (${s.slice(0, p0)})^${n / p0}.` : `${n} % ${p0} ≠ 0, so s is not a power: its primitive root is s itself.`}`,
+        [LN.perN, LN.p0, LN.root], { copy: p0, ovS: "done", bars: [[0, n - p0, "acc", "longest border " + (n - p0)], [p0, n, "acc"]],
+          extra: [{ t: "text", id: "rt", x: 60, y: 405, label: `p0 = ${p0}    root = ${root < n ? s.slice(0, p0) + " (power " + n / p0 + ")" : "s itself"}`, s: "cur", size: 16, mono: true, anchor: "start" }] });
+      return { borders: lists.b.slice(), periods: lists.p.slice(), p0, root };
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const S = "abaababaaba";
+const N0 = S.length, G0 = geo(N0), PI0 = piOf(S), PER0 = periodsOf(S);
+const blank = () => new Array(N0).fill(null);
+
+/* scene 1 */
+const s1 = [
+  { say: "A <b>period</b> of s is a shift p with <code>s[i] = s[i + p]</code> for every i where both exist. A <b>border</b> is a proper prefix that is also a suffix.", els: draw(G0, S, {}) },
+  { say: "Shift s by 5: every overlapping pair agrees, so 5 is a period. The overlap is a prefix of length 6 sitting on a suffix of length 6.", els: draw(G0, S, { copy: 5 }) },
+  { say: `Goal: <b>all</b> periods (and borders) of s, the shortest one, and whether s is a power. Here the periods are <code>${PER0.join(", ")}</code>. In O(n).`, els: draw(G0, S, { copy: 5, lists: { b: [1, 3, 6], p: PER0 } }) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  let ops = 0;
+  for (let p = 1; p <= 4; p++) {
+    let c = 0; for (let i = 0; i + p < N0; i++) { c++; if (S[i] !== S[i + p]) break; } ops += c;
+    s2.push({ say: p === 1 ? "The direct way: try every shift p and compare until a mismatch." : `p = ${p}: ${c} comparison${c > 1 ? "s" : ""} before a mismatch.`, hold: 1000,
+      els: draw(G0, S, { copy: p }).concat([{ t: "counter", id: "ops", x: 400, y: 360, size: 24, prefix: "comparisons: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "A real period costs n − p comparisons, and strings like aaaa…a have n of them: <b>Θ(n²)</b>. For n = 10<sup>6</sup> that is 5·10<sup>11</sup>.",
+    els: draw(G0, S, {}).concat([{ t: "counter", id: "ops", x: 400, y: 330, size: 24, prefix: "for n = 10^6: ", from: ops, value: 500000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 380, label: "naive: O(n^2)   goal: O(n)", s: "bad" }]) });
+}
+
+/* scene 3: key idea: slide the copy */
+const s3 = [];
+{
+  Array.from({ length: N0 - 1 }, (_, q) => q + 1).forEach(p => {
+    const ok = PER0.includes(p);
+    s3.push({ say: ok ? `Shift ${p}: ${N0 - p === 1 ? "the single overlapping pair matches" : `all ${N0 - p} overlapping pairs match`}. The overlap says <code>s[0..${N0 - p}) = s[${p}..${N0})</code>: a prefix equal to a suffix, a <b>border of length ${N0 - p}</b>.` : `Shift ${p}: a red pair, so ${p} is not a period, and no border of length ${N0 - p}.`,
+      hold: ok ? 2300 : 1000, els: draw(G0, S, { copy: p, ovS: ok ? "done" : "bad", bars: ok ? [[0, N0 - p, "acc", "border " + (N0 - p)], [p, N0, "acc"]] : [] }) });
+  });
+  s3.push({ say: "<b>period p ⇔ border n − p.</b> So the borders give every period, and the prefix function lists all borders as the chain <code>pi[n−1] → pi[b−1] → …</code>. One O(n) pass, then O(#borders).",
+    els: draw(G0, S, { pi: PI0, ps: { 10: "hi", 5: "hi", 2: "hi" }, bars: [[0, 6, "acc", "6"], [5, 11, "acc"]], lists: { b: [1, 3, 6], p: PER0 },
+      extra: [{ t: "text", id: "ch", x: 400, y: 405, label: "pi[10] = 6  ->  pi[5] = 3  ->  pi[2] = 1  ->  pi[0] = 0", s: "hi", size: 15, mono: true }] }) });
+}
+
+/* scene 4: run */
+const R4 = Recorder(S); R4.run(true);
+const s4 = R4.frames;
+
+/* scene 5: correctness incl. Fine–Wilf */
+const s5 = [];
+{
+  const claims = [
+    "<b>Duality.</b> s[i] = s[i+p] for all i &lt; n − p says exactly s[0..n−p) = s[p..n): a border of length n − p. So periods and borders are the same list, read as p = n − b.",
+    "<b>All borders.</b> A border of a border is a border, and any border shorter than the longest border b is a border of s[0..b). So the chain b, pi[b−1], … visits every border, longest first (prefix function topic).",
+    "<b>Fine–Wilf.</b> If p &lt; q are periods and p + q − gcd(p, q) ≤ n, then g = gcd(p, q) is a period. Proof, Euclid-style: the prefix of length n − p has periods p and q − p (go +q then −p), and the bound carries over; recurse to g, which spreads back to all of s since g | p.",
+    "<b>The bound is tight.</b> abaababaaba has periods 5 and 8 with n = 11 = 5 + 8 − 1 − 1, but not period 1. Add one more character and one of the two periods must die.",
+    "<b>Consequences.</b> Every period q ≤ n − p0 is a multiple of the shortest period p0 (apply Fine–Wilf to p0, q). s is a k-th power iff p0 divides n, and then s[0..p0) is its primitive root."
+  ];
+  s5.push({ say: "Claim 1: the overlap of s with its shift is a prefix laid on a suffix.", extra: H.claims(claims, 0), els: draw(G0, S, { copy: 8, ovS: "done", bars: [[0, 3, "acc", "border 3"], [8, 11, "acc"]] }) });
+  s5.push({ say: "Claim 2: the pi chain visits every border, so every period.", extra: H.claims(claims, 1), els: s3[s3.length - 1].els });
+  s5.push({ say: "Claim 3: two periods 5 and 8 on a long enough string would force period gcd = 1, the string would be aaaa…", extra: H.claims(claims, 2),
+    els: draw(G0, S, { copy: 5, ovS: "done" }).concat([{ t: "text", id: "fw", x: 400, y: 300, label: "p + q - gcd(p, q) = 5 + 8 - 1 = 12  >  n = 11", s: "active", size: 16, mono: true },
+      { t: "text", id: "fw2", x: 400, y: 335, label: "so Fine-Wilf does not apply here, and indeed 1 is not a period", s: "idle", size: 14 }]) });
+  const S12 = S + "a", G12 = geo(12);
+  s5.push({ say: "Claim 4: at n = 12 = p + q − gcd the theorem bites. Appending <code>a</code> keeps period 8 but kills period 5 (red pair).", extra: H.claims(claims, 3),
+    els: draw(G12, S12, { copy: 5, ovS: "bad" }).concat([{ t: "text", id: "fw", x: 400, y: 300, label: "abaababaabaa: periods " + periodsOf(S12).join(", "), s: "bad", size: 16, mono: true }]) });
+  const A = "abcabcabcab", GA = geo(A.length);
+  s5.push({ say: "Claim 5: in <code>abcabcabcab</code> the short periods are 3 and 6 (multiples of p0 = 3), and 9, 11 are the long ones. 11 % 3 ≠ 0, so it is not a power; <code>abcabcabc</code> would be <code>(abc)^3</code>.", extra: H.claims(claims, 4),
+    els: draw(GA, A, { copy: 3, ovS: "done", lists: { b: [2, 5, 8], p: periodsOf(A) } }) });
+  s5.push({ say: "All five hold, so the program's three answers (borders, periods, primitive root) are exact.", extra: H.claims(claims, 5), els: R4.frames[R4.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const T = "abaababaabaababaababa", n = T.length, pi = piOf(T);
+  let jumps = 0; { const p2 = new Array(n).fill(0); for (let i = 1; i < n; i++) { let k = p2[i - 1]; while (k > 0 && T[i] !== T[k]) { k = p2[k - 1]; jumps++; } if (T[i] === T[k]) k++; p2[i] = k; } }
+  const chain = []; for (let b = pi[n - 1]; b > 0; b = pi[b - 1]) chain.push(b);
+  const W6 = 34, G = { cx: t => 400 - n * W6 / 2 + t * W6 + W6 / 2, W: W6 + 4 };
+  const row = T.split("").map((c, t) => ({ t: "cell", id: "s" + t, x: G.cx(t), y: 130, w: G.W - 4, h: 34, label: c, s: "idle" }));
+  const prow = pi.map((v, t) => ({ t: "cell", id: "p" + t, x: G.cx(t), y: 200, w: G.W - 4, h: 30, label: String(v), s: "done" }));
+  s6.push({ say: `Step 1, the prefix function: amortised O(n), the fallback jumps never exceed the n − 1 increments (here ${jumps} jumps for n = ${n}).`,
+    els: row.concat(prow, [{ t: "counter", id: "c1", x: 400, y: 300, size: 20, prefix: "fallback jumps: ", value: jumps, from: 0, s: "active" }]) });
+  const ps = {}; chain.forEach(b => ps[b - 1] = "hi"); ps[n - 1] = "hi";
+  s6.push({ say: `Step 2, the chain: one step per border, at most n − 1 steps, usually far fewer. Here ${chain.length} borders: ${chain.join(", ")}.`, hold: 2600,
+    els: row.concat(prow.map(e => ps[+e.id.slice(1)] ? { ...e, s: "hi" } : e), [{ t: "counter", id: "c1", x: 400, y: 300, size: 20, prefix: "chain steps: ", value: chain.length, from: 0, s: "hi" },
+      { t: "dot", id: "dot", path: [n - 1].concat(chain.map(b => b - 1)).map(t => [G.cx(t), 222]), dur: 2200 }]) });
+  s6.push({ say: "Total O(n) time and O(n) memory for pi. The shortest period of <b>every prefix</b> is free too: <code>i + 1 − pi[i]</code>.",
+    els: row.concat(prow, [{ t: "badge", id: "b1", x: 400, y: 290, label: "time O(n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 325, label: "memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 360, label: "all periods of all prefixes: shortest via i + 1 - pi[i]", s: "cur" }]) });
+}
+
+/* scene 7 */
+const s7 = [];
+{
+  const R = Recorder("abcabcabc"); R.run(true);
+  s7.push({ say: "Same code on <code>abcabcabc</code>: the shortest period divides n, so the string is a power.", line: LN.pi, els: R.frames[0].els });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>n is always a period.</b> The empty border is not on the pi chain; add p = n yourself (CSES prints it).",
+  "<b>Periods need not divide n.</b> p0 = n − pi[n−1] is the shortest period, but s is a power only if p0 | n; otherwise the primitive root is s itself (POJ Power Strings).",
+  "<b>Fine–Wilf needs the full bound.</b> p + q − gcd ≤ n, not p + q ≤ 2n or similar; abaababaaba is the counterexample one short."
+];
+const trig = [
+  "\"Smallest period\", \"is s a power\", \"shortest string whose repetition contains s\": p0 = n − pi[n−1]",
+  "\"All periods / all borders\" or \"prefixes that are also suffixes\": walk the pi chain",
+  "Two different periods on one string: think Fine–Wilf (forces the gcd), and borders longer than n/2 come in one arithmetic progression"
+];
+const sib = [
+  "<b>Z-function.</b> p is a period iff p + z[p] = n (or p = n). Same O(n), handy if you already have z.",
+  "<b>Hashing.</b> Check s[0..n−p) = s[p..n) in O(1) per p after O(n) prep: all periods in O(n) too, with a tiny error chance.",
+  "<b>Periods of substrings.</b> For s[l..r] queries use hashing over divisors of the length, or a suffix structure; the pi chain only works for prefixes."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Think periods and borders when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 210, html: p, s: "done" })) },
+  { say: "Other ways to get periods, and when to prefer them.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 210, html: p, s: "acc" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Type a string of lowercase letters (up to 12). The prefix function runs, then the chain lists every border and its period.",
+  value: "aabaabaabaa",
+  tests: ["a", "ab", "zzzzzz", "abcabcabc", "abaababaaba", "abcd"],
+  run(text) {
+    const s = text.trim();
+    if (!s.length) throw new Error("Type at least one letter.");
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only, no spaces.");
+    if (s.length > 12) throw new Error("Use at most 12 letters so the shifted copy fits.");
+    const R = Recorder(s); R.run(true); return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Finding Borders", url: "https://cses.fi/problemset/task/1732", judge: "CSES", level: "easy", note: "the pi chain" },
+  { name: "Finding Periods", url: "https://cses.fi/problemset/task/1733", judge: "CSES", level: "easy", note: "p = n − b, plus n" },
+  { name: "Power Strings (2406)", url: "http://poj.org/problem?id=2406", judge: "POJ", level: "easy", note: "p0 | n ? n / p0 : 1" },
+  { name: "Compress Words (1200E)", url: "https://codeforces.com/problemset/problem/1200/E", judge: "Codeforces", level: "medium", note: "longest border of word + '#' + tail" },
+  { name: "Om Nom and Necklace (526D)", url: "https://codeforces.com/problemset/problem/526/D", judge: "Codeforces", level: "hard", note: "prefixes of the form (AB)^k A via the shortest period" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(G0, S, { copy: 5, ovS: "done", lists: { b: [1, 3, 6], p: PER0 } }) }];
+
+const TOPIC = {
+  title: "Periods and borders",
+  subtitle: "Sliding s over itself by p matches exactly when a prefix of length n − p equals a suffix. So every border b gives the period n − b, the prefix-function chain lists them all, and Fine–Wilf ties two periods to their gcd.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "border / shifted copy"], ["done", "matching pair / period"], ["bad", "mismatching pair"], ["cur", "current position"], ["hi", "pi chain"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

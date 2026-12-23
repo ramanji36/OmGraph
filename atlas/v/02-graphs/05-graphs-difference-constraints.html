@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Difference constraints · CP Atlas</title>
+<meta name="description" content="Read x_j - x_i &lt;= w as an edge i -> j of weight w: shortest distances from a virtual source satisfy every constraint at once, and a negative cycle is exactly a contradiction.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;difference constraints&quot;,&quot;bellman-ford&quot;,&quot;negative cycle&quot;,&quot;shortest paths&quot;,&quot;system of inequalities&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Difference constraints
+// @blurb Read x_j - x_i <= w as an edge i -> j of weight w: shortest distances from a virtual source satisfy every constraint at once, and a negative cycle is exactly a contradiction.
+// @tags difference constraints, bellman-ford, negative cycle, shortest paths, system of inequalities
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Constraint "i j w" means x[j] - x[i] <= w, i.e. x[j] <= x[i] + w:
+// exactly the shortest-path condition d[j] <= d[i] + w on an edge i -> j.
+int main() {
+    int n, m; cin >> n >> m;
+    vector<array<long long, 3>> e(m);
+    for (auto& [i, j, w] : e) cin >> i >> j >> w;   // edge i -> j, weight w
+    vector<long long> x(n, 0);           // virtual source s with an edge of weight 0 to every x
+    bool changed = true;
+    for (int round = 0; round < n && changed; round++) {   // n rounds are enough
+        changed = false;
+        for (auto [i, j, w] : e)
+            if (x[i] + w < x[j]) {       // constraint violated: x[j] > x[i] + w
+                x[j] = x[i] + w;         // relax: pull x[j] down until it holds
+                changed = true;
+            }
+    }
+    if (changed) { cout << "NO\\n"; return 0; }   // still relaxing: negative cycle
+    for (int v = 0; v < n; v++) cout << x[v] << " \\n"[v == n - 1];   // every constraint holds
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("for (auto& [i, j, w] : e)"), init: L("vector<long long> x(n, 0);"), round: L("for (int round = 0;"),
+  reset: L("changed = false;"), loop: L("for (auto [i, j, w] : e)"), test: L("if (x[i] + w < x[j])"),
+  relax: L("x[j] = x[i] + w;"), no: L("if (changed) { cout"), out: L("for (int v = 0; v < n; v++) cout")
+};
+const SUBD = "₀₁₂₃₄₅₆₇₈₉";
+const sub = k => String(k).split("").map(c => SUBD[+c]).join("");
+const num = v => (v < 0 ? "−" + (-v) : String(v));
+const cname = e => `x${sub(e[1])} − x${sub(e[0])} ≤ ${num(e[2])}`;
+const chtml = e => `x<sub>${e[1]}</sub> − x<sub>${e[0]}</sub> ≤ ${e[2]}`;
+
+/* ---------- geometry: variables on a ring, the virtual source s in the middle ---------- */
+const CX = 290, CY = 232;
+function layout(n, E) {
+  const pos = [];
+  for (let k = 0; k < n; k++) {
+    const th = Math.PI * 0.9 + 2 * Math.PI * k / n;
+    pos.push([CX + 168 * Math.cos(th), CY + 150 * Math.sin(th)]);
+  }
+  const bends = E.map((e, k) => {
+    const [ax, ay] = pos[e[0]], [bx, by] = pos[e[1]];
+    const dx = bx - ax, dy = by - ay, Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+    const px = -uy, py = ux;                                  // engine offsets the midpoint by bend * (px, py)
+    const side = (CX - (ax + bx) / 2) * px + (CY - (ay + by) / 2) * py;   // > 0: s lies on the +bend side
+    const dist = Math.abs((CX - ax) * uy - (CY - ay) * ux);
+    let b = 0;
+    if (E.some((f, q) => q !== k && f[0] === e[1] && f[1] === e[0])) b = 16;      // opposite pair: split them
+    const dup = E.slice(0, k).filter(f => f[0] === e[0] && f[1] === e[1]).length;
+    b += dup * 24;
+    if (dist < 36) b += (side > 0 ? -1 : 1) * 46;               // curve away from s
+    return b;
+  });
+  return { n, E, pos, bends, R: 22 };
+}
+
+function draw(G, st) {
+  const els = [];
+  const sOn = st.showS !== false;
+  if (sOn) G.pos.forEach((p, v) => els.push({ t: "edge", id: "sp" + v, x1: CX, y1: CY, x2: p[0], y2: p[1], r1: 18, r2: G.R, dir: true, w: 1.2, s: (st.sps && st.sps[v]) || "idle", label: st.spLabels ? "0" : undefined }));
+  G.E.forEach((e, k) => {
+    const [ax, ay] = G.pos[e[0]], [bx, by] = G.pos[e[1]];
+    els.push({ t: "edge", id: "c" + k, x1: ax, y1: ay, x2: bx, y2: by, r1: G.R, r2: G.R, dir: true, bend: G.bends[k], label: num(e[2]), s: (st.es && st.es[k]) || "idle", w: 2.4 });
+  });
+  if (sOn) els.push({ t: "node", id: "s", x: CX, y: CY, r: 18, label: "s", s: "acc", sub: st.sSub || "" });
+  G.pos.forEach((p, v) => els.push({ t: "node", id: "n" + v, x: p[0], y: p[1], r: G.R, label: st.x[v] == null ? "?" : num(st.x[v]), s: (st.ns && st.ns[v]) || "idle", sub: "x" + sub(v) }));
+  if (st.list !== false) {
+    els.push({ t: "text", id: "lh", x: 590, y: 62, anchor: "start", size: 13, label: "constraints  (x_j − x_i ≤ w)", s: "idle" });
+    G.E.forEach((e, k) => els.push({ t: "text", id: "l" + k, x: 600, y: 92 + k * 29, anchor: "start", size: 15, mono: true, label: cname(e), s: (st.cs && st.cs[k]) || "plain" }));
+  }
+  if (st.status) [].concat(st.status).forEach((ln, q) => els.push({ t: "text", id: "status" + q, x: 590, y: 400 + q * 22, anchor: "start", size: 13, label: ln, s: "cur" }));
+  (st.extra || []).forEach(x => els.push(x));
+  return els;
+}
+
+/* records frames by running the exact C++ loop */
+function Recorder(n, E, opt = {}) {
+  const G = layout(n, E);
+  const st = { x: Array(n).fill(null), ns: {}, es: {}, cs: {}, extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, extra: (st.extra || []).concat(more || []) }) });
+  const dot = k => {                       // travelling dot along edge k (follows the curve if bent)
+    const [ax, ay] = G.pos[E[k][0]], [bx, by] = G.pos[E[k][1]], b = G.bends[k];
+    const dx = bx - ax, dy = by - ay, Ln = Math.hypot(dx, dy) || 1;
+    const qx = (ax + bx) / 2 - dy / Ln * b * 2, qy = (ay + by) / 2 + dx / Ln * b * 2;   // quadratic control point
+    const path = [0, 0.25, 0.5, 0.75, 1].map(t => [(1 - t) * (1 - t) * ax + 2 * t * (1 - t) * qx + t * t * bx, (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * qy + t * t * by]);
+    return [{ t: "dot", id: "dot", path, s: "cur" }];
+  };
+  let round = 0, relaxCount = 0, checks = 0;
+  const status = () => [`round ${round} of at most ${n}`, `checks ${checks}  ·  relaxations ${relaxCount}`];
+  const pe = Array(n).fill(-1);
+  return {
+    G, st, frames, snap,
+    get checks() { return checks; },
+    init(say) {
+      st.x = Array(n).fill(0); st.status = status();
+      G.pos.forEach((p, v) => st.ns[v] = "idle");
+      snap(say || "Start with every <code>x = 0</code>: that is the virtual source <b>s</b> with a weight-0 edge to every variable, already relaxed once.", LN.init,
+        G.pos.map((p, v) => ({ t: "dot", id: "dot" + v, path: [[CX, CY], p], s: "acc" })));
+    },
+    run(verbose = true) {
+      let changed = true; let last = [];
+      for (round = 1; round <= n && changed; round++) {
+        changed = false; last = []; st.cs = {}; st.status = status();
+        for (let k = 0; k < E.length; k++) {
+          const [i, j, w] = E[k]; checks++;
+          st.es = { [k]: "cur" }; st.ns = {}; st.ns[i] = "cur";
+          st.cs[k] = "cur"; st.status = status();
+          if (st.x[i] + w < st.x[j]) {
+            const old = st.x[j]; st.x[j] = st.x[i] + w; relaxCount++; changed = true; last.push(j); pe[j] = k;
+            st.ns[j] = "active"; st.cs[k] = "active"; st.status = status();
+            if (verbose) snap(`Check <code>${chtml(E[k])}</code>: x<sub>${j}</sub> = ${old} but x<sub>${i}</sub> + w = ${st.x[i]} + (${w}) = ${st.x[j]}. Violated, so pull x<sub>${j}</sub> down to <b>${st.x[j]}</b>.`, [LN.test, LN.relax], dot(k), 1500);
+          } else {
+            st.cs[k] = "done";
+            if (verbose) snap(`Check <code>${chtml(E[k])}</code>: x<sub>${j}</sub> = ${st.x[j]} ≤ x<sub>${i}</sub> + w = ${st.x[i] + w}. Holds, nothing to do.`, LN.test, dot(k), 850);
+          }
+          if (!verbose && st.cs[k] === "done") delete st.cs[k];   // summary mode: only relaxed constraints stay amber
+        }
+        st.es = {}; st.ns = {}; last.forEach(v => st.ns[v] = "active");
+        snap(changed ? `End of round ${round}: ${last.length} relaxation${last.length > 1 ? "s" : ""} (amber). Something moved, so another round is needed.`
+                     : `End of round ${round}: nothing moved. Every constraint holds, stop early.`, LN.round, [], verbose ? 1500 : 1300);
+      }
+      round--;
+      if (changed) {
+        let v = last[last.length - 1]; let okc = true;
+        for (let t = 0; t < n; t++) { if (pe[v] < 0) { okc = false; break; } v = E[pe[v]][0]; }
+        const cyc = []; let sum = 0;
+        if (okc) { let cur = v; do { const k = pe[cur]; if (k < 0 || cyc.length > n) { okc = false; break; } cyc.push(k); sum += E[k][2]; cur = E[k][0]; } while (cur !== v); }
+        st.ns = {}; st.es = {}; st.cs = {};
+        const sumTxt = [];
+        if (okc) { cyc.forEach(k => { st.es[k] = "bad"; st.cs[k] = "bad"; st.ns[E[k][0]] = "bad"; }); sumTxt.push({ t: "badge", id: "sum", x: CX, y: 425, label: "cycle weight " + cyc.slice().reverse().map(k => "(" + E[k][2] + ")").join(" + ") + " = " + sum, s: "bad" }); }
+        st.status = ["still relaxing after " + n + " rounds", "→ print NO"];
+        snap(`Round ${n} still relaxed something, so the values would drop forever: there is a <b>negative cycle</b> (red${okc ? ", weight " + sum : ""}). Adding its constraints gives 0 ≤ ${okc ? sum : "negative"}: print <b>NO</b>.`, LN.no, sumTxt, 2600);
+        return false;
+      }
+      st.ns = {}; st.es = {}; for (let v = 0; v < n; v++) st.ns[v] = "done"; E.forEach((e, k) => { st.cs[k] = "done"; st.es[k] = "done"; });
+      st.status = ["all constraints hold", "x = (" + st.x.map(num).join(", ") + ")"];
+      snap(`Answer <code>x = (${st.x.join(", ")})</code>. Every constraint is green: each edge satisfies <code>x[j] ≤ x[i] + w</code>.`, LN.out, [], 2400);
+      return st.x.slice();
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const N0 = 5;
+const E0 = [[3, 4, -2], [2, 3, -1], [1, 2, 3], [0, 1, -2], [0, 2, 1], [4, 0, 4]];
+const E1 = E0.map((e, k) => k === 5 ? [4, 0, 1] : e.slice());
+const G0 = layout(N0, E0);
+const plain = (x, extra, o = {}) => draw(G0, { x, extra, ...o });
+
+/* scene 1 */
+const s1 = [
+  { say: "We get <b>m</b> constraints, each of the form <code>x<sub>j</sub> − x<sub>i</sub> ≤ w</code>: one variable may exceed another by at most w.", els: draw(G0, { x: Array(5).fill(null), showS: false }).filter(e => e.t === "text") },
+  { say: "Find integers <code>x<sub>0</sub>…x<sub>n−1</sub></code> that satisfy all of them at once, or report that none exist.", els: draw(G0, { x: Array(5).fill(null), showS: false }).filter(e => e.t !== "edge") }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const guesses = [[0, 0, 0, 0, 0], [0, -2, 0, 0, 0], [0, -2, 0, -1, 0], [1, -1, 0, -1, -3]];
+  guesses.forEach((g, t) => {
+    const cs = {}, es = {}; let bad = 0;
+    E0.forEach((e, k) => { if (g[e[1]] - g[e[0]] > e[2]) { cs[k] = "bad"; es[k] = "bad"; bad++; } else cs[k] = "done"; });
+    s2.push({ say: t === 0 ? "Brute force: guess values and test every constraint." : (bad ? `Guess ${t + 1}: ${bad} constraint${bad === 1 ? "" : "s"} still broken (red). Fixing one can break another.` : `Guess ${t + 1} happens to work, but nothing told us where to look or when to give up.`), hold: 1100,
+      els: plain(g, [{ t: "counter", id: "ops", x: 680, y: 330, size: 18, prefix: "assignments tried: ", value: t + 1, s: "active" }], { cs, es, showS: false }) });
+  });
+  s2.push({ say: "If |w| ≤ W, a solution (if any) fits in a window of about nW values per variable, so brute force tries up to <b>(nW)<sup>n</sup></b> assignments. Even n = 5, W = 4 is 21<sup>5</sup>.",
+    els: plain([null, null, null, null, null], [{ t: "counter", id: "ops", x: 680, y: 330, size: 18, prefix: "assignments: ", from: 4, value: 4084101, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 290, y: 232, label: "O((nW)^n)", s: "bad" }], { showS: false }) });
+  s2.push({ say: "Repairing violations greedily is the right instinct, but alone it has no stopping rule: on an impossible system it loops forever. We need a structure that says when to stop and why it works.",
+    els: plain([null, null, null, null, null], [{ t: "badge", id: "bo", x: 290, y: 232, label: "fix-a-violation: when do we stop?", s: "active" }], { showS: false }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const A = [170, 300], B = [450, 300];
+  const pair = (st, extra) => [
+    { t: "edge", id: "kij", x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 26, r2: 26, dir: true, label: st ? "w" : undefined, s: st || "idle", w: 2.6 },
+    { t: "node", id: "ki", x: A[0], y: A[1], r: 26, label: "x_i", s: "cur", sub: "vertex i" },
+    { t: "node", id: "kj", x: B[0], y: B[1], r: 26, label: "x_j", s: "cur", sub: "vertex j" }].filter(e => st || e.t !== "edge").concat(extra || []);
+  s3.push({ say: "Take one constraint and stare at it.", els: [{ t: "text", id: "eq", x: 310, y: 110, size: 30, mono: true, label: "x_j − x_i ≤ w", s: "plain" }] });
+  s3.push({ say: "Move x<sub>i</sub> across: <code>x<sub>j</sub> ≤ x<sub>i</sub> + w</code>. This is the exact shape of the shortest-path condition <code>d[j] ≤ d[i] + w</code> on an edge i → j of weight w.",
+    els: [{ t: "text", id: "eq", x: 310, y: 110, size: 30, mono: true, label: "x_j ≤ x_i + w", s: "cur" }, { t: "text", id: "eq2", x: 310, y: 165, size: 22, mono: true, label: "d[j] ≤ d[i] + w", s: "done" }] });
+  s3.push({ say: "So draw it as an <b>edge i → j of weight w</b>. Shortest distances never violate an edge (otherwise you would relax it), so distances are a solution for free.",
+    els: [{ t: "text", id: "eq", x: 310, y: 110, size: 30, mono: true, label: "x_j ≤ x_i + w", s: "cur" }, { t: "text", id: "eq2", x: 310, y: 165, size: 22, mono: true, label: "d[j] ≤ d[i] + w", s: "done" }].concat(pair("done", [{ t: "dot", id: "kd", path: [A, B], s: "done", loop: true }])) });
+  s3.push({ say: "All constraints together form a graph. Add a source <b>s</b> with a 0-edge to every variable so every distance is finite. Then <code>x<sub>v</sub> = dist(s, v)</code> satisfies every constraint simultaneously.",
+    els: draw(G0, { x: [0, -2, 0, -1, -3], spLabels: true, sps: { 0: "acc", 1: "acc", 2: "acc", 3: "acc", 4: "acc" }, ns: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "done" }, sSub: "0-edges to all", list: false }) });
+  const cyc = [3, 2, 1, 0, 5], sum = E1[3][2] + E1[2][2] + E1[1][2] + E1[0][2] + E1[5][2];
+  const es = {}, cs = {}; cyc.forEach(k => { es[k] = "bad"; cs[k] = "bad"; });
+  const G1 = layout(N0, E1);
+  s3.push({ say: `And if no solution exists? Add the constraints along a cycle: the left sides telescope to <b>0</b>, so <code>0 ≤ Σw</code>. A <b>negative cycle</b> (here ${sum}) is a contradiction, and Bellman–Ford detects exactly that.`,
+    els: draw(G1, { x: Array(5).fill(null), es, cs, ns: { 0: "bad", 1: "bad", 2: "bad", 3: "bad", 4: "bad" }, showS: false,
+      extra: [{ t: "badge", id: "sum", x: CX, y: 425, label: "(x₁−x₀)+(x₂−x₁)+(x₃−x₂)+(x₄−x₃)+(x₀−x₄) = 0 ≤ −2+3−1−2+1 = −1", s: "bad" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0, E0);
+  R.snap("Edge i → j with weight w for each constraint; s feeds 0 into everyone. Values are unknown yet.", LN.read);
+  R.init(); R.run(true);
+  R.frames.forEach(f => s4.push(f));
+  const R2 = Recorder(N0, E1);
+  R2.snap("Now tighten the last constraint to <code>x<sub>0</sub> − x<sub>4</sub> ≤ 1</code>. The cycle 0 → 1 → 2 → 3 → 4 → 0 now weighs −1. Rounds shown in summary.", LN.read);
+  R2.init(); R2.run(false);
+  R2.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Fixpoint ⇒ valid.</b> If a full round relaxes nothing, then <code>x[i] + w ≥ x[j]</code> for every edge, which is literally every constraint.",
+    "<b>Negative cycle ⇒ no solution.</b> Summing <code>x<sub>next</sub> − x<sub>cur</sub> ≤ w</code> around a cycle gives 0 ≤ Σw. If Σw < 0, nothing can satisfy it.",
+    "<b>No negative cycle ⇒ n rounds suffice.</b> Shortest paths from s are simple: at most n edges, the first one (a 0-edge) is applied by the initialisation, and round k fixes the (k+1)-th edge. So round n relaxes nothing iff there is no negative cycle.",
+    "<b>Which solution?</b> Only differences matter, so x + c works too. Ours is the largest solution with all x ≤ 0: any such y has y<sub>v</sub> ≤ y<sub>u</sub> + w along the path, hence y<sub>v</sub> ≤ dist(s, v)."
+  ];
+  const R = Recorder(N0, E0); R.init(); R.run(false); const fin = R.frames[R.frames.length - 1].els;
+  s5.push({ say: "Claim 1: a round with no change means every edge, hence every constraint, is satisfied.", extra: H.claims(claims, 0), els: fin });
+  const R2 = Recorder(N0, E1); R2.init(); R2.run(false); const bad = R2.frames[R2.frames.length - 1].els;
+  s5.push({ say: "Claim 2: a negative cycle telescopes into a false inequality, so NO is the only right answer.", extra: H.claims(claims, 1), els: bad });
+  const es = { 1: "cur", 0: "cur" }; const ns = { 2: "cur", 3: "cur", 4: "cur" };
+  const path = [[CX, CY], G0.pos[2], G0.pos[3], G0.pos[4]];
+  s5.push({ say: "Claim 3: x<sub>4</sub> = −3 comes from the path s → x<sub>2</sub> → x<sub>3</sub> → x<sub>4</sub> (0, −1, −2). Every shortest path has at most n edges, so n rounds are enough.", extra: H.claims(claims, 2),
+    els: draw(G0, { x: [0, -2, 0, -1, -3], es, ns, sps: { 2: "cur" }, cs: { 0: "cur", 1: "cur" }, extra: [{ t: "dot", id: "pd", path, s: "cur", dur: 1800 }] }) });
+  s5.push({ say: "Claim 4: shifting all values by a constant keeps every difference, so we may normalise however the problem wants.", extra: H.claims(claims, 3),
+    els: draw(G0, { x: [3, 1, 3, 2, 0], ns: { 0: "acc", 1: "acc", 2: "acc", 3: "acc", 4: "acc" }, cs: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "done", 5: "done" }, status: ["x + 3 = (3, 1, 3, 2, 0)", "still satisfies everything"] }) });
+  s5.push({ say: "So: feasible exactly when there is no negative cycle, and then Bellman–Ford's distances are a solution.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(N0, E0); R.init(); R.run(false); const fin = R.frames[R.frames.length - 1].els.filter(e => !String(e.id).startsWith("status"));
+  s6.push({ say: "Each round checks all m constraints once. Our example needed 3 rounds of 6 checks.", els: fin.concat([{ t: "counter", id: "cnt", x: 680, y: 420, size: 20, prefix: "checks = ", from: 0, value: R.checks, s: "cur" }]) });
+  s6.push({ say: "At most n rounds, so at most n·m checks. With n = 2000, m = 10<sup>4</sup> that is 2·10<sup>7</sup>: fast.", els: fin.concat([{ t: "counter", id: "cnt", x: 690, y: 420, size: 17, prefix: "≤ n·m = ", from: R.checks, value: 20000000, s: "done" }]) });
+  s6.push({ say: "If every w ≥ 0 after a shift (e.g. prefix-sum problems), Dijkstra from s works instead. Memory is just the edge list.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 680, y: 330, label: "time O(n·m)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 365, label: "memory O(n + m)", s: "done" }, { t: "badge", id: "b3", x: 680, y: 400, label: "w ≥ 0: Dijkstra", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a 3-variable impossible system */
+const s7 = [];
+{
+  const E7 = [[1, 2, -2], [0, 1, -1], [2, 0, 2]];
+  const R = Recorder(3, E7);
+  R.snap("Read <code>i j w</code> and store edge i → j. Three constraints whose cycle sums to −1.", LN.read);
+  R.init("<code>vector x(n, 0)</code>: every variable starts at 0, which is the virtual source already applied.");
+  R.run(true);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Edge direction.</b> <code>x<sub>j</sub> − x<sub>i</sub> ≤ w</code> is i → j (from the subtracted one). Flip it and you solve a different system.",
+  "<b>Other shapes.</b> <code>x<sub>j</sub> − x<sub>i</sub> ≥ w</code> is x<sub>i</sub> − x<sub>j</sub> ≤ −w. Equality is two edges. Strict &lt; on integers is ≤ w − 1.",
+  "<b>Forget the source.</b> Starting from INF except one vertex misses cycles it cannot reach. Initialise all x to 0, and use n rounds, not n − 1."
+];
+const trig = [
+  "Constraints on pairwise differences: \"a<sub>j</sub> − a<sub>i</sub> ≤ c\", \"at least k apart\", \"within d of each other\"",
+  "Counting constraints on ranges: rewrite with prefix sums S<sub>r</sub> − S<sub>l−1</sub> ≥ k plus 0 ≤ S<sub>i</sub> − S<sub>i−1</sub> ≤ 1",
+  "\"Max possible x<sub>n</sub> − x<sub>1</sub>\": that is dist(1, n) in this graph; −1 if a negative cycle, unbounded if unreachable"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 190, html: p, s: "bad" })) },
+  { say: "Use difference constraints when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 190, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | i j w, i j w, …</code> where each <code>i j w</code> means x<sub>j</sub> − x<sub>i</sub> ≤ w. Variables 0..n−1, n ≤ 7, at most 10 constraints, no i = j.",
+  value: "4 | 0 1 3, 1 2 -1, 2 3 -2, 3 0 1, 0 2 1, 1 3 -4",
+  tests: ["2 | 0 1 -1, 1 0 1", "2 | 0 1 -1, 1 0 0", "6 | 0 1 2, 1 2 2, 2 3 -1, 3 4 -1, 4 5 -1, 5 0 -1, 2 0 -5", "1 |"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Use the form: n | i j w, i j w, …");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 7) throw new Error("n must be an integer from 1 to 7.");
+    const E = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (E.length > 10) throw new Error("Use at most 10 constraints so the list fits.");
+    for (const e of E) {
+      if (e.length !== 3 || e.some(v => !Number.isInteger(v))) throw new Error("Each constraint is three integers: i j w.");
+      if (e[0] < 0 || e[0] >= n || e[1] < 0 || e[1] >= n) throw new Error(`Variables must be between 0 and ${n - 1}.`);
+      if (e[0] === e[1]) throw new Error("i = j gives x_i − x_i ≤ w: always true if w ≥ 0, impossible if w < 0. Leave it out.");
+      if (Math.abs(e[2]) > 99) throw new Error("Keep |w| ≤ 99.");
+    }
+    const R = Recorder(n, E);
+    R.snap("Your system as a graph: edge i → j of weight w for each constraint.", LN.read);
+    R.init(); R.run(n * E.length <= 36);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "P5960 Difference constraints (template)", url: "https://www.luogu.com.cn/problem/P5960", judge: "Luogu", level: "easy", note: "exactly this program" },
+  { name: "Layout (POJ 3169)", url: "http://poj.org/problem?id=3169", judge: "POJ", level: "easy", note: "max d<sub>n</sub> − d<sub>1</sub> = dist(1, n)" },
+  { name: "01Sequence (ABC216 G)", url: "https://atcoder.jp/contests/abc216/tasks/abc216_g", judge: "AtCoder", level: "medium", note: "prefix sums, weights ≥ 0 after rewriting: Dijkstra" },
+  { name: "Flights (241E)", url: "https://codeforces.com/problemset/problem/241/E", judge: "Codeforces", level: "hard", note: "1 ≤ d<sub>v</sub> − d<sub>u</sub> ≤ 2 on useful edges" },
+  { name: "Capitalism (1450E)", url: "https://codeforces.com/problemset/problem/1450/E", judge: "Codeforces", level: "hard", note: "Floyd on the constraint graph, pick the best source" }
+];
+const s10 = [{ say: "Practice, easy to hard. The hard ones are all about spotting the constraints.", extra: H.practice(practice), els: s5[0].els }];
+
+const TOPIC = {
+  title: "Difference constraints",
+  subtitle: "Every constraint x_j − x_i ≤ w is the shortest-path inequality on an edge i → j. Run Bellman–Ford from a virtual source: the distances are a solution, and a negative cycle is the only obstruction.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "satisfied / final"], ["active", "just relaxed"], ["cur", "being checked"], ["acc", "virtual source s"], ["bad", "violated / negative cycle"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

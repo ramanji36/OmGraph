@@ -1,0 +1,329 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maximum clique (Bron–Kerbosch with pivoting) · CP Atlas</title>
+<meta name="description" content="Grow a clique R from candidates P while X remembers vertices already explored; a maximal clique must contain the pivot or one of its non-neighbours, so branch only on P minus N(pivot): at most 3^(n/3) calls.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;clique&quot;,&quot;bron-kerbosch&quot;,&quot;pivot&quot;,&quot;maximal cliques&quot;,&quot;bitmask&quot;,&quot;backtracking&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Maximum clique (Bron–Kerbosch with pivoting)
+// @blurb Grow a clique R from candidates P while X remembers vertices already explored; a maximal clique must contain the pivot or one of its non-neighbours, so branch only on P minus N(pivot): at most 3^(n/3) calls.
+// @tags clique, bron-kerbosch, pivot, maximal cliques, bitmask, backtracking
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using u64 = unsigned long long;
+
+int n, m;
+vector<u64> adj;                                    // adj[v] = neighbours of v (no self-loops)
+u64 best = 0;                                       // largest clique found so far
+long long maximal = 0;                              // number of maximal cliques
+
+// R = current clique, P = can still join R, X = could join R but already explored
+void bk(u64 R, u64 P, u64 X) {
+    if (!P && !X) {                                 // nothing extends R: maximal clique
+        maximal++;
+        if (__builtin_popcountll(R) > __builtin_popcountll(best)) best = R;
+        return;
+    }
+    int u = -1, most = -1;                          // pivot: most neighbours inside P
+    for (u64 s = P | X; s; s &= s - 1) {
+        int w = __builtin_ctzll(s), c = __builtin_popcountll(P & adj[w]);
+        if (c > most) most = c, u = w;
+    }
+    for (u64 s = P & ~adj[u]; s; s &= s - 1) {      // only non-neighbours of the pivot
+        int v = __builtin_ctzll(s);
+        bk(R | 1ULL << v, P & adj[v], X & adj[v]);  // grow R by v
+        P &= ~(1ULL << v);                          // every clique through v is listed:
+        X |= 1ULL << v;                             // move v from P to X
+    }
+}
+
+int main() {
+    cin >> n >> m;                                  // simple graph, vertices 0..n-1, n <= 64
+    adj.assign(n, 0);
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b;
+        adj[a] |= 1ULL << b;
+        adj[b] |= 1ULL << a;
+    }
+    u64 all = n == 64 ? ~0ULL : (1ULL << n) - 1;
+    bk(0, all, 0);
+    cout << __builtin_popcountll(best) << " " << maximal << "\\n";
+    for (int v = 0; v < n; v++)
+        if (best >> v & 1) cout << v << " ";
+    cout << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void bk(u64 R, u64 P, u64 X) {"), leaf: L("// nothing extends R: maximal clique"), bestUpd: L("if (__builtin_popcountll(R) > __builtin_popcountll(best)) best = R;"),
+  pivot: L("// pivot: most neighbours inside P"), loop: L("// only non-neighbours of the pivot"), grow: L("// grow R by v"), toX: L("// move v from P to X"), call: L("bk(0, all, 0);"), ret: L("return;")
+};
+
+const bits = x => { const r = []; for (let v = 0; x >> v; v++) if (x >> v & 1) r.push(v); return r; };
+const pc = x => bits(x).length;
+const ss = x => "{" + bits(x).join(", ") + "}";
+
+/* ---------- example: 4-clique {1,2,3,7} plus triangles around it ---------- */
+const EX = {
+  n: 8,
+  pos: [[80, 110], [210, 65], [345, 135], [210, 215], [65, 275], [175, 385], [330, 330], [425, 220]],
+  edges: [[0, 1], [0, 3], [0, 4], [1, 3], [1, 2], [2, 3], [2, 7], [3, 7], [1, 7], [3, 4], [4, 5], [3, 5], [5, 6], [6, 7], [2, 6]]
+};
+function prep(P) { const adj = Array(P.n).fill(0); P.edges.forEach(([a, b]) => { adj[a] |= 1 << b; adj[b] |= 1 << a; }); return { ...P, adj }; }
+
+/* ---------- drawing ---------- */
+const ROWS = [["R", "R: current clique", 78, "done"], ["P", "P: can still join R", 143, "active"], ["X", "X: could join, already explored", 208, "acc"], ["O", "not adjacent to all of R", 273, "idle"]];
+function draw(P, st) {
+  const els = [], R = st.R || 0, Pm = st.P || 0, X = st.X || 0, ts = st.ts || {}, vs = st.vs || {};
+  const cw = Math.min(32, Math.floor(285 / P.n) - 4), cx = i => 500 + i * (cw + 4) + cw / 2;
+  P.edges.forEach(([a, b], i) => {
+    let s = (R >> a & 1) && (R >> b & 1) ? "done" : "idle";
+    if (st.es && st.es[i]) s = st.es[i];
+    els.push({ t: "edge", id: "e" + i, x1: P.pos[a][0], y1: P.pos[a][1], x2: P.pos[b][0], y2: P.pos[b][1], r1: 20, r2: 20, s, w: s === "done" ? 4 : 2.2 });
+  });
+  const role = v => (R >> v & 1) ? 0 : (Pm >> v & 1) ? 1 : (X >> v & 1) ? 2 : 3;
+  for (let v = 0; v < P.n; v++) {
+    const r = role(v);
+    els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s: vs[v] || (st.plain ? "idle" : ["done", "active", "acc", "ghost"][r]) });
+  }
+  if (!st.noRows) {
+    const cnt = [0, 0, 0, 0];
+    ROWS.forEach(([k, lab, y], j) => els.push({ t: "text", id: "rl" + k, x: 486, y: y - 23, label: lab, anchor: "start", size: 12.5, s: ["done", "active", "acc", "idle"][j] }));
+    for (let v = 0; v < P.n; v++) {
+      const r = role(v), i = cnt[r]++;
+      els.push({ t: "cell", id: "tk" + v, x: cx(i), y: ROWS[r][2], w: cw, h: 30, label: String(v), s: ts[v] || ROWS[r][3] });
+    }
+    els.push({ t: "counter", id: "cmax", x: 560, y: 322, size: 15, prefix: "maximal found: ", value: st.found ? st.found.length : 0, s: "done" });
+    els.push({ t: "counter", id: "cbest", x: 720, y: 322, size: 15, prefix: "largest: ", value: st.best || 0, s: "cur" });
+    if (st.found && st.found.length) {
+      const html = st.found.map(c => pc(c) === st.best && c === st.bestSet ? `<b style="color:var(--cur)">${ss(c)}</b>` : ss(c)).join("&nbsp;&nbsp; ");
+      els.push({ t: "para", id: "flist", x: 478, y: 342, w: 312, h: 100, s: "done", html: "<span style=\"font-size:13px\">" + html + "</span>" });
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real Bron–Kerbosch with pivoting and records frames */
+function Recorder(P0, opts) {
+  opts = opts || {};
+  const P = prep(P0), frames = [], found = [];
+  let best = 0, bestSet = 0, calls = 0;
+  const snap = (say, line, st) => { if (opts.quiet || frames.length > (opts.cap || 400)) return; frames.push({ say, line, els: draw(P, { found: found.slice(), best, bestSet, ...st }) }); };
+  const bk = (R, Pm, X, depth) => {
+    calls++;
+    if (!Pm && !X) {
+      found.push(R);
+      const nb = pc(R) > best; if (nb) { best = pc(R); bestSet = R; }
+      snap(`P and X are both empty: no vertex is adjacent to all of <code>${ss(R)}</code>, so it is a <b>maximal clique</b>${nb ? ", and the largest so far" : ""}.`, nb ? LN.bestUpd : LN.leaf, { R, P: Pm, X });
+      return;
+    }
+    if (!Pm) {
+      const vs = {}; bits(X).forEach(v => vs[v] = "bad");
+      snap(`P is empty but X = <code>${ss(X)}</code> is not: R could still grow by an explored vertex, so R is not maximal and every clique it leads to was already listed. Dead end.`, [LN.pivot, LN.loop], { R, P: Pm, X, vs, ts: vs });
+      return;
+    }
+    let u = -1, most = -1;
+    for (const w of bits(Pm | X)) { const c = pc(Pm & P.adj[w]); if (c > most) { most = c; u = w; } }
+    const br = Pm & ~P.adj[u], skip = Pm & P.adj[u];
+    {
+      const ts = { [u]: "cur" }, vs = { [u]: "cur" }; bits(skip).forEach(v => { ts[v] = "ghost"; });
+      const es = {}; P.edges.forEach(([a, b], i) => { if ((a === u && (skip >> b & 1)) || (b === u && (skip >> a & 1))) es[i] = "cur"; });
+      snap(`Pivot <b>u = ${u}</b> ${(X >> u & 1) ? "(from X) " : ""}has ${most} neighbour${most === 1 ? "" : "s"} in P. Any maximal clique here contains u or a non-neighbour of u, so branch only on <code>P ∖ N(${u}) = ${ss(br)}</code>${skip ? `, not on ${ss(skip)} (dashed)` : ""}.`, LN.pivot,
+        { R, P: Pm, X, ts, vs, es });
+    }
+    let Pc = Pm, Xc = X;
+    for (const v of bits(br)) {
+      const nR = R | 1 << v, nP = Pc & P.adj[v], nX = Xc & P.adj[v];
+      snap(`Add <b>${v}</b> to R. Keep only its neighbours: P ← P ∩ N(${v}) = <code>${ss(nP)}</code>, X ← X ∩ N(${v}) = <code>${ss(nX)}</code>. Depth ${depth + 1}.`, LN.grow,
+        { R: nR, P: nP, X: nX, ts: { [v]: "cur" }, vs: { [v]: "cur" } });
+      bk(nR, nP, nX, depth + 1);
+      Pc &= ~(1 << v); Xc |= 1 << v;
+      snap(`Back at R = <code>${ss(R)}</code>: all maximal cliques through ${v} are listed, so move <b>${v}</b> from P to X.`, LN.toX,
+        { R, P: Pc, X: Xc, ts: { [v]: "acc" }, vs: { [v]: "acc" } });
+    }
+  };
+  const all = (1 << P.n) - 1;
+  snap("Start <code>bk(R = {}, P = all, X = {})</code>. Invariant: every vertex in P ∪ X is adjacent to all of R.", LN.call, { R: 0, P: all, X: 0 });
+  bk(0, all, 0, 0);
+  if (!opts.quiet) {
+    const vs = {}; bits(bestSet).forEach(v => vs[v] = "done");
+    frames.push({ say: `Done: <b>${found.length}</b> maximal cliques in ${calls} calls. Maximum clique <code>${ss(bestSet)}</code>, size <b>${best}</b>.`, line: LN.call,
+      els: draw(P, { R: bestSet, P: 0, X: 0, found: found.slice(), best, bestSet, vs, plain: true }) });
+  }
+  return { frames, found, best, bestSet, calls, P };
+}
+
+/* ---------- scenes ---------- */
+const PX = prep(EX), ALL = (1 << EX.n) - 1;
+const FIN = Recorder(EX, { quiet: true });
+const gOnly = st => draw(PX, { noRows: true, plain: true, ...st });
+const cliqueEs = S => { const es = {}; EX.edges.forEach(([a, b], i) => { if ((S >> a & 1) && (S >> b & 1)) es[i] = "done"; }); return es; };
+const cliqueVs = (S, s) => Object.fromEntries(bits(S).map(v => [v, s || "done"]));
+
+const s1 = [
+  { say: "A general graph with n up to about 50–60.", els: gOnly({}) },
+  { say: "Find the largest set of vertices that are <b>pairwise adjacent</b> (a clique). Often you also want all <b>maximal</b> cliques: ones no vertex can extend.",
+    els: gOnly({ es: cliqueEs(FIN.bestSet), vs: cliqueVs(FIN.bestSet) }).concat([{ t: "badge", id: "b1", x: 630, y: 200, label: `maximum clique ${ss(FIN.bestSet)}`, s: "done" }, { t: "badge", id: "b2", x: 630, y: 245, label: `${FIN.found.length} maximal cliques in total`, s: "acc" }]) }
+];
+
+const s2 = [];
+{
+  const tries = [0b10001001, 0b00001110, 0b10001110, 0b11001110];
+  tries.forEach((S, i) => {
+    const es = {}; let bad = false;
+    for (const a of bits(S)) for (const b of bits(S)) if (a < b && !(PX.adj[a] >> b & 1)) bad = true;
+    EX.edges.forEach(([a, b], j) => { if ((S >> a & 1) && (S >> b & 1)) es[j] = bad ? "bad" : "done"; });
+    s2.push({ say: i === 0 ? "Naive: test every subset for being a clique." : `<code>${ss(S)}</code>: ${bad ? "a missing edge, not a clique" : "a clique of size " + pc(S)}.`, hold: 1000,
+      els: gOnly({ es, vs: cliqueVs(S, bad ? "bad" : "active") }).concat([{ t: "counter", id: "cnt", x: 630, y: 200, size: 24, prefix: "subsets: ", from: i, value: i + 1, s: "active" }]) });
+  });
+  s2.push({ say: "2<sup>n</sup> subsets, each checked in O(n). For n = 50 that is 10<sup>15</sup>. Plain backtracking that adds one vertex at a time also lists the same clique once per order of its vertices.",
+    els: gOnly({}).concat([{ t: "counter", id: "cnt", x: 630, y: 200, size: 22, prefix: "subsets = ", from: 4, value: 1125899906842624, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 630, y: 250, label: "O(2^n · n)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = 1 << 3, P = PX.adj[3] & ~0, X = 0;
+  s3.push({ say: "Keep three sets. <b>R</b> is the clique being built. <b>P</b> and <b>X</b> both hold the common neighbours of R: P may still be added, X was already tried. Here R = {3}.",
+    els: draw(PX, { R, P, X }) });
+  const R2 = (1 << 3) | (1 << 5), X2 = 1 << 4;
+  s3.push({ say: "Why X? In the run, after every clique through 4 is listed (including {3, 4, 5}), 4 moves to X. Later R = {3, 5} has P empty, but X = {4} says R still extends: do <b>not</b> report it. Report only when <b>P and X are both empty</b>.",
+    els: draw(PX, { R: R2, P: 0, X: X2, ts: { 4: "bad" }, vs: { 4: "bad" } }) });
+  // pivot picture at the root
+  const u = 3, skip = ALL & PX.adj[3], br = ALL & ~PX.adj[3];
+  const ts = { [u]: "cur" }, es = {}; bits(skip).forEach(v => ts[v] = "ghost");
+  EX.edges.forEach(([a, b], i) => { if (a === u || b === u) es[i] = "cur"; });
+  s3.push({ say: `The <b>pivot</b>: pick u = 3. A maximal clique that avoids u <b>and</b> all non-neighbours of u lies inside N(u), so adding u keeps it a clique: it was not maximal. So start branches only from P ∖ N(u) = <code>${ss(br)}</code>.`,
+    els: draw(PX, { R: 0, P: ALL, X: 0, ts, vs: { 3: "cur" }, es }) });
+  s3.push({ say: `Choosing u with the most neighbours in P skips the most branches. Here only ${pc(br)} of 8 vertices start a branch at the root. With pivoting the number of calls is at most <b>3<sup>n/3</sup></b>, the most maximal cliques a graph can have.`,
+    els: draw(PX, { R: 0, P: ALL, X: 0, ts, vs: { 3: "cur" }, es, extra: [{ t: "badge", id: "b3", x: 630, y: 420, label: `branch on ${pc(br)} of 8 instead of 8`, s: "cur" }] }) });
+}
+
+/* scene 4 */
+const s4 = Recorder(EX).frames;
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> P ∪ X is exactly the set of vertices outside R adjacent to every vertex of R, and P ∩ X = ∅. Growing by v intersects both with N(v), which keeps it.",
+    "<b>Maximal test.</b> R is maximal iff its common neighbourhood is empty, i.e. P = X = ∅. Reporting only then lists maximal cliques only.",
+    "<b>No duplicates.</b> When v moves to X, every maximal clique ⊇ R ∪ {v} with no X-vertex has been listed. Later calls keep v in X while it is a common neighbour, so a clique containing it can never reach P = X = ∅ again.",
+    "<b>Pivot loses nothing.</b> Let C ⊇ R be maximal with C ∖ R ⊆ P. If C ∖ R avoided P ∖ N(u), then C ∖ R ⊆ N(u), so u is adjacent to all of C and u ∉ C: C ∪ {u} is a clique, contradicting maximality."
+  ];
+  const R1 = 1 << 3, P1 = PX.adj[3];
+  s5.push({ say: "Claim 1: P ∪ X = common neighbours of R. Here R = {3}: everything adjacent to 3.", extra: H.claims(claims, 0), els: draw(PX, { R: R1, P: P1, X: 0 }) });
+  const C = FIN.bestSet;
+  s5.push({ say: "Claim 2: {1, 2, 3, 7} has no common neighbour left, so P = X = ∅ and it is reported.", extra: H.claims(claims, 1), els: draw(PX, { R: C, P: 0, X: 0, found: FIN.found, best: FIN.best, bestSet: FIN.bestSet }) });
+  s5.push({ say: "Claim 3: R = {3, 5} meets X = {4}. {3, 4, 5} was listed inside 4's branch, so {3, 5} is correctly not reported.", extra: H.claims(claims, 2), els: draw(PX, { R: (1 << 3) | (1 << 5), P: 0, X: 1 << 4, ts: { 4: "bad" }, vs: { 4: "bad" } }) });
+  const ts = { 3: "cur" }; bits(PX.adj[3]).forEach(v => ts[v] = "ghost");
+  s5.push({ say: "Claim 4: a maximal clique inside N(3) would accept 3 itself, so some vertex outside N(3) starts it.", extra: H.claims(claims, 3), els: draw(PX, { R: 0, P: ALL, X: 0, ts, vs: { 3: "cur" } }) });
+  s5.push({ say: "Together: every maximal clique is listed exactly once, so the largest one is found.", extra: H.claims(claims, 4), els: draw(PX, { R: C, P: 0, X: 0, found: FIN.found, best: FIN.best, bestSet: FIN.bestSet, plain: true, vs: cliqueVs(C) }) });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  // Moon–Moser graph: 3 disjoint triples, complete between triples -> 27 maximal cliques
+  const MM = { n: 9, pos: [], edges: [] };
+  for (let g = 0; g < 3; g++) for (let j = 0; j < 3; j++) MM.pos.push([90 + g * 140 + (j - 1) * 0, 110 + j * 120]);
+  for (let a = 0; a < 9; a++) for (let b = a + 1; b < 9; b++) if (Math.floor(a / 3) !== Math.floor(b / 3)) MM.edges.push([a, b]);
+  MM.pos = MM.pos.map(([x, y], i) => [x + (i % 3 === 1 ? 35 : 0), y]);
+  const R9 = Recorder(MM, { quiet: true });
+  const PM = prep(MM);
+  s6.push({ say: "Worst case (Moon–Moser): 3 groups of 3, every edge between groups, none inside. A maximal clique picks one vertex per group: 3·3·3 = 27 of them.",
+    els: draw(PM, { noRows: true, plain: true, es: Object.fromEntries(MM.edges.map((_, i) => [i, "idle"])) }).concat([{ t: "counter", id: "c1", x: 640, y: 160, size: 22, prefix: "maximal cliques: ", from: 0, value: R9.found.length, s: "acc" }]) });
+  const pick = (1 << 0) | (1 << 4) | (1 << 8);
+  s6.push({ say: "So any algorithm that lists maximal cliques needs Ω(3<sup>n/3</sup>) output. Pivoting Bron–Kerbosch matches it: O(3<sup>n/3</sup>) calls in the worst case (Tomita, Tanaka, Takahashi 2006).",
+    els: draw(PM, { noRows: true, plain: true, vs: cliqueVs(pick), es: Object.fromEntries(MM.edges.map(([a, b], i) => [i, (pick >> a & 1) && (pick >> b & 1) ? "done" : "idle"])) }).concat([{ t: "counter", id: "c1", x: 640, y: 160, size: 22, prefix: "calls made: ", from: R9.found.length, value: R9.calls, s: "cur" }, { t: "badge", id: "b0", x: 640, y: 210, label: "3^(n/3): n = 50 → 9·10^7", s: "active" }]) });
+  s6.push({ say: `Each call scans P ∪ X for the pivot with popcounts: O(n) word operations. On the 8-vertex example it took ${FIN.calls} calls.`,
+    els: draw(PM, { noRows: true, plain: true, vs: cliqueVs(pick), es: Object.fromEntries(MM.edges.map(([a, b], i) => [i, (pick >> a & 1) && (pick >> b & 1) ? "done" : "idle"])) }).concat([{ t: "badge", id: "b0", x: 640, y: 210, label: "3^(n/3): n = 50 → 9·10^7", s: "active" }, { t: "badge", id: "b1", x: 640, y: 260, label: "time O(3^(n/3) · n)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 300, label: "memory O(n) masks on the stack", s: "done" }, { t: "badge", id: "b3", x: 640, y: 340, label: "max only: prune |R| + |P| ≤ best", s: "cur" }]) });
+}
+
+/* scene 7: small graph, every line */
+const C7 = { n: 6, pos: [[100, 110], [260, 80], [400, 150], [100, 320], [260, 260], [380, 360]], edges: [[0, 1], [0, 3], [0, 4], [1, 4], [1, 2], [2, 4], [3, 4], [4, 5], [2, 5]] };
+const s7 = Recorder(C7).frames;
+
+/* scene 8 */
+const pit = [
+  "<b>Iterate a snapshot.</b> Loop over s = P ∖ N(u) computed once, while P and X change inside the loop. Recomputing from the live P skips or repeats branches.",
+  "<b>Counting vs maximum.</b> The bound |R| + |P| ≤ |best| ⇒ return makes max clique much faster, but then the maximal-clique count is wrong. Pick one goal.",
+  "<b>No self-loops, 64-bit masks.</b> If v ∈ N(v), P ∩ N(v) keeps v and R grows by v twice. Use 1ULL, popcountll, and bitset or vector&lt;u64&gt; past 64 vertices."
+];
+const trig = [
+  "\"Largest group where everyone knows everyone\", or \"count / list all maximal groups\", n ≤ 50–60",
+  "Max independent set or min vertex cover: run it on the complement graph (or use branch-and-reduce MIS)",
+  "Big sparse graph: order vertices by degeneracy at the top level, then pivot inside; dense n ≈ 100–200 for max only: colouring bounds (MCQ / MCS)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for Bron–Kerbosch when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: edges <code>u-v</code> separated by spaces, vertices 0..9 (at most 10). A lone number adds an isolated vertex.",
+  value: "0-1 0-2 1-2 1-3 2-3 3-4 4-5 3-5 5-6 6-7 5-7 2-7",
+  tests: ["0-1", "3", "0-1 1-2 2-0 0-3 1-3 2-3", "0-1 1-2 2-3 3-4 4-0", "0-3 0-4 0-5 1-3 1-4 1-5 2-3 2-4 2-5 6-7 8-9"],
+  run(text) {
+    const toks = text.split(/[\s,]+/).filter(Boolean); if (!toks.length) throw new Error("Type some edges like 0-1 1-2.");
+    const edges = [], seen = new Set(); let n = 0;
+    for (const tk of toks) {
+      const m = tk.match(/^(\d+)-(\d+)$/), m2 = tk.match(/^(\d+)$/);
+      if (m2) { const v = +m2[1]; if (v > 9) throw new Error("Use vertices 0..9."); n = Math.max(n, v + 1); continue; }
+      if (!m) throw new Error(`Cannot read "${tk}". Use u-v, for example 2-5.`);
+      const a = +m[1], b = +m[2];
+      if (a > 9 || b > 9) throw new Error("Use vertices 0..9 so the drawing fits.");
+      if (a === b) throw new Error("No self-loops: they break the N(v) bookkeeping.");
+      const key = Math.min(a, b) + "-" + Math.max(a, b); if (seen.has(key)) continue; seen.add(key);
+      edges.push([a, b]); n = Math.max(n, a + 1, b + 1);
+    }
+    const pos = []; for (let v = 0; v < n; v++) { const a = -Math.PI / 2 + 2 * Math.PI * v / n; pos.push([235 + 175 * Math.cos(a), 230 + 175 * Math.sin(a)]); }
+    const R = Recorder({ n, pos, edges }, { cap: 160 });
+    if (R.frames.length > 160) R.frames.push({ say: `(Recording stopped after 160 steps; the search still finished.) ${R.found.length} maximal cliques, maximum <code>${ss(R.bestSet)}</code> of size ${R.best}.`, line: LN.call, els: R.frames[R.frames.length - 1].els });
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Maximum Clique (HDU 1530)", url: "https://acm.hdu.edu.cn/showproblem.php?pid=1530", judge: "HDU", level: "easy", note: "n ≤ 50, adjacency matrix input" },
+  { name: "All Friends (POJ 2989)", url: "http://poj.org/problem?id=2989", judge: "POJ", level: "medium", note: "count maximal cliques, stop above 1000" },
+  { name: "Mother of Dragons (839E)", url: "https://codeforces.com/problemset/problem/839/E", judge: "Codeforces", level: "medium", note: "the answer depends only on the max clique size" },
+  { name: "Maximum Independent Set", url: "https://judge.yosupo.jp/problem/maximum_independent_set", judge: "Library Checker", level: "hard", note: "max clique of the complement, n ≤ 40" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: gOnly({ es: cliqueEs(FIN.bestSet), vs: cliqueVs(FIN.bestSet) }) }];
+
+const TOPIC = {
+  title: "Maximum clique: Bron–Kerbosch with pivoting",
+  subtitle: "Recursive search over (R, P, X): R the clique, P the vertices that may join, X those already explored. Report R when P and X are empty; branch only on candidates that are not neighbours of a well-chosen pivot. Lists every maximal clique once, in O(3^(n/3)) worst case.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "R: in the clique"], ["active", "P: candidate"], ["acc", "X: explored"], ["cur", "pivot / just added"], ["ghost", "not branched / not adjacent"], ["bad", "blocks maximality"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

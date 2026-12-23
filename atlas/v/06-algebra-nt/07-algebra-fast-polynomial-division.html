@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fast polynomial division (reverse + inverse) · CP Atlas</title>
+<meta name="description" content="Reverse the coefficients and the remainder slides to the high powers, so rev Q = rev A · (rev B)^-1 mod x^(n-m+1): one series inverse and two products.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;polynomial division&quot;,&quot;polynomial mod&quot;,&quot;reverse trick&quot;,&quot;power series inverse&quot;,&quot;ntt&quot;,&quot;998244353&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Fast polynomial division (reverse + inverse)
+// @blurb Reverse the coefficients and the remainder slides to the high powers, so rev Q = rev A · (rev B)^-1 mod x^(n-m+1): one series inverse and two products.
+// @tags polynomial division, polynomial mod, reverse trick, power series inverse, ntt, 998244353
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+const ll MOD = 998244353;                     // 119 * 2^23 + 1, primitive root 3
+
+ll power(ll b, ll e) {
+    ll r = 1; b %= MOD; if (b < 0) b += MOD;
+    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+void ntt(vector<ll>& a, bool invert) {
+    int n = a.size();
+    for (int i = 1, j = 0; i < n; i++) {      // bit-reversal permutation
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        ll w = power(3, (MOD - 1) / len);     // primitive len-th root of unity
+        if (invert) w = power(w, MOD - 2);
+        for (int i = 0; i < n; i += len) {
+            ll wn = 1;
+            for (int j = 0; j < len / 2; j++, wn = wn * w % MOD) {
+                ll u = a[i + j], v = a[i + j + len / 2] * wn % MOD;
+                a[i + j] = (u + v) % MOD;
+                a[i + j + len / 2] = (u - v + MOD) % MOD;
+            }
+        }
+    }
+    if (invert) { ll ni = power(n, MOD - 2); for (ll& x : a) x = x * ni % MOD; }
+}
+
+vector<ll> mul(vector<ll> a, vector<ll> b) {  // exact product via NTT
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n <<= 1;
+    a.resize(n); b.resize(n);
+    ntt(a, false); ntt(b, false);
+    for (int i = 0; i < n; i++) a[i] = a[i] * b[i] % MOD;
+    ntt(a, true); a.resize(need);
+    return a;
+}
+
+vector<ll> trunc(vector<ll> a, int n) { a.resize(n); return a; }   // a mod x^n
+
+// first n coefficients of 1/a  (needs a[0] != 0)
+vector<ll> fps_inv(const vector<ll>& a, int n) {
+    vector<ll> b = {power(a[0], MOD - 2)};    // correct mod x^1
+    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k
+        vector<ll> e = trunc(mul(trunc(a, 2 * k), b), 2 * k);   // a*b = 1 + x^k * err
+        for (ll& x : e) x = (MOD - x) % MOD;
+        e[0] = (e[0] + 2) % MOD;              // e = 2 - a*b
+        b = trunc(mul(b, e), 2 * k);          // b <- b(2 - a*b)
+    }
+    return trunc(b, n);
+}
+
+// A = B*Q + R with deg R < deg B   (b.back() != 0)
+void divmod(const vector<ll>& a, const vector<ll>& b, vector<ll>& q, vector<ll>& r) {
+    int n = a.size(), m = b.size();
+    if (n < m) { q.clear(); r = a; return; }  // deg A < deg B: Q = 0, R = A
+    int k = n - m + 1;                         // Q has exactly k coefficients
+    vector<ll> ra(a.rbegin(), a.rend()), rb(b.rbegin(), b.rend());   // reversed coefficients
+    q = trunc(mul(trunc(ra, k), fps_inv(rb, k)), k);   // rev Q = rev A / rev B  mod x^k
+    reverse(q.begin(), q.end());               // back to Q
+    vector<ll> bq = mul(b, q);
+    r.assign(m - 1, 0);
+    for (int i = 0; i < m - 1; i++) r[i] = (a[i] - bq[i] + MOD) % MOD;   // R = A - B*Q, low m-1 terms
+}
+
+void print(vector<ll> v) {
+    while (!v.empty() && v.back() == 0) v.pop_back();   // drop trailing zeros
+    for (size_t i = 0; i < v.size(); i++) cout << v[i] << (i + 1 < v.size() ? " " : "");
+    cout << "\\n";
+}
+
+int main() {
+    int n, m; cin >> n >> m;                   // sizes of A and B
+    vector<ll> a(n), b(m);
+    for (auto& x : a) cin >> x;
+    for (auto& x : b) cin >> x;
+    vector<ll> q, r;
+    divmod(a, b, q, r);
+    print(q); print(r);                        // quotient line, remainder line
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void divmod("), small: L("if (n < m) { q.clear(); r = a; return; }"), k: L("int k = n - m + 1;"), rev: L("vector<ll> ra(a.rbegin()"),
+  q: L("rev Q = rev A / rev B"), back: L("reverse(q.begin(), q.end());"), bq: L("vector<ll> bq = mul(b, q);"), r: L("R = A - B*Q, low m-1 terms"),
+  inv: L("vector<ll> fps_inv("), main: L("divmod(a, b, q, r);")
+};
+
+/* ---------- arithmetic mod 998244353 (same field as the C++) ---------- */
+const P = 998244353;
+const mm = (a, b) => ((a * (b >>> 16)) % P * 65536 + a * (b & 65535)) % P;
+const ad = (a, b) => (a + b) % P, sb = (a, b) => (a - b + P) % P;
+const md = v => ((v % P) + P) % P;
+const pw = (b, e) => { let r = 1; b = md(b); while (e > 0) { if (e % 2) r = mm(r, b); b = mm(b, b); e = Math.floor(e / 2); } return r; };
+const iv = a => pw(a, P - 2);
+const trunc = (a, n) => { const r = a.slice(0, n); while (r.length < n) r.push(0); return r; };
+function mulN(a, b) { // exact product; the C++ uses NTT, the result is identical
+  if (!a.length || !b.length) return [];
+  const r = new Array(a.length + b.length - 1).fill(0);
+  for (let i = 0; i < a.length; i++) if (a[i]) for (let j = 0; j < b.length; j++) r[i + j] = ad(r[i + j], mm(a[i], b[j]));
+  return r;
+}
+function inv(a, n) { let b = [iv(a[0])]; for (let k = 1; k < n; k *= 2) { const e = trunc(mulN(trunc(a, 2 * k), b), 2 * k).map(x => (P - x) % P); e[0] = ad(e[0], 2); b = trunc(mulN(b, e), 2 * k); } return trunc(b, n); }
+const deriv = a => a.slice(1).map((x, i) => mm(x, i + 1));
+const integ = a => [0].concat(a.map((x, i) => mm(x, iv(i + 1))));
+function logS(a, n) { const q = trunc(mulN(deriv(trunc(a, n)), inv(a, n)), n - 1); return trunc(integ(q), n); }
+function expS(a, n) { let b = [1]; for (let k = 1; k < n; k *= 2) { const l = logS(b, 2 * k); const e = l.map((x, i) => sb(i < a.length ? a[i] : 0, x)); e[0] = ad(e[0], 1); b = trunc(mulN(b, e), 2 * k); } return trunc(b, n); }
+/* show a residue as the small fraction it stands for (rational reconstruction), e.g. 499122177 -> 1/2 */
+function fmt(v) {
+  v = md(v); const sv = v > P / 2 ? v - P : v; if (Math.abs(sv) <= 1e6) return String(sv);  // plain integers first
+  let r0 = P, r1 = v, t0 = 0, t1 = 1;
+  while (r1 > 30000) { const q = Math.floor(r0 / r1); [r0, r1] = [r1, r0 - q * r1]; [t0, t1] = [t1, t0 - q * t1]; }
+  let num = r1, den = t1; if (den < 0) { num = -num; den = -den; }
+  if (den > 0 && den <= 99999 && Math.abs(num) * den < 5e7 && mm(md(num), iv(den)) === v) return den === 1 ? String(num) : num + "/" + den;
+  return String(v);
+}
+
+/* ---------- drawing: rows of coefficient cells ---------- */
+const ROWY = [78, 168, 258, 348];
+function geom(n) { const W = Math.min(82, 660 / n); return { n, W, cx: i => 128 + i * W + W / 2 }; }
+function rowEls(G, r) {
+  const els = [{ t: "text", id: "lab" + r.key, x: 14, y: r.y, label: r.label, anchor: "start", size: 14, mono: true, s: r.ls || "plain" }];
+  for (let i = 0; i < G.n; i++) {
+    const v = r.vals[i]; if (v === undefined) continue;
+    const idk = r.ids ? r.ids[i] : r.key + i;
+    els.push({ t: "cell", id: idk, x: G.cx(i), y: r.y, w: G.W - 6, h: 38, label: v === null ? "" : fmt(v), s: v === null ? "ghost" : (r.st && r.st[i]) || "idle", sub: r.top ? "x^" + i : undefined, subPos: "top" });
+  }
+  return els;
+}
+const terms = k => k === 1 ? "1 term" : k + " terms";
+const prec = (k, n) => ({ t: "badge", id: "prec", x: 690, y: 420, label: k >= n ? `all ${n} terms correct` : `correct mod x^${k}`, s: k >= n ? "done" : "cur" });
+
+function divN(a, b) { // schoolbook long division (reference, used for checks and scene 2)
+  const n = a.length, m = b.length, r = a.slice(), q = Array(Math.max(0, n - m + 1)).fill(0), il = iv(b[m - 1]);
+  for (let i = n - 1; i >= m - 1; i--) { const c = mm(r[i], il); q[i - m + 1] = c; for (let j = 0; j < m; j++) r[i - m + 1 + j] = sb(r[i - m + 1 + j], mm(c, b[j])); }
+  return { q, r: n >= m ? r.slice(0, m - 1) : r };
+}
+
+/* ---------- Recorder: runs the reverse-and-invert division and snapshots every step ---------- */
+function Recorder(n, m) {
+  const G = geom(Math.max(n, m)); const frames = []; let rows = [];
+  const set = (key, o) => { const i = rows.findIndex(r => r.key === key); if (i >= 0) rows[i] = { ...rows[i], ...o }; else rows.push({ key, ...o }); };
+  const drop = key => { rows = rows.filter(r => r.key !== key); };
+  const snap = (say, line, more) => { let els = []; rows.forEach(r => els = els.concat(rowEls(G, r))); frames.push({ say, line, els: els.concat(more || []) }); };
+  const fill = (len, f) => Array.from({ length: len }, (_, i) => f(i));
+  const span = (i0, i1, y, label, s) => ({ t: "box", id: "span", x: G.cx(i0) - G.W / 2 + 1, y: y - 25, w: (i1 - i0 + 1) * G.W - 2, h: 50, s: s || "acc", dash: true, label });
+  const eq = (label, s) => ({ t: "text", id: "eq", x: 400, y: 425, size: 16, mono: true, label, s: s || "cur" });
+  return {
+    G, frames, snap,
+    divide(a, b) {
+      set("A", { label: "A", vals: a, y: ROWY[0], top: true, st: [] });
+      set("B", { label: "B", vals: b, y: ROWY[1], st: [] });
+      snap(`Divide A (degree ${n - 1}) by B (degree ${m - 1}). We want Q and R with <code>A = B·Q + R</code>, <code>deg R &lt; ${m - 1}</code>.`, LN.head, [eq("A = B·Q + R")]);
+      if (n < m) {
+        set("Q", { label: "Q", vals: [0], y: ROWY[2], st: ["done"] }); set("R", { label: "R", vals: a, y: ROWY[3], st: fill(n, () => "done") });
+        snap("deg A &lt; deg B: nothing to divide. <code>Q = 0</code>, <code>R = A</code>.", LN.small, [eq("Q = 0,  R = A", "done")]); return { q: [], r: a };
+      }
+      const k = n - m + 1;
+      const ra = a.slice().reverse(), rb = b.slice().reverse();
+      set("A", { label: "rev A", vals: ra, ids: fill(n, j => "A" + (n - 1 - j)), st: fill(n, j => j < k ? "active" : "acc"), top: false });
+      set("B", { label: "rev B", vals: rb, ids: fill(m, j => "B" + (m - 1 - j)), st: fill(m, j => j ? "idle" : "cur") });
+      snap(`Reverse both coefficient lists (cells fly to mirrored slots). Now <code>rev A = rev B · rev Q + x^${k} · rev R</code>: the remainder sits in the purple top ${m - 1} slot${m === 2 ? "" : "s"}.`, LN.rev,
+        m > 1 ? [span(k, n - 1, ROWY[0], `x^${k} · rev R lives here`), eq(`rev A = rev B · rev Q + x^${k} · rev R`)] : [eq(`rev A = rev B · rev Q   (R = 0)`)]);
+      const ib = inv(rb, k);
+      set("I", { label: "rev B⁻¹", vals: ib, y: ROWY[2], st: fill(k, () => "acc") });
+      snap(`<code>rev B</code> starts with B's leading coefficient ${fmt(b[m - 1])} ≠ 0, so it has a power series inverse. Newton gives it to ${k} terms.`, LN.q, m > 1 ? [span(k, n - 1, ROWY[0], `x^${k} · rev R lives here`)] : []);
+      const rq = trunc(mulN(trunc(ra, k), ib), k);
+      set("Q", { label: "rev Q", vals: rq, y: ROWY[3], st: fill(k, () => "cur") });
+      snap(`Multiply by the first ${k} terms of rev A, keep ${k} terms: the purple slots never enter, so <b>R drops out</b>. This is all of rev Q (it has exactly ${k} coefficients).`, LN.q, (m > 1 ? [span(k, n - 1, ROWY[0], "never used")] : []).concat([eq(`rev Q = rev A · rev B⁻¹  mod x^${k}`)]));
+      const q = rq.slice().reverse();
+      set("Q", { label: "Q", vals: q, ids: fill(k, j => "Q" + (k - 1 - j)), st: fill(k, () => "done") });
+      snap(`Reverse back: <code>Q</code>.`, LN.back, [eq("Q found", "done")]);
+      const bq = mulN(b, q);
+      drop("I");
+      set("A", { label: "A", vals: a, ids: undefined, st: fill(n, i => i < m - 1 ? "active" : "idle"), top: true });
+      set("B", { label: "B", vals: b, ids: undefined, st: [] });
+      set("P", { label: "B·Q", vals: bq, y: ROWY[2], st: fill(n, i => i < m - 1 ? "active" : "done") });
+      snap(`<code>B·Q</code> agrees with A from x^${m - 1} up (green). Only the low ${m - 1} slot${m === 2 ? "" : "s"} differ${m === 2 ? "s" : ""}, and that difference is R.`, LN.bq);
+      const r = fill(m - 1, i => sb(a[i], bq[i]));
+      set("P", { label: "R", vals: r, st: fill(m - 1, () => "done") });
+      set("A", { st: [] });
+      snap(m > 1 ? `<code>R = A − B·Q</code> on the low ${m - 1} coefficient${m === 2 ? "" : "s"}. Done with one inverse and two products.` : "B is a constant, so R = 0.", LN.r, [eq("A = B·Q + R holds", "done")]);
+      return { q, r };
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A0 = [6, 1, 5, 4, P - 1, 3, 2], B0 = [2, P - 1, 1];        // A = 2x^6+3x^5-x^4+4x^3+5x^2+x+6, B = x^2-x+2
+const n0 = A0.length, m0 = B0.length, G0 = geom(n0);
+const rowsOf = list => { let els = []; list.forEach(r => els = els.concat(rowEls(G0, r))); return els; };
+const ref = divN(A0, B0);
+
+/* scene 1 */
+const s1 = [
+  { say: "Given polynomials A (n coefficients) and B (m coefficients) mod 998244353, find <b>Q</b> and <b>R</b> with <code>A = B·Q + R</code> and <code>deg R &lt; deg B</code>.",
+    els: rowsOf([{ key: "A", label: "A", vals: A0, y: ROWY[0], top: true }, { key: "B", label: "B", vals: B0, y: ROWY[1] }, { key: "Q", label: "Q", vals: Array(n0 - m0 + 1).fill(null), y: ROWY[2] }, { key: "R", label: "R", vals: Array(m0 - 1).fill(null), y: ROWY[3] }]) },
+  { say: "Here <code>2x⁶ + 3x⁵ − x⁴ + 4x³ + 5x² + x + 6</code> divided by <code>x² − x + 2</code>. Q has n − m + 1 coefficients, R has m − 1.",
+    els: rowsOf([{ key: "A", label: "A", vals: A0, y: ROWY[0], top: true }, { key: "B", label: "B", vals: B0, y: ROWY[1] }, { key: "Q", label: "Q", vals: ref.q, y: ROWY[2], st: ref.q.map(() => "done") }, { key: "R", label: "R", vals: ref.r, y: ROWY[3], st: ref.r.map(() => "done") }]) }
+];
+
+/* scene 2: long division */
+const s2 = [];
+{
+  const r = A0.slice(), q = Array(n0 - m0 + 1).fill(null), il = iv(B0[m0 - 1]); let ops = 0;
+  for (let i = n0 - 1; i >= m0 - 1; i--) {
+    const c = mm(r[i], il), sh = i - m0 + 1; q[sh] = c; ops += m0;
+    for (let j = 0; j < m0; j++) r[i - m0 + 1 + j] = sb(r[i - m0 + 1 + j], mm(c, B0[j]));
+    const els = rowsOf([{ key: "A", label: "rem", vals: r, y: ROWY[0], top: true, st: r.map((_, t) => t > i ? "done" : t === i ? "cur" : t >= sh ? "active" : "idle") },
+      { key: "Q", label: "Q", vals: q, y: ROWY[2], st: q.map((v, t) => t === sh ? "cur" : v === null ? "ghost" : "done") }]);
+    B0.forEach((v, j) => els.push({ t: "cell", id: "B" + j, x: G0.cx(sh + j), y: ROWY[1], w: G0.W - 6, h: 38, label: fmt(mm(v, c)), s: "acc" }));
+    els.push({ t: "text", id: "labB", x: 14, y: ROWY[1], label: "c·x^s·B", anchor: "start", size: 14, mono: true });
+    els.push({ t: "counter", id: "ops", x: 400, y: 420, size: 22, prefix: "operations: ", value: ops, s: "active" });
+    s2.push({ say: i === n0 - 1 ? "Long division: cancel the leading term with <code>c·x^s·B</code>, subtract, repeat. B slides one step right-to-left each time." : `Cancel x^${i}: quotient digit ${fmt(c)}, another ${m0} operations.`, hold: 1300, els });
+  }
+  s2.push({ say: "Each of the n − m + 1 quotient digits costs m operations: <b>O(n·m)</b>. With n = 2·10<sup>5</sup>, m = 10<sup>5</sup> that is 10<sup>10</sup>.",
+    els: rowsOf([{ key: "Q", label: "Q", vals: ref.q, y: ROWY[2], st: ref.q.map(() => "bad") }]).concat([
+      { t: "counter", id: "ops", x: 400, y: 120, size: 26, prefix: "operations ≈ ", from: ops, value: 10000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 170, label: "long division: O(n·m)", s: "bad" }]) });
+  s2.push({ say: "The quotient is determined by the <b>top</b> coefficients, top-down. Power series tools work bottom-up. Can we flip the problem?",
+    els: rowsOf([{ key: "Q", label: "Q", vals: ref.q, y: ROWY[2], st: ref.q.map(() => "cur") }]).concat([{ t: "badge", id: "bo", x: 400, y: 170, label: "goal: O(n log n) with one inverse", s: "cur" }]) });
+}
+
+/* scene 3: reverse */
+const s3 = [];
+{
+  const R = Recorder(n0, m0); R.divide(A0, B0); const F = R.frames;
+  s3.push({ ...F[0], say: "Write <code>rev P(x) = x^deg P · P(1/x)</code>: the same coefficients read backwards. Watch what reversal does to <code>A = B·Q + R</code>." });
+  s3.push({ ...F[1], say: `Substitute 1/x and multiply by x^${n0 - 1}: <code>rev A = rev B · rev Q + x^${n0 - m0 + 1} · rev R</code>. The remainder is pushed to the <b>top</b> ${m0 - 1} slots.` });
+  s3.push({ ...F[3], say: `Work <b>mod x^${n0 - m0 + 1}</b>: the R term vanishes and <code>rev Q = rev A · (rev B)⁻¹</code>. rev B is invertible because its constant term is B's leading coefficient.` });
+  s3.push({ ...F[5], say: "Reverse back to get Q, then <code>R = A − B·Q</code> needs only the low m − 1 coefficients. Division became one series inverse plus products." });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(n0, m0); R.divide(A0, B0); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Reversal identity.</b> Put 1/x into A = BQ + R and multiply by x^(n−1) = x^(m−1)·x^(n−m): rev A = rev B · rev Q + x^(n−m+1) · x^(m−2)R(1/x). Use the nominal degrees n−1, m−1, n−m, m−2 even if a top coefficient is 0.",
+    "<b>R disappears mod x^k</b>, k = n − m + 1. rev B(0) = b_(m−1) ≠ 0, so rev Q ≡ rev A · rev B⁻¹ (mod x^k). rev Q has exactly k coefficients, so this is all of it.",
+    "<b>The remainder.</b> B·Q equals A in every coefficient from x^(m−1) up (that is the identity again), so R = A − BQ is read off the low m − 1 slots.",
+    "<b>Uniqueness.</b> If BQ + R = BQ′ + R′ then B(Q − Q′) = R′ − R has degree &lt; deg B, forcing Q = Q′. So this Q is the long-division Q."
+  ];
+  const R = Recorder(n0, m0); R.divide(A0, B0); const F = R.frames;
+  s5.push({ say: "Claim 1: reversal swaps the roles of top and bottom.", extra: H.claims(claims, 0), els: F[1].els });
+  s5.push({ say: "Claim 2: only the first k slots of rev A are used, so R never enters.", extra: H.claims(claims, 1), els: F[3].els });
+  s5.push({ say: "Claim 3: compare B·Q with A: green slots match.", extra: H.claims(claims, 2), els: F[5].els });
+  s5.push({ say: "Claim 4: the quotient is unique. If <code>BQ + R = BQ′ + R′</code> then <code>B(Q − Q′) = R′ − R</code> has degree below deg B, so <code>Q = Q′</code>: this is exactly the long-division answer.", extra: H.claims(claims, 3), els: F[6].els });
+  s5.push({ say: "All four hold: Q and R are exact.", extra: H.claims(claims, 4), els: F[6].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const bar = (id, y, w, s, label) => ({ t: "box", id, x: 80, y, w, h: 32, s, label });
+  s6.push({ say: "Fast division = inverse of rev B to k terms (O(k log k)) + product rev A·inv (O(k log k)) + product B·Q (O(n log n)).",
+    els: [bar("b1", 90, 120, "acc", "inverse, k terms"), bar("b2", 160, 120, "cur", "rev A · rev B⁻¹ mod x^k"), bar("b3", 230, 200, "active", "B · Q"),
+      { t: "badge", id: "bd", x: 600, y: 330, label: "O(n log n)", s: "done" }] });
+  s6.push({ say: "Against long division for n = 2·10<sup>5</sup>, m = 10<sup>5</sup>: about 10<sup>10</sup> operations versus a few times 10<sup>7</sup>.",
+    els: [bar("b1", 90, 40, "done", ""), bar("b2", 90, 40, "done", ""), bar("b3", 90, 40, "done", "fast: ≈ 4·10^7"), bar("nv", 170, 640, "bad", "long division: ≈ 10^10"),
+      { t: "counter", id: "c1", x: 400, y: 300, size: 22, prefix: "speed-up ≈ ", from: 1, value: 250, suffix: "×", s: "cur" }] });
+  s6.push({ say: "Final bounds. When B is small (m ≤ 60 or so), schoolbook is faster: use it below a threshold.",
+    els: [bar("b3", 90, 40, "done", "fast: O(n log n)"), bar("nv", 170, 640, "idle", "long division: O(n·m)"),
+      { t: "badge", id: "x1", x: 400, y: 300, label: "time O(n log n)", s: "done" }, { t: "badge", id: "x2", x: 400, y: 340, label: "memory O(n)", s: "done" }, { t: "badge", id: "x3", x: 400, y: 380, label: "small m: long division wins", s: "cur" }] });
+}
+
+/* scene 7: code synced, dividing by x - 2 leaves A(2) */
+const s7 = [];
+{ const R = Recorder(5, 2); R.snap("Now <code>(x⁴ + 1) ÷ (x − 2)</code>, line by line.", LN.main); R.divide([1, 0, 0, 0, 1], [P - 2, 1]);
+  R.frames.forEach(f => s7.push(f));
+  const last = s7[s7.length - 1];
+  s7.push({ ...last, say: "The remainder is 17 = 2⁴ + 1 = A(2): dividing by <code>x − a</code> evaluates at a. Multipoint evaluation builds on exactly this.", line: LN.r }); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>n &lt; m.</b> Then Q = 0 and R = A; the formula would ask for a negative number of terms.",
+  "<b>Leading zeros of B.</b> Strip trailing zero coefficients of B first: rev B must start with a nonzero number or the inverse does not exist.",
+  "<b>Nominal degrees.</b> Reverse A as a list of exactly n numbers even if its top coefficient is 0; reversing the trimmed list shifts everything."
+];
+const trig = [
+  "x^K mod P(x) for huge K: K-th term of a linear recurrence (Fiduccia), O(d log d log K)",
+  "Remainder trees: multipoint evaluation and interpolation divide by products of (x − x_i)",
+  "Any \"polynomial mod polynomial\" step with degrees around 10^5 in an NTT field"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for it when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>a0 a1 … | b0 b1 …</code>, coefficients from x⁰ up, at most 10 each. B's last coefficient must be nonzero.",
+  value: "1 2 3 4 5 6 7 8 | 1 0 1",
+  tests: ["1 0 0 0 1 | -2 1", "5 | 1 1", "3 6 9 | 3", "1 1 1 1 1 1 1 1 1 1 | 1 1 1 1", "4 0 1 | 2 0 1"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Give A and B separated by |.");
+    const [a, b] = parts.map(s => s.split(/[\s,]+/).filter(Boolean).map(Number));
+    if (!a.length || !b.length || a.concat(b).some(x => !Number.isInteger(x) || Math.abs(x) > 1e6)) throw new Error("Coefficients must be integers with |c| ≤ 10^6, at least one on each side.");
+    if (a.length > 10 || b.length > 10) throw new Error("Use at most 10 coefficients per polynomial.");
+    if (md(b[b.length - 1]) === 0) throw new Error("B's last (leading) coefficient must be nonzero: drop trailing zeros.");
+    const R = Recorder(a.length, b.length); R.divide(a.map(md), b.map(md)); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Throwing Dice", url: "https://cses.fi/problemset/task/1096", judge: "CSES", level: "easy", note: "try it as x^n mod (x^6 − x^5 − … − 1)" },
+  { name: "Division of Polynomials", url: "https://judge.yosupo.jp/problem/division_of_polynomials", judge: "Library Checker", level: "medium" },
+  { name: "Kth term of Linearly Recurrent Sequence", url: "https://judge.yosupo.jp/problem/kth_term_of_linearly_recurrent_sequence", judge: "Library Checker", level: "hard", note: "x^K mod P with fast division" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice),
+  els: rowsOf([{ key: "A", label: "A", vals: A0, y: ROWY[0], top: true }, { key: "B", label: "B", vals: B0, y: ROWY[1] }, { key: "Q", label: "Q", vals: ref.q, y: ROWY[2], st: ref.q.map(() => "done") }, { key: "R", label: "R", vals: ref.r, y: ROWY[3], st: ref.r.map(() => "done") }]) }];
+
+const TOPIC = {
+  title: "Fast polynomial division",
+  subtitle: "Reversing coefficients turns A = BQ + R into rev A = rev B·rev Q + x^(n−m+1)·rev R, so the quotient is a power series inverse away: O(n log n).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

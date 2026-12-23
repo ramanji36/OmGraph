@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hungarian algorithm (assignment in O(n^3)) · CP Atlas</title>
+<meta name="description" content="Keep row and column potentials so every reduced cost stays non-negative; grow an alternating tree on zero-cost cells and, when it is stuck, shift the potentials by the smallest slack to create a new zero.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;hungarian&quot;,&quot;assignment problem&quot;,&quot;kuhn-munkres&quot;,&quot;potentials&quot;,&quot;duality&quot;,&quot;slack&quot;,&quot;min cost matching&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Hungarian algorithm (assignment in O(n^3))
+// @blurb Keep row and column potentials so every reduced cost stays non-negative; grow an alternating tree on zero-cost cells and, when it is stuck, shift the potentials by the smallest slack to create a new zero.
+// @tags hungarian, assignment problem, kuhn-munkres, potentials, duality, slack, min cost matching
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long INF = LLONG_MAX / 4;
+
+int main() {
+    int n, m;
+    cin >> n >> m;                          // n rows (workers) <= m columns (jobs)
+    vector<vector<long long>> a(n + 1, vector<long long>(m + 1));
+    for (int i = 1; i <= n; i++)
+        for (int j = 1; j <= m; j++) cin >> a[i][j];
+    vector<long long> u(n + 1, 0), v(m + 1, 0);   // potentials: u[i] + v[j] <= a[i][j]
+    vector<int> p(m + 1, 0), way(m + 1, 0);       // p[j] = row matched to column j (0 = free)
+    for (int i = 1; i <= n; i++) {
+        p[0] = i;                           // virtual column 0 holds the new row i
+        int j0 = 0;
+        vector<long long> minv(m + 1, INF); // slack: min reduced cost from a tree row to column j
+        vector<bool> used(m + 1, false);    // columns already in the alternating tree
+        do {
+            used[j0] = true;                // column j0 and its row i0 join the tree
+            int i0 = p[j0], j1 = 0;
+            long long delta = INF;
+            for (int j = 1; j <= m; j++)
+                if (!used[j]) {
+                    long long cur = a[i0][j] - u[i0] - v[j];
+                    if (cur < minv[j]) { minv[j] = cur; way[j] = j0; }   // better edge into j
+                    if (minv[j] < delta) { delta = minv[j]; j1 = j; }    // cheapest way out
+                }
+            for (int j = 0; j <= m; j++)    // shift potentials: tree edges stay tight
+                if (used[j]) { u[p[j]] += delta; v[j] -= delta; }
+                else minv[j] -= delta;
+            j0 = j1;                        // the edge into column j1 is now tight
+        } while (p[j0] != 0);               // stop at a free column
+        do {                                // augment: walk way[] back to column 0
+            int j1 = way[j0];
+            p[j0] = p[j1];
+            j0 = j1;
+        } while (j0);
+    }
+    vector<int> ans(n + 1);
+    for (int j = 1; j <= m; j++)
+        if (p[j]) ans[p[j]] = j;
+    long long cost = 0;
+    for (int i = 1; i <= n; i++) cost += a[i][ans[i]];
+    cout << cost << "\\n";                   // equals -v[0]
+    for (int i = 1; i <= n; i++) cout << ans[i] << " \\n"[i == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  row: L("p[0] = i;"), join: L("// column j0 and its row i0 join the tree"), scan: L("long long cur = a[i0][j] - u[i0] - v[j];"),
+  better: L("// better edge into j"), best: L("// cheapest way out"), shift: L("// shift potentials"), tight: L("// the edge into column j1 is now tight"),
+  stop: L("// stop at a free column"), aug: L("p[j0] = p[j1];"), cost: L("// equals -v[0]"), main: L("int main()"), init: L("vector<long long> minv(m + 1, INF);")
+};
+const INF = 1e18;
+const fmt = x => x >= INF / 2 ? "∞" : String(x);
+
+function layout(n, m) {
+  const CW = Math.min(54, Math.floor(320 / m) - 6), CH = Math.min(42, Math.floor(250 / n) - 6), gx = 6, gy = 6;
+  const X0 = 175, Y0 = 108;
+  const cx = j => X0 + (j - 1) * (CW + gx) + CW / 2, cy = i => Y0 + (i - 1) * (CH + gy);
+  const yMin = cy(n) + CH / 2 + 34, yWay = yMin + CH + 8;
+  return { n, m, CW, CH, cx, cy, ux: X0 - 42, vy: Y0 - CH - 14, yMin, yWay, right: cx(m) + CW / 2 };
+}
+
+function Recorder(a, opt = {}) {
+  const n = a.length - 1, m = a[1].length - 1, G = layout(n, m);
+  const st = { u: Array(n + 1).fill(0), v: Array(m + 1).fill(0), p: Array(m + 1).fill(0), way: Array(m + 1).fill(0),
+    minv: null, used: null, i: 0, i0: -1, j1: -1, delta: null, mark: {}, region: false, augPath: [], added: 0, note: "" };
+  const frames = [], marks = {}, max = opt.max || 260;
+  const R = { G, st, frames, marks, truncated: false, n, m };
+  const red = (i, j) => a[i][j] - st.u[i] - st.v[j];
+  const inTree = i => st.used && st.p.some((r, j) => st.used[j] && r === i);
+  R.draw = function (more) {
+    const els = [];
+    if (st.i0 > 0) els.push({ t: "box", id: "scanrow", x: G.cx(1) - G.CW / 2 - 4, y: G.cy(st.i0) - G.CH / 2 - 4, w: G.right - G.cx(1) + G.CW / 2 + 8, h: G.CH + 8, s: "cur", dash: true });
+    els.push({ t: "text", id: "hu", x: G.ux, y: G.vy, size: 13, label: "u \\ v", s: "plain" });
+    for (let j = 1; j <= m; j++) els.push({ t: "cell", id: "v" + j, x: G.cx(j), y: G.vy, w: G.CW, h: G.CH, label: String(st.v[j]), s: st.used && st.used[j] ? "active" : "idle", sub: "c" + j, subPos: "top" });
+    for (let i = 1; i <= n; i++) {
+      const rs = i > st.added ? "ghost" : i === st.i && st.used ? "cur" : inTree(i) ? "active" : "idle";
+      els.push({ t: "cell", id: "u" + i, x: G.ux, y: G.cy(i), w: 46, h: G.CH, label: i > st.added ? "·" : String(st.u[i]), s: rs, sub: "", });
+      els.push({ t: "text", id: "rl" + i, x: G.ux - 34, y: G.cy(i), size: 12, label: "r" + i, s: "plain" });
+      for (let j = 1; j <= m; j++) {
+        const r = red(i, j);
+        let s = "idle";
+        if (i > st.added) s = "idle";
+        else if (st.mark[i + "," + j]) s = st.mark[i + "," + j];
+        else if (st.p[j] === i) s = "done";
+        else if (r === 0) s = "acc";
+        els.push({ t: "cell", id: `c${i}-${j}`, x: G.cx(j), y: G.cy(i), w: G.CW, h: G.CH, label: i > st.added ? String(a[i][j]) : String(r), s: i > st.added ? "ghost" : s });
+      }
+    }
+    if (st.minv) {
+      els.push({ t: "text", id: "hm", x: G.ux + 18, y: G.yMin, size: 13, label: "slack", anchor: "end", s: "plain" });
+      els.push({ t: "text", id: "hw", x: G.ux + 18, y: G.yWay, size: 13, label: "way", anchor: "end", s: "plain" });
+      for (let j = 1; j <= m; j++) {
+        const usedj = st.used[j];
+        els.push({ t: "cell", id: "m" + j, x: G.cx(j), y: G.yMin, w: G.CW, h: G.CH - 4, label: usedj ? "tree" : fmt(st.minv[j]), s: usedj ? "active" : j === st.j1 ? "cur" : "idle" });
+        els.push({ t: "cell", id: "w" + j, x: G.cx(j), y: G.yWay, w: G.CW, h: G.CH - 8, label: st.minv[j] >= INF / 2 && !usedj ? "·" : "c" + st.way[j], s: "idle" });
+      }
+    }
+    const PX = 560;
+    let su = 0, sv = 0; for (let i = 1; i <= n; i++) su += st.u[i]; for (let j = 1; j <= m; j++) sv += st.v[j];
+    els.push({ t: "counter", id: "dual", x: PX, y: 40, anchor: "start", size: 15, prefix: "Σu + Σv = ", value: su + sv, s: "cur" });
+    let cost = 0, cnt = 0; for (let j = 1; j <= m; j++) if (st.p[j]) { cost += a[st.p[j]][j]; cnt++; }
+    els.push({ t: "text", id: "mc", x: PX, y: 68, anchor: "start", size: 15, label: `matched ${cnt}, cost ${cost}`, s: "done" });
+    if (st.i) els.push({ t: "text", id: "ph", x: PX, y: 104, anchor: "start", size: 14, label: `phase: add row r${st.i}`, s: "cur", bold: true });
+    if (st.delta !== null) els.push({ t: "text", id: "dl", x: PX, y: 132, anchor: "start", size: 14, label: `δ = ${fmt(st.delta)}` + (st.j1 > 0 ? `  at column c${st.j1}` : ""), s: "active" });
+    if (st.region) {
+      els.push({ t: "para", id: "rg", x: PX, y: 150, w: 230, h: 150, html: "<b style='color:var(--active)'>amber</b>: tree row, outside column: −δ<br><b style='color:var(--hi)'>pink</b>: outside row, tree column: +δ<br>tree row × tree column: unchanged", s: "plain" });
+    }
+    return els.concat(more || []);
+  };
+  R.snap = function (say, line, more, mark) {
+    if (frames.length >= max) { R.truncated = true; return; }
+    frames.push({ say, line, els: R.draw(more) });
+    if (mark && !(mark in marks)) marks[mark] = frames.length - 1;
+  };
+  const cellPt = (i, j) => [G.cx(j), G.cy(i)];
+  R.phase = function (i, verbose = true) {
+    st.i = i; st.added = i; st.p[0] = i; let j0 = 0;
+    st.minv = Array(m + 1).fill(INF); st.used = Array(m + 1).fill(false); st.delta = null; st.j1 = -1; st.mark = {};
+    if (verbose) R.snap(`Phase ${i}: row r${i} arrives. It sits in a virtual column c0, so the alternating tree starts as just {r${i}}. Slack = ∞ everywhere.`, LN.row, null, "phase" + i);
+    let it = 0;
+    do {
+      st.used[j0] = true; const i0 = st.p[j0]; let j1 = 0, delta = INF; st.i0 = i0;
+      if (verbose && j0 > 0) R.snap(`Column c${j0} is matched to r${i0}: both join the tree (amber headers). Now scan r${i0}.`, LN.join, null, "join");
+      const changed = [];
+      for (let j = 1; j <= m; j++) if (!st.used[j]) {
+        const cur = a[i0][j] - st.u[i0] - st.v[j];
+        if (cur < st.minv[j]) { st.minv[j] = cur; st.way[j] = j0; changed.push(j); }
+        if (st.minv[j] < delta) { delta = st.minv[j]; j1 = j; }
+      }
+      st.delta = delta; st.j1 = j1; it++;
+      if (verbose) R.snap(`Scan r${i0}: its reduced costs ${changed.length ? "lower the slack of " + changed.map(j => "c" + j).join(", ") + " (way = c" + j0 + ")" : "improve no slack"}. Smallest slack δ = <b>${delta}</b> at c${j1}.` + (it === 1 && delta < 0 ? " (A negative first δ just makes the new row feasible.)" : ""), changed.length ? LN.better : LN.best, null, "scan");
+      /* shift */
+      const tree = new Set(); for (let j = 0; j <= m; j++) if (st.used[j]) tree.add(st.p[j]);
+      if (delta !== 0) {
+        st.mark = {};
+        for (let r = 1; r <= st.added; r++) for (let j = 1; j <= m; j++) {
+          if (tree.has(r) && !st.used[j]) st.mark[r + "," + j] = "active";
+          else if (!tree.has(r) && st.used[j]) st.mark[r + "," + j] = "hi";
+        }
+      }
+      for (let j = 0; j <= m; j++) if (st.used[j]) { st.u[st.p[j]] += delta; st.v[j] -= delta; } else st.minv[j] -= delta;
+      st.region = delta !== 0;
+      if (verbose) R.snap(delta === 0 ? `δ = 0: an edge into c${j1} is already tight, the potentials do not move.` :
+        delta < 0 ? `δ = ${delta} is negative (only possible on a new row's first scan): u[r${i}] becomes ${st.u[i]}, so the row's cheapest reduced cost is exactly 0 and none is negative.` :
+        `Shift: tree rows get u += ${delta}, tree columns v −= ${delta}. Amber cells drop by ${delta} (c${j1} hits 0)` + (Object.values(st.mark).includes("hi") ? ", pink cells rise" : "") + `, tree × tree cells stay put. All slacks drop by ${delta}.`, LN.shift, null, delta > 0 && tree.size > 1 ? "shiftBig" : "shift");
+      st.mark = {}; st.region = false;
+      st.mark[st.p[st.way[j1]] + "," + j1] = "cur";
+      j0 = j1;
+      if (verbose) R.snap(st.p[j0] !== 0 ? `The cell (r${st.p[st.way[j0]]}, c${j0}) is tight now, but c${j0} is taken by r${st.p[j0]}: grow the tree.` : `The cell (r${st.p[st.way[j0]]}, c${j0}) is tight and c${j0} is <b>free</b>: an augmenting path of zeros exists.`, LN.tight, null, "tight");
+      st.mark = {};
+    } while (st.p[j0] !== 0);
+    /* augment */
+    const pts = []; let j = j0; const cells = [];
+    while (j) { const jb = st.way[j]; const r = st.p[jb]; cells.push([r, j]); pts.push(cellPt(r, j)); if (jb) pts.push(cellPt(r, jb)); j = jb; }
+    st.mark = {}; cells.forEach(([r, c]) => st.mark[r + "," + c] = "active"); st.i0 = -1;
+    if (verbose) R.snap(`Augment by walking <code>way</code> back to c0: ${cells.map(([r, c]) => `r${r}→c${c}`).join(", ")}. Each row on the path steps to the column the tree reached it from.`, LN.aug, [{ t: "dot", id: "dot", path: pts.length > 1 ? pts : [pts[0], pts[0]], dur: 900 + 450 * pts.length }], "aug");
+    do { const jb = st.way[j0]; st.p[j0] = st.p[jb]; j0 = jb; } while (j0);
+    st.mark = {}; st.delta = null; st.j1 = -1;
+    if (verbose) R.snap(`Row r${i} is in. Every matched cell (green) still has reduced cost 0, and no cell is negative.`, LN.stop, null, "done" + i);
+    st.minv = null; st.used = null;
+  };
+  R.run = function (verbose = true) { for (let i = 1; i <= n; i++) R.phase(i, verbose); st.i = 0; return R.cost(); };
+  R.cost = function () { let c = 0; for (let j = 1; j <= m; j++) if (st.p[j]) c += a[st.p[j]][j]; return c; };
+  return R;
+}
+
+/* ---------- example ---------- */
+const A0 = [null, [null, 9, 2, 7, 8], [null, 6, 4, 3, 7], [null, 5, 8, 1, 8], [null, 7, 6, 9, 4]];
+const EX_TXT = "4 4\n9 2 7 8\n6 4 3 7\n5 8 1 8\n7 6 9 4";
+function fresh() { return Recorder(A0); }
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = fresh(); R.st.added = 0;
+  s1.push({ say: "An n × n cost matrix: row = worker, column = job. Pick one cell in every row and every column (a permutation) with the smallest total.", els: R.draw().filter(e => !/^u|^rl|^hu|^v/.test(e.id)) });
+  const F = fresh(); F.run(false);
+  const B = fresh(); B.st.added = 0; B.st.p = F.st.p.slice();
+  const els = B.draw().filter(e => !/^u|^rl|^hu|^v/.test(e.id)).map(e => (e.t === "cell" && /^c\d/.test(e.id) && B.st.p[+e.id.split("-")[1]] === +e.id.slice(1).split("-")[0]) ? { ...e, s: "done" } : e);
+  s1.push({ say: "The optimum here is 2 + 6 + 1 + 4 = <b>13</b>. Also called the assignment problem, or min-cost perfect matching in a complete bipartite graph.", els: els.concat([{ t: "badge", id: "b1", x: 660, y: 200, label: "min total = 13", s: "done" }]) });
+}
+
+/* scene 2 */
+const s2 = [];
+{
+  const R = fresh(); R.st.added = 0;
+  const base = R.draw().filter(e => !/^u|^rl|^hu|^v/.test(e.id));
+  const g = [[1, 2], [2, 3], [3, 1], [4, 4]];
+  const ge = base.map(e => { const k = e.t === "cell" && /^c\d/.test(e.id) ? e.id.slice(1).split("-").map(Number) : null; return k && g.some(([i, j]) => i === k[0] && j === k[1]) ? { ...e, s: "bad" } : e; });
+  s2.push({ say: "Greedy (each row takes its cheapest free column) gives 2 + 3 + 5 + 4 = 14: row 2 grabbed c3, which row 3 needed more.", els: ge.concat([{ t: "badge", id: "b1", x: 660, y: 200, label: "greedy: 14 > 13", s: "bad" }]) });
+  s2.push({ say: "Trying all n! permutations is exact but explodes.", els: base.concat([{ t: "counter", id: "c1", x: 660, y: 200, size: 18, prefix: "20! = ", from: 24, value: 2432902008176640000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 660, y: 240, label: "O(n! · n)", s: "bad" }]) });
+  s2.push({ say: "Bitmask DP is O(2<sup>n</sup> n), good to n ≈ 20. Min-cost flow works but repeats Dijkstra n times. We want a clean O(n<sup>3</sup>) for n up to ~500.", els: base.concat([{ t: "badge", id: "b1", x: 660, y: 200, label: "DP over subsets: O(2^n · n)", s: "active" }, { t: "badge", id: "b2", x: 660, y: 240, label: "goal: O(n^3)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const R4 = fresh();
+R4.snap("Run on the 4 × 4 example. Cells show <b>reduced costs</b> a − u − v; gray rows are not added yet.", LN.main);
+R4.run(true);
+R4.snap(`Finished: cost <b>${R4.cost()}</b> and Σu + Σv = ${R4.cost()}. The dual bound is reached, so no assignment is cheaper.`, LN.cost, [{ t: "badge", id: "fin", x: 660, y: 300, label: `cost = Σu + Σv = ${R4.cost()}`, s: "done" }], "final");
+const s3 = [];
+{
+  const F = R4.frames, M = R4.marks;
+  s3.push({ say: "Give every row a number u<sub>i</sub> and every column v<sub>j</sub> with u<sub>i</sub> + v<sub>j</sub> ≤ a<sub>ij</sub>. Then every reduced cost a − u − v is ≥ 0.", els: F[M.final].els.filter(e => e.id !== "fin") });
+  s3.push({ say: "Any perfect matching costs Σ(reduced) + Σu + Σv ≥ Σu + Σv. So if one uses <b>only zero cells</b> (tight), it is optimal: here 2+6+1+4 = 13 = Σu + Σv.", els: F[M.final].els });
+  s3.push({ say: "Build it one row at a time. A new row searches for a free column along zero cells, alternating with matched cells: an <b>alternating tree</b> (amber headers).", els: F[M.shiftBig - 1].els });
+  s3.push({ say: "Stuck? Add δ = the smallest reduced cost from a tree row to an outside column to every tree u, subtract it from every tree v. Tree edges stay 0, one new 0 appears, nothing goes negative.", els: F[M.shiftBig].els });
+  s3.push({ say: "The <b>slack</b> row keeps, per column, the cheapest reduced cost from any tree row, so δ is a min over m numbers, not a full matrix scan: O(n) per tree step.", els: F[M.shiftBig + 1].els });
+}
+
+/* scene 4 */
+const s4 = R4.frames.slice();
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Weak duality.</b> If all reduced costs are ≥ 0, every assignment σ costs Σ a<sub>iσ(i)</sub> ≥ Σu + Σ<sub>j∈σ</sub>v<sub>j</sub> ≥ Σu + Σ<sub>all</sub> v (v only ever decreases from 0, so v ≤ 0).",
+    "<b>Shifts keep feasibility.</b> Only tree-row × outside-column cells decrease, by δ = their minimum, so they stay ≥ 0. Outside-row × tree-column cells increase; tree × tree cells are unchanged.",
+    "<b>Tight stays tight.</b> A matched row and its column enter the tree together, and the edge that brought a column in has both ends in the tree: all of them keep reduced cost 0.",
+    "<b>Slack is exact.</b> minv[j] = min over tree rows of the reduced cost into j: a new tree row updates it, a shift lowers all of them by δ, just like the cells.",
+    "<b>Phase ends.</b> Each step adds a column; once it reaches a free one, the way[] path is all zeros, so flipping it keeps every matched cell tight. At the end cost = Σu + Σv (unmatched columns were never in a tree, so their v is 0), meeting the bound."
+  ];
+  const F = R4.frames, M = R4.marks;
+  s5.push({ say: "Claim 1: the bound Σu + Σv holds for every assignment.", extra: H.claims(claims, 0), els: F[M.final].els });
+  s5.push({ say: "Claim 2: the amber cells drop by exactly the smallest of them.", extra: H.claims(claims, 1), els: F[M.shiftBig].els });
+  s5.push({ say: "Claim 3: green and tree cells keep their zeros through every shift.", extra: H.claims(claims, 2), els: F[M.shiftBig + 1].els });
+  s5.push({ say: "Claim 4: the slack row equals a column-wise minimum over the tree rows.", extra: H.claims(claims, 3), els: F[M.shiftBig + 1].els });
+  s5.push({ say: "Claim 5: augmenting keeps a tight perfect matching, so equality holds and it is optimal.", extra: H.claims(claims, 4), els: F[M.final].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = R4.frames[R4.marks.final].els.filter(e => e.id !== "fin");
+  s6.push({ say: "One tree step: scan one row (m cells) and shift (m entries). O(m).", els: fin.concat([{ t: "badge", id: "b1", x: 660, y: 300, label: "tree step: O(m)", s: "active" }]) });
+  s6.push({ say: "A phase adds at most one column per step, so ≤ m + 1 steps: O(m²). There are n phases.", els: fin.concat([{ t: "badge", id: "b1", x: 660, y: 300, label: "phase: O(m^2)", s: "active" }, { t: "counter", id: "c2", x: 660, y: 340, size: 15, prefix: "n = 500: ≈ ", from: 0, value: 125000000, suffix: " steps", s: "cur" }]) });
+  s6.push({ say: "<b>O(n² m)</b>, i.e. O(n³). The textbook version without slack rescans the matrix for every δ and is O(n⁴).", els: fin.concat([{ t: "badge", id: "b1", x: 660, y: 300, label: "O(n^2 m) = O(n^3)", s: "done" }, { t: "badge", id: "b2", x: 660, y: 340, label: "no slack array: O(n^4)", s: "bad" }]) });
+}
+
+/* scene 7: code synced on 3 x 3 */
+const s7 = [];
+{
+  const R = Recorder([null, [null, 4, 1, 3], [null, 2, 0, 5], [null, 3, 2, 2]]);
+  R.snap("A 3 × 3 matrix. Follow the highlighted lines through all three phases.", LN.main);
+  R.run(true);
+  R.snap(`Done: cost ${R.cost()}, which the program prints (it also equals −v[0]).`, LN.cost);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>INF overflow.</b> Use INF = LLONG_MAX / 4: slack and δ subtract from INF, and big costs plus potentials must not wrap.",
+  "<b>Rows ≤ columns.</b> The code needs n ≤ m (every row gets a column). Transpose otherwise. For maximum weight, negate the costs.",
+  "<b>Missing edges.</b> Not every pair allowed? Give it a huge cost (but small enough not to overflow) and check the answer is below it."
+];
+const trig = [
+  "\"Each of n workers gets exactly one of n jobs, minimise total cost\", n up to ~500",
+  "Min / max weight perfect matching in a dense bipartite graph",
+  "You need the duals: the potentials u, v are an optimal LP certificate (e.g. \"smallest labels with u_i + v_j ≥ w_ij\")"
+];
+const ways = [
+  "<b>Same as min-cost flow.</b> Each phase is Dijkstra from the new row on reduced costs (potentials = Johnson); the slack array is Dijkstra's dist array on a dense graph.",
+  "<b>Sparse or capacities > 1?</b> Use min-cost max-flow with potentials instead.",
+  "<b>Bitmask DP</b> O(2^n n) is simpler for n ≤ 20; <b>Kuhn-Munkres</b> with explicit zero covering lines is the paper version of the same idea."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Reach for the Hungarian algorithm when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "done" })) },
+  { say: "How it relates to the other methods.", extra: "<ul>" + ways.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: ways.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "acc" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Same input as the C++: <code>n m</code> (n ≤ m ≤ 6), then n rows of m integer costs (|cost| ≤ 999).",
+  value: EX_TXT,
+  tests: ["1 1\n5", "2 3\n1 2 3\n3 1 2", "3 3\n4 1 3\n2 0 5\n3 2 2", "3 3\n-5 0 2\n7 -3 1\n0 0 0", "5 5\n7 5 9 8 11\n9 12 7 11 10\n8 5 4 6 9\n7 3 6 9 6\n4 6 7 5 11"],
+  run(text) {
+    const t = text.trim().split(/\s+/).filter(Boolean).map(Number);
+    if (t.length < 2 || t.some(x => !Number.isInteger(x))) throw new Error("Start with two integers n m, then the matrix.");
+    const [n, m] = t;
+    if (n < 1 || m < n || m > 6) throw new Error("Need 1 ≤ n ≤ m ≤ 6 so the matrix fits.");
+    if (t.length !== 2 + n * m) throw new Error(`Expected ${n} rows of ${m} numbers.`);
+    if (t.slice(2).some(x => Math.abs(x) > 999)) throw new Error("Keep costs between -999 and 999.");
+    const a = [null]; for (let i = 0; i < n; i++) a.push([null].concat(t.slice(2 + i * m, 2 + (i + 1) * m)));
+    const R = Recorder(a, { max: 240 });
+    R.snap("Your matrix. Rows are added one per phase.", LN.main);
+    R.run(true);
+    if (R.truncated) R.frames.push({ say: `Long run: the animation stopped early. Minimum cost = ${R.cost()}.`, line: LN.cost, els: R.draw() });
+    else R.frames.push({ say: `Done: minimum cost <b>${R.cost()}</b> (green cells), equal to Σu + Σv.`, line: LN.cost, els: R.draw() });
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Task Assignment", url: "https://cses.fi/problemset/task/2129", judge: "CSES", level: "easy", note: "n ≤ 200, print the pairs" },
+  { name: "Assignment Problem", url: "https://judge.yosupo.jp/problem/assignment", judge: "Library Checker", level: "medium", note: "n ≤ 500, also print the potentials" },
+  { name: "Selfish Cities (SCITIES)", url: "https://www.spoj.com/problems/SCITIES/", judge: "SPOJ", level: "medium", note: "maximise: negate the weights" },
+  { name: "Deciphering (491C)", url: "https://codeforces.com/problemset/problem/491/C", judge: "Codeforces", level: "hard", note: "build the 52 × 52 gain matrix, then assign" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: R4.frames[R4.marks.final].els }];
+
+const TOPIC = {
+  title: "Hungarian algorithm: assignment in O(n³)",
+  subtitle: "Row and column potentials keep every reduced cost ≥ 0. Grow an alternating tree on zero cells; when stuck, shift potentials by the smallest slack to make a new zero. A perfect matching of zeros is optimal by duality.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "matched cell (reduced cost 0)"], ["acc", "tight cell, not matched"], ["active", "tree row / column, or cell that drops by δ"], ["hi", "cell that rises by δ"], ["cur", "new row / smallest slack / new tight cell"], ["ghost", "row not added yet"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Condensation graph (SCCs collapse to a DAG; DP on it) · CP Atlas</title>
+<meta name="description" content="Shrink every strongly connected component to one node: the result has no cycles, so any &quot;best walk&quot; question becomes plain DP in topological order.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;scc&quot;,&quot;condensation&quot;,&quot;dag&quot;,&quot;tarjan&quot;,&quot;dp on dag&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Condensation graph (SCCs collapse to a DAG; DP on it)
+// @blurb Shrink every strongly connected component to one node: the result has no cycles, so any "best walk" question becomes plain DP in topological order.
+// @tags scc, condensation, dag, tarjan, dp on dag
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, m, timer_ = 0, ncomp = 0;
+vector<vector<int>> g;
+vector<int> tin, low, comp, stk;
+vector<char> onStk;
+
+void dfs(int v) {                              // Tarjan: one DFS finds every SCC
+    tin[v] = low[v] = ++timer_;
+    stk.push_back(v); onStk[v] = 1;
+    for (int u : g[v]) {
+        if (!tin[u]) { dfs(u); low[v] = min(low[v], low[u]); }
+        else if (onStk[u]) low[v] = min(low[v], tin[u]);
+    }
+    if (low[v] == tin[v]) {                    // v is the root of an SCC
+        while (true) {
+            int u = stk.back(); stk.pop_back(); onStk[u] = 0;
+            comp[u] = ncomp;
+            if (u == v) break;
+        }
+        ncomp++;                               // ids come out sinks first
+    }
+}
+
+int main() {
+    cin >> n >> m;
+    vector<long long> coins(n);
+    for (auto& c : coins) cin >> c;
+    g.assign(n, {});
+    vector<pair<int, int>> edges(m);
+    for (auto& [a, b] : edges) { cin >> a >> b; --a; --b; g[a].push_back(b); }
+    tin.assign(n, 0); low.assign(n, 0); comp.assign(n, -1); onStk.assign(n, 0);
+    for (int v = 0; v < n; v++) if (!tin[v]) dfs(v);
+
+    vector<long long> sum(ncomp, 0);
+    for (int v = 0; v < n; v++) sum[comp[v]] += coins[v];        // collapse each SCC
+    vector<vector<int>> dag(ncomp);
+    for (auto [a, b] : edges)
+        if (comp[a] != comp[b]) dag[comp[a]].push_back(comp[b]); // keep only cross edges
+    for (auto& adj : dag) {                                      // drop parallel DAG edges
+        sort(adj.begin(), adj.end());
+        adj.erase(unique(adj.begin(), adj.end()), adj.end());
+    }
+
+    vector<long long> dp(ncomp);
+    long long best = 0;
+    for (int c = 0; c < ncomp; c++) {          // every successor d of c has d < c
+        long long nxt = 0;
+        for (int d : dag[c]) nxt = max(nxt, dp[d]);
+        dp[c] = sum[c] + nxt;                  // take the whole SCC, then the best successor
+        best = max(best, dp[c]);
+    }
+    cout << best << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  visit: L("tin[v] = low[v] = ++timer_"), tree: L("if (!tin[u]) { dfs(u)"), stack: L("else if (onStk[u])"),
+  root: L("if (low[v] == tin[v])"), pop: L("comp[u] = ncomp;"), inc: L("ncomp++;"),
+  sum: L("sum[comp[v]] += coins[v]"), cross: L("if (comp[a] != comp[b]) dag"), dedup: L("drop parallel DAG edges"),
+  loop: L("for (int c = 0; c < ncomp; c++)"), nxt: L("nxt = max(nxt, dp[d])"), dp: L("dp[c] = sum[c] + nxt"), best: L("best = max(best, dp[c])"),
+  main: L("for (int v = 0; v < n; v++) if (!tin[v]) dfs(v)")
+};
+const PANEL_X = 700;
+
+/* ---------- geometry helpers ---------- */
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function blob(points, pad) {
+  const ring = [];
+  points.forEach(([x, y]) => { for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5; ring.push([+(x + pad * Math.cos(a)).toFixed(1), +(y + pad * Math.sin(a)).toFixed(1)]); } });
+  return hull(ring);
+}
+function circleLayout(n) {
+  if (n === 1) return [[300, 225]];
+  const R = n <= 3 ? 120 : 165;
+  return [...Array(n)].map((_, i) => { const a = -Math.PI / 2 + 2 * Math.PI * i / n; return [Math.round(300 + R * Math.cos(a)), Math.round(225 + R * Math.sin(a))]; });
+}
+/* bends so that antiparallel / parallel edges do not overlap */
+function edgeBends(edges) {
+  const groups = {};
+  edges.forEach(([a, b], i) => { if (a === b) return; const k = Math.min(a, b) + "_" + Math.max(a, b); (groups[k] = groups[k] || []).push(i); });
+  const bend = edges.map(() => 0);
+  Object.values(groups).forEach(list => {
+    if (list.length < 2) return;
+    list.forEach((i, j) => { const t = (j - (list.length - 1) / 2) * 30; bend[i] = edges[i][0] < edges[i][1] ? t : -t; });
+  });
+  return bend;
+}
+
+/* ---------- recorder: runs the real Tarjan + collapse + DP and snapshots ---------- */
+function Recorder(G, opt) {
+  opt = opt || {};
+  const n = G.n, E = G.edges, pos = G.pos, bend = edgeBends(E);
+  const adj = [...Array(n)].map(() => []);
+  E.forEach(([a, b], i) => adj[a].push([b, i]));
+  const tin = Array(n).fill(0), low = Array(n).fill(0), comp = Array(n).fill(-1), onStk = Array(n).fill(false), stk = [];
+  const treeEdge = {};
+  let timer = 0, ncomp = 0;
+  const st = { phase: "graph", ns: {}, es: {}, hl: {}, members: [], sum: [], dp: [], dag: [], cs: {}, ds: {}, superPos: [], path: null };
+  const frames = [];
+  const compColor = c => "done";
+
+  function centroid(c) {
+    const m = st.members[c]; let x = 0, y = 0; m.forEach(v => { x += pos[v][0]; y += pos[v][1]; });
+    return [x / m.length, y / m.length];
+  }
+  function draw(more) {
+    const els = [];
+    if (st.phase === "graph") {
+      st.members.forEach((m, c) => els.push({ t: "poly", id: "h" + c, pts: blob(m.map(v => pos[v]), 38), s: compColor(c), dash: true, label: "" }));
+      st.members.forEach((m, c) => {
+        const top = Math.min(...m.map(v => pos[v][1])), xs = m.map(v => pos[v][0]);
+        els.push({ t: "text", id: "hl" + c, x: (Math.min(...xs) + Math.max(...xs)) / 2, y: Math.max(14, top - 47), label: "C" + c + " · sum " + st.sum[c], s: compColor(c), size: 13, bold: true });
+      });
+      E.forEach(([a, b], i) => {
+        if (a === b) return;
+        let s = "idle";
+        if (comp[a] >= 0 && comp[b] >= 0) s = comp[a] === comp[b] ? "done" : "acc";
+        else if (treeEdge[i]) s = "active";
+        if (st.es[i]) s = st.es[i];
+        els.push({ t: "edge", id: "e" + i, x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1], r1: 20, r2: 20, dir: true, bend: bend[i], s });
+      });
+      for (let v = 0; v < n; v++) {
+        let s = "idle";
+        if (comp[v] >= 0) s = compColor(comp[v]); else if (onStk[v]) s = "active";
+        if (st.ns[v]) s = st.ns[v];
+        els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: 20, label: String(v + 1), sub: "+" + G.coins[v], s });
+      }
+      if (opt.panel !== false) {
+        els.push({ t: "text", id: "hdr", x: PANEL_X, y: 36, label: "stack  (v: tin / low)", size: 13, s: "plain" });
+        stk.forEach((v, i) => els.push({ t: "cell", id: "s" + v, x: PANEL_X, y: 415 - i * 36, w: 130, h: 30, label: (v + 1) + ":  " + tin[v] + " / " + low[v], s: st.ns[v] === "cur" ? "cur" : "active" }));
+      }
+    } else {
+      const collapsing = st.phase === "collapse";
+      const P = c => st.superPos[c];
+      if (collapsing) {
+        E.forEach(([a, b], i) => {
+          if (a === b || comp[a] === comp[b]) return;
+          const A = P(comp[a]), B = P(comp[b]);
+          els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 26, r2: 26, dir: true, bend: 0, s: "acc" });
+        });
+        for (let v = 0; v < n; v++) { const p = P(comp[v]); els.push({ t: "node", id: "n" + v, x: p[0], y: p[1], r: 16, label: "", s: compColor(comp[v]) }); }
+        for (let c = 0; c < ncomp; c++) { const p = P(c); els.push({ t: "node", id: "c" + c, x: p[0], y: p[1], r: 26, label: "C" + c, sub: "sum " + st.sum[c], subPos: p[1] < 225 ? "top" : undefined, s: "done" }); }
+      } else {
+        st.dag.forEach(([c, d]) => {
+          const A = P(c), B = P(d);
+          const span = st.line ? Math.abs(st.order[c] - st.order[d]) : 1;
+          els.push({ t: "edge", id: "d" + c + "_" + d, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 26, r2: 26, dir: true, bend: st.line && span > 1 ? -22 * Math.pow(span, 0.9) : 0, s: st.ds[c + "_" + d] || "acc" });
+        });
+        for (let c = 0; c < ncomp; c++) {
+          const p = P(c), hasDp = st.dp[c] != null;
+          els.push({ t: "node", id: "c" + c, x: p[0], y: p[1], r: 26, label: "C" + c, sub: hasDp ? "dp " + st.dp[c] : "sum " + st.sum[c], subPos: !st.line && p[1] < 225 ? "top" : undefined, s: st.cs[c] || (hasDp ? "done" : "idle") });
+        }
+        if (opt.panel !== false && st.showDp) {
+          els.push({ t: "text", id: "hdr", x: PANEL_X, y: 36, label: "dp[c], sinks first", size: 13, s: "plain" });
+          for (let c = 0; c < ncomp; c++) els.push({ t: "cell", id: "dp" + c, x: PANEL_X, y: 70 + c * 36, w: 130, h: 30, label: "C" + c + ":  " + (st.dp[c] == null ? "?" : st.dp[c]), s: st.cs[c] === "cur" ? "cur" : st.dp[c] == null ? "idle" : "done" });
+        }
+      }
+    }
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more, hold) => { const f = { say, line, els: draw(more) }; if (hold) f.hold = hold; frames.push(f); };
+  const dotE = (a, b) => [{ t: "dot", id: "dot", path: [pos[a], pos[b]] }];
+
+  function tarjan(verbose) {
+    const dfs = (v, from) => {
+      tin[v] = low[v] = ++timer; stk.push(v); onStk[v] = true;
+      st.ns = { [v]: "cur" };
+      if (verbose) snap(from == null ? `Start a DFS at <b>${v + 1}</b>: <code>tin = low = ${tin[v]}</code>, push it on the stack.` : `Tree edge into <b>${v + 1}</b>: <code>tin = low = ${tin[v]}</code>, push.`, LN.visit, from == null ? [] : dotE(from, v));
+      for (const [u, i] of adj[v]) {
+        if (u === v) continue;
+        if (!tin[u]) {
+          treeEdge[i] = true; dfs(u, v);
+          const old = low[v]; low[v] = Math.min(low[v], low[u]);
+          st.ns = { [v]: "cur" };
+          if (verbose && low[v] !== old) snap(`Back at <b>${v + 1}</b>: its child reached tin ${low[u]}, so <code>low[${v + 1}] = ${low[v]}</code>.`, LN.tree);
+        } else if (onStk[u]) {
+          const old = low[v]; low[v] = Math.min(low[v], tin[u]);
+          st.ns = { [v]: "cur", [u]: "hi" }; st.es = { [i]: "hi" };
+          if (verbose) snap(`<b>${v + 1}→${u + 1}</b> hits a vertex still on the stack: same SCC candidate, <code>low[${v + 1}] = ${low[v]}</code>${low[v] === old ? " (no change)" : ""}.`, LN.stack, dotE(v, u));
+          st.es = {};
+        } else {
+          st.ns = { [v]: "cur" }; st.es = { [i]: "hi" };
+          if (verbose) snap(`<b>${v + 1}→${u + 1}</b> enters <b>C${comp[u]}</b>, already finished. Ignore it for low: this edge will become a DAG edge.`, LN.stack, dotE(v, u));
+          st.es = {};
+        }
+      }
+      if (low[v] === tin[v]) {
+        const m = [];
+        while (true) { const u = stk.pop(); onStk[u] = false; comp[u] = ncomp; m.push(u); if (u === v) break; }
+        st.members.push(m); st.sum.push(m.reduce((s, u) => s + G.coins[u], 0));
+        st.ns = {};
+        if (verbose) snap(`<code>low[${v + 1}] == tin[${v + 1}]</code>: ${v + 1} is a root. Pop down to it: <b>C${ncomp} = {${m.map(u => u + 1).join(", ")}}</b>, coin sum ${st.sum[ncomp]}.`, LN.root, [], 2100);
+        ncomp++;
+      }
+    };
+    for (let v = 0; v < n; v++) if (!tin[v]) dfs(v, null);
+    st.ns = {};
+  }
+  function collapse(verbose, line) {
+    for (let c = 0; c < ncomp; c++) st.superPos[c] = centroid(c);
+    st.phase = "collapse";
+    if (verbose) snap("Collapse: every SCC slides into one super node carrying its coin sum. Edges inside a component disappear.", LN.sum, [], 2000);
+    const set = {};
+    E.forEach(([a, b]) => { if (comp[a] !== comp[b]) set[comp[a] + "_" + comp[b]] = [comp[a], comp[b]]; });
+    st.dag = Object.values(set);
+    st.phase = "dag";
+    const raw = E.filter(([a, b]) => comp[a] !== comp[b]).length;
+    if (verbose) snap(`Only cross edges survive. ${raw} of them, ${st.dag.length} after merging parallels: that is the condensation.`, [LN.cross, LN.dedup], [], 2000);
+    if (line) {
+      st.line = true; st.order = {};
+      const K = ncomp;
+      for (let c = 0; c < K; c++) { st.order[c] = K - 1 - c; st.superPos[c] = [K === 1 ? 330 : 70 + (K - 1 - c) * (520 / (K - 1)), 250]; }
+      if (verbose) snap("Line the components up by Tarjan id, highest on the left: every DAG edge points to the right. Tarjan's ids are a reverse topological order.", LN.inc, [], 2200);
+    }
+  }
+  function dp(verbose) {
+    st.showDp = true;
+    if (verbose) snap("DP over components in id order <code>0, 1, 2, …</code>: sinks come first, so each successor is final before it is read.", LN.loop);
+    const succ = [...Array(ncomp)].map(() => []); st.dag.forEach(([c, d]) => succ[c].push(d));
+    const choice = [];
+    for (let c = 0; c < ncomp; c++) {
+      let nxt = 0, arg = -1;
+      for (const d of succ[c]) if (st.dp[d] > nxt) { nxt = st.dp[d]; arg = d; }
+      st.dp[c] = st.sum[c] + nxt; choice[c] = arg;
+      st.cs = { [c]: "cur" }; st.ds = {};
+      succ[c].forEach(d => { st.cs[d] = "active"; st.ds[c + "_" + d] = d === arg ? "cur" : "active"; });
+      const more = arg >= 0 ? [{ t: "dot", id: "dot", path: [st.superPos[arg], st.superPos[c]], s: "done" }] : [];
+      if (verbose) snap(succ[c].length ? `<b>C${c}</b>: successors ${succ[c].map(d => "C" + d + " (" + st.dp[d] + ")").join(", ")}. <code>dp = ${st.sum[c]} + ${nxt} = ${st.dp[c]}</code>.` : `<b>C${c}</b> is a sink: <code>dp = sum = ${st.dp[c]}</code>.`, succ[c].length ? LN.dp : LN.dp, more);
+    }
+    st.cs = {}; st.ds = {};
+    let best = 0, bc = 0; for (let c = 0; c < ncomp; c++) if (st.dp[c] > best) { best = st.dp[c]; bc = c; }
+    const path = [bc]; while (choice[path[path.length - 1]] >= 0) path.push(choice[path[path.length - 1]]);
+    path.forEach(c => st.cs[c] = "cur"); for (let i = 0; i + 1 < path.length; i++) st.ds[path[i] + "_" + path[i + 1]] = "cur";
+    const pts = path.map(c => st.superPos[c]);
+    if (verbose) snap(`Answer <b>${best}</b>: walk ${path.map(c => "C" + c).join(" → ")}, collecting every coin inside each component (${path.map(c => st.sum[c]).join(" + ")}).`, LN.best, pts.length >= 2 ? [{ t: "dot", id: "dot", path: pts, s: "cur", dur: 1600 }] : [], 2400);
+    return best;
+  }
+  return { st, frames, snap, draw, tarjan, collapse, dp, comp, get ncomp() { return ncomp; } };
+}
+
+/* ---------- the example ---------- */
+const EX = {
+  n: 9,
+  coins: [2, 1, 3, 5, 4, 1, 2, 1, 7],
+  edges: [[0, 1], [1, 2], [2, 0], [2, 3], [0, 3], [3, 4], [4, 3], [1, 5], [5, 6], [6, 7], [7, 5], [4, 6], [4, 8]],
+  pos: [[70, 110], [70, 300], [190, 205], [310, 100], [450, 100], [310, 300], [450, 300], [380, 390], [590, 100]]
+};
+function finished(line) { const R = Recorder(EX, { panel: false }); R.tarjan(false); if (line !== undefined) R.collapse(false, line); return R; }
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(EX, { panel: false });
+  s1.push({ say: "A directed graph, a coin on every vertex. Start anywhere, walk along edges, revisit freely; each coin is collected once.", els: R.draw() });
+  const walk = [0, 1, 2, 3, 4, 3, 4, 8].map(v => EX.pos[v]);
+  s1.push({ say: "What is the <b>maximum</b> number of coins one walk can collect? (CSES Coin Collector, n, m up to 2·10<sup>5</sup>.)", els: R.draw([{ t: "dot", id: "dot", path: walk, dur: 2600, s: "cur" }]), hold: 2800 });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(EX, { panel: false });
+  const base = R.draw();
+  const cyc = [0, 1, 2, 0].map(v => EX.pos[v]);
+  const hiCycle = base.map(e => (e.id === "e0" || e.id === "e1" || e.id === "e2") ? { ...e, s: "bad" } : (e.id === "n0" || e.id === "n1" || e.id === "n2") ? { ...e, s: "bad" } : e);
+  s2.push({ say: "DAG longest path is easy DP: <code>dp[v] = c[v] + max dp[next]</code>. Here it breaks: dp[1] needs dp[2] needs dp[3] needs dp[1].", els: hiCycle.concat([{ t: "dot", id: "dot", path: cyc, loop: true, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 690, y: 90, label: "circular dependency", s: "bad" }]), hold: 2600 });
+  const steps = [9, 81, 729, 4608];
+  steps.forEach((v, i) => s2.push({ say: i === 0 ? "Brute force searches states <code>(vertex, set of coins taken)</code> instead." : i < 3 ? "Every new vertex can double the number of sets…" : "For 9 vertices that is already thousands of states.", hold: 900,
+    els: hiCycle.concat([{ t: "counter", id: "c1", x: 690, y: 200, size: 24, prefix: "states: ", from: i ? steps[i - 1] : 0, value: v, s: "active" }]) }));
+  s2.push({ say: "In general it is <b>n · 2<sup>n</sup></b> states. Longest simple path is NP-hard, so we need structure that only this problem has: revisiting is allowed.",
+    els: hiCycle.concat([{ t: "counter", id: "c1", x: 690, y: 200, size: 24, prefix: "states: ", from: 4608, value: 4608, s: "bad" }, { t: "badge", id: "b2", x: 690, y: 250, label: "O(n · 2^n)", s: "bad" }, { t: "text", id: "t2", x: 690, y: 290, size: 13, label: "n = 2·10^5: hopeless", s: "bad" }]), hold: 2400 });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(EX, { panel: false }); R.tarjan(false);
+  s3.push({ say: "Group vertices that reach each other both ways: the <b>strongly connected components</b>. Inside one, a walk can tour every vertex and leave by any exit.", els: R.draw(), hold: 2400 });
+  R.collapse(false, false);
+  const Rc = Recorder(EX, { panel: false }); Rc.tarjan(false);
+  for (let c = 0; c < Rc.ncomp; c++) Rc.st.superPos[c] = (function () { const m = Rc.st.members[c]; let x = 0, y = 0; m.forEach(v => { x += EX.pos[v][0]; y += EX.pos[v][1]; }); return [x / m.length, y / m.length]; })();
+  Rc.st.phase = "collapse";
+  s3.push({ say: "So an SCC behaves like <b>one vertex</b> worth the sum of its coins. Squash each one.", els: Rc.draw(), hold: 1800 });
+  s3.push({ say: "The squashed graph, the <b>condensation</b>, has no cycle: a cycle of components would make them reach each other, so they would be one SCC.", els: R.draw(), hold: 2400 });
+  const R2 = finished(true);
+  s3.push({ say: "Acyclic means a topological order exists, and Tarjan hands it over for free: ids come out sinks first, so every edge goes from a higher id to a lower one.", els: R2.draw(), hold: 2400 });
+  R2.st.dp = [];
+  const RR = Recorder(EX); RR.tarjan(false); RR.collapse(false, true); const best = RR.dp(false);
+  s3.push({ say: `Now it is DAG DP again: <code>dp[c] = sum[c] + max dp[successor]</code>, answer <b>${best}</b>. Cycles were the only obstacle, and they live inside nodes now.`, els: RR.draw(), hold: 2600 });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EX);
+  R.snap("Phase 1 runs Tarjan from vertex 1. Watch the stack on the right: a component is popped as soon as its root finishes.", LN.main);
+  R.tarjan(true); R.collapse(true, false); R.dp(true);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>SCCs partition V.</b> \"u and v reach each other\" is reflexive, symmetric and transitive, so every vertex lands in exactly one super node.",
+    "<b>The condensation is a DAG.</b> A cycle C<sub>1</sub>→…→C<sub>k</sub>→C<sub>1</sub> makes all its vertices mutually reachable, so they would form a single SCC: contradiction.",
+    "<b>Tarjan ids are reverse topological.</b> For a cross edge v→u, u's SCC is popped first: either u was already off the stack, or dfs(u) runs inside dfs(v) and u's root pops before returning (u cannot reach back into v's stack segment). So comp[u] &lt; comp[v].",
+    "<b>Walks ↔ DAG paths.</b> Any walk's components form a DAG path. Conversely, for a DAG path we can tour every vertex of each SCC before leaving, so all its coins are collectable. With coins ≥ 0, best walk = max-weight DAG path = max dp."
+  ];
+  const R = finished(); const g = R.draw();
+  s5.push({ say: "Claim 1: every vertex has exactly one hull around it.", extra: H.claims(claims, 0), els: g });
+  const Rd = finished(false);
+  s5.push({ say: "Claim 2: suppose C2 → C0 → C2 existed. Then 4 reaches 6 and 6 reaches 4, so they would share a component. No such cycle can survive.", extra: H.claims(claims, 1),
+    els: Rd.draw([{ t: "edge", id: "fake", x1: Rd.st.superPos[0][0], y1: Rd.st.superPos[0][1], x2: Rd.st.superPos[2][0], y2: Rd.st.superPos[2][1], r1: 26, r2: 26, dir: true, bend: 40, s: "bad" }, { t: "text", id: "ft", x: 470, y: 215, label: "impossible", s: "bad", size: 13 }]) });
+  const Rl = finished(true);
+  s5.push({ say: "Claim 3: on the id line every edge points right, from higher id to lower. That is exactly the order the DP loop needs.", extra: H.claims(claims, 2), els: Rl.draw([{ t: "dot", id: "dot", path: [[70, 330], [590, 330]], s: "acc", dur: 1500 }, { t: "text", id: "ft", x: 330, y: 360, label: "all edges: higher id → lower id", s: "acc", size: 13 }]) });
+  const walk = [0, 1, 2, 0, 3, 4, 3, 4, 8].map(v => EX.pos[v]);
+  s5.push({ say: "Claim 4: this walk tours all of C3 (1→2→3→1), all of C2 (4→5→4), then exits to C1: 6 + 9 + 7 = 22, the DP value.", extra: H.claims(claims, 3), els: g.concat([{ t: "dot", id: "dot", path: walk, dur: 3000, s: "cur" }]), hold: 3200 });
+  s5.push({ say: "All four together: the DP over the condensation returns exactly the best walk.", extra: H.claims(claims, 4), els: g });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = finished(); const g = R.draw();
+  const m = EX.edges.length, n = EX.n;
+  s6.push({ say: "Tarjan looks at each vertex once and each edge once.", els: g.concat([{ t: "counter", id: "k1", x: 690, y: 240, size: 20, prefix: "edges scanned: ", from: 0, value: m, s: "active" }]) });
+  s6.push({ say: "Collapsing and filtering edges is one more pass over V and E.", els: g.concat([{ t: "counter", id: "k1", x: 690, y: 240, size: 20, prefix: "edges scanned: ", from: m, value: 2 * m, s: "active" }, { t: "counter", id: "k2", x: 690, y: 280, size: 20, prefix: "vertices: ", from: n, value: 2 * n, s: "active" }]) });
+  s6.push({ say: "The DP reads each DAG edge once. Sorting to remove parallels adds a log, and is only needed for counting problems.", els: g.concat([{ t: "counter", id: "k1", x: 690, y: 240, size: 20, prefix: "edges scanned: ", from: 2 * m, value: 3 * m, s: "done" }, { t: "counter", id: "k2", x: 690, y: 280, size: 20, prefix: "vertices: ", from: 2 * n, value: 3 * n, s: "done" },
+    { t: "badge", id: "b1", x: 690, y: 330, label: "SCC + DAG: O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 370, label: "dedupe: O(m log m)", s: "active" }, { t: "badge", id: "b3", x: 690, y: 410, label: "memory O(n + m)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a smaller graph */
+const s7 = [];
+{
+  const G7 = { n: 5, coins: [3, 1, 4, 1, 5], edges: [[0, 1], [1, 0], [1, 2], [2, 3], [3, 2], [2, 4]], pos: [[80, 140], [230, 140], [330, 300], [480, 150], [500, 380]] };
+  const R = Recorder(G7);
+  R.snap("A smaller graph, every step tied to its line. <code>main</code> starts a DFS at each unvisited vertex.", LN.main);
+  R.tarjan(true); R.collapse(true, true); R.dp(true);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Recursion depth.</b> A path of 2·10<sup>5</sup> vertices recurses 2·10<sup>5</sup> deep. Fine on Codeforces, risky elsewhere: use an iterative DFS or a bigger stack.",
+  "<b>Know your order.</b> Tarjan ids are reverse topological (sinks first); Kosaraju's components come out in topological order (sources first). Looping the wrong way reads unfinished dp values.",
+  "<b>Parallel DAG edges.</b> Harmless for max or min, but counting paths or summing over in-edges double counts: sort + unique the DAG adjacency first."
+];
+const trig = [
+  "A walk may <b>revisit</b> vertices and you want the best total: collapse, then DAG DP",
+  "Reachability counts, \"how many edges to add to make it strongly connected\" (answer max(#sources, #sinks), but 0 if there is only one SCC)",
+  "2-SAT, or any implication graph: everything reduces to SCCs of a derived graph"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for the condensation when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>coins | edges</code>. Coins are the vertex values (vertex count = number of coins, up to 10). Edges are <code>a b</code> pairs (1-indexed, directed a→b) separated by commas, up to 25.",
+  value: "3 2 5 1 4 2 6 | 1 2, 2 3, 3 1, 3 4, 4 5, 5 4, 2 6, 6 7, 5 7",
+  tests: ["5 |", "1 1 1 1 | 1 2, 2 3, 3 4, 4 1", "1 2 3 4 5 6 7 8 9 10 | 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 9, 9 10, 10 1, 3 3", "4 4 | 1 2, 1 2, 2 1"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length > 2) throw new Error("Use one | between the coins and the edges.");
+    const coins = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!coins.length || coins.some(x => !Number.isInteger(x) || x < 0 || x > 999)) throw new Error("Coins must be integers from 0 to 999, separated by spaces.");
+    if (coins.length > 10) throw new Error("Use at most 10 vertices so the drawing stays readable.");
+    const n = coins.length, edges = [];
+    const ep = (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean);
+    for (const e of ep) {
+      const ab = e.split(/\s+/).map(Number);
+      if (ab.length !== 2 || ab.some(x => !Number.isInteger(x) || x < 1 || x > n)) throw new Error(`Each edge is "a b" with 1 <= a, b <= ${n}; got "${e}".`);
+      edges.push([ab[0] - 1, ab[1] - 1]);
+    }
+    if (edges.length > 25) throw new Error("Use at most 25 edges.");
+    const R = Recorder({ n, coins, edges, pos: circleLayout(n) });
+    R.snap("Your graph. Running Tarjan…", LN.main);
+    R.tarjan(n <= 7);
+    if (n > 7) R.snap(`Tarjan found ${R.ncomp} components (steps skipped for larger graphs).`, LN.root);
+    R.collapse(true, true); R.dp(true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Strongly Connected Components", url: "https://judge.yosupo.jp/problem/scc", judge: "Library Checker", level: "easy", note: "print SCCs in topological order" },
+  { name: "Reachability from the Capital (999E)", url: "https://codeforces.com/problemset/problem/999/E", judge: "Codeforces", level: "easy", note: "count source components" },
+  { name: "Coin Collector", url: "https://cses.fi/problemset/task/1686", judge: "CSES", level: "medium", note: "exactly this explainer" },
+  { name: "Checkposts (427C)", url: "https://codeforces.com/problemset/problem/427/C", judge: "Codeforces", level: "medium", note: "min per SCC, multiply the counts" },
+  { name: "Museums Tour (1137C)", url: "https://codeforces.com/problemset/problem/1137/C", judge: "Codeforces", level: "hard", note: "SCCs of (city, day) states, DP on the DAG" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one condenses a product graph of 5·10<sup>6</sup> states.", extra: H.practice(practice), els: finished(false).draw() }];
+
+const TOPIC = {
+  title: "Condensation graph: SCCs collapse to a DAG",
+  subtitle: "Inside a strongly connected component every vertex reaches every other, so it acts as one node. The graph of components is acyclic, and Tarjan already numbers it in reverse topological order: run DP.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "finished SCC (even id)"], ["acc", "finished SCC (odd id) / DAG edge"], ["active", "on the stack"], ["cur", "current"], ["hi", "edge being examined"], ["idle", "unvisited"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

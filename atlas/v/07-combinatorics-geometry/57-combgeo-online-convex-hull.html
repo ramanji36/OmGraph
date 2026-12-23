@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Online convex hull (incremental, with inside queries) · CP Atlas</title>
+<meta name="description" content="Keep the upper and lower chains in two maps keyed by x: a new point is tested against one segment per chain, and if it sticks out it is inserted and only the neighbours it dents are erased, each point at most once.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;convex hull&quot;,&quot;online&quot;,&quot;incremental&quot;,&quot;std::map&quot;,&quot;amortised&quot;,&quot;point in hull&quot;,&quot;geometry&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Online convex hull (incremental, with inside queries)
+// @blurb Keep the upper and lower chains in two maps keyed by x: a new point is tested against one segment per chain, and if it sticks out it is inserted and only the neighbours it dents are erased, each point at most once.
+// @tags convex hull, online, incremental, std::map, amortised, point in hull, geometry
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+struct Pt { ll x, y; bool operator==(const Pt& o) const { return x == o.x && y == o.y; } };
+// > 0 if o -> a -> b turns left (counter-clockwise), 0 if collinear, < 0 if right
+ll cross(const Pt& o, const Pt& a, const Pt& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
+
+// The UPPER chain of the hull: x -> highest y at that x, sorted by x.
+// Walking left to right, every inner vertex is a strict right turn.
+struct HalfHull {
+    map<ll, ll> h;
+    static Pt at(map<ll, ll>::iterator it) { return {it->first, it->second}; }
+    bool covers(const Pt& p) {                          // is p on or below the chain?
+        auto r = h.lower_bound(p.x);
+        if (r == h.end()) return false;                 // right of the chain
+        if (r->first == p.x) return p.y <= r->second;   // same x as a vertex
+        if (r == h.begin()) return false;               // left of the chain
+        auto l = prev(r);
+        return cross(at(l), at(r), p) <= 0;             // on or below segment l -> r
+    }
+    void add(const Pt& p) {
+        if (covers(p)) return;                          // inside this half: nothing changes
+        h[p.x] = p.y;                                   // insert (or raise the vertex at p.x)
+        auto it = h.find(p.x);
+        while (next(it) != h.end() && next(next(it)) != h.end()          // right side
+               && cross(p, at(next(it)), at(next(next(it)))) >= 0)
+            h.erase(next(it));                          // right neighbour is no longer a corner
+        while (it != h.begin() && prev(it) != h.begin()                   // left side
+               && cross(at(prev(prev(it))), at(prev(it)), p) >= 0)
+            h.erase(prev(it));                          // left neighbour is no longer a corner
+    }
+};
+
+struct OnlineHull {
+    HalfHull up, lo;                                    // lo keeps (x, -y): the lower chain, mirrored
+    void add(const Pt& p) { up.add(p); lo.add({p.x, -p.y}); }
+    bool inside(const Pt& p) { return up.covers(p) && lo.covers({p.x, -p.y}); }   // border counts
+    vector<Pt> hull() {                                 // counter-clockwise from the lowest x, then y
+        vector<Pt> res;
+        for (auto& [x, y] : lo.h) res.push_back({x, -y});                // lower chain, left to right
+        for (auto it = up.h.rbegin(); it != up.h.rend(); ++it) {        // upper chain, right to left
+            Pt q{it->first, it->second};
+            if (!(q == res.back()) && !(q == res.front())) res.push_back(q);
+        }
+        return res;
+    }
+};
+
+int main() {
+    int q; cin >> q;
+    OnlineHull H;
+    while (q--) {
+        int type; Pt p; cin >> type;
+        if (type == 1) { cin >> p.x >> p.y; H.add(p); }                  // add a point
+        else if (type == 2) { cin >> p.x >> p.y; cout << (H.inside(p) ? "YES" : "NO") << "\\n"; }
+        else {                                                           // print the current hull
+            vector<Pt> h = H.hull();
+            cout << h.size() << "\\n";
+            for (auto& v : h) cout << v.x << " " << v.y << "\\n";
+        }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  cross: L("ll cross(const Pt& o"),
+  cHead: L("bool covers(const Pt& p)"), cLb: L("auto r = h.lower_bound(p.x);"), cRight: L("// right of the chain"), cSame: L("// same x as a vertex"), cLeft: L("// left of the chain"), cSeg: L("// on or below segment l -> r"),
+  aHead: L("void add(const Pt& p)"), aCov: L("// inside this half: nothing changes"), aIns: [L("h[p.x] = p.y;"), L("auto it = h.find(p.x);")],
+  rTest: [L("// right side"), L("&& cross(p, at(next(it))")], rErase: L("// right neighbour is no longer a corner"),
+  lTest: [L("// left side"), L("&& cross(at(prev(prev(it)))")], lErase: L("// left neighbour is no longer a corner"),
+  oAdd: L("void add(const Pt& p) { up.add(p); lo.add"), oIn: L("bool inside(const Pt& p)"), oHull: L("vector<Pt> hull()"),
+  mAdd: L("// add a point"), mQ: L("cout << (H.inside(p)")
+};
+
+/* ---------- the algorithm, mirrored from sol.cpp (a sorted array stands in for std::map) ---------- */
+const crs = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+const same = (a, b) => a.x === b.x && a.y === b.y;
+function lowerBound(h, x) { let lo = 0, hi = h.length; while (lo < hi) { const m = (lo + hi) >> 1; if (h[m].x < x) lo = m + 1; else hi = m; } return lo; }
+function covers(h, p) {                                   // returns {res, kind, l, r, v}
+  const r = lowerBound(h, p.x);
+  if (r === h.length) return { res: false, kind: "right", r };
+  if (h[r].x === p.x) return { res: p.y <= h[r].y, kind: "same", r };
+  if (r === 0) return { res: false, kind: "left", r };
+  const v = crs(h[r - 1], h[r], p);
+  return { res: v <= 0, kind: "seg", l: r - 1, r, v };
+}
+/* ev(type, data): hook for the recorder; "sg" is +1 for the upper map, -1 for the lower (stored as (x, -y)) */
+function addHalf(h, p, ev) {
+  const c = covers(h, p); ev("check", { c, h });
+  if (c.res) return { ins: 0, er: 0, tests: 0 };
+  let i = lowerBound(h, p.x), over = false;
+  if (i < h.length && h[i].x === p.x) { over = h[i].y; h[i] = p; } else h.splice(i, 0, p);
+  ev("insert", { i, over, h }); let er = 0, tests = 0;
+  while (i + 2 < h.length) {
+    const b = h[i + 1], c2 = h[i + 2], v = crs(p, b, c2); tests++;
+    ev("rtest", { b, c: c2, v, h });
+    if (v >= 0) { h.splice(i + 1, 1); er++; } else break;
+  }
+  while (i >= 2) {
+    const a = h[i - 2], b = h[i - 1], v = crs(a, b, p); tests++;
+    ev("ltest", { a, b, v, h });
+    if (v >= 0) { h.splice(i - 1, 1); i--; er++; } else break;
+  }
+  ev("done", { h });
+  return { ins: 1, er, tests };
+}
+const mir = q => ({ x: q.x, y: -q.y });
+function hullOf(up, lo) {                                 // same order as hull() in C++
+  const res = lo.map(mir);
+  for (let k = up.length - 1; k >= 0; k--) { const q = up[k]; if (!same(q, res[res.length - 1]) && !same(q, res[0])) res.push(q); }
+  return res;
+}
+
+/* ---------- drawing: plot on the left, the two maps as columns on the right ---------- */
+function geo(all) {
+  let x0 = Math.min(...all.map(p => p.x)), x1 = Math.max(...all.map(p => p.x)), y0 = Math.min(...all.map(p => p.y)), y1 = Math.max(...all.map(p => p.y));
+  if (x1 === x0) { x0 -= 1; x1 += 1; } if (y1 === y0) { y0 -= 1; y1 += 1; }
+  const s = Math.min(480 / (x1 - x0), 340 / (y1 - y0));
+  const ox = 50 + (480 - s * (x1 - x0)) / 2, oy = 395 - (340 - s * (y1 - y0)) / 2;
+  return { X: p => ox + (p.x - x0) * s, Y: p => oy - (p.y - y0) * s, top: oy - (y1 - y0) * s, bot: oy };
+}
+const key = q => q.x + "," + q.y;
+const pl = (k, w) => k + " " + w + (k === 1 ? "" : "s");
+/* st: { G, pts:[real], up:[stored], lo:[stored], act:"up"|"lo"|null, ns:{key:s}, cu:{x:s}, cl:{x:s}, tri, triS, seg, segS, q, qS, qx, op, extra } */
+function draw(st) {
+  const G = st.G, els = [], P = q => [G.X(q), G.Y(q)];
+  const up = st.up, lo = st.lo.map(mir);
+  const hull = up.length && lo.length ? hullOf(st.up, st.lo) : [];
+  if (hull.length >= 3) els.push({ t: "poly", id: "hp" + hull.length, pts: hull.map(P), s: "done", filled: true });
+  if (st.qx != null) els.push({ t: "edge", id: "qline", x1: G.X({ x: st.qx }), y1: G.top - 12, x2: G.X({ x: st.qx }), y2: G.bot + 12, s: "acc", w: 1.2 });
+  if (st.tri) els.push({ t: "poly", id: "tri", pts: st.tri.map(P), s: st.triS || "cur", filled: true });
+  const chain = (arr, pre, s) => { for (let k = 1; k < arr.length; k++) { const a = P(arr[k - 1]), b = P(arr[k]); els.push({ t: "edge", id: pre + arr[k - 1].x + "_" + arr[k].x, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 10, r2: 10, s, w: 2.6 }); } };
+  chain(up, "ue", st.act === "up" ? "active" : "done");
+  chain(lo, "le", st.act === "lo" ? "active" : "done");
+  if (st.seg) { const a = P(st.seg[0]), b = P(st.seg[1]); els.push({ t: "edge", id: "seg", x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 10, r2: 10, s: st.segS || "cur", w: 3 }); }
+  const onHull = new Set(up.concat(lo).map(key));
+  st.pts.forEach((q, i) => els.push({ t: "node", id: "n" + key(q), x: G.X(q), y: G.Y(q), r: 10, label: "", s: (st.ns && st.ns[key(q)]) || (onHull.has(key(q)) ? "done" : "idle"), sub: q.x + "," + q.y }));
+  if (st.q) els.push({ t: "node", id: "qp", x: G.X(st.q), y: G.Y(st.q), r: 11, label: "?", s: st.qS || "cur", size: 13 });
+  // the two maps
+  const ch = Math.min(26, 330 / Math.max(1, Math.max(up.length, lo.length)));
+  els.push({ t: "text", id: "hU", x: 640, y: 34, label: "upper map", s: st.act === "up" ? "active" : "done", size: 14 });
+  els.push({ t: "text", id: "hL", x: 745, y: 34, label: "lower map", s: st.act === "lo" ? "active" : "done", size: 14 });
+  els.push({ t: "text", id: "hU2", x: 640, y: 52, label: "x → max y", s: "idle", size: 12 });
+  els.push({ t: "text", id: "hL2", x: 745, y: 52, label: "x → min y", s: "idle", size: 12 });
+  up.forEach((q, k) => els.push({ t: "cell", id: "U" + q.x, x: 640, y: 75 + k * (ch + 3), w: 92, h: ch, label: q.x + " → " + q.y, s: (st.cu && st.cu[q.x]) || (st.act === "up" ? "active" : "done"), size: 12 }));
+  lo.forEach((q, k) => els.push({ t: "cell", id: "W" + q.x, x: 745, y: 75 + k * (ch + 3), w: 92, h: ch, label: q.x + " → " + q.y, s: (st.cl && st.cl[q.x]) || (st.act === "lo" ? "active" : "done"), size: 12 }));
+  if (st.op) els.push({ t: "text", id: "op", x: 290, y: 440, label: st.op, s: "cur", size: 14 });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Recorder: runs the real operations and snapshots every decision ---------- */
+function Recorder(ops, opts) {
+  opts = opts || {};
+  const all = []; ops.forEach(o => all.push({ x: o.x, y: o.y }));
+  const G = opts.G || geo(all), frames = [];
+  const up = [], lo = [], pts = [], seen = new Set();
+  let pending = null;
+  const stats = { adds: 0, ins: 0, er: 0, tests: 0, queries: 0 };
+  const P = q => `(${q.x}, ${q.y})`;
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(Object.assign({ G, pts: pts.slice(), up: up.slice(), lo: lo.slice() }, more || {})) });
+  ops.forEach((o, k) => {
+    const opTxt = `op ${k + 1} of ${ops.length}: ${o.q ? "inside" : "add"} ${P(o)}`;
+    if (o.q) {
+      stats.queries++;
+      const p = { x: o.x, y: o.y }, cu = covers(up, p), cl = covers(lo, mir(p)), ans = cu.res && cl.res;
+      const sideTxt = (c, name, h, sg) => {
+        if (!h.length) return `the ${name} map is empty`;
+        if (c.kind === "right" || c.kind === "left") return `x = ${p.x} is ${c.kind === "right" ? "right" : "left"} of every key in the ${name} map`;
+        if (c.kind === "same") return `the ${name} chain has a vertex at x = ${p.x}, y = ${sg * h[c.r].y}: q is ${c.res ? (sg > 0 ? "at or below it" : "at or above it") : (sg > 0 ? "above it" : "below it")}`;
+        return `the ${name} segment over x = ${p.x} is ${P(sg > 0 ? h[c.l] : mir(h[c.l]))}–${P(sg > 0 ? h[c.r] : mir(h[c.r]))}, cross = ${c.v}: q is ${c.res ? (sg > 0 ? "on or below it" : "on or above it") : (sg > 0 ? "above it" : "below it")}`;
+      };
+      const segs = [];
+      if (cu.kind === "seg") segs.push({ t: "edge", id: "sU", x1: G.X(up[cu.l]), y1: G.Y(up[cu.l]), x2: G.X(up[cu.r]), y2: G.Y(up[cu.r]), r1: 10, r2: 10, s: cu.res ? "cur" : "bad", w: 3.4 });
+      if (cl.kind === "seg") { const a = mir(lo[cl.l]), b = mir(lo[cl.r]); segs.push({ t: "edge", id: "sL", x1: G.X(a), y1: G.Y(a), x2: G.X(b), y2: G.Y(b), r1: 10, r2: 10, s: cl.res ? "cur" : "bad", w: 3.4 }); }
+      snap(`Query: is <code>${P(p)}</code> inside? Upper: ${sideTxt(cu, "upper", up, 1)}. Lower: ${sideTxt(cl, "lower", lo, -1)}. Answer: <b>${ans ? "YES" : "NO"}</b>${ans ? " (the border counts as inside)" : ""}.`, [LN.oIn, LN.cSeg],
+        { q: p, qS: ans ? "done" : "bad", qx: p.x, extra: segs, op: opTxt + " → " + (ans ? "YES" : "NO") });
+      return;
+    }
+    stats.adds++;
+    const p = { x: o.x, y: o.y };
+    if (!seen.has(key(p))) { seen.add(key(p)); pts.push(p); }
+    const halves = [["up", up, 1, "upper"], ["lo", lo, -1, "lower"]];
+    halves.forEach(([act, h, sg, name]) => {
+      const R = q => sg > 0 ? q : mir(q);            // stored -> real coordinates
+      const sp = sg > 0 ? p : mir(p);
+      const cellKey = act === "up" ? "cu" : "cl";
+      const res = addHalf(h, sp, (type, d) => {
+        const base = { act, op: opTxt, ns: { [key(p)]: "cur" } };
+        if (type === "check") {
+          const c = d.c; let why, more = {};
+          if (!d.h.length) why = `the ${name} map is empty, so the point goes straight in`;
+          else if (c.kind === "right" || c.kind === "left") why = `<code>lower_bound(${p.x})</code> ${c.kind === "right" ? "hits the end: p is right of the chain" : "is the first key: p is left of the chain"}, so it must be a new ${name} corner`;
+          else if (c.kind === "same") { why = `there is already ${name === "upper" ? "an" : "a"} ${name} vertex at x = ${p.x} with y = ${R(d.h[c.r]).y}, and p is ${c.res ? (sg > 0 ? "not higher" : "not lower") : (sg > 0 ? "higher, so it replaces that vertex" : "lower, so it replaces that vertex")}`; more = { seg: null, ns: { [key(p)]: "cur", [key(R(d.h[c.r]))]: c.res ? "done" : "bad" } }; }
+          else { const a = R(d.h[c.l]), b = R(d.h[c.r]); why = `<code>lower_bound(${p.x})</code> gives the ${name} segment ${P(a)}–${P(b)}; cross = ${c.v}${sg < 0 ? " (mirrored)" : ""} ${c.v <= 0 ? "≤ 0" : "&gt; 0"}: p is ${c.res ? (sg > 0 ? "on or below" : "on or above") : (sg > 0 ? "above" : "below")} it`; more = { seg: [a, b], segS: c.res ? "done" : "bad", tri: [a, b, p], triS: c.res ? "done" : "bad" }; }
+          const kl = { right: LN.cRight, left: LN.cLeft, same: LN.cSame, seg: LN.cSeg }[c.kind];
+          if (c.res) snap(`${name[0].toUpperCase() + name.slice(1)} half: ${why}. <b>Covered</b>, the ${name} chain does not change.`, [kl, LN.aCov], { ...base, ...more });
+          else pending = { pend: `${name[0].toUpperCase() + name.slice(1)} half: ${why}.`, more, kl };
+          return;
+        }
+        if (type === "insert") {
+          const pend = pending; pending = null;
+          snap(`${pend.pend} ${d.over !== false ? "Overwrite" : "Insert"} <code>h[${p.x}] = ${sp.y}</code>${sg < 0 ? " (stored as −y)" : ""}. Now check the corners next to it, walking outward.`, [pend.kl, LN.aIns[0]], { ...base, ...pend.more, tri: null, [cellKey]: { [p.x]: "cur" } });
+          return;
+        }
+        if (type === "rtest" || type === "ltest") {
+          const right = type === "rtest", a = right ? sp : d.a, b = d.b, c = right ? d.c : sp, kill = d.v >= 0;
+          const ra = R(a), rb = R(b), rc = R(c);
+          snap(`${right ? "Right" : "Left"} side: is <code>${P(rb)}</code> still a corner of ${P(ra)} → ${P(rb)} → ${P(rc)}? cross = ${d.v}${sg < 0 ? " (on the mirrored points)" : ""} ${kill ? "≥ 0: it is on or " + (sg > 0 ? "below" : "above") + " the new segment. <b>Erase it</b> and look one further." : "&lt; 0: a real corner. Stop; everything beyond was convex before and is untouched."}`,
+            right ? (kill ? [LN.rTest[1], LN.rErase] : LN.rTest) : (kill ? [LN.lTest[1], LN.lErase] : LN.lTest),
+            { ...base, tri: [ra, rb, rc], triS: kill ? "bad" : "done", ns: { [key(p)]: "cur", [key(rb)]: kill ? "bad" : "done" }, [cellKey]: { [p.x]: "cur", [b.x]: kill ? "bad" : "done" } });
+          return;
+        }
+      });
+      stats.ins += res.ins; stats.er += res.er; stats.tests += res.tests;
+      if (res.ins && !res.tests) {
+        const last = frames[frames.length - 1]; last.say += ` No neighbour has another vertex beyond it, so nothing can be dented.`;
+      }
+    });
+    if (opts.after) opts.after(snap, opTxt);
+  });
+  const hull = hullOf(up, lo);
+  frames.push({ say: `Done. Hull, counter-clockwise from the lowest x: <b>${hull.map(P).join(", ")}</b>. Totals: ${pl(stats.adds, "add")}, ${pl(stats.ins, "map insert")}, ${pl(stats.er, "erase")}, ${pl(stats.tests, "corner test")}.`, line: LN.oHull,
+    els: draw({ G, pts, up, lo, op: "final hull: " + hull.length + " corners" }) });
+  return { frames, stats, hull, up, lo, G, pts };
+}
+
+/* ---------- main example ---------- */
+const OPS = [[1, 2], [11, 1], [6, 9], [9, 8], [5, 4], ["?", 6, 5], [6, 13], [13, 6], [7, -2], ["?", 12, 2]].map(a => a[0] === "?" ? { q: true, x: a[1], y: a[2] } : { x: a[0], y: a[1] });
+const R0 = Recorder(OPS);
+const G0 = R0.G;
+const finalEls = R0.frames[R0.frames.length - 1].els;
+const stateAfter = n => Recorder(OPS.slice(0, n), { G: G0 });
+
+/* scene 1 */
+const s1 = [];
+{
+  const lst = OPS.map((o, i) => ({ t: "text", id: "ol" + i, x: 600, y: 70 + i * 30, label: (o.q ? "inside? " : "add ") + `(${o.x}, ${o.y})`, s: o.q ? "cur" : "plain", size: 15, anchor: "start", mono: true }));
+  s1.push({ say: "Points arrive one at a time, mixed with questions: <b>is this point inside the hull of the points so far?</b> Each answer is needed before the next operation is read (online).", els: lst });
+  const r = stateAfter(6);
+  s1.push({ say: "After five points and the first query: the hull so far is green and the query point is inside. We want both operations in O(log n).",
+    els: r.frames[r.frames.length - 2].els.filter(e => !/^hU|^hL|^U|^W|^op/.test(e.id)).concat(lst.map((e, i) => ({ ...e, s: i < 6 ? "done" : "idle" }))) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let tot = 0;
+  [2, 3, 4, 5, 6].forEach((n, j) => {
+    const c = Math.round(n * Math.log2(n) + n); const prev = tot; tot += c;
+    const r = stateAfter(n < 6 ? n : 7);
+    s2.push({ say: j === 0 ? "The direct way: keep every point and rerun monotone chain after each insertion." : `Insertion ${n}: sort and scan all ${n} points again, about n log n work, even when the new point lands inside.`, hold: 1000,
+      els: r.frames[r.frames.length - 1].els.filter(e => !/^hU|^hL|^U|^W|^op/.test(e.id)).concat([{ t: "counter", id: "cnt", x: 680, y: 160, size: 20, prefix: "work ≈ ", from: prev, value: tot, s: "active" }]) });
+  });
+  s2.push({ say: "Over n insertions that is O(n² log n): for n = q = 2·10<sup>5</sup> about 7·10<sup>11</sup> steps. We need to touch only what changes.",
+    els: finalEls.filter(e => !/^hU|^hL|^U|^W|^op/.test(e.id)).concat([{ t: "counter", id: "cnt", x: 680, y: 160, size: 20, prefix: "work ≈ ", from: tot, value: 700000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 680, y: 210, label: "rebuild: O(n log n) per add", s: "bad" }, { t: "badge", id: "b2", x: 680, y: 250, label: "goal: O(log n) amortised", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const r = stateAfter(7);
+  const st = r.frames[r.frames.length - 1].els.filter(e => e.id !== "op");
+  s3.push({ say: "Split the hull at its leftmost and rightmost points into an <b>upper chain</b> and a <b>lower chain</b>. Each is x-monotone, so it fits in a <code>std::map</code> keyed by x (upper keeps the highest y per x, lower the lowest).", els: st });
+  s3.push({ say: "Inside test: <code>lower_bound(q.x)</code> finds the one upper segment above q and the one lower segment below it. One cross product each: O(log n).",
+    els: R0.frames.find(f => /Query: is <code>\(6, 5\)/.test(f.say)).els });
+  const ins = R0.frames.filter(f => /op 8 of/.test(JSON.stringify(f.els)) && /Erase it/.test(f.say));
+  s3.push({ say: "A point that sticks out goes into the map. Its neighbours may now be dented: walk outward on each side and erase every vertex that is no longer a strict corner. Here (13, 6) kills two upper vertices.", els: (ins[1] || ins[0]).els });
+  const stop = R0.frames.find(f => /op 8 of/.test(JSON.stringify(f.els)) && /Stop;/.test(f.say));
+  s3.push({ say: "<b>Invariant:</b> each map is a strictly convex chain. The first survivor stops the walk, and the rest of the chain is untouched. Each point is inserted once and erased at most once per map, so all the walking costs O(n) in total.", els: (stop || ins[0]).els });
+}
+
+/* scene 4: run */
+const s4 = [{ say: "Empty hull: both maps are empty. Ten operations follow; watch the two maps on the right change with the picture.", line: LN.oAdd, els: draw({ G: G0, pts: [], up: [], lo: [], op: "start" }) }].concat(R0.frames);
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Two chains describe the hull.</b> Both run from the leftmost to the rightmost x. q is in the hull iff q.x is in that range and q is on or below the upper chain and on or above the lower chain at q.x.",
+    "<b>Covered points change nothing.</b> If p is on or below the upper chain, p lies in the region the chain already bounds, so the upper hull of S ∪ {p} equals that of S (same for lower).",
+    "<b>An uncovered p is a corner, and only its neighbours can die.</b> b dies iff it is on or below segment p–c with c next on that side. The first strict corner stops the walk: beyond it the old chain was strictly convex and those turns did not change.",
+    "<b>Amortised O(log n).</b> Every corner test either erases a vertex (at most once per inserted vertex per map) or ends a walk (two per half per insertion). Each test and erase is O(log n) in the map."
+  ];
+  const qf = R0.frames.find(f => /Query: is <code>\(12, 2\)/.test(f.say));
+  s5.push({ say: "Claim 1: (12, 2) has x in range but is below the lower chain there: outside.", extra: H.claims(claims, 0), els: qf.els });
+  const cov = R0.frames.find(f => /Covered/.test(f.say) && /op 5 of/.test(JSON.stringify(f.els)));
+  s5.push({ say: "Claim 2: (5, 4) is under the upper segment, and the lower check says the same: no change anywhere.", extra: H.claims(claims, 1), els: cov.els });
+  const st = R0.frames.find(f => /op 8 of/.test(JSON.stringify(f.els)) && /Stop;/.test(f.say));
+  s5.push({ say: "Claim 3: after the two erasures, (6, 13) is a strict corner of (1, 2) → (6, 13) → (13, 6), so the walk stops.", extra: H.claims(claims, 2), els: st.els });
+  s5.push({ say: `Claim 4: in this run ${R0.stats.tests} corner tests made ${R0.stats.er} erasures; the rest were walk stops.`, extra: H.claims(claims, 3), els: finalEls });
+  s5.push({ say: "So after every operation both maps hold exactly the hull's chains, and every answer is exact.", extra: H.claims(claims, 4), els: finalEls });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const S = R0.stats;
+  s6.push({ say: `Count the work in our run: ${S.ins} map inserts, ${S.er} erases, ${S.tests} corner tests, ${S.queries} queries.`,
+    els: finalEls.concat([{ t: "counter", id: "c1", x: 290, y: 20, size: 16, prefix: "inserts + erases + tests = ", from: 0, value: S.ins + S.er + S.tests, s: "cur" }]) });
+  s6.push({ say: "Potential argument: let Φ = number of vertices stored in the maps. An insertion adds at most 1 to Φ per map, each erase removes 1, and only the last test of each walk is not paid by an erase. So total tests ≤ erases + 4·adds ≤ 6·adds.",
+    els: finalEls.concat([{ t: "counter", id: "c1", x: 290, y: 20, size: 16, prefix: "tests ≤ erases + 4·adds = ", from: S.tests, value: S.er + 4 * S.adds, s: "done" }]) });
+  s6.push({ say: "Every one of those steps is a map operation, O(log n). A query is two <code>lower_bound</code> calls and two cross products.",
+    els: finalEls.concat([{ t: "badge", id: "b1", x: 290, y: 18, label: "add: O(log n) amortised", s: "done" }, { t: "badge", id: "b2", x: 290, y: 425, label: "query: O(log n) worst case · memory O(n)", s: "done" }]).filter(e => e.id !== "op") });
+}
+
+/* scene 7: code synced on a short sequence */
+const s7 = (() => {
+  const R = Recorder([[0, 0], [8, 0], [4, 6], [4, 3], [2, 7], ["?", 3, 5]].map(a => a[0] === "?" ? { q: true, x: a[1], y: a[2] } : { x: a[0], y: a[1] }));
+  return [{ say: "<code>cross(o, a, b)</code> &gt; 0 means a left turn. Along the upper chain (left to right) every inner corner turns right, so a vertex b dies when the turn at it becomes cross ≥ 0.", line: LN.cross, els: R.frames[0].els }].concat(R.frames);
+})();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Deletions are not supported.</b> An erased point may be needed again once its dent-maker is removed, so the amortised bound breaks. Offline: give each point its lifetime on a segment tree over time; for queries that split over subsets (extreme point, max a·x + b) build a static hull per node. Fully dynamic: Overmars–van Leeuwen, O(log² n).",
+  "<b>Equal x and collinear points.</b> Key by x and keep max y (upper) and min y (lower): vertical edges at the ends come out right. Erase on cross ≥ 0 so the chain stays strict, but test with ≤ 0 so border points count as inside.",
+  "<b>Iterators and overflow.</b> Erase with <code>h.erase(next(it))</code> and re-read next(it) each loop; never keep a neighbour iterator across an erase. Coordinates up to 10<sup>9</sup> keep cross in long long; beyond, use __int128."
+];
+const trig = [
+  "\"Add a point\" and \"is this point inside / on the hull?\" interleaved online (Codeforces 70D)",
+  "Points arrive in increasing x: the map is overkill, a plain stack (monotone chain) is already online at O(1) amortised",
+  "The dual: lines added in any slope order with max a·x + b queries, the dynamic upper envelope (LineContainer) of convex hull trick DP"
+];
+const cmp = [
+  "<b>Versus monotone chain:</b> same hull, same strict counter-clockwise output. If all points are known up front, sort once and run monotone chain: simpler, O(n log n) total.",
+  "<b>Online version:</b> O(log n) amortised per add and O(log n) per query, instead of O(n log n) per rebuild. Insert-only.",
+  "<b>Other static methods</b> (Graham, Jarvis, quickhull, Chan) all assume the whole set is given; none of them answer queries between insertions."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 20 + i * 257, y: 60, w: 245, h: 330, html: p, s: "bad" })) },
+  { say: "Use it when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 20 + i * 257, y: 60, w: 245, h: 330, html: p, s: "done" })) },
+  { say: "How it compares with the static methods.", extra: "<ul>" + cmp.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: cmp.map((p, i) => ({ t: "para", id: "p" + i, x: 20 + i * 257, y: 60, w: 245, h: 330, html: p, s: i === 1 ? "cur" : "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Operations separated by commas: <code>x y</code> adds a point, <code>? x y</code> asks whether it is inside (border counts). Integers in −50..50, at most 14 operations.",
+  value: "0 0, 10 0, 5 8, ? 5 4, 2 9, 8 9, 5 3, ? 9 5, 12 4, ? 11 2",
+  tests: ["? 1 1", "3 3, ? 3 3, 3 3, ? 4 3", "0 0, 1 1, 2 2, 3 3, ? 1 1, ? 1 2", "0 0, 0 5, 0 2, ? 0 3, 1 1, ? 0 6", "-50 -50, 50 50, -50 50, 50 -50, ? 0 0, 0 0, 40 49, -49 0, ? 50 0, ? -50 0, 0 -50, 50 1, 10 10, ? 0 -50"],
+  run(text) {
+    const parts = text.split(",").map(s => s.trim()).filter(Boolean);
+    if (!parts.length) throw new Error("Give at least one operation.");
+    if (parts.length > 14) throw new Error("Use at most 14 operations so the picture stays readable.");
+    const ops = parts.map(s => {
+      const q = s.startsWith("?"); const nums = s.replace("?", " ").trim().split(/\s+/).map(Number);
+      if (nums.length !== 2 || nums.some(v => !Number.isInteger(v) || Math.abs(v) > 50)) throw new Error(`"${s}" is not "x y" or "? x y" with integers in −50..50.`);
+      return { q, x: nums[0], y: nums[1] };
+    });
+    return Recorder(ops).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Convex Hull", url: "https://cses.fi/problemset/task/2195", judge: "CSES", level: "easy", note: "static warm-up: get the chains right first" },
+  { name: "Professor's task (70D)", url: "https://codeforces.com/problemset/problem/70/D", judge: "Codeforces", level: "medium", note: "exactly this: add points, ask inside-or-on" },
+  { name: "Train Car Selection (1137E)", url: "https://codeforces.com/problemset/problem/1137/E", judge: "Codeforces", level: "hard", note: "keep a lower hull under appends" },
+  { name: "Lena and Queries (678F)", url: "https://codeforces.com/problemset/problem/678/F", judge: "Codeforces", level: "hard", note: "deletions: segment tree over time, hull per node" },
+  { name: "Extending Set of Points (1140F)", url: "https://codeforces.com/problemset/problem/1140/F", judge: "Codeforces", level: "hard", note: "the same offline-deletion trick, with DSU" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two are about the deletion pitfall: segment tree over time.", extra: H.practice(practice), els: finalEls }];
+
+/* scene 8, last frame: which convex hull method to pick (the same table on every hull page) */
+s8.push((() => {
+  const ME = 6;
+  const rows = [
+    ["Monotone chain", "O(n log n)", "Default for a fresh point set: (x, y) sort, no angles, easy collinear output"],
+    ["Graham scan", "O(n log n)", "You already sort by angle around a point, or want the hull from the lowest one"],
+    ["Jarvis march", "O(n·h)", "h is tiny (h < log n) or you only need the next few corners; no sort at all"],
+    ["QuickHull", "O(n log n) typical, O(n·h) worst", "Random clouds with few corners; the same idea is the practical 3D hull"],
+    ["Divide and conquer", "O(n log n) guaranteed", "You hold two hulls split by a line and must merge them: the bridge walk"],
+    ["Chan's algorithm", "O(n log h) guaranteed", "n is huge, h is small, and the bound must hold on every input"],
+    ["Online hull (map)", "O(log n) amortised per add", "Points arrive between queries, insert-only (deletions: go offline)"]
+  ];
+  const els = [{ t: "text", id: "pkT", x: 400, y: 30, label: "Which hull method? Pick by n, h and how the points arrive", s: "plain", size: 15, anchor: "middle", bold: true }];
+  rows.forEach(([name, cost, when], i) => {
+    const y = 78 + i * 52, me = i === ME;
+    if (me) els.push({ t: "box", id: "pkB", x: 12, y: y - 25, w: 776, h: 50, s: "cur" });
+    els.push({ t: "cell", id: "pkN" + i, x: 112, y, w: 184, h: 38, label: name, size: 14, s: me ? "cur" : i === 0 ? "done" : "idle" });
+    els.push({ t: "text", id: "pkC" + i, x: 218, y: y - 7, label: cost, s: me ? "cur" : "acc", size: 13, anchor: "start", mono: true });
+    els.push({ t: "text", id: "pkW" + i, x: 218, y: y + 13, label: when, s: me ? "cur" : "plain", size: 13, anchor: "start" });
+  });
+  const extra = "<ul>" + rows.map(([name, cost, when], i) => "<li>" + (i === ME ? "<b>" + name + "</b>" : name) + " (" + cost + "): " + when.replace("<", "&lt;") + "</li>").join("") + "</ul>";
+  return { say: "All seven hull methods side by side. Highlighted: this page. When the trigger on another row matches your problem better, reach for that one instead.", extra, els, hold: 4000 };
+})());
+
+const TOPIC = {
+  title: "Online convex hull: two maps keyed by x",
+  subtitle: "Keep the upper and lower chains in std::map. A query is one segment test per chain; an insertion puts the point in and erases the neighbours it dents, so every point is erased at most once: O(log n) amortised.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "hull chain / vertex"], ["active", "chain being updated"], ["cur", "new point / test"], ["bad", "erased or outside"], ["acc", "query x"], ["idle", "inside point"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

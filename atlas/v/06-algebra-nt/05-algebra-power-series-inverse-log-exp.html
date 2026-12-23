@@ -1,0 +1,432 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Power series inverse, log and exp (Newton doubling) · CP Atlas</title>
+<meta name="description" content="If B is right mod x^k, one Newton step squares the error x^k·E into x^2k·E^2, so log n rounds of O(k log k) products reach n terms.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;power series&quot;,&quot;newton iteration&quot;,&quot;ntt&quot;,&quot;inverse&quot;,&quot;logarithm&quot;,&quot;exponential&quot;,&quot;998244353&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Power series inverse, log and exp (Newton doubling)
+// @blurb If B is right mod x^k, one Newton step squares the error x^k·E into x^2k·E^2, so log n rounds of O(k log k) products reach n terms.
+// @tags power series, newton iteration, ntt, inverse, logarithm, exponential, 998244353
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+const ll MOD = 998244353;                     // 119 * 2^23 + 1, primitive root 3
+
+ll power(ll b, ll e) {
+    ll r = 1; b %= MOD; if (b < 0) b += MOD;
+    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+void ntt(vector<ll>& a, bool invert) {
+    int n = a.size();
+    for (int i = 1, j = 0; i < n; i++) {      // bit-reversal permutation
+        int bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) swap(a[i], a[j]);
+    }
+    for (int len = 2; len <= n; len <<= 1) {
+        ll w = power(3, (MOD - 1) / len);     // primitive len-th root of unity
+        if (invert) w = power(w, MOD - 2);
+        for (int i = 0; i < n; i += len) {
+            ll wn = 1;
+            for (int j = 0; j < len / 2; j++, wn = wn * w % MOD) {
+                ll u = a[i + j], v = a[i + j + len / 2] * wn % MOD;
+                a[i + j] = (u + v) % MOD;
+                a[i + j + len / 2] = (u - v + MOD) % MOD;
+            }
+        }
+    }
+    if (invert) { ll ni = power(n, MOD - 2); for (ll& x : a) x = x * ni % MOD; }
+}
+
+vector<ll> mul(vector<ll> a, vector<ll> b) {  // exact product via NTT
+    if (a.empty() || b.empty()) return {};
+    int need = a.size() + b.size() - 1, n = 1;
+    while (n < need) n <<= 1;
+    a.resize(n); b.resize(n);
+    ntt(a, false); ntt(b, false);
+    for (int i = 0; i < n; i++) a[i] = a[i] * b[i] % MOD;
+    ntt(a, true); a.resize(need);
+    return a;
+}
+
+vector<ll> trunc(vector<ll> a, int n) { a.resize(n); return a; }   // a mod x^n
+
+// first n coefficients of 1/a  (needs a[0] != 0)
+vector<ll> fps_inv(const vector<ll>& a, int n) {
+    vector<ll> b = {power(a[0], MOD - 2)};    // correct mod x^1
+    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k
+        vector<ll> e = trunc(mul(trunc(a, 2 * k), b), 2 * k);   // a*b = 1 + x^k * err
+        for (ll& x : e) x = (MOD - x) % MOD;
+        e[0] = (e[0] + 2) % MOD;              // e = 2 - a*b
+        b = trunc(mul(b, e), 2 * k);          // b <- b(2 - a*b)
+    }
+    return trunc(b, n);
+}
+
+vector<ll> deriv(const vector<ll>& a) {
+    vector<ll> d(max<int>(0, (int)a.size() - 1));
+    for (int i = 1; i < (int)a.size(); i++) d[i - 1] = a[i] * i % MOD;
+    return d;
+}
+vector<ll> integ(const vector<ll>& a) {       // constant term 0
+    vector<ll> r(a.size() + 1, 0);
+    for (int i = 0; i < (int)a.size(); i++) r[i + 1] = a[i] * power(i + 1, MOD - 2) % MOD;
+    return r;
+}
+
+// first n coefficients of log a  (needs a[0] == 1):  (log a)' = a' / a
+vector<ll> fps_log(const vector<ll>& a, int n) {
+    vector<ll> q = trunc(mul(deriv(trunc(a, n)), fps_inv(a, n)), n - 1);
+    return trunc(integ(q), n);
+}
+
+// first n coefficients of exp a  (needs a[0] == 0):  Newton on log(b) = a
+vector<ll> fps_exp(const vector<ll>& a, int n) {
+    vector<ll> b = {1};                       // correct mod x^1
+    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k
+        vector<ll> e = fps_log(b, 2 * k);     // log b = a below x^k
+        for (int i = 0; i < 2 * k; i++)
+            e[i] = ((i < (int)a.size() ? a[i] : 0) - e[i] + MOD) % MOD;
+        e[0] = (e[0] + 1) % MOD;              // e = 1 + a - log b
+        b = trunc(mul(b, e), 2 * k);          // b <- b(1 + a - log b)
+    }
+    return trunc(b, n);
+}
+
+int main() {
+    string op; int n; cin >> op >> n;         // op: inv | log | exp
+    vector<ll> a(n);
+    for (auto& x : a) cin >> x;
+    vector<ll> r = op == "inv" ? fps_inv(a, n) : op == "log" ? fps_log(a, n) : fps_exp(a, n);
+    for (int i = 0; i < n; i++) cout << r[i] << " \\n"[i == n - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LA = (after, s) => { const ls = CODE.split("\n"); const a = L(after); for (let i = a; i < ls.length; i++) if (ls[i].includes(s)) return i + 1; throw new Error("LA " + s); };
+const LN = {
+  invHead: L("vector<ll> fps_inv("), invInit: L("vector<ll> b = {power(a[0]"), invMul: L("a*b = 1 + x^k * err"),
+  invTwo: L("e = 2 - a*b"), invNew: L("b <- b(2 - a*b)"), invRet: LA("vector<ll> fps_inv(", "return trunc(b, n);"),
+  logQ: L("vector<ll> q = trunc(mul(deriv"), logRet: L("return trunc(integ(q), n);"), logHead: L("vector<ll> fps_log("),
+  expInit: L("vector<ll> b = {1};"), expLog: L("log b = a below x^k"), expE: L("e = 1 + a - log b"),
+  expNew: L("b <- b(1 + a - log b)"), expRet: LA("vector<ll> fps_exp(", "return trunc(b, n);"),
+  mul: L("vector<ll> mul("), main: L("vector<ll> r = op")
+};
+
+/* ---------- arithmetic mod 998244353 (same field as the C++) ---------- */
+const P = 998244353;
+const mm = (a, b) => ((a * (b >>> 16)) % P * 65536 + a * (b & 65535)) % P;
+const ad = (a, b) => (a + b) % P, sb = (a, b) => (a - b + P) % P;
+const md = v => ((v % P) + P) % P;
+const pw = (b, e) => { let r = 1; b = md(b); while (e > 0) { if (e % 2) r = mm(r, b); b = mm(b, b); e = Math.floor(e / 2); } return r; };
+const iv = a => pw(a, P - 2);
+const trunc = (a, n) => { const r = a.slice(0, n); while (r.length < n) r.push(0); return r; };
+function mulN(a, b) { // exact product; the C++ uses NTT, the result is identical
+  if (!a.length || !b.length) return [];
+  const r = new Array(a.length + b.length - 1).fill(0);
+  for (let i = 0; i < a.length; i++) if (a[i]) for (let j = 0; j < b.length; j++) r[i + j] = ad(r[i + j], mm(a[i], b[j]));
+  return r;
+}
+function inv(a, n) { let b = [iv(a[0])]; for (let k = 1; k < n; k *= 2) { const e = trunc(mulN(trunc(a, 2 * k), b), 2 * k).map(x => (P - x) % P); e[0] = ad(e[0], 2); b = trunc(mulN(b, e), 2 * k); } return trunc(b, n); }
+const deriv = a => a.slice(1).map((x, i) => mm(x, i + 1));
+const integ = a => [0].concat(a.map((x, i) => mm(x, iv(i + 1))));
+function logS(a, n) { const q = trunc(mulN(deriv(trunc(a, n)), inv(a, n)), n - 1); return trunc(integ(q), n); }
+function expS(a, n) { let b = [1]; for (let k = 1; k < n; k *= 2) { const l = logS(b, 2 * k); const e = l.map((x, i) => sb(i < a.length ? a[i] : 0, x)); e[0] = ad(e[0], 1); b = trunc(mulN(b, e), 2 * k); } return trunc(b, n); }
+/* show a residue as the small fraction it stands for (rational reconstruction), e.g. 499122177 -> 1/2 */
+function fmt(v) {
+  v = md(v); const sv = v > P / 2 ? v - P : v; if (Math.abs(sv) <= 1e6) return String(sv);  // plain integers first
+  let r0 = P, r1 = v, t0 = 0, t1 = 1;
+  while (r1 > 30000) { const q = Math.floor(r0 / r1); [r0, r1] = [r1, r0 - q * r1]; [t0, t1] = [t1, t0 - q * t1]; }
+  let num = r1, den = t1; if (den < 0) { num = -num; den = -den; }
+  if (den > 0 && den <= 99999 && Math.abs(num) * den < 5e7 && mm(md(num), iv(den)) === v) return den === 1 ? String(num) : num + "/" + den;
+  return String(v);
+}
+
+/* ---------- drawing: rows of coefficient cells ---------- */
+const ROWY = [78, 168, 258, 348];
+function geom(n) { const W = Math.min(82, 660 / n); return { n, W, cx: i => 128 + i * W + W / 2 }; }
+function rowEls(G, r) {
+  const els = [{ t: "text", id: "lab" + r.key, x: 14, y: r.y, label: r.label, anchor: "start", size: 14, mono: true, s: r.ls || "plain" }];
+  for (let i = 0; i < G.n; i++) {
+    const v = r.vals[i]; if (v === undefined) continue;
+    const idk = r.ids ? r.ids[i] : r.key + i;
+    els.push({ t: "cell", id: idk, x: G.cx(i), y: r.y, w: G.W - 6, h: 38, label: v === null ? "" : fmt(v), s: v === null ? "ghost" : (r.st && r.st[i]) || "idle", sub: r.top ? "x^" + i : undefined, subPos: "top" });
+  }
+  return els;
+}
+const terms = k => k === 1 ? "1 term" : k + " terms";
+const prec = (k, n) => ({ t: "badge", id: "prec", x: 690, y: 420, label: k >= n ? `all ${n} terms correct` : `correct mod x^${k}`, s: k >= n ? "done" : "cur" });
+
+/* ---------- Recorder: runs the real Newton iterations and snapshots every step ---------- */
+function Recorder(n) {
+  const G = geom(n); const frames = []; let rows = [];
+  const set = (key, o) => { const i = rows.findIndex(r => r.key === key); if (i >= 0) rows[i] = { ...rows[i], ...o }; else rows.push({ key, ...o }); };
+  const drop = key => { rows = rows.filter(r => r.key !== key); };
+  const snap = (say, line, more) => { let els = []; rows.forEach(r => els = els.concat(rowEls(G, r))); frames.push({ say, line, els: els.concat(more || []) }); };
+  const dotRow = (y1, y2, k1, k2) => [{ t: "dot", id: "dot", path: [[G.cx(k1), y1 + 20], [G.cx(k2), y2 - 20]] }];
+  const fill = (len, f) => Array.from({ length: len }, (_, i) => f(i));
+  return {
+    G, frames, snap, set, drop,
+    inv(a) {
+      const A = trunc(a, n);
+      set("A", { label: "A", vals: A, y: ROWY[0], top: true, st: [] });
+      let b = [iv(A[0])];
+      set("B", { label: "B", vals: fill(n, i => i < 1 ? b[i] : null), y: ROWY[1], st: ["done"] });
+      snap(`Start with <code>b0 = 1/a0 = ${fmt(b[0])}</code>. Then <code>A·B ≡ 1 (mod x)</code>: one correct term.`, LN.invInit, [prec(1, n)]);
+      for (let k = 1; k < n; k *= 2) {
+        const K = Math.min(2 * k, n);
+        const prod = trunc(mulN(trunc(A, 2 * k), b), 2 * k);
+        set("A", { st: fill(n, i => i < 2 * k ? "active" : "idle") });
+        set("E", { label: "A·B", vals: fill(n, i => i < 2 * k ? prod[i] : undefined), y: ROWY[2], st: fill(n, i => i < k ? "done" : "bad") });
+        snap(`Round ${k}→${2 * k}: multiply only the first ${2 * k} terms of A by B. Below x^${k} it reads <b>1, 0, …</b> (B is right there); the red tail is the error x^${k}·E.`, LN.invMul, [prec(k, n)]);
+        const e = prod.map(x => (P - x) % P); e[0] = ad(e[0], 2);
+        set("E", { label: "2 − A·B", vals: fill(n, i => i < 2 * k ? e[i] : undefined) });
+        snap(`Form <code>2 − A·B = 1 − x^${k}·E</code>. Its low part is exactly 1, so multiplying by it cannot disturb the ${terms(k)} already correct.`, LN.invTwo, [prec(k, n)]);
+        b = trunc(mulN(b, e), 2 * k);
+        set("B", { vals: fill(n, i => i < 2 * k ? b[i] : null), st: fill(n, i => i < k ? "done" : "active") });
+        snap(`<code>B ← B·(2 − A·B) mod x^${2 * k}</code>: B keeps its first ${terms(k)} and gains ${K - k} more. Error is now <code>(x^${k}E)² = x^${2 * k}E²</code>.`, LN.invNew, dotRow(ROWY[2], ROWY[1], k, Math.min(2 * k - 1, n - 1)).concat([prec(2 * k, n)]));
+        set("B", { st: fill(n, () => "done") });
+      }
+      b = trunc(b, n);
+      const chk = trunc(mulN(A, b), n);
+      set("A", { st: [] }); set("E", { label: "A·B", vals: chk, y: ROWY[2], st: fill(n, () => "done") });
+      snap(`Done in ${Math.ceil(Math.log2(Math.max(1, n)))} rounds: <code>A·B mod x^${n}</code> is 1, 0, …, 0. That is <code>1/A</code>.`, LN.invRet, [prec(n, n)]);
+      return b;
+    },
+    exp(a) {
+      const A = trunc(a, n);
+      set("A", { label: "A", vals: A, y: ROWY[0], top: true, st: [] });
+      let b = [1];
+      set("B", { label: "B", vals: fill(n, i => i < 1 ? 1 : null), y: ROWY[1], st: ["done"] });
+      snap(`<code>exp</code> solves <code>log B = A</code> by Newton. Since <code>a0 = 0</code>, start with <code>B = 1</code>: right mod x.`, LN.expInit, [prec(1, n)]);
+      for (let k = 1; k < n; k *= 2) {
+        const l = logS(b, 2 * k);
+        set("A", { st: fill(n, i => i < 2 * k ? "active" : "idle") });
+        set("L", { label: "log B", vals: fill(n, i => i < 2 * k ? l[i] : undefined), y: ROWY[2], st: fill(n, i => i < k ? "done" : "bad") });
+        drop("E");
+        snap(`Round ${k}→${2 * k}: take <code>log B</code> to ${2 * k} terms. Below x^${k} it already equals A (green); above, it is off (red).`, LN.expLog, [prec(k, n)]);
+        const e = l.map((x, i) => sb(i < A.length ? A[i] : 0, x)); e[0] = ad(e[0], 1);
+        set("E", { label: "1+A−logB", vals: fill(n, i => i < 2 * k ? e[i] : undefined), y: ROWY[3], st: fill(n, i => i < k ? "done" : "active") });
+        snap(`<code>1 + A − log B</code> is <b>1, 0, …</b> below x^${k}: again a factor of the form <code>1 + x^${k}·(…)</code>.`, LN.expE, [prec(k, n)]);
+        b = trunc(mulN(b, e), 2 * k);
+        set("B", { vals: fill(n, i => i < 2 * k ? b[i] : null), st: fill(n, i => i < k ? "done" : "active") });
+        snap(`<code>B ← B·(1 + A − log B) mod x^${2 * k}</code>. Precision doubles to ${Math.min(2 * k, n)}.`, LN.expNew, dotRow(ROWY[3], ROWY[1], k, Math.min(2 * k - 1, n - 1)).concat([prec(2 * k, n)]));
+        set("B", { st: fill(n, () => "done") });
+      }
+      drop("L"); drop("E"); set("A", { st: [] });
+      snap(`Done: <code>exp A mod x^${n}</code>. Each round called log, which itself called an inverse.`, LN.expRet, [prec(n, n)]);
+      return trunc(b, n);
+    },
+    log(a) {
+      const A = trunc(a, n);
+      set("A", { label: "A", vals: A, y: ROWY[0], top: true, st: [] });
+      snap(`<code>log A</code> needs <code>a0 = 1</code>, then <code>(log A)′ = A′/A</code>: one derivative, one inverse, one product, one integral.`, LN.logHead);
+      const d = deriv(A);
+      set("D", { label: "A′", vals: fill(n, i => i < n - 1 ? d[i] : undefined), y: ROWY[1], st: fill(n, () => "active") });
+      snap(`<code>A′</code>: coefficient i+1 times (i+1), shifted down by one.`, LN.logQ);
+      const ia = inv(A, n);
+      set("I", { label: "1/A", vals: ia, y: ROWY[2], st: fill(n, () => "cur") });
+      snap(`<code>1/A</code> by the Newton inverse (n terms).`, LN.logQ);
+      const q = trunc(mulN(d, ia), n - 1);
+      set("D", { label: "A′/A", vals: fill(n, i => i < n - 1 ? q[i] : undefined), st: fill(n, () => "done") });
+      snap(`<code>q = A′·(1/A) mod x^${n - 1}</code>: the derivative of the answer.`, LN.logQ);
+      const lg = trunc(integ(q), n);
+      drop("I");
+      set("D", { label: "log A", vals: lg, ids: fill(n, i => i === 0 ? "z0" : "D" + (i - 1)), st: fill(n, i => i ? "done" : "acc") });
+      snap(`Integrate: q_i moves to slot i+1 and is divided by i+1; the constant is 0 because log 1 = 0.`, LN.logRet, [{ t: "dot", id: "dot", path: [[G.cx(0), ROWY[1]], [G.cx(1), ROWY[1]]] }]);
+      return lg;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const N0 = 8, FIB = [1, P - 1, P - 1, 0, 0, 0, 0, 0];           // A = 1 - x - x^2, 1/A = Fibonacci
+const G0 = geom(N0);
+const rowsOf = list => { let els = []; list.forEach(r => els = els.concat(rowEls(G0, r))); return els; };
+
+/* scene 1 */
+const s1 = [
+  { say: "Given the first <b>n</b> coefficients of a power series A mod 998244353, compute the first n coefficients of <b>1/A</b>, <b>log A</b> or <b>exp A</b>.",
+    els: rowsOf([{ key: "A", label: "A", vals: FIB, y: ROWY[0], top: true }, { key: "R", label: "1/A", vals: Array(N0).fill(null), y: ROWY[1] }]) },
+  { say: "Example: <code>A = 1 − x − x²</code>. Its inverse is Fibonacci, its log has coefficients −L_k/k, and exp needs <code>a0 = 0</code>, so we show <code>exp(A − 1)</code>.",
+    els: rowsOf([{ key: "A", label: "A", vals: FIB, y: ROWY[0], top: true },
+      { key: "R", label: "1/A", vals: inv(FIB, N0), y: ROWY[1], st: Array(N0).fill("done") },
+      { key: "G", label: "log A", vals: logS(FIB, N0), y: ROWY[2], st: Array(N0).fill("done") },
+      { key: "X", label: "exp(A−1)", vals: expS([0, P - 1, P - 1], N0), y: ROWY[3], st: Array(N0).fill("done") }]) }
+];
+
+/* scene 2: naive recurrence */
+const s2 = [];
+{
+  const b = inv(FIB, N0); let ops = 0;
+  for (let i = 1; i < 6; i++) {
+    ops += i; const st = Array(N0).fill("idle"); for (let j = 0; j < i; j++) st[j] = "done"; st[i] = "cur";
+    const vals = b.map((v, j) => j <= i ? v : null);
+    s2.push({ say: i === 1 ? "Directly: from <code>A·B = 1</code>, <code>b_i = −(1/a0)·Σ a_j·b_{i−j}</code>. Every new term reads all earlier ones." : `Term ${i} needs ${i} products with the terms before it.`, hold: 1000,
+      els: rowsOf([{ key: "A", label: "A", vals: FIB, y: ROWY[0], top: true }, { key: "B", label: "B", vals, y: ROWY[1], st }]).concat([
+        { t: "dot", id: "dot", path: [[G0.cx(0), ROWY[1] + 24], [G0.cx(i), ROWY[1] + 24]], dur: 800 },
+        { t: "counter", id: "ops", x: 400, y: 280, size: 28, prefix: "products: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "That is <b>n²/2</b> products. For n = 5·10<sup>5</sup> it is 1.25·10<sup>11</sup>: far too slow. log and exp have the same quadratic recurrences.",
+    els: rowsOf([{ key: "A", label: "A", vals: FIB, y: ROWY[0], top: true }, { key: "B", label: "B", vals: b, y: ROWY[1], st: Array(N0).fill("bad") }]).concat([
+      { t: "counter", id: "ops", x: 400, y: 280, size: 28, prefix: "products ≈ ", from: 15, value: 125000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 330, label: "O(n²) term by term", s: "bad" }]) });
+  s2.push({ say: "Goal: get many new terms <b>at once</b> with one NTT product. If each round doubles the number of correct terms, total work is O(n log n).",
+    els: rowsOf([{ key: "A", label: "A", vals: FIB, y: ROWY[0], top: true }, { key: "B", label: "B", vals: b, y: ROWY[1], st: ["done", "done", "active", "active", "cur", "cur", "cur", "cur"] }]).concat([
+      { t: "badge", id: "bo", x: 400, y: 330, label: "goal: 1 → 2 → 4 → 8 terms, one NTT per round", s: "cur" }]) });
+}
+
+/* scene 3: the error squares */
+const s3 = [];
+{
+  const n = 16, G = geom(n);
+  const errRow = k => { const els = [{ t: "text", id: "labE", x: 14, y: 210, label: "1 − A·B", anchor: "start", size: 14, mono: true }];
+    for (let i = 0; i < n; i++) els.push({ t: "cell", id: "E" + i, x: G.cx(i), y: 210, w: G.W - 5, h: 38, label: i < k ? "0" : "∗", s: i < k ? "done" : "bad", sub: "x^" + i, subPos: "top" });
+    return els; };
+  const cnt = (k, from) => ({ t: "counter", id: "cnt", x: 400, y: 300, size: 24, prefix: "correct terms: ", from, value: k, s: k >= n ? "done" : "cur" });
+  const fml = (lab, s) => ({ t: "text", id: "fml", x: 400, y: 80, size: 19, label: lab, s: s || "cur", mono: true });
+  s3.push({ say: "Suppose B is right mod x^k. Then <code>1 − A·B = x^k·E</code>: k zeros, then junk.", els: errRow(4).concat([fml("1 − A·B = x^k · E"), cnt(4)]) });
+  s3.push({ say: "Newton step <code>B′ = B(2 − AB)</code>. Expand: <code>1 − AB′ = 1 − 2AB + (AB)² = (1 − AB)²</code>.", els: errRow(4).concat([fml("1 − A·B′ = (1 − A·B)²  =  x^2k · E²"), cnt(4)]) });
+  s3.push({ say: "Squaring <code>x^k·E</code> gives <code>x^{2k}·E²</code>: the run of zeros <b>doubles</b>. No term-by-term work; one product did it.", els: errRow(8).concat([fml("1 − A·B′ = (1 − A·B)²  =  x^2k · E²", "done"), cnt(8, 4),
+    { t: "dot", id: "dot", path: [[G.cx(4), 250], [G.cx(7), 250]] }]) });
+  s3.push({ say: "Do it again: 8 zeros become 16. From b0 alone we reach n terms in ⌈log₂ n⌉ rounds.", els: errRow(16).concat([fml("1 → 2 → 4 → 8 → 16", "done"), cnt(16, 8),
+    { t: "dot", id: "dot", path: [[G.cx(8), 250], [G.cx(15), 250]] }]) });
+  const card = (i, h, s) => ({ t: "para", id: "c" + i, x: 30 + i * 252, y: 120, w: 236, h: 190, html: h, s });
+  s3.push({ say: "Same engine for all three. <b>Newton</b>: to solve <code>F(B) = 0</code>, iterate <code>B ← B − F(B)/F′(B)</code>; the error squares each round.",
+    els: [card(0, "<b>inverse</b><br>F(B) = 1/B − A<br>B ← B(2 − A·B)<br><br>start b0 = 1/a0", "active"),
+      card(1, "<b>log</b> (no Newton needed)<br>(log A)′ = A′/A<br>log A = ∫ A′·A⁻¹<br><br>needs a0 = 1", "cur"),
+      card(2, "<b>exp</b><br>F(B) = log B − A<br>B ← B(1 + A − log B)<br><br>start b0 = 1, needs a0 = 0", "done")] });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(N0); R.inv(FIB); R.frames.forEach(f => s4.push(f));
+  const X = Recorder(N0); X.exp([0, 1]); X.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>The error squares.</b> If AB ≡ 1 (mod x^k) and B′ = B(2 − AB), then 1 − AB′ = (1 − AB)² ≡ 0 (mod x^2k).",
+    "<b>Truncating is exact.</b> Coefficient i of a product only uses inputs of index ≤ i, so working mod x^2k (A cut to 2k terms) changes nothing below x^2k.",
+    "<b>log.</b> If a0 = 1, d/dx log A = A′/A and log A has constant 0, so integrating A′·A⁻¹ recovers it. Integration divides by i ≤ n < p, which exists mod p.",
+    "<b>exp.</b> If B ≡ e^A (mod x^k), write B = e^A(1 + x^k E). Then log B = A + x^k E + O(x^2k), so B(1 + A − log B) = e^A(1 + x^k E)(1 − x^k E) + O(x^2k) = e^A + O(x^2k)."
+  ];
+  const R = Recorder(N0); R.inv(FIB);
+  const f1 = R.frames[4].els; // a full inverse round
+  const n = 16, G = geom(n);
+  const er = k => { const e = []; for (let i = 0; i < n; i++) e.push({ t: "cell", id: "E" + i, x: G.cx(i), y: 210, w: G.W - 5, h: 38, label: i < k ? "0" : "∗", s: i < k ? "done" : "bad", sub: "x^" + i, subPos: "top" }); return e; };
+  s5.push({ say: "Claim 1: one round turns k zeros of the error into 2k.", extra: H.claims(claims, 0), els: er(8).concat([{ t: "text", id: "fml", x: 400, y: 100, size: 18, mono: true, s: "cur", label: "1 − AB′ = (1 − AB)²" }]) });
+  const cut = { t: "box", id: "cut", x: G0.cx(4) - G0.W / 2 + 2, y: ROWY[0] - 30, w: G0.cx(7) - G0.cx(4) + G0.W - 4, h: 300, s: "idle", dash: true, label: "never needed this round" };
+  s5.push({ say: "Claim 2: in round 2→4 nothing at x^4 or beyond can reach the low 4 terms, so we cut A and every product there.", extra: H.claims(claims, 1), els: f1.filter(e => e.id !== "dot").concat([cut]) });
+  const Lr = Recorder(N0); Lr.log([1, 1]);
+  s5.push({ say: "Claim 3: log is one inverse, one product and an integral; the integral's constant is fixed by log 1 = 0.", extra: H.claims(claims, 2), els: Lr.frames[Lr.frames.length - 1].els });
+  const X = Recorder(N0); X.exp([0, 1]);
+  s5.push({ say: "Claim 4: for exp the factor <code>1 + A − log B</code> is 1 − x^k E + …, which cancels B's error to first order: precision doubles.", extra: H.claims(claims, 3), els: X.frames[5].els.filter(e => e.id !== "dot") });
+  s5.push({ say: "All four hold: each round is exact mod x^2k, and the low terms never change once correct.", extra: H.claims(claims, 4), els: X.frames[X.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const ks = [1, 2, 4, 8, 16, 32], SC = 4.6;
+  const stacked = ks.map((k, i) => ({ t: "box", id: "r" + i, x: 70, y: 40 + i * 44, w: 2 * k * SC, h: 30, s: "active", label: `round ${k}→${2 * k}: products of size ${2 * k}` }));
+  s6.push({ say: "Round k→2k multiplies series of length 2k: cost M(2k) = O(k log k). Lengths 2, 4, 8, …, n.", els: stacked.concat([{ t: "badge", id: "rec", x: 600, y: 330, label: "T(n) = T(n/2) + O(n log n)", s: "cur" }]) });
+  let x = 70; const line = ks.map((k, i) => { const b = { t: "box", id: "r" + i, x, y: 300, w: 2 * k * SC - 2, h: 30, s: "done", label: "" }; x += 2 * k * SC; return b; });
+  s6.push({ say: "Lay the rounds end to end: 2 + 4 + … + n &lt; 2n. A geometric series, so the total is a constant times one product of size n.",
+    els: line.concat([{ t: "box", id: "two", x: 70, y: 250, w: 128 * SC, h: 90, s: "cur", dash: true, label: "2n = 128" },
+      { t: "counter", id: "tot", x: 400, y: 200, size: 24, prefix: "total length = ", from: 0, value: 126, s: "done" }]) });
+  s6.push({ say: "So inverse is O(n log n) (2 products per round), log is inverse + 1 product, exp calls log every round: still O(n log n), with a bigger constant.",
+    els: line.concat([{ t: "badge", id: "b1", x: 400, y: 120, label: "inverse: O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 160, label: "log: O(n log n)", s: "done" },
+      { t: "badge", id: "b3", x: 400, y: 200, label: "exp: O(n log n), constant ≈ 3-5x inverse", s: "done" }, { t: "badge", id: "b4", x: 400, y: 240, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced (log, then the inverse it calls) */
+const s7 = [];
+{
+  const R = Recorder(N0); R.log([1, 1]); R.frames.forEach(f => s7.push(f));
+  const I = Recorder(4); I.inv([1, 1]); I.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Check the constant term.</b> inv needs a0 ≠ 0, log needs a0 = 1, exp needs a0 = 0. For log of c·A′ the log of c does not exist mod p.",
+  "<b>Cut A to 2k terms each round.</b> Multiplying the full A every round costs O(n log n) per round and O(n log² n) overall.",
+  "<b>Size limits.</b> 998244353 supports NTT length up to 2^23; integration needs 1/i, so n must stay below p. Other moduli need 3-prime NTT."
+];
+const trig = [
+  "\"Count sequences / trees\" whose generating function satisfies F = 1 + x·F·G: solve with an inverse",
+  "Labelled objects built from connected pieces: all = exp(connected), connected = log(all)",
+  "Products like ∏(1 + x^a_i) or ∏ 1/(1 − x^k): take log, add, exp. n up to 10^5–10^6, mod 998244353"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for these when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 252, y: 110, w: 236, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>inv | a0 a1 …</code>, <code>log | 1 a1 …</code> or <code>exp | 0 a1 …</code>. 1 to 8 integer coefficients; the length is n. Results are shown as small fractions when they are.",
+  value: "inv | 2 1 0 0 0 0 0 0",
+  tests: ["exp | 0 1 1 0 0", "log | 1 1", "inv | 1 -1 -1 0 0 0 0 0", "exp | 0", "log | 1 -3 2 0 0 0 0 0", "inv | 5"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const op = (parts[0] || "").toLowerCase();
+    if (!["inv", "log", "exp"].includes(op) || parts.length < 2) throw new Error("Start with inv, log or exp, then | and the coefficients.");
+    const a = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 1e6)) throw new Error("Coefficients must be integers with |a_i| ≤ 10^6.");
+    if (a.length > 8) throw new Error("Use at most 8 coefficients so the rows fit.");
+    const A = a.map(md), n = A.length;
+    if (op === "inv" && A[0] === 0) throw new Error("1/A needs a0 ≠ 0 (mod 998244353).");
+    if (op === "log" && A[0] !== 1) throw new Error("log A needs a0 = 1.");
+    if (op === "exp" && A[0] !== 0) throw new Error("exp A needs a0 = 0.");
+    const R = Recorder(n); R[op](A); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Inv of Formal Power Series", url: "https://judge.yosupo.jp/problem/inv_of_formal_power_series", judge: "Library Checker", level: "easy" },
+  { name: "Log of Formal Power Series", url: "https://judge.yosupo.jp/problem/log_of_formal_power_series", judge: "Library Checker", level: "medium" },
+  { name: "Exp of Formal Power Series", url: "https://judge.yosupo.jp/problem/exp_of_formal_power_series", judge: "Library Checker", level: "medium" },
+  { name: "The Child and Binary Tree (438E)", url: "https://codeforces.com/problemset/problem/438/E", judge: "Codeforces", level: "hard", note: "F = 1 + C·F²: needs an inverse and a square root" }
+];
+const s10 = [{ say: "Practice, easy to hard. Get the three Library Checker problems accepted first: they are your template tests.", extra: H.practice(practice),
+  els: rowsOf([{ key: "A", label: "A", vals: FIB, y: ROWY[0], top: true }, { key: "R", label: "1/A", vals: inv(FIB, N0), y: ROWY[1], st: Array(N0).fill("done") }]) }];
+
+const TOPIC = {
+  title: "Power series inverse, log and exp",
+  subtitle: "Newton doubling: if B is correct mod x^k, one step with a single NTT product makes it correct mod x^2k, so n terms cost O(n log n).",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,400 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Max-flow min-cut theorem · CP Atlas</title>
+<meta name="description" content="When no augmenting path is left, the vertices still reachable in the residual graph form a cut whose edges are all full, so max flow equals min cut.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;min cut&quot;,&quot;max flow&quot;,&quot;duality&quot;,&quot;residual graph&quot;,&quot;s-t cut&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Max-flow min-cut theorem
+// @blurb When no augmenting path is left, the vertices still reachable in the residual graph form a cut whose edges are all full, so max flow equals min cut.
+// @tags min cut, max flow, duality, residual graph, s-t cut
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Edge { int to; long long cap; };        // cap = residual capacity
+vector<Edge> E;                                // edge i and i^1 are a pair
+vector<vector<int>> adj;
+
+void addEdge(int u, int v, long long c) {
+    adj[u].push_back(E.size()); E.push_back({v, c});
+    adj[v].push_back(E.size()); E.push_back({u, 0});
+}
+
+// BFS in the residual graph; fills par, returns whether t was reached
+bool bfs(int s, int t, vector<int>& par) {
+    par.assign(adj.size(), -1); par[s] = -2;
+    queue<int> q; q.push(s);
+    while (!q.empty()) {
+        int u = q.front(); q.pop();
+        for (int id : adj[u])
+            if (E[id].cap > 0 && par[E[id].to] == -1) {
+                par[E[id].to] = id; q.push(E[id].to);
+            }
+    }
+    return par[t] != -1;
+}
+
+int main() {
+    int n, m, s, t; cin >> n >> m >> s >> t;
+    adj.assign(n + 1, {});
+    vector<array<long long,3>> orig(m);
+    for (auto& [u, v, c] : orig) { cin >> u >> v >> c; addEdge(u, v, c); }
+
+    long long flow = 0;
+    vector<int> par;
+    while (bfs(s, t, par)) {                   // Edmonds-Karp augmentations
+        long long b = LLONG_MAX;
+        for (int v = t; v != s; v = E[par[v] ^ 1].to) b = min(b, E[par[v]].cap);
+        for (int v = t; v != s; v = E[par[v] ^ 1].to) {
+            E[par[v]].cap -= b; E[par[v] ^ 1].cap += b;
+        }
+        flow += b;
+    }
+    // par now marks the vertices reachable from s in the final residual graph
+    vector<int> S;
+    for (int v = 1; v <= n; v++) if (par[v] != -1) S.push_back(v);
+    cout << flow << "\\n";                      // max flow value = min cut capacity
+    for (int v : S) cout << v << ' ';          // the source side of a min cut
+    cout << "\\n";
+    for (int i = 0; i < m; i++) {              // edges crossing S -> T, all saturated
+        auto [u, v, c] = orig[i];
+        if (par[u] != -1 && par[v] == -1) cout << u << ' ' << v << ' ' << c << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bfs: L("bool bfs("), scan: L("if (E[id].cap > 0 && par[E[id].to] == -1)"), loop: L("// Edmonds-Karp augmentations"),
+  bott: L("for (int v = t; v != s; v = E[par[v] ^ 1].to) b = min"), aug: L("E[par[v]].cap -= b; E[par[v] ^ 1].cap += b;"),
+  reach: L("// par now marks the vertices reachable"), flowOut: L("// max flow value = min cut capacity"),
+  S: L("// the source side of a min cut"), cutE: L("// edges crossing S -> T, all saturated")
+};
+/* ---------- flow network drawing + the real Edmonds-Karp, shared shape with sol.cpp ---------- */
+function flowNet(n, edges, P, names) {
+  const cnt = {};
+  const es = edges.map(([u, v, c], i) => {
+    const k = Math.min(u, v) + "-" + Math.max(u, v); const j = cnt[k] = (cnt[k] || 0) + 1;
+    const bend = j === 1 ? 0 : (j % 2 ? -1 : 1) * 26 * Math.floor(j / 2) * (u < v ? 1 : -1);
+    return { u, v, c, i, bend, rbend: bend >= 0 ? Math.max(26, bend + 26) : -(26 - bend) };
+  });
+  return { n, P, names: names || null, edges: es };
+}
+const nm = (G, v) => G.names ? G.names[v] : String(v);
+function bentMid(x1, y1, x2, y2, b) { const dx = x2 - x1, dy = y2 - y1, Ln = Math.hypot(dx, dy) || 1; return [(x1 + x2) / 2 - dy / Ln * b, (y1 + y2) / 2 + dx / Ln * b]; }
+function flowDraw(G, st) {
+  const els = [];
+  if (st.cut) els.push(...st.cut);
+  G.edges.forEach(e => {
+    const f = st.f[e.i], [x1, y1] = G.P[e.u], [x2, y2] = G.P[e.v];
+    const def = f === 0 ? "idle" : f === e.c ? "hi" : "done";
+    els.push({ t: "edge", id: "e" + e.i, x1, y1, x2, y2, bend: e.bend, r1: 21, r2: 21, dir: true, label: st.capOnly ? String(e.c) : f + "/" + e.c, s: (st.es && st.es[e.i]) || def, w: f > 0 ? 3 : 2.2 });
+    if (st.showRev && f > 0) els.push({ t: "edge", id: "r" + e.i, x1: x2, y1: y2, x2: x1, y2: y1, bend: e.rbend, r1: 21, r2: 21, dir: true, label: String(f), s: (st.rs && st.rs[e.i]) || "acc", w: 1.6 });
+  });
+  for (let v = 1; v <= G.n; v++) els.push({ t: "node", id: "n" + v, x: G.P[v][0], y: G.P[v][1], r: 21, label: nm(G, v), s: (st.ns && st.ns[v]) || "idle", sub: (st.sub && st.sub[v]) || "", subPos: G.P[v][1] < 225 ? "top" : "bottom" });
+  if (st.flowVal != null) els.push({ t: "counter", id: "fv", x: 20, y: 24, anchor: "start", size: 17, prefix: "flow = ", value: st.flowVal, s: "done" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+function FlowRec(G, s, t, opt = {}) {
+  const quiet = !!opt.quiet, LNs = opt.lines || {};
+  const E = [], adj = [...Array(G.n + 1)].map(() => []);
+  G.edges.forEach(e => { adj[e.u].push(E.length); E.push({ to: e.v, cap: e.c, orig: e.i, rev: false }); adj[e.v].push(E.length); E.push({ to: e.u, cap: 0, orig: e.i, rev: true }); });
+  const st = { f: G.edges.map(() => 0), es: {}, rs: {}, ns: {}, sub: {}, showRev: opt.showRev !== false, flowVal: 0, extra: [], cut: null };
+  const frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: flowDraw(G, { ...st, f: st.f.slice(), es: { ...st.es }, rs: { ...st.rs }, ns: { ...st.ns }, sub: { ...st.sub }, extra: (st.extra || []).concat(more || []) }) });
+  const pathPts = ids => { const pts = [G.P[s]]; ids.forEach(id => { const e = G.edges[E[id].orig]; const from = E[id ^ 1].to, to = E[id].to; const b = E[id].rev ? e.rbend : e.bend; pts.push(bentMid(...G.P[from], ...G.P[to], b), G.P[to]); }); return pts; };
+  let flow = 0, rounds = 0, par = [];
+  const R = {
+    G, st, frames, snap, E,
+    reach: () => { const r = []; for (let v = 1; v <= G.n; v++) if (par[v] !== -1) r.push(v); return r; },
+    resetMarks() { st.es = {}; st.rs = {}; st.ns = {}; st.sub = {}; },
+    bfs() {   // same order as sol.cpp; stops once t is reached
+      par = Array(G.n + 1).fill(-1); par[s] = -2; const dist = Array(G.n + 1).fill(-1); dist[s] = 0;
+      const q = [s]; let h = 0;
+      while (h < q.length && (opt.fullBfs || par[t] === -1)) { const u = q[h++]; for (const id of adj[u]) if (E[id].cap > 0 && par[E[id].to] === -1) { par[E[id].to] = id; dist[E[id].to] = dist[u] + 1; q.push(E[id].to); } }
+      return dist;
+    },
+    step() {
+      R.resetMarks(); rounds++;
+      const dist = R.bfs();
+      const maxd = Math.max(...dist);
+      for (let k = 0; k <= maxd; k++) {
+        for (let v = 1; v <= G.n; v++) if (dist[v] >= 0 && dist[v] <= k) { st.ns[v] = dist[v] === k ? "active" : "acc"; st.sub[v] = "d=" + dist[v]; }
+        for (let v = 1; v <= G.n; v++) if (dist[v] === k && k > 0) { const id = par[v]; if (E[id].rev) st.rs[E[id].orig] = "active"; else st.es[E[id].orig] = "active"; }
+        if (!quiet) snap(k === 0 ? `Round ${rounds}: BFS from <b>${nm(G, s)}</b> in the residual graph (edges with spare capacity, plus purple undo edges).` : `BFS layer ${k}: ${[...Array(G.n + 1).keys()].filter(v => dist[v] === k).map(v => nm(G, v)).join(", ")}.${dist[t] === k ? " <b>" + nm(G, t) + " reached</b>." : ""}`, LNs.bfs);
+      }
+      if (par[t] === -1) {
+        R.resetMarks(); for (let v = 1; v <= G.n; v++) if (par[v] !== -1) { st.ns[v] = "done"; }
+        st.ns[t] = "bad";
+        snap(`BFS cannot reach <b>${nm(G, t)}</b>: no augmenting path is left, so the flow <b>${flow}</b> is maximum.`, LNs.stop);
+        return false;
+      }
+      const ids = []; for (let v = t; v !== s; v = E[par[v] ^ 1].to) ids.unshift(par[v]);
+      let b = Infinity; ids.forEach(id => b = Math.min(b, E[id].cap));
+      R.resetMarks();
+      ids.forEach(id => { if (E[id].rev) st.rs[E[id].orig] = "cur"; else st.es[E[id].orig] = "cur"; st.ns[E[id].to] = "cur"; }); st.ns[s] = "cur";
+      const names = [s].concat(ids.map(id => E[id].to)).map(v => nm(G, v)).join(" → ");
+      const usesRev = ids.some(id => E[id].rev);
+      snap(`Shortest augmenting path <code>${names}</code> (${ids.length} edges). Bottleneck = min residual = <b>${b}</b>.${usesRev ? " It walks a <b>purple undo edge</b>: that cancels flow sent earlier." : ""}`, LNs.bott, [{ t: "dot", id: "dot", path: pathPts(ids), dur: 400 + 380 * ids.length }, { t: "badge", id: "bn", x: 680, y: 24, label: "bottleneck " + b, s: "cur" }]);
+      ids.forEach(id => { E[id].cap -= b; E[id ^ 1].cap += b; st.f[E[id].orig] += E[id].rev ? -b : b; });
+      flow += b; st.flowVal = flow;
+      R.resetMarks(); ids.forEach(id => { if (E[id].rev) st.rs[E[id].orig] = "cur"; else st.es[E[id].orig] = "cur"; });
+      snap(`Push ${b}: forward residuals drop by ${b}, the matching reverse edges grow by ${b}.${usesRev ? " The cancelled edge's flow went <b>down</b>." : ""} Flow is now <b>${flow}</b>.`, LNs.aug);
+      return true;
+    },
+    run() { while (R.step()); return flow; },
+    get flow() { return flow; }
+  };
+  return R;
+}
+/* layered layout for user graphs: column = BFS distance from s, t in the last column */
+function autoLayout(n, edges, s, t) {
+  const g = [...Array(n + 1)].map(() => []); edges.forEach(([u, v]) => g[u].push(v));
+  const d = Array(n + 1).fill(-1); d[s] = 0; const q = [s];
+  for (let h = 0; h < q.length; h++) for (const v of g[q[h]]) if (d[v] < 0) { d[v] = d[q[h]] + 1; q.push(v); }
+  let mx = 0; for (let v = 1; v <= n; v++) if (v !== t && d[v] > mx) mx = d[v];
+  const col = []; for (let v = 1; v <= n; v++) col[v] = v === t ? 0 : d[v] < 0 ? mx + 1 : d[v];
+  let last = Math.max(...col.slice(1)); col[t] = Math.max(last + 1, 1); if (col[t] < 2 && n > 2) col[t] = 2;
+  const C = col[t], by = {}; for (let v = 1; v <= n; v++) (by[col[v]] = by[col[v]] || []).push(v);
+  const P = {};
+  for (const k in by) { const vs = by[k]; vs.forEach((v, j) => { P[v] = [60 + (680 * k) / C, vs.length === 1 ? 225 : 85 + (290 * j) / (vs.length - 1) + (k % 2 ? 18 : 0)]; }); }
+  return P;
+}
+
+
+/* ---------- cut drawing: padded convex hull of S, resampled to a fixed number of points so it morphs ---------- */
+function hullOf(S, P, T) {
+  const pts = []; S.forEach(v => { for (let k = 0; k < 12; k++) pts.push([P[v][0] + 36 * Math.cos(k * Math.PI / 6), P[v][1] + 36 * Math.sin(k * Math.PI / 6)]); });
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const p of pts) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (const p of pts.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], p) <= 0) up.pop(); up.push(p); }
+  const h = lo.slice(0, -1).concat(up.slice(0, -1));
+  // a T vertex inside the hull would make the picture lie: skip drawing then
+  for (const v of T) { const q = P[v]; let inside = true; for (let i = 0; i < h.length; i++) if (cr(h[i], h[(i + 1) % h.length], q) < 0) inside = false; if (inside) return null; }
+  let cx = 0, cy = 0; h.forEach(p => { cx += p[0]; cy += p[1]; }); cx /= h.length; cy /= h.length;
+  const out = [];
+  for (let j = 0; j < 40; j++) {
+    const a = 2 * Math.PI * j / 40, dx = Math.cos(a), dy = Math.sin(a); let best = 0;
+    for (let i = 0; i < h.length; i++) {
+      const [x1, y1] = h[i], [x2, y2] = h[(i + 1) % h.length]; const ex = x2 - x1, ey = y2 - y1;
+      const den = dx * ey - dy * ex; if (Math.abs(den) < 1e-9) continue;
+      const tt = ((x1 - cx) * ey - (y1 - cy) * ex) / den, uu = ((x1 - cx) * dy - (y1 - cy) * dx) / den;
+      if (tt > 0 && uu >= -1e-9 && uu <= 1 + 1e-9) best = Math.max(best, tt);
+    }
+    out.push([+(cx + dx * best).toFixed(1), +(cy + dy * best).toFixed(1)]);
+  }
+  return out;
+}
+function cutState(G, S) {
+  const inS = {}; S.forEach(v => inS[v] = true);
+  const T = []; for (let v = 1; v <= G.n; v++) if (!inS[v]) T.push(v);
+  const es = {}, ns = {}, sub = {}; let cap = 0; const parts = [];
+  G.edges.forEach(e => { if (inS[e.u] && !inS[e.v]) { es[e.i] = "bad"; cap += e.c; parts.push(e.c); } else if (!inS[e.u] && inS[e.v]) es[e.i] = "acc"; });
+  for (let v = 1; v <= G.n; v++) { ns[v] = inS[v] ? "done" : "idle"; sub[v] = inS[v] ? "S" : "T"; }
+  const pts = hullOf(S, G.P, T);
+  return { es, ns, sub, cap, parts, cut: pts ? [{ t: "poly", id: "cut", pts, s: "done", dash: true, closed: true }] : [] };
+}
+/* the final residual BFS that sol.cpp's par[] already holds, shown layer by layer, then the cut */
+function cutFrames(R, s, t) {
+  const G = R.G, E = R.E, st = R.st;
+  const adj = [...Array(G.n + 1)].map(() => []); E.forEach((e, id) => adj[E[id ^ 1].to].push(id));
+  const dist = Array(G.n + 1).fill(-1); dist[s] = 0; const q = [s];
+  for (let h = 0; h < q.length; h++) for (const id of adj[q[h]]) if (E[id].cap > 0 && dist[E[id].to] < 0) { dist[E[id].to] = dist[q[h]] + 1; q.push(E[id].to); }
+  const maxd = Math.max(...dist);
+  R.resetMarks();
+  for (let k = 0; k <= maxd; k++) {
+    for (let v = 1; v <= G.n; v++) if (dist[v] >= 0 && dist[v] <= k) { st.ns[v] = dist[v] === k ? "active" : "done"; st.sub[v] = "S"; }
+    R.snap(k === 0 ? `The last BFS failed to reach ${nm(G, t)}. Its visited set is exactly what <code>par</code> marks: grow it layer by layer in the final residual graph.` : `Residual layer ${k}: ${[...Array(G.n + 1).keys()].filter(v => dist[v] === k).map(v => nm(G, v)).join(", ")}.`, LN.reach);
+  }
+  const S = []; for (let v = 1; v <= G.n; v++) if (dist[v] >= 0) S.push(v);
+  const C = cutState(G, S);
+  st.ns = C.ns; st.sub = C.sub; st.es = C.es; st.cut = C.cut;
+  const full = G.edges.filter(e => C.es[e.i] === "bad"), back = G.edges.filter(e => C.es[e.i] === "acc");
+  R.snap(`S = {${S.map(v => nm(G, v)).join(", ")}}. Red edges leave S: all <b>full</b> (${full.map(e => st.f[e.i] + "/" + e.c).join(", ")}). ${back.length ? "Purple edges enter S: all <b>empty</b> (" + back.map(e => st.f[e.i] + "/" + e.c).join(", ") + ")." : "No edge enters S."}`, LN.S);
+  R.snap(`cap(S, T) = ${C.parts.join(" + ") || 0} = <b>${C.cap}</b> = flow. A flow and a cut with equal value: both are optimal.`, LN.cutE,
+    [{ t: "badge", id: "eq", x: 680, y: 24, label: "max flow = min cut = " + C.cap, s: "done" }]);
+  return { S, cap: C.cap };
+}
+
+/* ---------- main example ---------- */
+const NAMES = [null, "s", "a", "b", "c", "d", "t"];
+const P0 = { 1: [60, 225], 2: [260, 95], 3: [540, 95], 4: [260, 355], 5: [540, 355], 6: [740, 225] };
+const E0 = [[1, 2, 3], [1, 4, 4], [2, 3, 6], [4, 5, 4], [2, 4, 5], [3, 6, 8], [5, 6, 1], [4, 3, 2]];
+const G0 = flowNet(6, E0, P0, NAMES);
+const LINES = { bfs: LN.bfs, stop: LN.reach, bott: LN.bott, aug: LN.aug };
+const capView = (C, more) => flowDraw(G0, { f: G0.edges.map(() => 0), capOnly: true, es: C ? C.es : {}, ns: C ? C.ns : {}, sub: C ? C.sub : {}, cut: C ? C.cut : null, extra: more || [] });
+
+/* scene 1 */
+const s1 = [];
+{
+  const C = cutState(G0, [1, 2]);
+  s1.push({ say: "Edge labels are capacities. An <b>s-t cut</b> splits the vertices into S ∋ s and T ∋ t.", els: capView(null) });
+  s1.push({ say: `Its capacity is the total of edges going <b>from S to T</b> (red); edges from T back into S (purple) do not count. Here cap = ${C.parts.join(" + ")} = ${C.cap}.`, els: capView(C, [{ t: "counter", id: "cap", x: 20, y: 24, anchor: "start", size: 17, prefix: "cap(S,T) = ", value: C.cap, s: "bad" }]) });
+  s1.push({ say: "Find the cut of <b>minimum</b> capacity, and see why it always equals the maximum flow.", els: capView(C, [{ t: "counter", id: "cap", x: 20, y: 24, anchor: "start", size: 17, prefix: "cap(S,T) = ", value: C.cap, s: "bad" }, { t: "text", id: "q", x: 400, y: 440, size: 16, label: "min over all cuts = ?", s: "cur" }]) });
+}
+
+/* scene 2: enumerate cuts */
+const s2 = [];
+{
+  const mids = [2, 3, 4, 5]; let best = Infinity, cnt = 0, bestS = null;
+  const order = [[], [2], [4], [2, 4], [4, 5], [2, 3], [2, 3, 4, 5], [4, 5, 3]];
+  for (const add of order) {
+    const S = [1].concat(add); const C = cutState(G0, S); cnt++;
+    if (C.cap < best) { best = C.cap; bestS = S; }
+    s2.push({ say: cnt === 1 ? "Naive: try every split of the other vertices. Each cut costs O(E) to measure." : `S = {${S.map(v => NAMES[v]).join(", ")}}: capacity ${C.parts.join(" + ")} = ${C.cap}.`, hold: 1100,
+      els: capView(C, [{ t: "counter", id: "cap", x: 20, y: 24, anchor: "start", size: 17, prefix: "cap(S,T) = ", value: C.cap, s: "bad" }, { t: "counter", id: "cnt", x: 780, y: 24, anchor: "end", size: 17, prefix: "cuts tried: ", value: cnt, s: "active" }, { t: "text", id: "best", x: 780, y: 440, anchor: "end", size: 15, label: "best so far: " + best, s: "done" }]) });
+  }
+  s2.push({ say: "There are 2<sup>n−2</sup> cuts: 16 here, about 10<sup>18</sup> for n = 62. Enumeration is hopeless beyond tiny graphs.", els: capView(null, [
+    { t: "counter", id: "cnt", x: 400, y: 410, size: 22, prefix: "cuts for n = 62: ", from: 16, value: 1152921504606846976, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 437, label: "O(2^n · E)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = FlowRec(G0, 1, 6, { quiet: true, fullBfs: true }); R.run();
+  const f = R.st.f;
+  const Cbad = cutState(G0, [1, 3, 4]);
+  const crossing = [{ t: "dot", id: "d1", path: [P0[1], P0[2], P0[3], P0[6]], dur: 2000, loop: true }, { t: "dot", id: "d2", path: [P0[1], P0[4], P0[3], P0[6]], dur: 2300, loop: true }, { t: "dot", id: "d3", path: [P0[1], P0[4], P0[5], P0[6]], dur: 2600, loop: true }];
+  s3.push({ say: "Take <b>any</b> flow and <b>any</b> cut. Every unit travels from s ∈ S to t ∈ T, so it must cross the boundary at least once.", els: flowDraw(G0, { f, es: Cbad.es, ns: Cbad.ns, sub: Cbad.sub, cut: Cbad.cut, extra: crossing }) });
+  s3.push({ say: "So <b>flow ≤ capacity of every cut</b>: the red edges can carry at most their capacity, and units coming back on purple edges only lower the net amount.",
+    els: flowDraw(G0, { f, es: Cbad.es, ns: Cbad.ns, sub: Cbad.sub, cut: Cbad.cut, extra: crossing.concat([{ t: "badge", id: "eq", x: 680, y: 24, label: "flow ≤ cap(S,T) = " + Cbad.cap, s: "active" }]) }) });
+  const C = cutState(G0, R.reach());
+  s3.push({ say: "Now finish max flow and let S = vertices still <b>reachable from s in the residual graph</b>. Nothing in S can push more: every red edge is full, every purple edge is empty.",
+    els: flowDraw(G0, { f, es: C.es, ns: C.ns, sub: C.sub, cut: C.cut, showRev: true, extra: crossing }) });
+  s3.push({ say: `So this flow <b>equals</b> this cut's capacity (${C.cap}). No flow can beat this cut, no cut can be below this flow: <b>max flow = min cut</b>, and one BFS reveals the cut.`,
+    els: flowDraw(G0, { f, es: C.es, ns: C.ns, sub: C.sub, cut: C.cut, showRev: true, flowVal: R.flow, extra: [{ t: "badge", id: "eq", x: 680, y: 24, label: "flow = cap(S,T) = " + C.cap, s: "done" }] }) });
+}
+
+/* scene 4 */
+const s4 = [];
+{
+  const R = FlowRec(G0, 1, 6, { quiet: true, fullBfs: true, lines: LINES });
+  R.snap("First compute a maximum flow (Edmonds–Karp; only the augmenting paths are shown).", LN.loop);
+  R.run(); cutFrames(R, 1, 6);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Net flow across any cut equals |f|.</b> Sum conservation over the vertices of S: everything leaving s ends up leaving S, so |f| = f(S→T) − f(T→S).",
+    "<b>Weak duality.</b> f(S→T) ≤ cap(S,T) and f(T→S) ≥ 0, so |f| ≤ cap(S,T) for every flow and every cut.",
+    "<b>At the end, S = residual-reachable set.</b> An S→T edge with spare capacity, or a T→S edge carrying flow, would give a residual edge out of S, extending S. So S→T edges are full and T→S edges are empty.",
+    "<b>Equality.</b> Then |f| = cap(S,T) − 0. By claim 2 no flow is larger and no cut is smaller: max flow = min cut, and Ford–Fulkerson's stopping rule is correct."
+  ];
+  const R = FlowRec(G0, 1, 6, { quiet: true, fullBfs: true }); R.run(); const f = R.st.f;
+  const C = cutState(G0, R.reach()), Cx = cutState(G0, [1, 3, 4]);
+  const fv = { t: "counter", id: "fv", x: 20, y: 24, anchor: "start", size: 17, prefix: "flow = ", value: R.flow, s: "done" };
+  const net = (Cc, S) => { let o = 0, b = 0; G0.edges.forEach(e => { if (Cc.es[e.i] === "bad") o += f[e.i]; if (Cc.es[e.i] === "acc") b += f[e.i]; }); return [o, b]; };
+  const [o1, b1] = net(Cx);
+  s5.push({ say: `Claim 1 on the cut S = {s, b, c}: red edges carry ${o1} out, purple edges bring ${b1} back, net ${o1 - b1} = flow.`, extra: H.claims(claims, 0), els: flowDraw(G0, { f, es: Cx.es, ns: Cx.ns, sub: Cx.sub, cut: Cx.cut, extra: [fv, { t: "badge", id: "eq", x: 640, y: 24, label: `${o1} − ${b1} = ${o1 - b1}`, s: "cur" }] }) });
+  s5.push({ say: `Claim 2: the same cut has capacity ${Cx.cap} ≥ ${R.flow}. Not tight: its red edges still have room.`, extra: H.claims(claims, 1), els: flowDraw(G0, { f, es: Cx.es, ns: Cx.ns, sub: Cx.sub, cut: Cx.cut, extra: [fv, { t: "badge", id: "eq", x: 640, y: 24, label: `${R.flow} ≤ ${Cx.cap}`, s: "active" }] }) });
+  s5.push({ say: "Claim 3: on the residual-reachable cut, red = full, purple = empty, and no purple undo arrow leaves S.", extra: H.claims(claims, 2), els: flowDraw(G0, { f, es: C.es, ns: C.ns, sub: C.sub, cut: C.cut, showRev: true, extra: [fv] }) });
+  s5.push({ say: `Claim 4: ${C.parts.join(" + ")} − 0 = ${C.cap} = flow.`, extra: H.claims(claims, 3), els: flowDraw(G0, { f, es: C.es, ns: C.ns, sub: C.sub, cut: C.cut, extra: [fv, { t: "badge", id: "eq", x: 640, y: 24, label: "max flow = min cut = " + C.cap, s: "done" }] }) });
+  s5.push({ say: "Bonus: with integer capacities every augmentation is an integer, so some maximum flow is integral. That is why matchings and disjoint paths can be read off a flow.", extra: H.claims(claims, 4), els: flowDraw(G0, { f, es: C.es, ns: C.ns, sub: C.sub, cut: C.cut, extra: [fv] }) });
+}
+
+/* scene 6 */
+const s6 = [];
+{
+  const R = FlowRec(G0, 1, 6, { quiet: true, fullBfs: true }); R.run(); const C = cutState(G0, R.reach());
+  const fin = flowDraw(G0, { f: R.st.f, es: C.es, ns: C.ns, sub: C.sub, cut: C.cut, flowVal: R.flow });
+  s6.push({ say: "The cut costs one BFS after the max flow: O(V + E) extra. In sol.cpp it is free: the failed last BFS already filled <code>par</code>.", els: fin.concat([{ t: "counter", id: "c", x: 400, y: 440, size: 18, prefix: "extra work: V + E = ", from: 0, value: 6 + 2 * E0.length, s: "cur" }]) });
+  s6.push({ say: "So min cut costs exactly a max flow: O(V·E²) with Edmonds–Karp, O(V²E) with Dinic, instead of 2<sup>n</sup> cuts.", els: fin.concat([{ t: "badge", id: "b1", x: 220, y: 440, label: "min cut = max flow + O(V + E)", s: "done" }, { t: "badge", id: "b2", x: 560, y: 440, label: "vs enumeration O(2^n · E)", s: "bad" }]) });
+}
+
+/* scene 7: code synced on a 4-vertex net */
+const s7 = [];
+{
+  const Pd = { 1: [100, 225], 2: [400, 85], 3: [400, 365], 4: [700, 225] };
+  const Gd = flowNet(4, [[1, 2, 3], [1, 3, 2], [2, 3, 1], [2, 4, 1], [3, 4, 4]], Pd, [null, "s", "a", "b", "t"]);
+  const R = FlowRec(Gd, 1, 4, { fullBfs: true, lines: LINES });
+  R.snap("A 4-vertex network. Watch the code: augment with BFS until <code>bfs</code> returns false.", LN.loop);
+  R.run(); const r = cutFrames(R, 1, 4);
+  R.snap(`Printed: the flow ${R.flow}, then S, then the cut edges.`, [LN.flowOut, LN.S, LN.cutE]);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Reachable in the residual graph</b>, not in the original graph and not \"edges with flow\". Use residual capacity &gt; 0, including reverse edges.",
+  "<b>Only S → T edges count.</b> An edge from T back into S never adds to the cut capacity, and it carries 0 in the final flow.",
+  "<b>Min cut is not unique.</b> The reachable set gives the cut closest to s; the set that can still reach t gives the one closest to t. Problems asking for a specific one need the right side."
+];
+const trig = [
+  "\"Remove the cheapest set of edges (or vertices, by splitting) so that s cannot reach t\"",
+  "Project selection / closure: profit items, costs, prerequisites (source = take, sink = skip)",
+  "Two-label choices with pairwise penalties (image segmentation style): each vertex on the s side or the t side"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Think min cut when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+function parseNet(text) {
+  const parts = text.split("|").map(x => x.trim());
+  const h = parts[0].split(/\s+/).map(Number);
+  if (h.length !== 3 || h.some(x => !Number.isInteger(x))) throw new Error("Start with \"n s t\", e.g. \"4 1 4\".");
+  const [n, s, t] = h;
+  if (n < 2 || n > 8) throw new Error("Use 2 to 8 vertices.");
+  if (s < 1 || s > n || t < 1 || t > n || s === t) throw new Error(`s and t must be different vertices in 1..${n}.`);
+  const es = (parts[1] || "").split(",").map(x => x.trim()).filter(Boolean).map(x => x.split(/\s+/).map(Number));
+  if (!es.length) throw new Error("Give at least one edge \"u v c\".");
+  if (es.length > 14) throw new Error("Use at most 14 edges so labels stay readable.");
+  for (const e of es) if (e.length !== 3 || e.some(x => !Number.isInteger(x)) || e[0] < 1 || e[0] > n || e[1] < 1 || e[1] > n || e[0] === e[1] || e[2] < 0 || e[2] > 99) throw new Error(`Each edge is "u v c" with u ≠ v in 1..${n} and 0 ≤ c ≤ 99.`);
+  return { n, s, t, es };
+}
+const tryIt = {
+  hint: "Format: <code>n s t | u v c, u v c, ...</code> with n ≤ 8, up to 14 directed edges, capacities 0..99. You get the max flow and the residual-reachable min cut.",
+  value: "6 1 6 | 1 2 9, 1 3 9, 2 4 3, 3 5 4, 2 3 2, 4 6 9, 5 6 9, 5 4 2",
+  tests: ["2 1 2 | 1 2 5", "5 1 5 | 1 2 4, 1 3 3, 2 3 2, 3 2 1, 2 4 2, 3 4 5, 4 5 6, 2 5 1", "4 1 4 | 1 2 5, 3 4 5", "6 1 6 | 1 2 3, 1 4 4, 2 3 6, 4 5 4, 2 4 5, 3 6 8, 5 6 1, 4 3 2", "3 3 1 | 3 2 4, 2 1 3, 1 2 2, 2 3 1"],
+  run(text) {
+    const { n, s, t, es } = parseNet(text);
+    const G = flowNet(n, es, autoLayout(n, es, s, t));
+    const R = FlowRec(G, s, t, { lines: LINES, quiet: true, fullBfs: true });
+    R.snap(`Your network, source ${s}, sink ${t}. Max flow first (augmenting paths only).`, LN.loop);
+    R.run(); cutFrames(R, s, t); return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Police Chase", url: "https://cses.fi/problemset/task/1695", judge: "CSES", level: "easy", note: "print the min cut edges, undirected" },
+  { name: "Download Speed", url: "https://cses.fi/problemset/task/1694", judge: "CSES", level: "easy", note: "the value is the min cut" },
+  { name: "Distinct Routes", url: "https://cses.fi/problemset/task/1711", judge: "CSES", level: "medium", note: "Menger: disjoint paths = min cut" },
+  { name: "MUL (ARC 085 E)", url: "https://atcoder.jp/contests/arc085/tasks/arc085_c", judge: "AtCoder", level: "medium", note: "smash or keep: project selection" },
+  { name: "Petya and Graph (1082G)", url: "https://codeforces.com/problemset/problem/1082/G", judge: "Codeforces", level: "hard", note: "project selection: edges as profits, vertices as costs" },
+];
+const RP = FlowRec(G0, 1, 6, { quiet: true, fullBfs: true }); RP.run(); const CP = cutState(G0, RP.reach());
+const s10 = [{ say: "Practice, easy to hard. The last two are project selection: profits on one side, costs on the other, prerequisites as infinite edges.", extra: H.practice(practice), els: flowDraw(G0, { f: RP.st.f, es: CP.es, ns: CP.ns, sub: CP.sub, cut: CP.cut, flowVal: RP.flow }) }];
+
+const TOPIC = {
+  title: "Max-flow min-cut theorem",
+  subtitle: "Every flow is at most every cut, because each unit must cross from S to T. When augmenting stops, the residual-reachable set S has all outgoing edges full and all incoming edges empty, so flow = cap(S, T).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "S side / carries flow"], ["bad", "cut edge S→T"], ["acc", "edge T→S / undo"], ["hi", "saturated"], ["cur", "augmenting path"], ["idle", "T side / empty"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

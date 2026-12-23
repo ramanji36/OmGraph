@@ -1,0 +1,379 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Long-path decomposition (O(n) depth-indexed DP) · CP Atlas</title>
+<meta name="description" content="Let every vertex reuse its deepest child's depth array in place by pointing one cell earlier in a shared buffer; only short children are merged, and their lengths add up to n, so depth-indexed tree DP runs in O(n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;long-path decomposition&quot;,&quot;long chain&quot;,&quot;depth dp&quot;,&quot;pointer inheritance&quot;,&quot;k-th ancestor&quot;,&quot;trees&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Long-path decomposition (O(n) depth-indexed DP)
+// @blurb Let every vertex reuse its deepest child's depth array in place by pointing one cell earlier in a shared buffer; only short children are merged, and their lengths add up to n, so depth-indexed tree DP runs in O(n).
+// @tags long-path decomposition, long chain, depth dp, pointer inheritance, k-th ancestor, trees
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+// Dominant indices (CF 1009F). cnt_v[i] = number of vertices in v's subtree
+// exactly i levels below v. For every v print the smallest i maximising cnt_v[i].
+int n;
+vector<vector<int>> g;
+vector<int> len_, son, ans, buf;
+vector<int*> f;                      // f[v] = v's depth array, a window into buf
+int* ptr_;                           // next free cell of buf
+
+void dfs1(int v, int p) {
+    len_[v] = 1; son[v] = 0;         // len_[v] = vertices on the longest path down from v
+    for (int c : g[v]) if (c != p) {
+        dfs1(c, v);
+        if (len_[c] + 1 > len_[v]) { len_[v] = len_[c] + 1; son[v] = c; }  // long child
+    }
+}
+void dfs2(int v, int p) {
+    f[v][0] = 1; ans[v] = 0;         // v itself, depth 0
+    if (son[v]) {
+        f[son[v]] = f[v] + 1;        // long child writes one cell later: inherited, never copied
+        dfs2(son[v], v);
+        ans[v] = ans[son[v]] + 1;    // its answer, shifted by one level
+    }
+    for (int c : g[v]) if (c != p && c != son[v]) {
+        f[c] = ptr_; ptr_ += len_[c];        // short child: a fresh block of len_[c] cells
+        dfs2(c, v);
+        for (int j = 0; j < len_[c]; j++) {  // merge costs len_[c]
+            f[v][j + 1] += f[c][j];
+            if (f[v][j + 1] > f[v][ans[v]] || (f[v][j + 1] == f[v][ans[v]] && j + 1 < ans[v]))
+                ans[v] = j + 1;
+        }
+    }
+    if (f[v][ans[v]] == 1) ans[v] = 0;       // every count is 1: depth 0 is the smallest
+}
+
+int main() {
+    cin >> n;
+    g.assign(n + 1, {});
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    len_.assign(n + 1, 0); son.assign(n + 1, 0); ans.assign(n + 1, 0);
+    f.assign(n + 1, nullptr); buf.assign(n, 0);   // chain lengths sum to n
+    dfs1(1, 0);
+    ptr_ = buf.data();
+    f[1] = ptr_; ptr_ += len_[1];
+    dfs2(1, 0);
+    for (int v = 1; v <= n; v++) cout << ans[v] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  d1: L("void dfs1(int v, int p)"), longc: L("// long child"), d2: L("void dfs2(int v, int p)"), self: L("// v itself, depth 0"),
+  inh: L("// long child writes one cell later"), inhAns: L("// its answer, shifted by one level"),
+  fresh: L("// short child: a fresh block"), merge: L("f[v][j + 1] += f[c][j];"), mergeH: L("// merge costs len_[c]"),
+  tie: L("// every count is 1"), root: L("f[1] = ptr_; ptr_ += len_[1];"), out: L("for (int v = 1; v <= n; v++) cout")
+};
+
+/* ---------- geometry ---------- */
+function layoutT(par) {
+  const n = par.length, T = H.tree(par, { x: 40, x1: 760, y: 40 });
+  const dep = new Array(n).fill(0); for (let v = 1; v < n; v++) dep[v] = dep[par[v]] + 1;
+  const maxd = Math.max(...dep), dy = Math.min(50, 230 / Math.max(1, maxd)), pos = {};
+  for (let v = 0; v < n; v++) pos[v] = [T.pos[v][0], 40 + dep[v] * dy];
+  const top = []; for (let v = 0; v < n; v++) {
+    const below = T.ch[v].some(c => Math.abs(pos[c][0] - pos[v][0]) < 2), above = par[v] >= 0 && Math.abs(pos[par[v]][0] - pos[v][0]) < 2;
+    top[v] = !below ? "" : above ? "side" : "top";
+  }
+  // dfs1 exactly as the C++ (children in index order, strict > keeps the first deepest)
+  const len = new Array(n).fill(1), son = new Array(n).fill(-1);
+  (function d1(v) { for (const c of T.ch[v]) { d1(c); if (len[c] + 1 > len[v]) { len[v] = len[c] + 1; son[v] = c; } } })(0);
+  const isTop = v => v === 0 || son[par[v]] !== v;
+  const W = Math.min(48, 720 / n), X0 = 400 - n * W / 2;
+  return { n, par, ch: T.ch, dep, pos, top, len, son, isTop, W, X0, cx: i => X0 + i * W + W / 2, r: n > 13 ? 14 : 16 };
+}
+const BY = 380;   // buffer row
+
+function draw(G, st, more) {
+  const els = [];
+  // chain blocks behind the buffer
+  (st.blocks || []).forEach(b => {
+    els.push({ t: "box", id: "blk" + b.top, x: G.X0 + b.at * G.W + 1, y: BY - 25, w: b.len * G.W - 2, h: 50, s: "acc", dash: true });
+    els.push({ t: "text", id: "blt" + b.top, x: G.X0 + (b.at + b.len / 2) * G.W, y: BY + 46, label: b.len > 1 ? "chain " + (b.top + 1) : String(b.top + 1), size: 12, s: "acc" });
+  });
+  if (st.win) els.push({ t: "box", id: "win", x: G.X0 + st.win.at * G.W - 2, y: BY - 30, w: st.win.len * G.W + 4, h: 60, s: "cur", label: st.win.label });
+  if (st.win2) els.push({ t: "box", id: "win2", x: G.X0 + st.win2.at * G.W - 2, y: BY - 30, w: st.win2.len * G.W + 4, h: 60, s: "active", label: st.win2.label });
+  for (let v = 1; v < G.n; v++) {
+    const long = G.son[G.par[v]] === v && st.showLong;
+    els.push({ t: "edge", id: "e" + v, x1: G.pos[G.par[v]][0], y1: G.pos[G.par[v]][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || (long ? "acc" : "idle"), w: long ? 4.5 : 2 });
+  }
+  for (let v = 0; v < G.n; v++) {
+    const sub = st.subs ? st.subs[v] || "" : "", side = G.top[v] === "side";
+    els.push({ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label: String(v + 1), s: (st.ns && st.ns[v]) || "idle", sub: side ? "" : sub, subPos: G.top[v] === "top" ? "top" : undefined });
+    if (side && sub) els.push({ t: "text", id: "n" + v + "t", x: G.pos[v][0] + G.r + 4, y: G.pos[v][1] + 4, label: sub, size: 11, anchor: "start", s: "plain" });
+  }
+  if (st.buf) {
+    st.buf.forEach((x, i) => els.push({ t: "cell", id: "b" + i, x: G.cx(i), y: BY, w: G.W - 6, h: 36, label: x == null ? "" : String(x), sub: String(i), s: (st.bs && st.bs[i]) || (x == null ? "ghost" : "idle") }));
+    els.push({ t: "text", id: "bl", x: G.X0 - 8, y: BY + 4, anchor: "end", label: "buf", size: 13, s: "plain" });
+  }
+  if (st.note) els.push({ t: "text", id: "note", x: 785, y: 300, anchor: "end", size: 14, label: st.note, s: "cur" });
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real dfs2 with pointer inheritance and records frames */
+function Recorder(par, opt = {}) {
+  const G = layoutT(par), n = G.n;
+  const st = { buf: new Array(n).fill(null), blocks: [], showLong: false, subs: {}, ns: {}, bs: {}, win: null, win2: null, note: "" };
+  const frames = [], f = new Array(n).fill(-1), ans = new Array(n).fill(0);
+  let ptr = 0, work = 0;
+  const snap = (say, line, o = {}, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, buf: st.buf.slice(), blocks: st.blocks.slice(), subs: { ...st.subs }, ns: { ...st.ns }, bs: { ...(o.bs || {}) }, es: o.es, win: o.win === undefined ? st.win : o.win, win2: o.win2 || null, note: o.note || st.note }, more) });
+  const winOf = (v, s) => ({ at: f[v], len: G.len[v], label: s || `f[${v + 1}] = buf+${f[v]}, len ${G.len[v]}` });
+  const lenSubs = () => { const s = {}; for (let v = 0; v < n; v++) s[v] = "len " + G.len[v]; return s; };
+  function dfs2(v) {
+    st.ns[v] = "cur"; st.buf[f[v]] = 1; ans[v] = 0; work++;
+    const bs = { [f[v]]: "cur" };
+    const how = v === 0 ? `the root's chain block starts at buf+0` : G.son[G.par[v]] === v ? `inherited: f[${v + 1}] = f[${G.par[v] + 1}] + 1, the very next cell` : `short child: a fresh block buf+${f[v]} of len ${G.len[v]}`;
+    snap(`Enter <b>${v + 1}</b> (${how}). Write f[${v + 1}][0] = 1 for ${v + 1} itself.`, v === 0 || G.son[G.par[v]] !== v ? LN.self : LN.inh, { bs, win: winOf(v) });
+    st.ns[v] = "active";
+    const s = G.son[v];
+    if (s >= 0) {
+      f[s] = f[v] + 1;
+      dfs2(s);
+      ans[v] = ans[s] + 1;
+      st.ns[v] = "cur";
+      const bs2 = {}; for (let i = 0; i < G.len[v]; i++) bs2[f[v] + i] = "active"; bs2[f[v] + ans[v]] = "done";
+      snap(`Back at <b>${v + 1}</b>: its window is ${s + 1}'s window plus one cell in front, so the counts of ${s + 1} are already f[${v + 1}][1..]. No copy. ans = ans[${s + 1}] + 1 = ${ans[v]} for now.`, LN.inhAns, { bs: bs2, win: winOf(v), es: { [s]: "cur" } }, [], 2000);
+      st.ns[v] = "active";
+    }
+    for (const c of G.ch[v]) if (c !== s) {
+      f[c] = ptr; ptr += G.len[c]; st.blocks.push({ top: c, at: f[c], len: G.len[c] });
+      dfs2(c);
+      const before = st.buf.slice(f[v] + 1, f[v] + 1 + G.len[c]);
+      for (let j = 0; j < G.len[c]; j++) {
+        st.buf[f[v] + j + 1] += st.buf[f[c] + j]; work++;
+        if (st.buf[f[v] + j + 1] > st.buf[f[v] + ans[v]] || (st.buf[f[v] + j + 1] === st.buf[f[v] + ans[v]] && j + 1 < ans[v])) ans[v] = j + 1;
+      }
+      st.ns[v] = "cur";
+      const bs3 = {}; for (let j = 0; j < G.len[c]; j++) { bs3[f[c] + j] = "acc"; bs3[f[v] + j + 1] = "done"; }
+      const dots = []; for (let j = 0; j < Math.min(G.len[c], 3); j++) dots.push({ t: "dot", id: "dot" + j, path: [[G.cx(f[c] + j), BY - 18], [(G.cx(f[c] + j) + G.cx(f[v] + j + 1)) / 2, BY - 70 - 12 * j], [G.cx(f[v] + j + 1), BY - 18]] });
+      snap(`Merge short child <b>${c + 1}</b>: add its ${G.len[c]} cell${G.len[c] > 1 ? "s" : ""} into f[${v + 1}][1..${G.len[c]}] (${before.join(", ")} → ${st.buf.slice(f[v] + 1, f[v] + 1 + G.len[c]).join(", ")}). Cost len[${c + 1}] = ${G.len[c]}; its block is never used again.`,
+        LN.merge, { bs: bs3, win: winOf(v), win2: winOf(c, `f[${c + 1}]`), es: { [c]: "cur" } }, dots, 2200);
+      st.ns[v] = "active";
+    }
+    if (st.buf[f[v] + ans[v]] === 1) ans[v] = 0;
+    st.ns[v] = "done"; st.subs[v] = "ans " + ans[v];
+    const arr = st.buf.slice(f[v], f[v] + G.len[v]);
+    if (G.ch[v].length && (opt.finishFrames !== false || v === 0)) {
+      const bs4 = {}; for (let i = 0; i < G.len[v]; i++) bs4[f[v] + i] = "active"; bs4[f[v] + ans[v]] = "done";
+      snap(`<b>${v + 1}</b> finished: f[${v + 1}] = [${arr.join(", ")}], largest count at depth <b>${ans[v]}</b>${arr.filter(x => x === arr[ans[v]]).length > 1 ? " (smallest such depth)" : ""}.`, LN.tie, { bs: bs4, win: winOf(v) }, [], 1500);
+    }
+  }
+  return {
+    G, st, frames, snap, f, ans, get work() { return work; },
+    dfs1Frame() {
+      st.subs = lenSubs(); st.showLong = true;
+      snap(`<code>dfs1</code>: len[v] = vertices on the longest downward path; the deepest child is the <b>long child</b> (thick purple). Long edges split the tree into chains.`, LN.longc, { win: null });
+    },
+    run() {
+      st.subs = lenSubs(); st.ns = {}; st.showLong = true;
+      f[0] = 0; ptr = G.len[0]; st.blocks.push({ top: 0, at: 0, len: G.len[0] });
+      snap(`The buffer has exactly n = ${n} cells. The root's chain (len ${G.len[0]}) gets the first block.`, LN.root, { win: winOf(0) });
+      dfs2(0);
+      st.win = null;
+      snap(`All done. Answers: ${ans.map((a, v) => `${v + 1}:${a}`).join("  ")}. Buffer cells used: ${ptr} = n; cells merged: ${work - n}.`, LN.out, { win: null }, [], 2400);
+      return ans;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const EXP = [-1, 0, 0, 1, 1, 3, 3, 5, 7, 2, 9, 9, 4];   // 13 vertices
+const G0 = layoutT(EXP);
+const R0 = Recorder(EXP, {}); R0.run();
+const ANS = R0.ans;
+const base = o => draw(G0, Object.assign({ showLong: false }, o));
+function depthCounts(G, v) { const out = []; let lvl = [v]; while (lvl.length) { out.push(lvl.length); lvl = lvl.flatMap(x => G.ch[x]); } return out; }
+function layers(G, v) { const ns = {}, subs = {}; let lvl = [v], d = 0; while (lvl.length) { lvl.forEach(x => { ns[x] = d % 2 ? "active" : "cur"; subs[x] = "d" + d; }); lvl = lvl.flatMap(x => G.ch[x]); d++; } return { ns, subs }; }
+
+/* scene 1 */
+const s1 = [];
+{
+  const c0 = depthCounts(G0, 0), L0 = layers(G0, 0);
+  s1.push({ say: "A rooted tree. For a vertex v let <b>cnt<sub>v</sub>[i]</b> = number of vertices in v's subtree exactly i levels below v.", els: base({ ns: L0.ns, subs: L0.subs }) });
+  s1.push({ say: `For the root: cnt = [${c0.join(", ")}]. Its <b>dominant index</b> is the smallest i with the largest count: ${ANS[0]}. Find it for <b>every</b> vertex, n up to 10<sup>6</sup>.`,
+    els: base({ ns: L0.ns, subs: L0.subs }).concat(H.arr("q", c0, { x: 400 - c0.length * 28, y: 370, w: 50, gap: 6, subs: c0.map((_, i) => "i=" + i), states: c0.map((_, i) => i === ANS[0] ? "done" : "idle") })) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const chain = Array.from({ length: 12 }, (_, i) => i - 1);
+  const GC = layoutT(chain); let work = 0;
+  for (let v = 0; v < 12; v++) { GC.pos[v] = [70 + v * 60, 170]; GC.top[v] = ""; }   // draw the path flat
+  for (let k = 0; k < 4; k++) {
+    const v = 11 - k * 3; work += 12 - v;
+    const ns = {}; for (let u = v; u < 12; u++) ns[u] = u === v ? "cur" : "active";
+    s2.push({ say: k === 0 ? "Naive: build a fresh array for each vertex and add each child's array into it, shifted by one." : `Vertex ${v + 1} copies an array of length ${12 - v}. On a path every vertex copies everything below it.`, hold: 900,
+      els: draw(GC, { ns, showLong: false }, [{ t: "counter", id: "w", x: 400, y: 380, size: 22, prefix: "cells copied: ", value: work, s: "active" }]) });
+  }
+  s2.push({ say: "A path costs 1 + 2 + … + n = <b>Θ(n²)</b>. Small-to-large merging fixes it to O(n log n), but we can do better: the work for the deepest child can be <b>zero</b>.",
+    els: draw(GC, { showLong: false }, [{ t: "counter", id: "w", x: 400, y: 380, size: 22, prefix: "n = 10⁶: ≈ ", from: work, value: 500000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b", x: 400, y: 425, label: "copying: O(n²)   small-to-large: O(n log n)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(EXP); R.dfs1Frame();
+  s3.push({ say: "cnt<sub>v</sub> = [1] followed by cnt of the long child, then add the short children. The long child's array is the <b>longest</b>, so it is the one we must not copy.", els: R.frames[0].els });
+  // chain blocks laid out like the real run
+  const fin = R0.frames[R0.frames.length - 1];
+  const chainOf = []; for (let v = 0; v < G0.n; v++) if (G0.isTop(v)) { const c = []; for (let x = v; x >= 0; x = G0.son[x]) c.push(x); chainOf.push(c); }
+  const f = R0.f;
+  const sub = {}; for (let v = 0; v < G0.n; v++) sub[v] = "f=buf+" + f[v];
+  const blocks = chainOf.map(c => ({ top: c[0], at: f[c[0]], len: c.length }));
+  const buf = new Array(G0.n).fill(null);
+  s3.push({ say: "Put all arrays in <b>one buffer</b>. A chain v₀ → v₁ → … (long edges) shares one block: <code>f[v<sub>i</sub>] = f[v₀] + i</code>. A vertex's array is its child's array with one cell in front, so <b>inheriting costs nothing</b>.",
+    els: draw(G0, { showLong: true, subs: sub, buf, blocks }), hold: 2600 });
+  const ch0 = chainOf[0]; const ns = {}; ch0.forEach(v => ns[v] = "cur");
+  s3.push({ say: `Chain ${ch0.map(v => v + 1).join(" → ")} owns buf[0..${ch0.length - 1}]; ${ch0[1] + 1} looks at buf+1.., ${ch0[2] + 1} at buf+2.., each window a suffix of the block.`,
+    els: draw(G0, { showLong: true, subs: sub, buf, blocks, ns, win: { at: f[ch0[1]], len: G0.len[ch0[1]], label: `f[${ch0[1] + 1}] = buf+${f[ch0[1]]}` } }), hold: 2400 });
+  const shortTops = chainOf.slice(1).map(c => c[0]);
+  s3.push({ say: `Only short children are merged, and a short child c costs len[c], the length of its own chain. Chains partition the vertices, so all merges together cost ≤ n: <b>O(n)</b> total.`,
+    els: draw(G0, { showLong: true, subs: Object.fromEntries(shortTops.map(v => [v, "len " + G0.len[v]])), buf, blocks, ns: Object.fromEntries(shortTops.map(v => [v, "active"])) },
+      [{ t: "badge", id: "bb", x: 400, y: 300, label: `merge work = ${shortTops.map(v => G0.len[v]).join(" + ")} = ${shortTops.reduce((a, v) => a + G0.len[v], 0)} ≤ n`, s: "done" }]), hold: 2400 });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EXP, { finishFrames: true }); R.dfs1Frame(); R.run();
+  R.frames.forEach(fr => s4.push(fr));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Blocks fit exactly.</b> Every vertex lies on one chain; a chain's top t has len[t] = its number of vertices, and every top gets one block of len[t] cells, so the blocks tile buf[0..n−1].",
+    "<b>Windows are suffixes.</b> On a chain f[v<sub>i</sub>] = f[v₀] + i and len[v<sub>i</sub>] = len[v₀] − i. Cell f[v][0] is written only by v; descendants touch cells from f[v] + 1 on, so nothing of v is overwritten early.",
+    "<b>Inheritance is exact.</b> When dfs2(son) returns, f[son][i] = cnt<sub>son</sub>[i] = vertices i + 1 levels below v through son, which is exactly where v reads them: f[v][i + 1].",
+    "<b>Short merges fit and are linear.</b> len[c] ≤ len[son], so f[v][1..len[c]] stays in v's window; each chain top is merged once at cost len[top], total ≤ n."
+  ];
+  const fr = R0.frames;
+  const enterInh = fr.filter(x => x.line === LN.inh);
+  const mergeF = fr.filter(x => x.line === LN.merge);
+  const inhF = fr.filter(x => x.line === LN.inhAns && /Back at/.test(x.say));
+  s5.push({ say: "Claim 1: the dashed blocks, one per chain, cover the buffer with no gap.", extra: H.claims(claims, 0), els: fr[fr.length - 1].els });
+  s5.push({ say: "Claim 2: going down a chain the window slides one cell right and gets one shorter.", extra: H.claims(claims, 1), els: (enterInh[1] || enterInh[0] || fr[0]).els });
+  s5.push({ say: "Claim 3: back at the parent, the child's counts already sit at depth + 1.", extra: H.claims(claims, 2), els: (inhF[inhF.length - 1] || fr[0]).els });
+  s5.push({ say: "Claim 4: a short child's whole block is added once into the parent's window.", extra: H.claims(claims, 3), els: (mergeF[mergeF.length - 1] || fr[0]).els });
+  s5.push({ say: "Each cnt<sub>v</sub> is complete when v finishes, so ans[v] read then is correct.", extra: H.claims(claims, 4), els: fr[fr.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const meas = par => {   // iterative: len, long child, then Σ len over short chain tops
+    const n = par.length, len = new Array(n).fill(1), son = new Array(n).fill(-1);
+    for (let v = n - 1; v > 0; v--) { const p = par[v]; if (len[v] + 1 > len[p] || (len[v] + 1 === len[p] && son[p] > v)) { len[p] = len[v] + 1; son[p] = v; } }
+    let m = 0; for (let v = 1; v < n; v++) if (son[par[v]] !== v) m += len[v]; return m;
+  };
+  const N = 4096, rnd = (() => { let x = 99; return () => (x = (x * 1103515245 + 12345) % 2147483648) / 2147483648; })();
+  const rows = [["path", Array.from({ length: N }, (_, i) => i - 1)], ["star", Array.from({ length: N }, (_, i) => i ? 0 : -1)], ["random", Array.from({ length: N }, (_, i) => i ? Math.floor(rnd() * i) : -1)]];
+  const fin = R0.frames[R0.frames.length - 1].els.filter(e => e.id !== "note");
+  s6.push({ say: `Work = n cell writes for f[v][0] plus the merged cells. Here ${R0.work - G0.n} merged cells for n = ${G0.n}.`, els: fin.concat([{ t: "counter", id: "c0", x: 640, y: 300, size: 20, prefix: "merged cells = ", from: 0, value: R0.work - G0.n, s: "cur" }]) });
+  s6.push({ say: `Merged cells = Σ len over short chain tops < n, for any shape. Measured on n = ${N}:`,
+    els: fin.concat(rows.map(([nm, p], i) => ({ t: "counter", id: "c" + i, x: 640, y: 270 + i * 30, size: 16, prefix: nm + ": merged cells ", suffix: " < " + N, from: 0, value: meas(p), s: "active" }))) });
+  s6.push({ say: "Two DFS passes, one buffer of n ints, no sorting, no maps.",
+    els: fin.concat([{ t: "badge", id: "bg1", x: 640, y: 270, label: "time O(n)", s: "done" }, { t: "badge", id: "bg2", x: 640, y: 305, label: "memory O(n)", s: "done" }]) });
+}
+
+/* scene 7: code synced on a small tree */
+const s7 = [];
+{
+  const R = Recorder([-1, 0, 1, 1, 0, 4, 2], { finishFrames: true });
+  R.snap("A 7-vertex tree, every step on its line. <code>dfs1</code> first.", LN.d1, { win: null });
+  R.dfs1Frame(); R.run();
+  R.frames.forEach(fr => s7.push(fr));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Arrays are destroyed.</b> The parent writes into its long child's cells, so read every answer of v (or answer offline queries at v) inside dfs2(v), before returning.",
+  "<b>Size and direction.</b> Chains sum to n cells. A DP that shifts the other way (POI Hotels: g[v] = g[son] − 1) needs 2·len cells per block and a pointer that starts in the middle.",
+  "<b>Recursion depth n.</b> A path of 10<sup>6</sup> overflows an 8 MB stack; raise the stack or run dfs2 iteratively. Ties: take the smallest depth."
+];
+const trig = [
+  "dp[v][d] indexed by <b>depth</b>, merged element-wise along depth: counts per level, \"vertices at distance k below\", triples at equal distance",
+  "n up to 10<sup>6</sup> where O(n log n) small-to-large is too slow",
+  "Sibling: if the state is not depth-indexed (colour sets, sums by value), use DSU on tree (small-to-large by size)"
+];
+const lad = [
+  "<b>k-th ancestor in O(1) (ladder idea).</b> Extend every chain of length L upward by L more ancestors (total O(n)). Query (v, k): with binary lifting jump 2<sup>h</sup> ≤ k (h = highest bit of k) to u.",
+  "u has a descendant 2<sup>h</sup> below it, so u's chain has length ≥ 2<sup>h</sup>; its ladder reaches ≥ 2<sup>h</sup> above the chain top, covering the remaining k − 2<sup>h</sup> &lt; 2<sup>h</sup> steps. One array lookup.",
+  "Cost: O(n log n) preprocessing (lifting table), O(1) per query. Luogu P5903 is the template problem."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "bad" })) },
+  { say: "Use long-path decomposition when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "done" })) },
+  { say: "Bonus: the same chains give k-th ancestor in O(1) per query.", extra: "<ul>" + lad.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: lad.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 230, html: p, s: "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>parents of 2..n</code>, vertex 1 is the root. Up to 16 vertices, parent of vertex i smaller than i, depth at most 6.",
+  value: "1 1 2 2 4 4 6 8 3 10 10 5",
+  tests: ["", "1", "1 1 1 1 1 1 1", "1 2 3 4 5 6", "1 1 2 2 3 3 4 4 5 5 6 6 7 7 8"],
+  run(text) {
+    const ps = text.split(/[\s,|]+/).filter(Boolean).map(Number);
+    if (ps.length > 15) throw new Error("Use at most 16 vertices (15 parents).");
+    const par = [-1], dep = [0];
+    for (let i = 0; i < ps.length; i++) {
+      if (!Number.isInteger(ps[i]) || ps[i] < 1 || ps[i] > i + 1) throw new Error(`Parent of vertex ${i + 2} must be between 1 and ${i + 1}.`);
+      par.push(ps[i] - 1); dep.push(dep[ps[i] - 1] + 1);
+    }
+    if (Math.max(...dep) > 6) throw new Error("Keep the depth at most 6 so the tree fits.");
+    const R = Recorder(par, { finishFrames: par.length <= 10 }); R.dfs1Frame(); R.run();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Dominant Indices (1009F)", url: "https://codeforces.com/problemset/problem/1009/F", judge: "Codeforces", level: "easy", note: "exactly this code" },
+  { name: "Blood Cousins (208E)", url: "https://codeforces.com/problemset/problem/208/E", judge: "Codeforces", level: "medium", note: "answer offline queries at the p-th ancestor" },
+  { name: "Tree Requests (570D)", url: "https://codeforces.com/problemset/problem/570/D", judge: "Codeforces", level: "medium", note: "a 26-bit parity mask per depth" },
+  { name: "Template: k-th ancestor (P5903)", url: "https://www.luogu.com.cn/problem/P5903", judge: "Luogu", level: "medium", note: "the O(1) ladder trick" },
+  { name: "POI2014 Hotels, hard version (P5904)", url: "https://www.luogu.com.cn/problem/P5904", judge: "Luogu", level: "hard", note: "two arrays, one shifting backwards" }
+];
+const s10 = [{ say: "Practice, easy to hard. Hotels is the classic long-path DP.", extra: H.practice(practice), els: R0.frames[R0.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Long-path decomposition",
+  subtitle: "Every vertex inherits its deepest child's depth array by pointer (one cell earlier in a shared buffer) and merges only short children, whose chain lengths add up to n: depth-indexed tree DP in O(n).",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "long edge / chain block"], ["cur", "current vertex / window"], ["active", "on the recursion stack"], ["done", "finished / best depth"], ["ghost", "cell not written yet"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

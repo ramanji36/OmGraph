@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Union of circles (Green's theorem on arcs) · CP Atlas</title>
+<meta name="description" content="The union's boundary is the set of rim arcs not inside any other circle; Green's theorem turns the area into a sum of a closed-form term per arc, and each circle's free arcs come from an interval union of angles.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;circles&quot;,&quot;union area&quot;,&quot;green's theorem&quot;,&quot;intervals&quot;,&quot;arcs&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Union of circles (Green's theorem on arcs)
+// @blurb The union's boundary is the set of rim arcs not inside any other circle; Green's theorem turns the area into a sum of a closed-form term per arc, and each circle's free arcs come from an interval union of angles.
+// @tags geometry, circles, union area, green's theorem, intervals, arcs
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+const double PI = acos(-1.0);
+
+// Area of the union of n circles (integer centres and radii), by Green's theorem:
+// area = 1/2 * closed integral of (x dy - y dx) along the boundary of the union,
+// and that boundary is made of the arcs of each circle not covered by any other circle.
+int main() {
+    int n; cin >> n;
+    vector<array<ll, 3>> c(n);
+    for (auto& [x, y, r] : c) cin >> x >> y >> r;
+    sort(c.begin(), c.end());
+    c.erase(unique(c.begin(), c.end()), c.end());       // identical circles count once
+    n = c.size();
+    vector<char> dead(n, 0);
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++) {
+            if (i == j) continue;
+            ll dx = c[j][0] - c[i][0], dy = c[j][1] - c[i][1], d2 = dx * dx + dy * dy;
+            ll dr = c[j][2] - c[i][2];
+            if (dr > 0 && d2 <= dr * dr) dead[i] = 1;   // circle i lies inside circle j
+        }
+    double area = 0;
+    for (int i = 0; i < n; i++) {
+        if (dead[i]) continue;
+        auto [xi, yi, ri] = c[i];
+        vector<pair<double, double>> cov;                // angle intervals of circle i covered by others
+        for (int j = 0; j < n; j++) {
+            if (j == i || dead[j]) continue;
+            ll dx = c[j][0] - xi, dy = c[j][1] - yi, d2 = dx * dx + dy * dy, rj = c[j][2];
+            if (d2 >= (ri + rj) * (ri + rj)) continue;   // apart or touching outside: covers nothing
+            if (d2 <= (ri - rj) * (ri - rj)) continue;   // j inside i: covers nothing of i's rim
+            double d = sqrt((double)d2);
+            double a = atan2((double)dy, (double)dx);    // direction to j's centre
+            double b = acos(max(-1.0, min(1.0, (ri * ri + d2 - rj * rj) / (2.0 * ri * d))));  // half-width
+            double s = a - b, e = a + b;                 // covered: [s, e]
+            if (s < 0) s += 2 * PI, e += 2 * PI;         // normalise s into [0, 2pi)
+            if (e > 2 * PI) { cov.push_back({s, 2 * PI}); cov.push_back({0, e - 2 * PI}); }  // split at 2pi
+            else cov.push_back({s, e});
+        }
+        sort(cov.begin(), cov.end());
+        auto arc = [&](double t1, double t2) {           // 1/2 * integral of (x dy - y dx) over the arc
+            area += 0.5 * (ri * ri * (t2 - t1) + xi * ri * (sin(t2) - sin(t1)) - yi * ri * (cos(t2) - cos(t1)));
+        };
+        double cur = 0;                                  // everything before cur is handled
+        for (auto [s, e] : cov) {
+            if (s > cur) arc(cur, s);                    // gap [cur, s] is uncovered: on the boundary
+            cur = max(cur, e);
+        }
+        if (cur < 2 * PI) arc(cur, 2 * PI);              // last gap up to 2pi
+    }
+    printf("%.6f\\n", area);
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  uniq: L("// identical circles count once"), dead: L("// circle i lies inside circle j"), cov: L("// angle intervals of circle i"),
+  apart: L("// apart or touching outside"), inside: L("// j inside i"), dir: L("// direction to j's centre"), half: L("// half-width"),
+  norm: L("// normalise s into"), split: L("// split at 2pi"), sort: L("sort(cov.begin()"), arcF: L("// 1/2 * integral of (x dy - y dx) over the arc"),
+  term: L("area += 0.5 * (ri * ri"), gap: L("// gap [cur, s] is uncovered"), last: L("// last gap up to 2pi"), out: L('printf("%.6f')
+};
+
+/* ---------- the algorithm, same steps as the C++ ---------- */
+const PI2 = 2 * Math.PI;
+function prepare(C) {
+  let c = C.map(v => v.slice()).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+  c = c.filter((v, i) => i === 0 || v.some((x, k) => x !== c[i - 1][k]));
+  const n = c.length, dead = c.map(() => false), why = {};
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    if (i === j) continue;
+    const dx = c[j][0] - c[i][0], dy = c[j][1] - c[i][1], d2 = dx * dx + dy * dy, dr = c[j][2] - c[i][2];
+    if (dr > 0 && d2 <= dr * dr) { if (!dead[i]) why[i] = j; dead[i] = true; }
+  }
+  return { c, dead, why, removedDup: C.length - n };
+}
+function circleWork(c, dead, i) {
+  const [xi, yi, ri] = c[i], iv = [], cov = [];
+  for (let j = 0; j < c.length; j++) {
+    if (j === i || dead[j]) continue;
+    const dx = c[j][0] - xi, dy = c[j][1] - yi, d2 = dx * dx + dy * dy, rj = c[j][2];
+    if (d2 >= (ri + rj) * (ri + rj)) { iv.push({ j, kind: "apart" }); continue; }
+    if (d2 <= (ri - rj) * (ri - rj)) { iv.push({ j, kind: "inside" }); continue; }
+    const d = Math.sqrt(d2), a = Math.atan2(dy, dx), b = Math.acos(Math.max(-1, Math.min(1, (ri * ri + d2 - rj * rj) / (2 * ri * d))));
+    let s = a - b, e = a + b; if (s < 0) { s += PI2; e += PI2; }
+    const pieces = e > PI2 ? [[s, PI2], [0, e - PI2]] : [[s, e]];
+    pieces.forEach(p => cov.push(p));
+    iv.push({ j, kind: "cross", a, b, s, e, pieces });
+  }
+  cov.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const gaps = []; let cur = 0;
+  for (const [s, e] of cov) { if (s > cur) gaps.push([cur, s]); cur = Math.max(cur, e); }
+  if (cur < PI2) gaps.push([cur, PI2]);
+  const term = (t1, t2) => 0.5 * (ri * ri * (t2 - t1) + xi * ri * (Math.sin(t2) - Math.sin(t1)) - yi * ri * (Math.cos(t2) - Math.cos(t1)));
+  return { iv, cov, gaps: gaps.map(g => ({ t1: g[0], t2: g[1], v: term(g[0], g[1]) })) };
+}
+function unionArea(C) {
+  const P = prepare(C); let area = 0; const work = [];
+  P.c.forEach((_, i) => { if (P.dead[i]) { work.push(null); return; } const W = circleWork(P.c, P.dead, i); W.gaps.forEach(g => area += g.v); work.push(W); });
+  return { ...P, work, area };
+}
+
+/* ---------- drawing ---------- */
+function fit(C, box = [20, 22, 505, 428]) {
+  const xs = [0], ys = [0]; C.forEach(([x, y, r]) => { xs.push(x - r, x + r); ys.push(y - r, y + r); });
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const S = Math.min(60, (box[2] - box[0]) / (x1 - x0), (box[3] - box[1]) / (y1 - y0));
+  const cx = (box[0] + box[2]) / 2 - S * (x0 + x1) / 2, cy = (box[1] + box[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, P: p => [cx + p[0] * S, cy - p[1] * S] };
+}
+const arcW = (c, t1, t2, K = 24) => Array.from({ length: K + 1 }, (_, k) => { const t = t1 + (t2 - t1) * k / K; return [c[0] + c[2] * Math.cos(t), c[1] + c[2] * Math.sin(t)]; });
+const deg = x => Math.round(x * 180 / Math.PI);
+const f2 = x => (x >= 0 ? "+" : "−") + Math.abs(x).toFixed(2);
+
+function Recorder(C) {
+  const U = unionArea(C), c = U.c, n = c.length, G = fit(c), frames = [];
+  const st = { cur: -1, red: [], green: [], fan: null, fill: false, total: 0, info: [], dead: false, fans: [] };
+  const arcScreen = (i, t1, t2, K) => arcW(c[i], t1, t2, K).map(G.P);
+  // split an arc where the sweep from the origin turns back (x dy - y dx changes sign), so every piece has one sign
+  function pieces(f) {
+    const [xc, yc, r] = c[f.i], R = Math.hypot(xc, yc), cuts = [];
+    if (R > r) { const ph = Math.atan2(yc, xc), w = Math.acos(-r / R); [ph - w, ph + w].forEach(t => { for (let k = -2; k <= 2; k++) { const u = t + k * PI2; if (u > f.t1 + 1e-9 && u < f.t2 - 1e-9) cuts.push(u); } }); }
+    const ts = [f.t1].concat(cuts.sort((a, b) => a - b), [f.t2]), out = [];
+    for (let k = 0; k + 1 < ts.length; k++) { const m = (ts[k] + ts[k + 1]) / 2; out.push({ i: f.i, t1: ts[k], t2: ts[k + 1], s: r * r + r * (xc * Math.cos(m) + yc * Math.sin(m)) >= 0 ? "done" : "bad" }); }
+    return out;
+  }
+  function draw(more) {
+    const els = [];
+    if (st.fill) c.forEach((v, i) => { if (!U.dead[i]) els.push({ t: "poly", id: "fl" + i, pts: arcScreen(i, 0, PI2, 63).slice(0, 64), s: "done", filled: true }); });
+    st.fans.forEach((f, k) => pieces(f).forEach((q, m) => els.push({ t: "poly", id: "fn" + k + "_" + m, pts: [G.P([0, 0])].concat(arcScreen(q.i, q.t1, q.t2, 24)), s: q.s, filled: true })));
+    if (st.fan) pieces(st.fan).forEach((q, m) => els.push({ t: "poly", id: "fan" + m, pts: [G.P([0, 0])].concat(arcScreen(q.i, q.t1, q.t2, 24)), s: q.s, filled: true }));
+    c.forEach((v, i) => els.push({ t: "poly", id: "c" + i, pts: arcScreen(i, 0, PI2, 63).slice(0, 64), s: st.dead && U.dead[i] ? "bad" : i === st.cur ? "cur" : "idle", dash: U.dead[i] && st.dead, label: "c" + i }));
+    st.red.forEach((r, k) => els.push({ t: "poly", id: "rd" + k, pts: arcScreen(r.i, r.t1, r.t2, 20), s: "bad", closed: false }));
+    st.green.forEach((g, k) => els.push({ t: "poly", id: "gr" + g.i + "_" + g.k, pts: arcScreen(g.i, g.t1, g.t2, 24), s: g.s || "done", closed: false }));
+    { const o = G.P([0, 0]); els.push({ t: "node", id: "O", x: o[0], y: o[1], r: 5, label: "", s: "acc", sub: "origin", subPos: "top" }); }
+    st.info.forEach((l, k) => els.push({ t: "text", id: "i" + k, x: 528, y: 40 + k * 26, label: l[0], s: l[1] || "plain", size: 14, anchor: "start" }));
+    if (st.showTotal) els.push({ t: "counter", id: "tot", x: 528, y: 420, size: 18, prefix: "area so far = ", value: st.total, fixed: 3, anchor: "start", s: "active" });
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(more) });
+  return {
+    U, G, frames, snap, st, draw,
+    run(detail = -1) {
+      st.dead = true;
+      const nd = U.dead.filter(Boolean).length;
+      snap(`${n} distinct circle${n === 1 ? "" : "s"}${U.removedDup ? ` (${U.removedDup} duplicate${U.removedDup > 1 ? "s" : ""} dropped)` : ""}. First drop every circle lying inside a bigger one${nd ? ": " + U.dead.map((d, i) => d ? `c${i} ⊂ c${U.why[i]}` : null).filter(Boolean).join(", ") : ": none here"}. They add nothing to the union.`, [LN.uniq, LN.dead]);
+      st.showTotal = true;
+      for (let i = 0; i < n; i++) {
+        if (U.dead[i]) continue;
+        const W = U.work[i], ci = c[i];
+        st.cur = i; st.red = []; st.fan = null;
+        st.info = [[`circle c${i}: centre (${ci[0]}, ${ci[1]}), r = ${ci[2]}`, "cur"]];
+        const crosses = W.iv.filter(v => v.kind === "cross");
+        if (i === detail) {
+          snap(`Circle c${i}. Which parts of its rim are inside another circle? Check every other live circle.`, LN.cov);
+          for (const v of W.iv) {
+            if (v.kind === "apart") { snap(`c${v.j} is too far (d ≥ r<sub>i</sub> + r<sub>j</sub>): it covers nothing of c${i}'s rim.`, LN.apart); continue; }
+            if (v.kind === "inside") { snap(`c${v.j} sits inside c${i}: it covers nothing of the rim either.`, LN.inside); continue; }
+            v.pieces.forEach(p => st.red.push({ i, t1: p[0], t2: p[1] }));
+            snap(`c${v.j} crosses c${i}. By the law of cosines the rim points inside c${v.j} are the angles <b>${deg(v.a)}° ± ${deg(v.b)}°</b>, cos β = (r<sub>i</sub>² + d² − r<sub>j</sub>²) / (2r<sub>i</sub>d)${v.pieces.length > 1 ? "; it crosses 2π, so split it" : ""}.`,
+              v.pieces.length > 1 ? [LN.dir, LN.half, LN.split] : [LN.dir, LN.half, LN.norm]);
+          }
+        } else {
+          crosses.forEach(v => v.pieces.forEach(p => st.red.push({ i, t1: p[0], t2: p[1] })));
+          snap(`Circle c${i}: ${crosses.length ? `${crosses.length} circle${crosses.length > 1 ? "s" : ""} cover${crosses.length > 1 ? "" : "s"} parts of its rim (red), from ${crosses.map(v => "c" + v.j).join(", ")}` : "no other circle touches its rim"}.`, [LN.cov, LN.half]);
+        }
+        snap(`Sort the covered intervals and sweep: the gaps are the <b>free arcs</b> of c${i}, the pieces of the union's boundary (${W.gaps.length} here).`, [LN.sort, LN.gap]);
+        W.gaps.forEach((g, k) => {
+          st.fan = { i, ...g };
+          st.green.push({ i, k, t1: g.t1, t2: g.t2, s: "cur" });
+          st.total += g.v;
+          snap(`Free arc ${deg(g.t1)}° → ${deg(g.t2)}°. Its Green term ½∫(x dy − y dx) is the signed area swept by the segment from the origin as we walk the arc: <b>${f2(g.v)}</b>. Where the walk faces the origin the sweep runs backwards (red) and subtracts.`,
+            k === W.gaps.length - 1 && g.t2 === PI2 && W.gaps.length > 0 && g.t1 > 0 ? [LN.last, LN.term] : [LN.gap, LN.term],
+            [{ t: "dot", id: "dot", path: arcScreen(i, g.t1, g.t2, 24), dur: 1300 }]);
+          st.green[st.green.length - 1].s = "done";
+        });
+      }
+      st.cur = -1; st.red = []; st.fan = null; st.fill = true; st.dead = false;
+      st.info = [["area of union = " + U.area.toFixed(3), "done"]];
+      snap(`Every free arc is added once. The green arcs are the whole boundary of the union, so the sum, <b>${U.area.toFixed(3)}</b>, is its area.`, LN.out);
+    }
+  };
+}
+
+/* ---------- example (already sorted, so c0..c4 match the C++ order) ---------- */
+const CIR = [[2, 3, 1], [3, 4, 3], [4, 8, 2], [7, 5, 2], [10, 2, 1]];
+const REC0 = Recorder(CIR), U0 = REC0.U, G0 = REC0.G;
+const allArcs = () => { const g = []; U0.work.forEach((W, i) => W && W.gaps.forEach((x, k) => g.push({ i, k, ...x }))); return g; };
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(CIR);
+  R.snap(`Given n circles (integer centres and radii). They overlap, nest, and may stand alone.`, null);
+  R.st.fill = true; R.st.info = [["area = " + U0.area.toFixed(3), "done"]];
+  R.snap(`Find the area of their union, counting overlaps once. Here <b>${U0.area.toFixed(3)}</b>. Exact up to floating point, O(n² log n).`, null);
+  R.frames.forEach(f => s1.push(f));
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(CIR); R.st.fill = true;
+  const terms = [5, 10, 10, 5, 1]; let tot = 0;
+  terms.forEach((t, k) => {
+    tot += t;
+    s2.push({ say: k === 0 ? "Inclusion–exclusion: Σ|A<sub>i</sub>| − Σ|A<sub>i</sub>∩A<sub>j</sub>| + Σ|A<sub>i</sub>∩A<sub>j</sub>∩A<sub>k</sub>| − … One term per non-empty subset of circles." : `Subsets of size ${k + 1}: ${t} more terms, each the area of a ${k + 1}-way intersection of disks, a curved polygon that is itself hard to compute.`, hold: 1000,
+      els: R.draw().concat([{ t: "counter", id: "cnt", x: 660, y: 90, size: 20, prefix: "terms: ", value: tot, s: "active" }]) });
+  });
+  s2.push({ say: "2<sup>n</sup> − 1 terms: for n = 1000 that is about 10<sup>301</sup>. Sampling or a grid converges like 1/√N or worse at curved edges. Neither is usable.",
+    els: R.draw().concat([{ t: "counter", id: "cnt", x: 660, y: 90, size: 20, prefix: "terms ≈ 10^", from: 1.5, value: 301, s: "bad" }, { t: "badge", id: "bo", x: 660, y: 140, label: "O(2ⁿ) subsets", s: "bad" }, { t: "badge", id: "b2", x: 660, y: 180, label: "goal: O(n² log n)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(CIR); const A = allArcs();
+  R.st.fill = true; R.st.green = A.map(a => ({ ...a, s: "done" }));
+  const big = A.slice().sort((x, y) => (y.t2 - y.t1) * U0.c[y.i][2] - (x.t2 - x.t1) * U0.c[x.i][2])[0];
+  R.snap("Look only at the boundary of the union: it is made of <b>arcs of the circles</b>, exactly the rim pieces not inside any other circle (green).", null,
+    [{ t: "dot", id: "dot", path: arcW(U0.c[big.i], big.t1, big.t2, 30).map(G0.P), dur: 2000 }]);
+  R.st.fill = false; R.st.fans = A;
+  R.snap("Green's theorem: area = ½∮(x dy − y dx) along the boundary. For each piece that integral is the signed area swept by the segment from the origin to a point walking the piece. Sweeps on the far side add (green), on the near side subtract (red): what is left is the union.", LN.arcF);
+  R.st.fans = []; R.st.cur = 1;
+  const W = U0.work[1]; R.st.red = []; W.iv.filter(v => v.kind === "cross").forEach(v => v.pieces.forEach(p => R.st.red.push({ i: 1, t1: p[0], t2: p[1] })));
+  R.st.green = W.gaps.map((g, k) => ({ i: 1, k, ...g, s: "done" }));
+  R.snap("So per circle: mark the angle intervals covered by each other circle (red), take their union, and the complement (green) is that circle's share of the boundary.", [LN.cov, LN.gap]);
+  R.st.fan = { i: 1, ...W.gaps[0] }; R.st.green = [{ i: 1, k: 0, ...W.gaps[0], s: "cur" }]; R.st.red = [];
+  R.st.info = [["arc of c1: " + f2(W.gaps[0].v), "cur"]];
+  R.snap("Each free arc from θ₁ to θ₂ has a closed form: ½[r²(θ₂ − θ₁) + x<sub>c</sub>·r(sin θ₂ − sin θ₁) − y<sub>c</sub>·r(cos θ₂ − cos θ₁)]. Add them all.", LN.term,
+    [{ t: "dot", id: "dot", path: arcW(U0.c[1], W.gaps[0].t1, W.gaps[0].t2, 30).map(G0.P), dur: 1600 }]);
+  R.frames.forEach(f => s3.push(f));
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(CIR); R.run(1); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Green's theorem gives the area.</b> For a region whose boundary is finitely many arcs, oriented with the region on the left, area = ½∮(x dy − y dx). Holes included: their boundary is walked the other way automatically.",
+    "<b>The boundary is exactly the free arcs, walked counterclockwise.</b> A rim point not inside another disk has union on its inner side only, so it is on the boundary, and walking its circle CCW keeps the union on the left. A rim point strictly inside another disk is interior.",
+    "<b>Free angles are a complement of intervals.</b> Rim point θ of circle i lies in disk j iff r<sub>i</sub>² + d² − 2r<sub>i</sub>d·cos(θ − α) ≤ r<sub>j</sub>², i.e. |θ − α| ≤ β with cos β = (r<sub>i</sub>² + d² − r<sub>j</sub>²) / (2r<sub>i</sub>d). Sort and sweep to take the union.",
+    "<b>Duplicates and nested circles must go first.</b> Two equal circles never strictly cover each other, so both rims would count; a circle inside another has a rim the interval test cannot see. Removing them leaves the union unchanged.",
+    "<b>The arc term.</b> With x = x<sub>c</sub> + r cos θ, y = y<sub>c</sub> + r sin θ: x dy − y dx = (r² + r·x<sub>c</sub> cos θ + r·y<sub>c</sub> sin θ) dθ. Integrate from θ₁ to θ₂ and halve."
+  ];
+  const R = Recorder(CIR), A = allArcs();
+  R.st.fans = A; R.st.green = A.map(a => ({ ...a, s: "done" }));
+  R.snap("Claim 1: the signed sweeps from the origin add up to the area.", LN.arcF);
+  R.st.fans = []; R.st.fill = true;
+  R.snap("Claim 2: green arcs are boundary; red parts of rims are inside the union.", null);
+  R.st.fill = false; R.st.cur = 1; R.st.green = []; const W = U0.work[1];
+  W.iv.filter(v => v.kind === "cross").forEach(v => v.pieces.forEach(p => R.st.red.push({ i: 1, t1: p[0], t2: p[1] })));
+  R.snap("Claim 3: each crossing circle covers one interval of angles on c1.", [LN.dir, LN.half]);
+  R.st.red = []; R.st.cur = -1; R.st.dead = true;
+  R.snap(`Claim 4: c0 sits inside c${U0.why[0]}, so it is dropped (dashed red).`, LN.dead);
+  R.st.dead = false; R.st.cur = 1; R.st.fan = { i: 1, ...W.gaps[0] }; R.st.green = [{ i: 1, k: 0, ...W.gaps[0], s: "cur" }];
+  R.snap("Claim 5: the closed form for one arc.", LN.term);
+  R.st.fan = null; R.st.cur = -1; R.st.fill = true; R.st.green = A.map(a => ({ ...a, s: "done" }));
+  R.snap(`All hold: the sum of arc terms is the union's area, ${U0.area.toFixed(3)}.`, LN.out);
+  R.frames.forEach((f, k) => s5.push({ ...f, extra: H.claims(claims, k) }));
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(CIR); R.st.fill = true; R.st.green = allArcs().map(a => ({ ...a, s: "done" }));
+  const base = R.draw();
+  s6.push({ say: "Removing nested circles: all pairs, O(n²). For each live circle, up to 2(n − 1) intervals, sorted: O(n log n).",
+    els: base.concat([{ t: "counter", id: "cn1", x: 660, y: 70, size: 18, prefix: "pairs checked: ", from: 0, value: U0.c.length * (U0.c.length - 1), s: "cur" }]) });
+  s6.push({ say: "Free arcs: each circle has at most n of them (a gap follows each interval), so at most n² arc terms. Total O(n² log n) time, O(n) memory per circle. n = 2000 runs in well under a second.",
+    els: base.concat([{ t: "badge", id: "b1", x: 660, y: 70, label: "time O(n² log n)", s: "done" }, { t: "badge", id: "b2", x: 660, y: 110, label: "memory O(n)", s: "done" }, { t: "badge", id: "b3", x: 660, y: 150, label: "vs 2ⁿ terms", s: "bad" }]) });
+}
+
+/* scene 7: code synced, two circles */
+const s7 = [];
+{ const R = Recorder([[1, 1, 2], [3, 2, 2]]); R.run(0); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Equal and nested circles.</b> Deduplicate identical circles and drop every circle inside another (compare d² with (r<sub>j</sub> − r<sub>i</sub>)² in integers) before computing arcs, or rims are counted twice or wrongly.",
+  "<b>The 2π wrap.</b> An interval [s, e] with e > 2π must be split into [s, 2π] and [0, e − 2π]; and merge with cur = max(cur, e), since intervals can nest.",
+  "<b>Precision.</b> Classify pairs with exact integers, clamp acos's argument, and if coordinates are large, translate so a centre is near the origin: the x<sub>c</sub>·r and y<sub>c</sub>·r terms cancel between arcs and lose digits."
+];
+const trig = [
+  "Area of a union of disks: coverage of antennas, sprinklers, explosions; also as the check inside a binary search on a radius or time.",
+  "Variants with the same arcs: perimeter of the union (sum of free arc lengths), area covered by exactly k circles (count covers per arc piece), unions mixing circles and polygons (Green's theorem works for segments too).",
+  "Siblings: two circles only → lens formula; circle ∩ polygon → signed fan; union of rectangles → sweep line + segment tree."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 260, html: p, s: "bad" })) },
+  { say: "Reach for Green's theorem on arcs when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 260, html: p, s: i === 2 ? "acc" : "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>x y r, x y r, ...</code>: up to 7 circles, integer centres between -15 and 15, integer radii between 1 and 8. Duplicates and nested circles are fine.",
+  value: "0 0 3, 4 0 3, 2 3 2, 9 1 2, 1 0 1",
+  tests: ["0 0 1", "0 0 2, 0 0 2", "0 0 2, 4 0 2", "0 0 5, 1 1 1, -2 0 2", "-15 -15 8, 15 15 8, 0 0 8, 3 4 1, -6 2 3, 5 -5 4, 0 0 1"],
+  run(text) {
+    const C = text.split(",").map(s => s.trim()).filter(Boolean).map(s => {
+      const v = s.split(/\s+/).map(Number);
+      if (v.length !== 3 || v.some(x => !Number.isInteger(x)) || Math.abs(v[0]) > 15 || Math.abs(v[1]) > 15 || v[2] < 1 || v[2] > 8) throw new Error(`"${s}" must be "x y r" with |x|, |y| ≤ 15 and 1 ≤ r ≤ 8.`);
+      return v;
+    });
+    if (!C.length) throw new Error("Give at least one circle, like: 0 0 3");
+    if (C.length > 7) throw new Error("Use at most 7 circles so the picture stays readable.");
+    const R = Recorder(C); const first = R.U.c.findIndex((_, i) => !R.U.dead[i] && R.U.work[i].iv.some(v => v.kind === "cross"));
+    R.run(first); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Area of Two Circles' Intersection (600D)", url: "https://codeforces.com/problemset/problem/600/D", judge: "Codeforces", level: "easy", note: "warm-up: the lens, needs long double care" },
+  { name: "Area of circles (VCIRCLES)", url: "https://www.spoj.com/problems/VCIRCLES/", judge: "SPOJ", level: "medium", note: "union of up to 50 circles" },
+  { name: "The area of the union of circles (CIRU)", url: "https://www.spoj.com/problems/CIRU/", judge: "SPOJ", level: "medium", note: "up to 1000 circles: exactly this method" },
+  { name: "Circle Union (CIRUT)", url: "https://www.spoj.com/problems/CIRUT/", judge: "SPOJ", level: "hard", note: "area covered by exactly k circles: count covers per arc" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: (() => { const R = Recorder(CIR); R.st.fill = true; R.st.green = allArcs().map(a => ({ ...a, s: "done" })); return R.draw(); })() }];
+
+const TOPIC = {
+  title: "Union of circles: Green's theorem on free arcs",
+  subtitle: "The union's boundary is made of rim arcs that no other circle covers. Find them per circle with an interval union of angles, then Green's theorem turns each arc into a closed-form term; their sum is the area.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current circle / arc"], ["bad", "covered rim, dropped circle, − sweep"], ["done", "free arc, + sweep"], ["acc", "origin"], ["idle", "other circles"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

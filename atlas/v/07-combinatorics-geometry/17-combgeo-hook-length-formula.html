@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hook length formula (counting standard Young tableaux) · CP Atlas</title>
+<meta name="description" content="A filling is standard exactly when every cell is the smallest in its hook, so the count is n! times the product of 1/hook, and that guess is exact.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;young tableaux&quot;,&quot;hook length&quot;,&quot;combinatorics&quot;,&quot;catalan&quot;,&quot;rsk&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Hook length formula (counting standard Young tableaux)
+// @blurb A filling is standard exactly when every cell is the smallest in its hook, so the count is n! times the product of 1/hook, and that guess is exact.
+// @tags young tableaux, hook length, combinatorics, catalan, rsk
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 998244353;
+
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;
+    return r;
+}
+
+int main() {
+    int k; cin >> k;                           // number of rows
+    vector<int> lam(k);                        // row lengths, non-increasing
+    for (auto& x : lam) cin >> x;
+    int n = accumulate(lam.begin(), lam.end(), 0);
+    int w = k ? lam[0] : 0;
+    vector<int> col(w, 0);                     // col[j] = length of column j
+    for (int i = 0; i < k; i++)
+        for (int j = 0; j < lam[i]; j++) col[j]++;
+    long long hooks = 1;                       // product of all hook lengths
+    for (int i = 0; i < k; i++)
+        for (int j = 0; j < lam[i]; j++) {
+            int arm = lam[i] - j - 1;          // cells to the right
+            int leg = col[j] - i - 1;          // cells below
+            hooks = hooks * (arm + leg + 1) % MOD;
+        }
+    long long fact = 1;                        // n!
+    for (int i = 2; i <= n; i++) fact = fact * i % MOD;
+    cout << fact * power(hooks, MOD - 2) % MOD << "\\n";   // n! / prod(hooks)
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("vector<int> lam(k)"), col: L("col[j]++"), arm: L("int arm"), leg: L("int leg"), mul: L("hooks = hooks * (arm"),
+  fact: L("fact = fact * i"), ans: L("n! / prod(hooks)"), pw: L("long long power(")
+};
+
+/* ---------- shape helpers ---------- */
+function colsOf(lam) { const w = lam.length ? lam[0] : 0, c = new Array(w).fill(0); lam.forEach(r => { for (let j = 0; j < r; j++) c[j]++; }); return c; }
+function hookOf(lam, col, i, j) { return { arm: lam[i] - j - 1, leg: col[j] - i - 1, h: lam[i] - j + col[j] - i - 1 }; }
+function fmt(b) { const t = b.toString(); return t.length <= 13 ? t : t.slice(0, 4) + "… (" + t.length + " digits)"; }
+function factBig(n) { let f = 1n; for (let i = 2n; i <= BigInt(n); i++) f *= i; return f; }
+function corners(lam) { const r = []; lam.forEach((len, i) => { if (len > 0 && (i + 1 === lam.length || lam[i + 1] < len)) r.push([i, len - 1]); }); return r; }
+
+/* geometry: diagram on the left, info panel on the right (x >= 600) */
+function geo(lam) {
+  const k = lam.length, w = k ? lam[0] : 1;
+  const P = Math.min(62, 500 / Math.max(1, w), 300 / Math.max(1, k));
+  const x0 = 60, y0 = 85;
+  return { P, x0, y0, cw: P - 6, cx: j => x0 + j * P + P / 2, cy: i => y0 + i * P + P / 2 };
+}
+const key = (i, j) => i + "_" + j;
+/* st: { lab:{key:label}, cs:{key:state}, colLab:bool, rowLab:bool, extra:[] } */
+function draw(lam, G, st) {
+  const els = [];
+  const col = colsOf(lam);
+  if (st.rowLab) lam.forEach((r, i) => els.push({ t: "text", id: "rl" + i, x: G.x0 - 22, y: G.cy(i) + 5, label: String(r), s: "idle", size: 14, mono: true }));
+  if (st.colLab) col.forEach((c, j) => els.push({ t: "text", id: "cl" + j, x: G.cx(j), y: G.y0 - 14, label: String(c), s: st.colLab === "cur" ? "cur" : "idle", size: 14, mono: true }));
+  lam.forEach((r, i) => { for (let j = 0; j < r; j++) {
+    const k2 = key(i, j);
+    els.push({ t: "cell", id: "c" + k2, x: G.cx(j), y: G.cy(i), w: G.cw, h: G.cw, label: st.lab && st.lab[k2] != null ? String(st.lab[k2]) : "", s: (st.cs && st.cs[k2]) || "idle", size: G.P < 40 ? 13 : 17 });
+  } });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+function hookStates(lam, col, i, j, base) {
+  const cs = Object.assign({}, base || {});
+  for (let b = j + 1; b < lam[i]; b++) cs[key(i, b)] = "active";
+  for (let a = i + 1; a < col[j]; a++) cs[key(a, j)] = "active";
+  cs[key(i, j)] = "cur"; return cs;
+}
+function hookDot(lam, col, G, i, j) {
+  const h = hookOf(lam, col, i, j); if (h.arm === 0 && h.leg === 0) return [];
+  return [{ t: "dot", id: "dot", path: [[G.cx(lam[i] - 1), G.cy(i)], [G.cx(j), G.cy(i)], [G.cx(j), G.cy(col[j] - 1)]], dur: 1000 }];
+}
+const panel = (id, y, label, s, size) => ({ t: "text", id, x: 585, y, label, s: s || "plain", size: size || 15, anchor: "start" });
+
+/* ---------- Recorder: runs exactly what sol.cpp does ---------- */
+function Recorder(lam, opts) {
+  opts = opts || {};
+  const G = geo(lam), col = colsOf(lam), n = lam.reduce((a, b) => a + b, 0);
+  const frames = [], lab = {}, cs = {};
+  let prod = 1n;
+  const snap = (say, line, more, colLab) => frames.push({ say, line, els: draw(lam, G, { lab: { ...lab }, cs: { ...cs }, rowLab: true, colLab: colLab || "idle", extra: more || [] }) });
+  const info = (lines) => lines.map((t, q) => panel("p" + q, 110 + q * 30, t[0], t[1], t[2]));
+  frames.push({ say: `Read the shape: ${lam.length} rows of lengths <code>${lam.join(", ")}</code>, so <b>n = ${n}</b> cells.`, line: LN.read, els: draw(lam, G, { lab: {}, cs: {}, rowLab: true, extra: info([["n = " + n, "cur", 18]]) }) });
+  snap(`One pass over the rows gives every column length (gray numbers on top). The leg of a cell needs <code>col[j]</code>, not the number of rows.`, LN.col, info([["n = " + n, "plain", 18], ["col = " + col.join(" "), "cur"]]), "cur");
+  lam.forEach((r, i) => { for (let j = 0; j < r; j++) {
+    const hk = hookOf(lam, col, i, j); prod *= BigInt(hk.h);
+    const hs = hookStates(lam, col, i, j, cs);
+    lab[key(i, j)] = hk.h;
+    frames.push({ say: `Cell <code>(${i},${j})</code>: arm = <b>${hk.arm}</b> cells to the right, leg = <b>${hk.leg}</b> below, so hook <b>h = ${hk.arm} + ${hk.leg} + 1 = ${hk.h}</b>.`,
+      line: [LN.arm, LN.leg, LN.mul],
+      els: draw(lam, G, { lab: { ...lab }, cs: hs, rowLab: true, colLab: "idle", extra: info([["arm " + hk.arm + " + leg " + hk.leg + " + 1", "active"], ["h = " + hk.h, "cur", 22], ["∏ h = " + fmt(prod), "done"]]).concat(hookDot(lam, col, G, i, j)) }) });
+    cs[key(i, j)] = "done";
+  } });
+  const F = factBig(n), ans = F / prod;
+  snap(`Every hook is in. Now <code>${n}! = ${F.toString()}</code>.`, LN.fact, info([["∏ h = " + fmt(prod), "done"], [n + "! = " + fmt(F), "cur"]]));
+  snap(`Answer <code>${n}! / ∏h = ${F.toString()} / ${prod.toString()} = <b>${ans.toString()}</b></code>. In code the division is a multiplication by <code>power(hooks, MOD − 2)</code> (Fermat), valid because every hook is at most n &lt; MOD.`, LN.ans,
+    info([["∏ h = " + fmt(prod), "done"], [n + "! = " + fmt(F), "done"], ["f = " + fmt(ans), "cur", 24]]));
+  return { frames, prod, ans, G, col, n };
+}
+
+/* ---------- main example ---------- */
+const LAM = [4, 3, 1];
+const G0 = geo(LAM), COL0 = colsOf(LAM);
+const SYT = { "0_0": 1, "0_1": 2, "0_2": 4, "0_3": 7, "1_0": 3, "1_1": 5, "1_2": 8, "2_0": 6 };
+const HOOKS0 = {}; LAM.forEach((r, i) => { for (let j = 0; j < r; j++) HOOKS0[key(i, j)] = hookOf(LAM, COL0, i, j).h; });
+const allDone = () => { const c = {}; for (const k2 in HOOKS0) c[k2] = "done"; return c; };
+
+/* scene 1 */
+const s1 = [
+  { say: "A <b>Young diagram</b> of shape λ = (4, 3, 1): left-justified rows, lengths never increase going down. It has n = 8 cells.", els: draw(LAM, G0, { rowLab: true }) },
+  { say: "A <b>standard Young tableau</b> writes 1..n into the cells so every row increases left to right and every column increases top to bottom. Count them.",
+    els: draw(LAM, G0, { lab: SYT, cs: allDone(), rowLab: true, extra: [panel("p0", 140, "rows increase  →", "done"), panel("p1", 175, "columns increase  ↓", "done"), panel("p2", 230, "how many fillings?", "cur", 18)] }) },
+  { say: "Answer for (4, 3, 1): <b>70</b>. The 2 × m rectangle gives the Catalan numbers, and the counts f<sup>λ</sup> drive RSK: Σ (f<sup>λ</sup>)² = n!.",
+    els: draw(LAM, G0, { lab: SYT, cs: allDone(), rowLab: true, extra: [panel("p2", 230, "f(4,3,1) = 70", "done", 22)] }) }
+];
+
+/* scene 2: naive (really enumerates all 8! fillings in lexicographic order) */
+const s2 = [];
+{
+  const cellsList = Object.keys(HOOKS0);
+  const isStd = lab => { const cs = {}; let bad = 0;
+    LAM.forEach((r, i) => { for (let j = 0; j < r; j++) {
+      const v = lab[key(i, j)]; const rt = j + 1 < r ? lab[key(i, j + 1)] : 99, dn = i + 1 < LAM.length && j < LAM[i + 1] ? lab[key(i + 1, j)] : 99;
+      if (v > rt || v > dn) { cs[key(i, j)] = "bad"; bad++; } else cs[key(i, j)] = "idle";
+    } }); return { cs, bad }; };
+  const marks = [1, 5000, 30000, 40320], snaps = [];
+  const perm = [1, 2, 3, 4, 5, 6, 7, 8]; let idx = 0, valid = 0;
+  const nextPerm = a => { let i = a.length - 2; while (i >= 0 && a[i] >= a[i + 1]) i--; if (i < 0) return false; let j = a.length - 1; while (a[j] <= a[i]) j--; [a[i], a[j]] = [a[j], a[i]]; for (let l = i + 1, r = a.length - 1; l < r; l++, r--) [a[l], a[r]] = [a[r], a[l]]; return true; };
+  do {
+    idx++; const lab = {}; cellsList.forEach((k2, q) => lab[k2] = perm[q]);
+    const chk = isStd(lab); if (!chk.bad) valid++;
+    if (marks.includes(idx)) snaps.push({ idx, valid, lab, cs: chk.cs, bad: chk.bad });
+  } while (nextPerm(perm));
+  snaps.forEach((sn, t) => {
+    s2.push({ say: t === 0 ? "Brute force: try all n! ways to place 1..n (row by row, in lexicographic order) and keep the fillings with no inversion along a row or column." : t < 3 ? `Filling number ${sn.idx}: ${sn.bad ? sn.bad + " cells (red) break the rule" : "this one is standard"}. Valid ones are rare.` : `All 8! = 40 320 fillings checked; exactly ${sn.valid} are standard.`, hold: t < 3 ? 1100 : 1700,
+      els: draw(LAM, G0, { lab: sn.lab, cs: sn.cs, rowLab: true, extra: [{ t: "counter", id: "cnt", x: 690, y: 160, size: 24, prefix: "tried ", value: sn.idx, from: t ? snaps[t - 1].idx : 0, s: "active" }, { t: "counter", id: "ok", x: 690, y: 205, size: 20, prefix: "valid ", value: sn.valid, from: t ? snaps[t - 1].valid : 0, s: "done" }] }) });
+  });
+  s2.push({ say: "The smarter brute force: the number n must sit in a <b>corner</b> (cyan), so f(λ) = Σ f(λ − corner). That is a DP over every sub-diagram of λ, and a k × m box has C(k+m, k) of them.",
+    els: draw(LAM, G0, { lab: {}, cs: (() => { const c = {}; corners(LAM).forEach(([i, j]) => c[key(i, j)] = "cur"); return c; })(), rowLab: true,
+      extra: [{ t: "badge", id: "b1", x: 690, y: 170, label: "fillings: O(n! · n)", s: "bad" }, { t: "badge", id: "b2", x: 690, y: 215, label: "sub-shapes: exponential", s: "bad" }, { t: "badge", id: "b3", x: 690, y: 275, label: "want: O(n)", s: "cur" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const hs = hookStates(LAM, COL0, 0, 1, allDone());
+  s3.push({ say: "Rewrite the rule: a filling is standard <b>exactly when every cell holds the smallest number in its hook</b> (itself, everything to its right, everything below). Here 2 &lt; 4, 7, 5.",
+    els: draw(LAM, G0, { lab: SYT, cs: hs, rowLab: true, extra: [panel("p0", 140, "hook of (0,1):", "active"), panel("p1", 170, "{2, 4, 7, 5}", "active"), panel("p2", 200, "min = 2 = the cell", "cur")].concat(hookDot(LAM, COL0, G0, 0, 1)) }) });
+  const hs0 = hookStates(LAM, COL0, 0, 0, {});
+  s3.push({ say: "The hook of (0,0) has <b>h = 6</b> cells. In a uniformly random filling, the cell is the smallest of those 6 with probability exactly <b>1/6</b>.",
+    els: draw(LAM, G0, { lab: { "0_0": 6 }, cs: hs0, rowLab: true, extra: [panel("p0", 140, "arm 3 + leg 2 + 1", "active"), panel("p1", 175, "h = 6", "cur", 22), panel("p2", 215, "P(min) = 1/6", "cur")].concat(hookDot(LAM, COL0, G0, 0, 0)) }) });
+  s3.push({ say: "Write every hook length into its cell. Each cell needs the event \"I am the minimum of my hook\", with probability 1/h.",
+    els: draw(LAM, G0, { lab: HOOKS0, cs: allDone(), rowLab: true, extra: [panel("p0", 140, "h: 6 4 3 1 / 4 2 1 / 1", "done"), panel("p1", 175, "∏ h = 576", "done", 20)] }) });
+  s3.push({ say: "Pretend the n events were independent: count = n! · ∏ 1/h. <b>The miracle: that guess is exact.</b> f<sup>λ</sup> = 8! / 576 = 70.",
+    els: draw(LAM, G0, { lab: HOOKS0, cs: allDone(), rowLab: true, extra: [panel("p1", 175, "∏ h = 576", "done", 20), { t: "text", id: "fm", x: 400, y: 330, size: 26, label: "f(λ) = n! / ∏ h(c)  =  40320 / 576  =  70", s: "cur", mono: true }] }) });
+}
+
+/* scene 4: run */
+const s4 = Recorder(LAM).frames;
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Peel the largest number.</b> n sits in a corner (nothing right, nothing below); deleting it leaves a standard tableau of λ − corner. So f(λ) = Σ<sub>corners c</sub> f(λ − c), f(∅) = 1.",
+    "<b>Same recursion for F = n!/∏h.</b> Deleting corner c shrinks by 1 only the hooks in c's row and column, so F(λ−c)/F(λ) = (1/n) ∏<sub>x in row/col of c</sub> h(x)/(h(x) − 1). Need: these sum to 1.",
+    "<b>Hook walk.</b> Pick a uniform cell; repeatedly jump to a uniform other cell of its hook; stop at a corner. Expanding ∏(1 + 1/(h−1)) over sets of visited rows and columns, and using h(a,b) − 1 = (h(a,s) − 1) + (h(r,b) − 1) for corner (r,s), induction shows P(stop at c) = F(λ−c)/F(λ).",
+    "<b>Close the induction.</b> The walk always stops at some corner, so the ratios sum to 1. F and f obey the same recursion with the same base, hence F = f for every shape."
+  ];
+  // claim 1: SYT with 8 in a corner
+  const cs1 = allDone(); corners(LAM).forEach(([i, j]) => cs1[key(i, j)] = "active"); cs1["1_2"] = "cur";
+  s5.push({ say: "Claim 1: the largest entry is forced into a corner (amber cells). Here 8 is at the corner (1,2).", extra: H.claims(claims, 0), els: draw(LAM, G0, { lab: SYT, cs: cs1, rowLab: true, extra: [panel("p0", 140, "corners: (0,3) (1,2) (2,0)", "active"), panel("p1", 175, "f(λ) = Σ f(λ − c)", "cur")] }) });
+  // claim 2: hooks in row/col of corner (1,2)
+  const cs2 = allDone(); cs2["1_0"] = cs2["1_1"] = cs2["0_2"] = "active"; cs2["1_2"] = "bad";
+  const lab2 = { ...HOOKS0, "1_0": "4→3", "1_1": "2→1", "0_2": "3→2", "1_2": "" };
+  s5.push({ say: "Claim 2: remove corner (1,2). Only the hooks of its row and column drop by one: 4→3, 2→1, 3→2. Ratio = (1/8)·(4/3)(2/1)(3/2) = 1/2, and indeed f(4,2,1) = 35 = 70/2.", extra: H.claims(claims, 1),
+    els: draw(LAM, G0, { lab: lab2, cs: cs2, rowLab: true, extra: [panel("p0", 140, "F(λ−c)/F(λ)", "active"), panel("p1", 170, "= (1/8)(4/3)(2/1)(3/2)", "active"), panel("p2", 200, "= 1/2", "cur", 20)] }) });
+  // claim 3: a hook walk animation
+  const walk = [[0, 0], [0, 2], [1, 2]];
+  const cs3 = {}; walk.forEach(([i, j], q) => cs3[key(i, j)] = q === walk.length - 1 ? "cur" : "active");
+  s5.push({ say: "Claim 3: a hook walk from (0,0) jumps to (0,2) in its hook, then to the corner (1,2). The chance of ending at each corner is exactly that corner's ratio.", extra: H.claims(claims, 2),
+    els: draw(LAM, G0, { lab: HOOKS0, cs: cs3, rowLab: true, extra: [{ t: "dot", id: "dot", path: walk.map(([i, j]) => [G0.cx(j), G0.cy(i)]), dur: 1600, s: "acc" }, panel("p0", 140, "P(end at (0,3)) = 3/10", "plain"), panel("p1", 170, "P(end at (1,2)) = 1/2", "cur"), panel("p2", 200, "P(end at (2,0)) = 1/5", "plain")] }) });
+  const cs4 = allDone(); corners(LAM).forEach(([i, j]) => cs4[key(i, j)] = "cur");
+  s5.push({ say: "Claim 4: 3/10 + 1/2 + 1/5 = 1, so F(λ) = Σ F(λ − c) just like f; by induction on n, f = F. Check: f(3,3,1) + f(4,2,1) + f(4,3) = 21 + 35 + 14 = 70.", extra: H.claims(claims, 3),
+    els: draw(LAM, G0, { lab: HOOKS0, cs: cs4, rowLab: true, extra: [panel("p0", 140, "3/10 + 1/2 + 1/5 = 1", "done", 18), panel("p1", 180, "21 + 35 + 14 = 70", "done", 18)] }) });
+  s5.push({ say: "All four claims hold: the hook length formula is exact for every shape.", extra: H.claims(claims, 4), els: draw(LAM, G0, { lab: HOOKS0, cs: allDone(), rowLab: true, extra: [panel("p1", 175, "f = n! / ∏ h", "done", 22)] }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const cs = {}; const ks = Object.keys(HOOKS0);
+  s6.push({ say: "One pass computes the column lengths, a second pass touches each cell once: O(n) multiplications.",
+    els: draw(LAM, G0, { lab: HOOKS0, cs: allDone(), rowLab: true, extra: [{ t: "counter", id: "c1", x: 700, y: 160, size: 22, prefix: "cells: ", from: 0, value: ks.length, s: "cur" }] }) });
+  s6.push({ say: "Then n! (n more multiplications) and one modular inverse: about 30 squarings plus up to 30 multiplications for a 30-bit prime.",
+    els: draw(LAM, G0, { lab: HOOKS0, cs: allDone(), rowLab: true, extra: [{ t: "counter", id: "c1", x: 700, y: 160, size: 22, prefix: "mults ≈ ", from: ks.length, value: 2 * ks.length + 60, s: "active" }] }) });
+  s6.push({ say: "Versus 40 320 fillings for n = 8 by brute force. For n = 10<sup>6</sup> cells the formula still answers in milliseconds.",
+    els: draw(LAM, G0, { lab: HOOKS0, cs: allDone(), rowLab: true, extra: [{ t: "badge", id: "b1", x: 690, y: 150, label: "time O(n + log p)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 190, label: "memory O(columns)", s: "done" }, { t: "badge", id: "b3", x: 690, y: 240, label: "brute: n! fillings", s: "bad" }] }) });
+}
+
+/* scene 7: code synced on a smaller shape */
+const s7 = (() => { const R = Recorder([3, 2]); R.frames.unshift({ say: "The whole program on λ = (3, 2): <code>power</code> is fast exponentiation, used once for the inverse.", line: LN.pw, els: R.frames[0].els }); return R.frames; })();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Leg uses the column length.</b> leg = col[j] − i − 1. Using the number of rows overcounts every cell under a short column.",
+  "<b>Only straight shapes.</b> Rows must be non-increasing. Skew shapes λ/μ and shifted shapes need other formulas (Aitken determinant, shifted hooks).",
+  "<b>Modulus larger than n.</b> If p ≤ n then n! ≡ 0 and some hook ≡ 0: the inverse breaks. Use exact big integers or a prime above n."
+];
+const trig = [
+  "Fill a grid shape with 1..n, rows and columns increasing (or a 2 × n / k × n box: ballot numbers)",
+  "Count ballot sequences: votes for k candidates arrive so candidate 1 ≥ 2 ≥ … at every prefix",
+  "Permutations by LIS / RSK shape: #perms with shape λ = (f<sup>λ</sup>)²"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for the hook length formula when you see… The same product works for rooted trees (n! / ∏ subtree sizes). For skew shapes or a general poset it fails: fall back to the corner DP f(λ) = Σ f(λ − c) or a DP over order ideals.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Row lengths of a Young diagram, non-increasing, e.g. <code>4 3 1</code>. At most 6 rows, 10 columns, 36 cells.",
+  value: "5 3 3 1",
+  tests: ["1", "3 3", "2 2 2 2 2 2", "10", "6 4 4 2 1"],
+  run(text) {
+    const lam = text.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!lam.length || lam.some(x => !Number.isInteger(x) || x < 1)) throw new Error("Give positive integers: the row lengths.");
+    for (let i = 1; i < lam.length; i++) if (lam[i] > lam[i - 1]) throw new Error("Row lengths must not increase going down (e.g. 4 3 1).");
+    if (lam.length > 6 || lam[0] > 10) throw new Error("Use at most 6 rows and 10 columns so it fits.");
+    if (lam.reduce((a, b) => a + b, 0) > 36) throw new Error("Use at most 36 cells.");
+    return Recorder(lam).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Bracket Sequences I", url: "https://cses.fi/problemset/task/2064", judge: "CSES", level: "easy", note: "Catalan = f of the 2 × n box" },
+  { name: "Mr. Young's Picture Permutations (POJ 2279)", url: "http://poj.org/problem?id=2279", judge: "POJ", level: "medium", note: "standard tableaux of a shape with at most 5 rows; answers need exact big numbers" },
+  { name: "Count Ways to Build Rooms in an Ant Colony (LeetCode 1916)", url: "https://leetcode.com/problems/count-ways-to-build-rooms-in-an-ant-colony/", judge: "LeetCode", level: "hard", note: "tree hook formula: orders = n! / product of subtree sizes" }
+];
+const s10 = [{ say: "Practice, easy to hard. Start by checking that the 2 × n hook product gives (2n)!/(n!(n+1)!).", extra: H.practice(practice), els: draw(LAM, G0, { lab: HOOKS0, cs: allDone(), rowLab: true }) }];
+
+const TOPIC = {
+  title: "Hook length formula",
+  subtitle: "Standard Young tableaux of shape λ number n! / ∏ h(c): each cell must be the minimum of its hook, and multiplying the 1/h chances as if independent turns out to be exact.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "hook known / finished"], ["active", "arm and leg"], ["cur", "current cell"], ["bad", "breaks the rule / removed"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

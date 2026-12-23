@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Walsh–Hadamard transform (XOR, AND, OR convolution) · CP Atlas</title>
+<meta name="description" content="Each bit is an independent 2-point problem: one 2×2 butterfly per bit turns XOR/AND/OR convolution into a pointwise product.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;walsh-hadamard&quot;,&quot;fwht&quot;,&quot;xor convolution&quot;,&quot;and convolution&quot;,&quot;or convolution&quot;,&quot;sos&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Walsh–Hadamard transform (XOR, AND, OR convolution)
+// @blurb Each bit is an independent 2-point problem: one 2×2 butterfly per bit turns XOR/AND/OR convolution into a pointwise product.
+// @tags walsh-hadamard, fwht, xor convolution, and convolution, or convolution, sos
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+const ll MOD = 998244353;
+
+ll power(ll b, ll e) {
+    ll r = 1; b %= MOD;
+    while (e) { if (e & 1) r = r * b % MOD; b = b * b % MOD; e >>= 1; }
+    return r;
+}
+
+// type 0 = XOR, 1 = AND, 2 = OR. One 2x2 butterfly per bit.
+void transform(vector<ll>& a, int type, bool inv) {
+    int n = a.size();
+    for (int len = 1; len < n; len <<= 1)              // bit b = log2(len)
+        for (int i = 0; i < n; i += 2 * len)
+            for (int j = i; j < i + len; j++) {
+                ll u = a[j], v = a[j + len];           // u has bit b = 0, v has bit b = 1
+                if (type == 0) { a[j] = (u + v) % MOD; a[j + len] = (u - v + MOD) % MOD; }  // XOR: (u+v, u-v)
+                else if (type == 1) a[j] = (inv ? u - v + MOD : u + v) % MOD;              // AND: add superset
+                else a[j + len] = (inv ? v - u + MOD : u + v) % MOD;                         // OR: add subset
+            }
+    if (inv && type == 0) {                            // XOR is its own inverse up to 1/n
+        ll ni = power(n, MOD - 2);
+        for (auto& x : a) x = x * ni % MOD;
+    }
+}
+
+vector<ll> convolve(vector<ll> a, vector<ll> b, int type) {
+    transform(a, type, false);
+    transform(b, type, false);
+    for (size_t i = 0; i < a.size(); i++) a[i] = a[i] * b[i] % MOD;  // pointwise product
+    transform(a, type, true);
+    return a;
+}
+
+int main() {
+    int n; cin >> n;                                   // arrays of length 2^n
+    int N = 1 << n;
+    vector<ll> a(N), b(N);
+    for (auto& x : a) { cin >> x; x %= MOD; }
+    for (auto& x : b) { cin >> x; x %= MOD; }
+    for (int type = 0; type < 3; type++) {             // prints XOR, AND, OR convolutions
+        vector<ll> c = convolve(a, b, type);
+        for (int i = 0; i < N; i++) cout << c[i] << " \\n"[i == N - 1];
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  len: L("for (int len = 1; len < n"), xor: L("// XOR: (u+v, u-v)"), and: L("// AND: add superset"), or: L("// OR: add subset"),
+  div: L("// XOR is its own inverse"), point: L("// pointwise product"), conv: L("vector<ll> convolve("),
+  fwdA: L("transform(a, type, false);"), fwdB: L("transform(b, type, false);"), inv: L("transform(a, type, true);")
+};
+const TYP = [LN.xor, LN.and, LN.or], OPN = ["XOR", "AND", "OR"], OPS = ["⊕", "&", "|"];
+const fmt = v => String(v).replace("-", "−");
+const bin = (i, n) => n ? i.toString(2).padStart(n, "0") : "∅";
+const list = v => "(" + v.map(fmt).join(", ") + ")";
+
+/* ---------- the real butterfly, exactly like the C++ (exact integers for display) ---------- */
+function stage(arr, len, type, inv) {
+  const a = arr.slice(), n = a.length;
+  for (let i = 0; i < n; i += 2 * len)
+    for (let j = i; j < i + len; j++) {
+      const u = a[j], v = a[j + len];
+      if (type === 0) { a[j] = u + v; a[j + len] = u - v; }
+      else if (type === 1) a[j] = inv ? u - v : u + v;
+      else a[j + len] = inv ? v - u : u + v;
+    }
+  return a;
+}
+function pairsOf(n, len) { const p = []; for (let i = 0; i < n; i += 2 * len) for (let j = i; j < i + len; j++) p.push([j, j + len]); return p; }
+function brute(a, b, type) {
+  const c = a.map(() => 0);
+  a.forEach((x, i) => b.forEach((y, j) => { const k = type === 0 ? i ^ j : type === 1 ? i & j : i | j; c[k] += x * y; }));
+  return c;
+}
+
+/* ---------- geometry ---------- */
+const ROWY = { a: 112, b: 228, c: 344 };
+function lay(N) { const W = 60, G = 8, X0 = 430 - N * (W + G) / 2; return { N, n: Math.round(Math.log2(N)), W, X0, cx: i => X0 + i * (W + G) + W / 2 }; }
+function rowEls(G, r, vals, st) {
+  return vals.map((v, i) => ({ t: "cell", id: r + i, x: G.cx(i), y: ROWY[r], w: G.W, h: 38, label: v === null ? "" : fmt(v), s: typeof st === "function" ? st(i) : st, sub: bin(i, G.n) }));
+}
+function bez(x1, x2, y, bend) {   // points on the same quadratic curve the engine draws for an edge
+  const mx = (x1 + x2) / 2, my = y + bend, cx = 2 * mx - mx, cy = 2 * my - y, pts = [];
+  for (let t = 0; t <= 1.0001; t += 0.25) pts.push([(1 - t) * (1 - t) * x1 + 2 * t * (1 - t) * cx + t * t * x2, (1 - t) * (1 - t) * y + 2 * t * (1 - t) * cy + t * t * y]);
+  return pts;
+}
+function arcs(G, r, len, s) {
+  const b = Math.round(Math.log2(len)), bend = -(14 + 11 * b), y = ROWY[r] - 20, els = [];
+  pairsOf(G.N, len).forEach(([j, k], p) => {
+    els.push({ t: "edge", id: "arc" + r + p, x1: G.cx(j), y1: y, x2: G.cx(k), y2: y, r1: 0, r2: 0, bend, s: s || "active", w: 2 });
+    els.push({ t: "dot", id: "dot" + r + p, path: bez(G.cx(j), G.cx(k), y, bend), s: s || "active", dur: 900 });
+  });
+  return els;
+}
+const labels = (G, names) => Object.keys(names).map(r => ({ t: "text", id: "l" + r, x: G.X0 - 14, y: ROWY[r] + 5, anchor: "end", label: names[r], size: 15, bold: true }));
+const stat = s => ({ t: "text", id: "st", x: 400, y: 432, size: 14, label: s });
+
+/* ---------- recorder ---------- */
+function Recorder(a, b, type) {
+  const N = a.length, G = lay(N), n = G.n, frames = [], mark = {};
+  const push = (tag, say, line, els) => { frames.push({ say, line, els }); if (tag) mark[tag] = frames.length - 1; };
+  const R = { a: a.slice(), b: b.slice(), c: a.map(() => null) }, S = { a: "idle", b: "idle", c: "ghost" };
+  const nm = { a: "a", b: "b", c: "c" };
+  const snap = (tag, say, line, extra) => push(tag, say, line,
+    labels(G, nm).concat(rowEls(G, "a", R.a, S.a), rowEls(G, "b", R.b, S.b), rowEls(G, "c", R.c, S.c), extra || []));
+  const kern = ["(u, v) → (u + v, u − v)", "(u, v) → (u + v, v)", "(u, v) → (u, u + v)"];
+  const ikern = ["(u, v) → (u + v, u − v), the same butterfly", "(u, v) → (u − v, v)", "(u, v) → (u, v − u)"];
+  snap("start", `${OPN[type]} convolution: <code>c[k] = Σ a[i]·b[j]</code> over all pairs with <code>i ${OPS[type]} j = k</code>. Length ${N} = 2^${n}; indices shown in binary.`, LN.conv);
+  const run = (r, inv) => {
+    for (let len = 1; len < N; len <<= 1) {
+      const bit = Math.round(Math.log2(len)), old = R[r], nw = stage(old, len, type, inv), [j0, k0] = pairsOf(N, len)[0];
+      R[r] = nw; S[r] = i => (nw[i] !== old[i] ? "active" : "idle");
+      const ex = `(${fmt(old[j0])}, ${fmt(old[k0])}) → (${fmt(nw[j0])}, ${fmt(nw[k0])})`;
+      snap(r + (inv ? "i" : "f") + bit, `${inv ? "Inverse, b" : "B"}it ${bit} of <b>${r}</b>: pair each index with the one that differs only in bit ${bit} (distance ${len}). Apply <code>${inv ? ikern[type] : kern[type]}</code>, e.g. ${ex}.`,
+        [LN.len, TYP[type]], arcs(G, r, len).concat([stat(`bit ${bit}: ${inv ? ikern[type] : kern[type]}`)]));
+    }
+    S[r] = "done";
+  };
+  if (n === 0) snap("f", "Length 1: there are no bits, the transform is the identity.", LN.len);
+  run("a", false); nm.a = "â"; run("b", false); nm.b = "b̂";
+  R.c = R.a.map((x, i) => x * R.b[i]); S.c = "cur"; S.a = S.b = "done";
+  snap("prod", `In transform space the convolution is pointwise: <code>ĉ[k] = â[k]·b̂[k]</code>, e.g. ${fmt(R.a[N - 1])}·${fmt(R.b[N - 1])} = ${fmt(R.c[N - 1])}. That is ${N} multiplications instead of ${N * N}.`, LN.point,
+    R.c.map((_, i) => ({ t: "dot", id: "pd" + i, path: [[G.cx(i), ROWY.a + 20], [G.cx(i), ROWY.c - 20]], s: "cur", dur: 900 })).concat([stat("ĉ = â · b̂ entrywise")]));
+  nm.c = "ĉ"; S.a = S.b = "idle";
+  run("c", true);
+  if (type === 0) {
+    const old = R.c; R.c = old.map(x => x / N); S.c = "active";
+    snap("div", `The XOR butterfly applied twice multiplies by 2 per bit, so divide by <code>${N}</code> (in the C++: multiply by the inverse of n mod p).`, LN.div, [stat(`÷ ${N}`)]);
+  }
+  nm.c = "c"; S.c = "done";
+  const bc = brute(a, b, type), ok = bc.every((x, i) => x === R.c[i]);
+  snap("end", `Result <code>c = ${list(R.c)}</code>. ${ok ? "The direct O(4^n) double loop over all pairs gives the same array." : "MISMATCH with brute force!"}`, LN.inv,
+    [stat(`${n} bits × ${N / 2} butterflies per transform, 3 transforms`)]);
+  return { frames, mark, G, R };
+}
+
+/* ---------- scenes ---------- */
+const A = [1, 2, 0, 1, 3, 0, 1, 2], B = [2, 0, 1, 1, 0, 3, 1, 0];
+const XR = Recorder(A, B, 0);
+const G8 = lay(8);
+
+/* scene 1 */
+const s1 = [
+  { say: "Two arrays indexed by n-bit masks. We want <code>c[k] = Σ_{i ⊕ j = k} a[i]·b[j]</code> for every k (and the same with AND or OR in place of XOR).",
+    els: labels(G8, { a: "a", b: "b" }).concat(rowEls(G8, "a", A, "idle"), rowEls(G8, "b", B, "idle"), rowEls(G8, "c", A.map(() => null), "ghost"), [stat("k = i ⊕ j  (bitwise XOR of the indices)")]) },
+  { say: "Example: <code>c[101]</code> collects <code>a[i]·b[j]</code> over the 8 pairs with <code>i ⊕ j = 101</code>, like (000, 101), (001, 100), (110, 011)…",
+    els: labels(G8, { a: "a", b: "b" }).concat(rowEls(G8, "a", A, i => (i === 0 || i === 1 || i === 6 ? "cur" : "idle")), rowEls(G8, "b", B, i => (i === 5 || i === 4 || i === 3 ? "cur" : "idle")),
+      rowEls(G8, "c", A.map((_, i) => (i === 5 ? "?" : null)), i => (i === 5 ? "active" : "ghost")),
+      [[0, 5], [1, 4], [6, 3]].map(([i, j], p) => ({ t: "edge", id: "pe" + p, x1: G8.cx(i), y1: ROWY.a + 20, x2: G8.cx(j), y2: ROWY.b - 20, r1: 0, r2: 0, s: "cur", w: 1.6 })), [stat("i ⊕ j = 101")]) }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  let ops = 0;
+  for (let i = 0; i < 8; i += 2) {
+    ops += 16;
+    s2.push({ say: i === 0 ? "Directly: every pair (i, j) contributes to exactly one c[i ⊕ j]." : `Rows a[0..${i + 1}] done: ${ops} products so far.`, hold: 800,
+      els: labels(G8, { a: "a", b: "b" }).concat(rowEls(G8, "a", A, k => (k < i ? "done" : k <= i + 1 ? "cur" : "idle")), rowEls(G8, "b", B, "active"),
+        [{ t: "counter", id: "ops", x: 430, y: 344, size: 26, prefix: "products: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "That is 4<sup>n</sup> products. For n = 20: about 1.1·10<sup>12</sup>. Hopeless.",
+    els: labels(G8, { a: "a", b: "b" }).concat(rowEls(G8, "a", A, "bad"), rowEls(G8, "b", B, "bad"),
+      [{ t: "counter", id: "ops", x: 430, y: 344, size: 26, prefix: "n = 20: ", from: 64, value: 1099511627776, dur: 1500, s: "bad" }, { t: "badge", id: "bd1", x: 430, y: 400, label: "naive O(4^n)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const X1 = 140, X2 = 420, y = [130, 215, 300];
+  const cellAt = (id, x, yy, v, s, sub) => ({ t: "cell", id, x, y: yy, w: 54, h: 38, label: fmt(v), s, sub });
+  const one = [cellAt("ka0", X1, y[0], 2, "idle", "a₀"), cellAt("ka1", X1 + 62, y[0], 3, "idle", "a₁"), cellAt("kb0", X1, y[1], 1, "idle", "b₀"), cellAt("kb1", X1 + 62, y[1], 4, "idle", "b₁"),
+    cellAt("kc0", X1, y[2], 14, "done", "c₀"), cellAt("kc1", X1 + 62, y[2], 11, "done", "c₁"),
+    cellAt("ta0", X2, y[0], 5, "active", "a₀+a₁"), cellAt("ta1", X2 + 62, y[0], -1, "acc", "a₀−a₁"), cellAt("tb0", X2, y[1], 5, "active", "b₀+b₁"), cellAt("tb1", X2 + 62, y[1], -3, "acc", "b₀−b₁"),
+    cellAt("tc0", X2, y[2], 25, "active", "product"), cellAt("tc1", X2 + 62, y[2], 3, "acc", "product")]
+    .concat([0, 1, 2].map(r => ({ t: "edge", id: "ke" + r, x1: X1 + 100, y1: y[r], x2: X2 - 34, y2: y[r], r1: 0, r2: 0, dir: true, s: "idle", label: r < 2 ? "(u+v, u−v)" : "" })),
+      [{ t: "text", id: "kt0", x: 540, y: 290, anchor: "start", label: "25 = 14 + 11 = c₀ + c₁", s: "done", size: 15 },
+        { t: "text", id: "kt1", x: 540, y: 318, anchor: "start", label: "3 = 14 − 11 = c₀ − c₁", s: "done", size: 15 },
+        { t: "text", id: "kt2", x: 400, y: 50, label: "one bit: c₀ = a₀b₀ + a₁b₁,  c₁ = a₀b₁ + a₁b₀", s: "cur", size: 16 }]);
+  s3.push({ say: "One bit first. Sums multiply into sums, differences into differences: <code>(a₀+a₁)(b₀+b₁) = c₀+c₁</code> and <code>(a₀−a₁)(b₀−b₁) = c₀−c₁</code>, since a₁b₁ and a₀b₀ both land in c₀. So (s, d) of c = pointwise product.", els: one });
+  // butterfly network on the real array a
+  const rows = [A]; for (let len = 1; len < 8; len <<= 1) rows.push(stage(rows[rows.length - 1], len, 0, false));
+  const ry = r => 52 + r * 108, net = [], st = ["active", "cur", "acc"];
+  rows.forEach((vals, r) => vals.forEach((v, i) => net.push({ t: "cell", id: "w" + r + "_" + i, x: G8.cx(i), y: ry(r), w: 50, h: 32, label: fmt(v), s: r === 3 ? "done" : "idle", size: 14 })));
+  for (let r = 0; r < 3; r++) {
+    const len = 1 << r;
+    for (let i = 0; i < 8; i++) {
+      net.push({ t: "edge", id: "ws" + r + "_" + i, x1: G8.cx(i), y1: ry(r) + 16, x2: G8.cx(i), y2: ry(r + 1) - 16, r1: 0, r2: 0, s: st[r], w: 1.4 });
+      net.push({ t: "edge", id: "wx" + r + "_" + i, x1: G8.cx(i), y1: ry(r) + 16, x2: G8.cx(i ^ len), y2: ry(r + 1) - 16, r1: 0, r2: 0, s: st[r], w: 1.4 });
+    }
+    net.push({ t: "text", id: "wl" + r, x: G8.X0 - 14, y: ry(r) + 59, anchor: "end", label: "bit " + r, s: st[r], size: 14 });
+  }
+  net.push({ t: "text", id: "wl3", x: G8.X0 - 14, y: ry(3) + 5, anchor: "end", label: "â", size: 16, bold: true }, { t: "text", id: "wl4", x: G8.X0 - 14, y: ry(0) + 5, anchor: "end", label: "a", size: 16, bold: true });
+  net.push({ t: "dot", id: "wd", path: [[G8.cx(0), ry(0)], [G8.cx(1), ry(1)], [G8.cx(3), ry(2)], [G8.cx(7), ry(3)]], s: "hi", dur: 1600, loop: true });
+  s3.push({ say: "n bits = n independent one-bit problems. Run the 2-point butterfly along bit 0, then bit 1, then bit 2: each index meets its partner <code>i ⊕ 2^b</code>. The pink dot shows a[000] reaching â[111] through three crossings.", els: net });
+  const ks = [["XOR", "(u, v) → (u+v, u−v)<br>matrix [[1, 1], [1, −1]]<br>â[k] = Σ (−1)<sup>|i&k|</sup> a[i]<br>inverse: same, then ÷ 2<sup>n</sup>", "cur"],
+    ["AND", "(u, v) → (u+v, v)<br>matrix [[1, 1], [0, 1]]<br>â[k] = Σ over i ⊇ k of a[i]<br>inverse: (u−v, v)", "active"],
+    ["OR", "(u, v) → (u, u+v)<br>matrix [[1, 0], [1, 1]]<br>â[k] = Σ over i ⊆ k of a[i]<br>inverse: (u, v−u)", "acc"]];
+  s3.push({ say: "Only the 2×2 kernel changes between the three operations. AND and OR are the superset and subset sums (SOS DP); XOR uses signs.",
+    els: ks.map(([h, t, s], i) => ({ t: "para", id: "kp" + i, x: 40 + i * 245, y: 120, w: 230, h: 190, html: "<b>" + h + "</b><br>" + t, s })) });
+}
+
+/* scene 4 */
+const s4 = XR.frames.map(f => H.clone(f));
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>One bit.</b> c₀ = a₀b₀ + a₁b₁ and c₁ = a₀b₁ + a₁b₀, so (a₀ ± a₁)(b₀ ± b₁) = c₀ ± c₁: the 2-point transform turns XOR convolution into a product.",
+    "<b>All bits.</b> Doing the butterfly once per bit gives â[k] = Σ_i (−1)^{popcount(i & k)} a[i]: bit b contributes a −1 exactly when both i and k have bit b.",
+    "<b>Multiplicative.</b> popcount(k & (i ⊕ j)) ≡ popcount(k & i) + popcount(k & j) (mod 2), so χ_k(i ⊕ j) = χ_k(i)χ_k(j) and ĉ[k] = Σ a[i]b[j]χ_k(i⊕j) = â[k]·b̂[k].",
+    "<b>Inverse.</b> Distinct rows of H are orthogonal and each has squared norm 2^n, so H·H = 2^n·I: the same butterfly, then divide by 2^n.",
+    "<b>AND / OR.</b> With â[k] = Σ_{i ⊇ k} a[i]: i & j ⊇ k iff i ⊇ k and j ⊇ k, so ĉ = â·b̂ again; the inverse is Möbius (subtract instead of add). OR is the mirror with subsets."
+  ];
+  const grid = hl => {
+    const els = [], cw = 34, x0 = 400 - 4 * cw + cw / 2;
+    for (let k = 0; k < 8; k++) {
+      els.push({ t: "text", id: "gk" + k, x: x0 - 34, y: 70 + k * 36 + 5, label: bin(k, 3), size: 12, s: "idle", mono: true });
+      for (let i = 0; i < 8; i++) {
+        const plus = ((k & i).toString(2).split("1").length - 1) % 2 === 0;
+        els.push({ t: "cell", id: "g" + k + "_" + i, x: x0 + i * cw, y: 70 + k * 36, w: 30, h: 30, label: plus ? "+" : "−", s: hl && hl(k, i) || (plus ? "done" : "bad") });
+      }
+    }
+    for (let i = 0; i < 8; i++) els.push({ t: "text", id: "gi" + i, x: x0 + i * cw, y: 40, label: bin(i, 3), size: 12, s: "idle", mono: true });
+    return els;
+  };
+  const tx = (label, s) => ({ t: "text", id: "gt", x: 400, y: 380, label, s: s || "cur", size: 16 });
+  s5.push({ say: "Claim 1: the one-bit identity is the whole engine.", extra: H.claims(claims, 0), els: H.clone(s3[0].els) });
+  s5.push({ say: "Claim 2: after all n stages, row k of the transform is a ±1 pattern: the sign is the parity of the shared bits of i and k.", extra: H.claims(claims, 1), els: grid().concat([tx("H[k][i] = (−1)^popcount(i & k)")]) });
+  s5.push({ say: "Claim 3: each row is a character of XOR: the sign of i ⊕ j is the product of the signs of i and j (row 101 highlighted).", extra: H.claims(claims, 2), els: grid((k, i) => (k === 5 ? "cur" : "idle")).concat([tx("χ₁₀₁(i ⊕ j) = χ₁₀₁(i) · χ₁₀₁(j)")]) });
+  s5.push({ say: "Claim 4: rows 011 and 110 agree in 4 places and differ in 4, so their dot product is 0. Every row has norm² 8, hence H·H = 8I.", extra: H.claims(claims, 3), els: grid((k, i) => (k === 3 || k === 6 ? (((k & i).toString(2).split("1").length - 1) % 2 ? "bad" : "done") : "idle")).concat([tx("H · H = 2ⁿ · I")]) });
+  s5.push({ say: "Claim 5: AND and OR follow the same template with zeta/Möbius kernels.", extra: H.claims(claims, 4), els: H.clone(s3[2].els) });
+}
+
+/* scene 6 */
+const s6 = [
+  { say: "Each transform: n stages × 2^{n−1} butterflies. Three transforms plus 2^n products.", line: LN.len,
+    els: H.clone(XR.frames[XR.mark.af2].els).concat([{ t: "counter", id: "cnt1", x: 640, y: 30, size: 20, prefix: "butterflies: ", from: 0, value: 3 * 3 * 4, s: "cur" }]) },
+  { say: "For n = 20: about 3·20·2<sup>19</sup> ≈ 3·10<sup>7</sup> butterflies, against 10<sup>12</sup> pairs.",
+    els: [{ t: "counter", id: "cnt1", x: 400, y: 150, size: 24, prefix: "WHT: ", from: 36, value: 31457280, s: "done" },
+      { t: "counter", id: "cnt2", x: 400, y: 210, size: 24, prefix: "naive: ", from: 0, value: 1099511627776, s: "bad" },
+      { t: "badge", id: "bd1", x: 400, y: 280, label: "time O(n · 2^n)", s: "done" }, { t: "badge", id: "bd2", x: 400, y: 320, label: "memory O(2^n), in place", s: "done" }] }
+];
+
+/* scene 7: code synced, AND convolution */
+const AR = Recorder(A, B, 1);
+const s7 = AR.frames.map(f => H.clone(f));
+
+/* scene 8 */
+const pit = [
+  "<b>XOR inverse needs ÷ 2<sup>n</sup>.</b> Mod p multiply by inv(2<sup>n</sup>); AND/OR inverses subtract instead and need no division.",
+  "<b>Pad to one power of two.</b> Both arrays must have the same length 2<sup>n</sup> covering every value; XOR or OR of values &lt; 2<sup>n</sup> stays &lt; 2<sup>n</sup>.",
+  "<b>Negative residues.</b> u − v can go below 0: add MOD. Without a modulus, values grow by 2<sup>n</sup> per transform; use long long or mod."
+];
+const trig = [
+  "\"Count pairs/tuples whose XOR (AND, OR) equals k\", for all k at once",
+  "k-fold XOR convolution: transform once, raise each entry to the k-th power, invert",
+  "Sums over subsets or supersets of masks (that is the AND/OR transform = SOS DP)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 190, html: p, s: "bad" })) },
+  { say: "Use the Walsh–Hadamard transform when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 190, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>a values | b values | xor</code> (or <code>and</code>, <code>or</code>). Both arrays the same length 1, 2, 4 or 8; integers between −20 and 20.",
+  value: "3 1 4 1 5 9 2 6 | 1 0 2 0 1 1 0 3 | xor",
+  tests: ["1 2 3 4 | 5 6 7 8 | and", "2 3 | 1 4 | xor", "7 | -3 | or", "1 0 2 -1 0 3 1 1 | 0 1 1 0 2 0 -2 1 | or"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length < 2) throw new Error("Give two arrays separated by |, then optionally | xor, and or or.");
+    const nums = s => s.split(/[\s,]+/).filter(Boolean).map(Number);
+    const a = nums(parts[0]), b = nums(parts[1]);
+    const op = (parts[2] || "xor").toLowerCase(), type = ["xor", "and", "or"].indexOf(op);
+    if (type < 0) throw new Error("The operation must be xor, and or or.");
+    if (![1, 2, 4, 8].includes(a.length) || a.length !== b.length) throw new Error("Both arrays need the same length: 1, 2, 4 or 8.");
+    if (a.concat(b).some(x => !Number.isInteger(x) || Math.abs(x) > 20)) throw new Error("Use integers between -20 and 20 so the numbers fit.");
+    return Recorder(a, b, type).frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Bitwise Xor Convolution", url: "https://judge.yosupo.jp/problem/bitwise_xor_convolution", judge: "Library Checker", level: "easy" },
+  { name: "Bitwise And Convolution", url: "https://judge.yosupo.jp/problem/bitwise_and_convolution", judge: "Library Checker", level: "easy" },
+  { name: "Jzzhu and Numbers (449D)", url: "https://codeforces.com/problemset/problem/449/D", judge: "Codeforces", level: "medium", note: "superset sums + inclusion–exclusion" },
+  { name: "Binary Table (662C)", url: "https://codeforces.com/problemset/problem/662/C", judge: "Codeforces", level: "hard", note: "XOR convolution of column counts with a cost table" },
+  { name: "Triple (1119H)", url: "https://codeforces.com/problemset/problem/1119/H", judge: "Codeforces", level: "hard", note: "solve for the transform values without doing n transforms" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: H.clone(s3[1].els) }];
+
+const TOPIC = {
+  title: "Walsh–Hadamard: XOR, AND, OR convolution",
+  subtitle: "Each bit is an independent 2-point problem. One 2×2 butterfly per bit maps arrays to a space where XOR/AND/OR convolution is a pointwise product; the inverse butterfly maps back.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

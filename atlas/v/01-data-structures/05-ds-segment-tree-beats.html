@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Segment tree beats (range chmin, range sum) · CP Atlas</title>
+<meta name="description" content="Keep max, its count and the strict second max: chmin with second max &lt; x &lt; max is an O(1) tag, otherwise recurse, and every such recursion merges two distinct values, which a potential of n log n pays for.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;segment tree beats&quot;,&quot;chmin&quot;,&quot;amortized analysis&quot;,&quot;potential function&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Segment tree beats (range chmin, range sum)
+// @blurb Keep max, its count and the strict second max: chmin with second max < x < max is an O(1) tag, otherwise recurse, and every such recursion merges two distinct values, which a potential of n log n pays for.
+// @tags segment tree beats, chmin, amortized analysis, potential function
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long NEG = LLONG_MIN;   // "no second max"
+
+struct Beats {
+    int n;
+    vector<long long> mx, smx, sm;   // max, STRICT second max, sum
+    vector<long long> cnt;           // how many cells equal mx
+    Beats(const vector<long long>& a)
+        : n(a.size()), mx(4 * a.size()), smx(4 * a.size()), sm(4 * a.size()), cnt(4 * a.size()) {
+        build(a, 1, 0, n - 1);
+    }
+    void pull(int v) {
+        int L = 2 * v, R = 2 * v + 1;
+        sm[v] = sm[L] + sm[R];
+        if (mx[L] == mx[R]) { mx[v] = mx[L]; cnt[v] = cnt[L] + cnt[R]; smx[v] = max(smx[L], smx[R]); }
+        else if (mx[L] > mx[R]) { mx[v] = mx[L]; cnt[v] = cnt[L]; smx[v] = max(smx[L], mx[R]); }
+        else { mx[v] = mx[R]; cnt[v] = cnt[R]; smx[v] = max(mx[L], smx[R]); }
+    }
+    void build(const vector<long long>& a, int v, int l, int r) {
+        if (l == r) { mx[v] = sm[v] = a[l]; smx[v] = NEG; cnt[v] = 1; return; }
+        int m = (l + r) / 2;
+        build(a, 2 * v, l, m);
+        build(a, 2 * v + 1, m + 1, r);
+        pull(v);
+    }
+    void applyMin(int v, long long x) {   // valid when smx[v] < x: only the max cells move
+        if (mx[v] <= x) return;
+        sm[v] -= (mx[v] - x) * cnt[v];
+        mx[v] = x;
+    }
+    void push(int v) {                    // the tag is implicit: a child may not exceed my max
+        applyMin(2 * v, mx[v]);
+        applyMin(2 * v + 1, mx[v]);
+    }
+    void chmin(int v, int l, int r, int ql, int qr, long long x) {
+        if (qr < l || r < ql || mx[v] <= x) return;                   // break: nothing changes
+        if (ql <= l && r <= qr && smx[v] < x) { applyMin(v, x); return; } // tag: only max cells
+        push(v);                                                      // else recurse: x <= smx
+        int m = (l + r) / 2;
+        chmin(2 * v, l, m, ql, qr, x);
+        chmin(2 * v + 1, m + 1, r, ql, qr, x);
+        pull(v);
+    }
+    long long sum(int v, int l, int r, int ql, int qr) {
+        if (qr < l || r < ql) return 0;
+        if (ql <= l && r <= qr) return sm[v];
+        push(v);
+        int m = (l + r) / 2;
+        return sum(2 * v, l, m, ql, qr) + sum(2 * v + 1, m + 1, r, ql, qr);
+    }
+    long long qmax(int v, int l, int r, int ql, int qr) {
+        if (qr < l || r < ql) return NEG;
+        if (ql <= l && r <= qr) return mx[v];
+        push(v);
+        int m = (l + r) / 2;
+        return max(qmax(2 * v, l, m, ql, qr), qmax(2 * v + 1, m + 1, r, ql, qr));
+    }
+};
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    Beats st(a);
+    while (q--) {
+        int type, l, r; cin >> type >> l >> r;   // 1 l r x: a[i] = min(a[i], x); 2 l r: sum; 3 l r: max
+        if (type == 1) { long long x; cin >> x; st.chmin(1, 0, n - 1, l, r, x); }
+        else if (type == 2) cout << st.sum(1, 0, n - 1, l, r) << "\\n";
+        else cout << st.qmax(1, 0, n - 1, l, r) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  pull: L("void pull(int v)"), pEq: L("if (mx[L] == mx[R])"),
+  app: L("void applyMin("), appSum: L("sm[v] -= (mx[v] - x) * cnt[v];"),
+  push: L("void push(int v)"), pushL: L("applyMin(2 * v, mx[v]);"), pushR: L("applyMin(2 * v + 1, mx[v]);"),
+  cHead: L("void chmin(int v"), cBreak: L("// break: nothing changes"), cTag: L("// tag: only max cells"), cRec: L("// else recurse: x <= smx"),
+  cPull: L("chmin(2 * v + 1, m + 1, r, ql, qr, x);") + 1,
+  sHead: L("long long sum(int v"), sCov: L("return sm[v];"), sPush: L("return sm[v];") + 1, sRet: L("return sum(2 * v"),
+  mHead: L("long long qmax("), mCov: L("return mx[v];"), mPush: L("return mx[v];") + 1, mRet: L("return max(qmax(")
+};
+const NEG = -Infinity;
+const fv = x => x === NEG ? "−∞" : (x < 0 ? "−" + (-x) : String(x));
+const fp = x => x < 0 ? "(" + fv(x) + ")" : fv(x);
+const seg = (l, r) => l === r ? `[${l}]` : `[${l},${r}]`;
+
+/* ---------- geometry: tree nodes are boxes "max×count | second max", sum underneath ---------- */
+function layout(n) {
+  const W = Math.min(64, 720 / n), X0 = 400 - W * n / 2, cx = i => X0 + i * W + W / 2;
+  const N = {}; let maxd = 0;
+  (function rec(v, l, r, d) {
+    maxd = Math.max(maxd, d); N[v] = { v, l, r, d, x: (cx(l) + cx(r)) / 2, w: l === r ? W - 8 : Math.min((r - l + 1) * W - 10, 150) };
+    if (l < r) { const m = (l + r) >> 1; rec(2 * v, l, m, d + 1); rec(2 * v + 1, m + 1, r, d + 1); }
+  })(1, 0, n - 1, 0);
+  const dy = Math.min(70, 272 / Math.max(1, maxd));
+  for (const k in N) N[k].y = 48 + N[k].d * dy;
+  return { N, W, X0, cx, maxd, arrY: 392 };
+}
+
+function draw(G, st) {
+  const els = [];
+  const stale = {};
+  for (const k in G.N) { const nd = G.N[k]; let u = nd.v >> 1; while (u >= 1) { if (st.mx[u] < st.mx[nd.v]) { stale[nd.v] = true; break; } u >>= 1; } }
+  for (const k in G.N) {
+    const nd = G.N[k];
+    if (nd.v > 1) { const p = G.N[nd.v >> 1]; els.push({ t: "edge", id: "e" + nd.v, x1: p.x + (nd.v % 2 ? 1 : -1) * p.w * 0.3, y1: p.y + 17, x2: nd.x, y2: nd.y - 18, r1: 0, r2: 0, s: st.es[nd.v] || "idle" }); }
+  }
+  if (st.range) els.push({ t: "box", id: "rng", x: G.X0 + st.range[0] * G.W + 1, y: G.arrY - 26, w: (st.range[1] - st.range[0] + 1) * G.W - 2, h: 52, s: "cur", dash: true });
+  if (st.rl) els.push({ t: "text", id: "op", x: 14, y: 20, anchor: "start", size: 16, mono: true, s: "cur", label: st.rl });
+  els.push({ t: "text", id: "lab", x: 786, y: 20, anchor: "end", size: 12, s: "idle", label: st.mode === "phi" ? "node label = distinct values in its segment" : "node = max×count | 2nd max, sum below" });
+  for (const k in G.N) {
+    const nd = G.N[k], v = nd.v;
+    const s = st.ns[v] || (stale[v] && st.mode !== "phi" ? "hi" : "idle");
+    let label, sub = "";
+    if (st.mode === "phi") label = String(new Set(st.a.slice(nd.l, nd.r + 1)).size);
+    else if (nd.l === nd.r) label = fv(st.mx[v]);
+    else { label = `${fv(st.mx[v])}×${st.cnt[v]} | ${fv(st.smx[v])}`; sub = "sum " + fv(st.sm[v]); }
+    els.push({ t: "cell", id: "n" + v, x: nd.x, y: nd.y, w: nd.w, h: 34, label, s, sub, size: 13 });
+  }
+  st.a.forEach((v, i) => els.push({ t: "cell", id: "a" + i, x: G.cx(i), y: G.arrY, w: G.W - 6, h: 40, label: fv(v), s: st.cs[i] || "idle", sub: "a[" + i + "]" }));
+  els.push({ t: "text", id: "truth", x: G.X0, y: G.arrY - 34, anchor: "start", size: 12, s: "idle", label: "true array (what a brute force would hold)" });
+  if (st.ans != null) els.push({ t: "text", id: "ans", x: 786, y: G.arrY - 34, anchor: "end", size: 15, bold: true, s: "done", label: st.ans });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* Runs the real segment tree beats (same code as the C++) and records a frame at every step. */
+function Recorder(a0) {
+  const n = a0.length, G = layout(n);
+  const st = { a: a0.slice(), mx: {}, smx: {}, cnt: {}, sm: {}, ns: {}, es: {}, cs: {}, range: null, rl: "", ans: null, mode: "tree", extra: [] };
+  const frames = [];
+  let quiet = false;
+  const snap = (say, line, more, key) => { if (quiet) return; frames.push({ say, line, key, els: draw(G, { ...st, mx: { ...st.mx }, smx: { ...st.smx }, cnt: { ...st.cnt }, sm: { ...st.sm }, ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, extra: (st.extra || []).concat(more || []) }) }); };
+  const P = v => G.N[v];
+  const ePath = c => { const p = P(c >> 1), q = P(c); return [[p.x + (c % 2 ? 1 : -1) * p.w * 0.3, p.y + 17], [q.x, q.y - 18]]; };
+  const dotTo = v => v > 1 ? [{ t: "dot", id: "dot", path: ePath(v) }] : [];
+  const pull = v => {
+    const L = 2 * v, R = 2 * v + 1;
+    st.sm[v] = st.sm[L] + st.sm[R];
+    if (st.mx[L] === st.mx[R]) { st.mx[v] = st.mx[L]; st.cnt[v] = st.cnt[L] + st.cnt[R]; st.smx[v] = Math.max(st.smx[L], st.smx[R]); }
+    else if (st.mx[L] > st.mx[R]) { st.mx[v] = st.mx[L]; st.cnt[v] = st.cnt[L]; st.smx[v] = Math.max(st.smx[L], st.mx[R]); }
+    else { st.mx[v] = st.mx[R]; st.cnt[v] = st.cnt[R]; st.smx[v] = Math.max(st.mx[L], st.smx[R]); }
+  };
+  (function build(v, l, r) { if (l === r) { st.mx[v] = st.sm[v] = st.a[l]; st.smx[v] = NEG; st.cnt[v] = 1; return; } const m = (l + r) >> 1; build(2 * v, l, m); build(2 * v + 1, m + 1, r); pull(v); })(1, 0, n - 1);
+  const applyMin = (v, x) => { if (st.mx[v] <= x) return false; st.sm[v] -= (st.mx[v] - x) * st.cnt[v]; st.mx[v] = x; return true; };
+  /* push with a frame only when a child really changes (the C++ calls applyMin either way) */
+  const push = v => {
+    const ch = [2 * v, 2 * v + 1].filter(c => st.mx[c] > st.mx[v]);
+    if (!ch.length) { applyMin(2 * v, st.mx[v]); applyMin(2 * v + 1, st.mx[v]); return; }
+    const old = ch.map(c => st.mx[c]);
+    ch.forEach(c => { st.ns[c] = "acc"; st.es[c] = "acc"; });
+    const nd = P(v), dots = ch.map((c, i) => ({ t: "dot", id: "pd" + i, s: "acc", path: ePath(c) }));
+    applyMin(2 * v, st.mx[v]); applyMin(2 * v + 1, st.mx[v]);
+    const what = ch.map((c, i) => `<code>${seg(P(c).l, P(c).r)}</code> ${old[i]} → ${st.mx[v]}`).join(", ");
+    snap(`Push from <code>${seg(nd.l, nd.r)}</code>: a child may not exceed my max ${fv(st.mx[v])}. The implicit tag lands: ${what}${ch.some(c => P(c).l < P(c).r) ? ", its sum drops by count × difference" : ""}.`, [LN.push, LN.pushL, LN.pushR], dots, "push");
+    ch.forEach(c => { st.ns[c] = undefined; st.es[c] = undefined; });
+  };
+  const begin = (label, l, r) => { st.ns = {}; st.es = {}; st.cs = {}; st.range = [l, r]; st.rl = label; st.ans = null; st.extra = []; };
+  const R = {
+    G, st, frames, snap, P,
+    set quiet(q) { quiet = q; },
+    last: null,
+    chmin(ql, qr, x) {
+      begin(`chmin a[${ql}..${qr}] with ${fv(x)}`, ql, qr);
+      const ch = [];
+      for (let i = ql; i <= qr; i++) if (st.a[i] > x) { st.a[i] = x; st.cs[i] = "cur"; ch.push(i); }
+      const info = { visits: 0, extra: [], partial: [], tags: [], breaks: [] };
+      snap(`Set every a[i] in [${ql}, ${qr}] to min(a[i], ${fv(x)}). The true row already shows the goal (${ch.length} cell${ch.length === 1 ? "" : "s"} change); the tree must get there without touching them one by one.`, LN.cHead);
+      const rec = (v, l, r) => {
+        if (qr < l || r < ql) return;
+        info.visits++;
+        if (st.mx[v] <= x) { st.ns[v] = "bad"; if (v > 1) st.es[v] = "bad"; info.breaks.push(v); snap(`Break at <code>${seg(l, r)}</code>: max ${fv(st.mx[v])} ≤ ${fv(x)}, so min(a[i], ${fv(x)}) = a[i] for every cell. Return.`, LN.cBreak, dotTo(v), "break"); return; }
+        if (ql <= l && r <= qr && st.smx[v] < x) {
+          const om = st.mx[v], c = st.cnt[v];
+          applyMin(v, x); st.ns[v] = "acc"; if (v > 1) st.es[v] = "acc"; info.tags.push(v);
+          snap(l === r ? `Leaf ${l}: ${om} → <b>${fv(x)}</b>.` : `Tag at <code>${seg(l, r)}</code>: second max ${fv(st.smx[v])} &lt; ${fv(x)} &lt; max ${om}, so only the ${c === 1 ? "max cell moves" : c + " max cells move"}. sum −= ${c}·(${om} − ${fp(x)}) = ${c * (om - x)}. O(1), children untouched.`, [LN.cTag, LN.appSum], dotTo(v), "tag");
+          return;
+        }
+        const covered = ql <= l && r <= qr;
+        if (covered) info.extra.push(v); else info.partial.push(v);
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        snap(covered ? `Recurse at <code>${seg(l, r)}</code>: ${fv(x)} ${x === st.smx[v] ? "= second max, so the max cells land on the second max: count and second max both change" : "&lt; second max " + fv(st.smx[v]) + ", so at least two different values drop to " + fv(x)}. No O(1) tag; push, go down. <b>Extra node</b>, paid for by that merge.`
+          : `<code>${seg(l, r)}</code> is only partly inside [${ql}, ${qr}]: push and split, as in any lazy tree.`, LN.cRec, dotTo(v), covered ? "extra" : "partial");
+        push(v);
+        const m = (l + r) >> 1;
+        rec(2 * v, l, m); rec(2 * v + 1, m + 1, r);
+        pull(v); st.ns[v] = "active";
+        snap(`Back at <code>${seg(l, r)}</code>: pull gives max ${fv(st.mx[v])} ×${st.cnt[v]}, second max ${fv(st.smx[v])}, sum ${fv(st.sm[v])}.`, LN.cPull, [], "pull");
+      };
+      rec(1, 0, n - 1);
+      const tot = st.a.slice(ql, qr + 1).reduce((s, y) => s + y, 0);
+      st.ans = `${info.visits} nodes, ${info.extra.length} extra`;
+      snap(`Done: ${info.visits} nodes visited, ${info.extra.length} of them extra (fully covered, yet recursed). Pink nodes are stale: an ancestor's smaller max is their pending tag.`, null, [], "end");
+      R.last = info; return info;
+    },
+    sum(ql, qr) {
+      begin(`sum a[${ql}..${qr}]`, ql, qr);
+      snap(`Sum over [${ql}, ${qr}]: an ordinary range query, except that every split pushes the implicit tag first.`, LN.sHead);
+      const rec = (v, l, r) => {
+        if (qr < l || r < ql) return 0;
+        if (ql <= l && r <= qr) { st.ns[v] = "done"; if (v > 1) st.es[v] = "done"; snap(l === r ? `Leaf ${l} is covered: ${fv(st.sm[v])}.` : `<code>${seg(l, r)}</code> is covered: its sum ${fv(st.sm[v])} is exact, even if its children are stale.`, LN.sCov, dotTo(v), "cov"); return st.sm[v]; }
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        snap(`<code>${seg(l, r)}</code> is cut by the range: push, then split.`, LN.sPush, dotTo(v), "part");
+        push(v);
+        const m = (l + r) >> 1;
+        return rec(2 * v, l, m) + rec(2 * v + 1, m + 1, r);
+      };
+      const res = rec(1, 0, n - 1);
+      st.ans = "sum = " + fv(res);
+      snap(`Answer <b>${fv(res)}</b>, the same as summing the true row.`, LN.sRet, [], "end");
+      return res;
+    },
+    qmax(ql, qr) {
+      begin(`max a[${ql}..${qr}]`, ql, qr);
+      snap(`Max over [${ql}, ${qr}]: same walk, reading max instead of sum.`, LN.mHead);
+      const rec = (v, l, r) => {
+        if (qr < l || r < ql) return NEG;
+        if (ql <= l && r <= qr) { st.ns[v] = "done"; if (v > 1) st.es[v] = "done"; snap(`<code>${seg(l, r)}</code> is covered: max ${fv(st.mx[v])}.`, LN.mCov, dotTo(v), "cov"); return st.mx[v]; }
+        st.ns[v] = "active"; if (v > 1) st.es[v] = "active";
+        snap(`<code>${seg(l, r)}</code> is cut: push, then split.`, LN.mPush, dotTo(v), "part");
+        push(v);
+        const m = (l + r) >> 1;
+        return Math.max(rec(2 * v, l, m), rec(2 * v + 1, m + 1, r));
+      };
+      const res = rec(1, 0, n - 1);
+      st.ans = "max = " + fv(res);
+      snap(`Answer <b>${fv(res)}</b>.`, LN.mRet, [], "end");
+      return res;
+    },
+    phi() { let s = 0; for (const k in G.N) s += new Set(st.a.slice(G.N[k].l, G.N[k].r + 1)).size; return s; }
+  };
+  return R;
+}
+
+/* ---------- scenes ---------- */
+const A = [8, 3, 7, 5, 9, 2, 9, 6];
+const LEG = [["bad", "break: max ≤ x"], ["acc", "tag (only max cells move) / push"], ["active", "recurse / split"], ["done", "covered by a query"], ["hi", "stale: ancestor's max is smaller"], ["cur", "current op / changed cell"]];
+const strip = fr => fr.map(({ key, ...f }) => f);
+const still = (R, more) => { R.snap("", null, more); return R.frames.pop().els; };
+const clean = R => { R.st.ns = {}; R.st.es = {}; R.st.cs = {}; R.st.range = null; R.st.rl = ""; R.st.ans = null; return R; };
+
+/* scene 1 */
+const s1 = [];
+{
+  const cells = H.arr("a", A, { x: 400 - 4 * 64 + 3, y: 150, w: 58, h: 44, gap: 6, subs: A.map((_, i) => "a[" + i + "]") });
+  s1.push({ say: "An array and three range operations.", els: cells });
+  s1.push({ say: "<b>chmin(l, r, x)</b> sets a[i] = min(a[i], x) on a range; <b>sum</b> and <b>max</b> ask about a range. All in O(log n) amortised.",
+    els: cells.concat([{ t: "text", id: "q1", x: 400, y: 250, size: 18, mono: true, s: "acc", label: "chmin(0, 7, 6):  a[i] = min(a[i], 6)" }, { t: "text", id: "q2", x: 400, y: 290, size: 18, mono: true, s: "done", label: "sum(1, 4) = ?     max(3, 6) = ?" }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const cells = v => H.arr("a", v, { x: 400 - 4 * 64 + 3, y: 120, w: 58, h: 44, gap: 6, subs: true, states: v.map((y, i) => y !== A[i] ? "cur" : "idle") });
+  const cur = A.slice();
+  for (let i = 0; i < 8; i += 3) {
+    for (let j = i; j < Math.min(8, i + 3); j++) cur[j] = Math.min(cur[j], 6);
+    const k = Math.min(8, i + 3);
+    s2.push({ say: i === 0 ? "Brute force: walk over every cell of the range and clip it." : k === 8 ? "Eight reads for eight cells. A range of length n costs n, every time." : "…and keep going, cell by cell.", hold: 900,
+      els: cells(cur).concat([{ t: "counter", id: "c", x: 400, y: 210, size: 24, prefix: "cells touched: ", from: i, value: k, s: "active" }]) });
+  }
+  const g1 = H.arr("g", [5, 5, 0], { x: 150, y: 290, w: 50, h: 40, gap: 6 }), g2 = H.arr("h", [5, 4, 1], { x: 480, y: 290, w: 50, h: 40, gap: 6 });
+  s2.push({ say: "A plain lazy tag does not help: these two segments both have sum 10 and max 5, yet min(·, 4) leaves 8 in one and 9 in the other. (sum, max) does not know how much a chmin removes.",
+    els: g1.concat(g2, [{ t: "text", id: "t1", x: 233, y: 250, size: 13, s: "idle", label: "sum 10, max 5 → 8" }, { t: "text", id: "t2", x: 563, y: 250, size: 13, s: "idle", label: "sum 10, max 5 → 9" }, { t: "badge", id: "b1", x: 400, y: 380, label: "brute force: O(n) per chmin, O(nq) total", s: "bad" }]) });
+  s2.push({ say: "So store more: how many cells hold the max, and the second max. Then one easy case becomes O(1), and the hard case turns out to be rare.",
+    els: g1.map(e => ({ ...e, s: e.id === "g0" || e.id === "g1" ? "cur" : "idle" })).concat(g2.map(e => ({ ...e, s: e.id === "h0" ? "cur" : e.id === "h1" ? "active" : "idle" })), [
+      { t: "text", id: "t1", x: 233, y: 250, size: 13, s: "cur", label: "max 5 ×2, 2nd max 0" }, { t: "text", id: "t2", x: 563, y: 250, size: 13, s: "cur", label: "max 5 ×1, 2nd max 4" },
+      { t: "badge", id: "b1", x: 400, y: 380, label: "brute force: O(n) per chmin, O(nq) total", s: "bad" }]) });
+}
+
+/* scene 3: the picture (one node as bars) */
+const s3 = [];
+{
+  const B = [5, 3, 7, 2, 9, 4, 9, 1], U = 26, BASE = 360, X0 = 400 - 4 * 64;
+  const bars = (v, st) => v.map((y, i) => ({ t: "cell", id: "b" + i, x: X0 + i * 64 + 32, y: BASE - y * U / 2, w: 50, h: y * U, label: String(y), s: st[i] || "idle", sub: "" }));
+  const line = (x, s, lab) => [{ t: "poly", id: "xl", pts: [[X0 - 10, BASE - x * U], [X0 + 8 * 64 + 10, BASE - x * U]], closed: false, dash: true, s }, { t: "text", id: "xt", x: X0 + 8 * 64 + 14, y: BASE - x * U + 4, anchor: "start", size: 15, bold: true, s, label: lab }];
+  const top = (txt, s) => ({ t: "text", id: "top", x: 400, y: 26, size: 15, mono: true, s: s || "plain", label: txt });
+  const S0 = { 4: "cur", 6: "cur", 2: "active" };
+  s3.push({ say: "One node's segment, drawn as bars. The node keeps the max 9 and how many cells hold it (2, cyan), the strict second max 7 (amber), and the sum 40.",
+    els: bars(B, S0).concat([top("max 9 ×2 | 2nd max 7 | sum 40")]) });
+  s3.push({ say: "Case 1, <b>x ≥ max</b>: no bar reaches the line. Nothing changes: <b>break</b>.",
+    els: bars(B, S0).concat(line(9.6, "bad", "x ≥ 9"), [top("break: return")]) });
+  const B2 = B.map(y => Math.min(y, 8));
+  s3.push({ say: "Case 2, <b>second max &lt; x &lt; max</b>: only the max bars poke through, and the node knows how many. sum −= 2·(9 − 8). New max 8, same count, same second max: an O(1) <b>tag</b>.", hold: 2600,
+    els: bars(B2, { 4: "acc", 6: "acc", 2: "active" }).concat(line(8, "acc", "x = 8"), [top("tag: sum 40 − 2·1 = 38, max 8 ×2", "acc")]) });
+  const B3 = B2.map(y => Math.min(y, 6));
+  s3.push({ say: "Case 3, <b>x ≤ second max</b>: the max bars and the second max bar both drop to 6. One (max, count) pair cannot say that without looking inside: <b>recurse</b>. But two values merged into one, so the number of distinct values in this node fell.", hold: 3000,
+    els: bars(B3, { 2: "active", 4: "active", 6: "active" }).concat(line(6, "active", "x = 6"), [top("recurse … but distinct values 7 → 6", "active"),
+      { t: "counter", id: "dv", x: 400, y: 58, size: 18, prefix: "distinct values in the node: ", from: 7, value: 6, s: "active" }]) });
+  s3.push({ say: "<b>The trick:</b> break and tag are O(1). Recursion only happens when the update <b>destroys</b> a distinct value, and a node only has so many. That is what pays for it.",
+    els: bars(B3, { 2: "active", 4: "active", 6: "active" }).concat([top("break · tag · recurse (and every recurse merges values)", "cur"),
+      { t: "badge", id: "k1", x: 210, y: 70, label: "x ≥ max: break", s: "bad" }, { t: "badge", id: "k2", x: 400, y: 70, label: "2nd < x < max: tag", s: "acc" }, { t: "badge", id: "k3", x: 600, y: 70, label: "x ≤ 2nd: recurse", s: "active" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.snap("Each box: max × how many | strict second max, with the sum underneath. Leaves just hold their value.", null);
+  R.chmin(0, 7, 6);
+  R.sum(1, 4);
+  R.chmin(2, 7, 4);
+  R.qmax(3, 6);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Break is exact.</b> If max(v) ≤ x then every a[i] in v is ≤ x and min(a[i], x) = a[i]. Returning loses nothing.",
+    "<b>Tag is exact.</b> If smx(v) &lt; x &lt; mx(v), the cells above x are exactly the cnt(v) cells equal to mx(v). They become x: sum −= cnt·(mx − x), mx = x (still &gt; smx), cnt and smx unchanged.",
+    "<b>The implicit push is a valid tag.</b> A tag at v needed smx(v) &lt; x. Every child c has smx(c) ≤ smx(v) and mx(c) ≤ old mx(v), so applyMin(c, mx(v)) only moves c's max cells: case 2 again, or a break.",
+    "<b>Potential.</b> Let Φ = Σ over nodes of the number of distinct values in the node. Φ ≤ n(⌈log n⌉ + 1) at the start. An extra node (covered, x ≤ smx) loses ≥ 1: its max and second max both become x.",
+    "<b>Total.</b> Only partly covered nodes (≤ 2 per level) can gain, and by ≤ 1 (the value x is new). So there are ≤ Φ<sub>0</sub> + 2q log n extra nodes, each costing O(1) visits (itself and two children), plus O(log n) ordinary visits per operation: O((n + q) log n) in total."
+  ];
+  const R = Recorder(A); R.quiet = true; R.chmin(0, 7, 6); R.quiet = false; R.st.ans = null;
+  const base = still(R);
+  const focus = (els, ids, s) => els.map(e => e.t === "cell" && e.id[0] === "n" ? { ...e, s: ids.includes(e.id) ? s : (e.s === "hi" ? "hi" : "idle") } : e.t === "edge" ? { ...e, s: "idle" } : e);
+  s5.push({ say: "Claim 1: at <code>[7]</code> the max 6 is not above x = 6, so the walk stopped there and nothing was missed.", extra: H.claims(claims, 0), els: focus(base, ["n15"], "bad") });
+  s5.push({ say: "Claim 2: <code>[0,1]</code> was 8×1 | 3. Since 3 &lt; 6 &lt; 8 only the 8 moved: sum 11 − 2 = 9, label 6×1 | 3, matching cells 6 and 3 of the true row.", extra: H.claims(claims, 1), els: focus(base, ["n4"], "acc") });
+  const S = Recorder(A); S.quiet = true; S.chmin(0, 7, 6); S.sum(1, 4); S.chmin(2, 7, 4); S.quiet = false; S.st.ans = null;
+  s5.push({ say: "Claim 3: <code>[4,7]</code> was tagged to 4×3 | 2. Its children still say 6 (pink). Their second maxima are ≤ 2 &lt; 4, so pushing applyMin(child, 4) later is again an O(1) tag.", extra: H.claims(claims, 2), els: focus(still(S), ["n3"], "acc") });
+  const T = Recorder(A); const p0 = T.phi(); T.quiet = true; T.chmin(0, 7, 6); T.quiet = false; T.st.mode = "phi"; T.st.ans = null; T.st.cs = {};
+  const ex = T.last.extra.map(v => "n" + v);
+  s5.push({ say: `Claim 4: chmin(0, 7, 6) recursed into ${ex.length} covered nodes (root, <code>[0,3]</code>, <code>[4,7]</code>, <code>[6,7]</code>). Each lost at least one distinct value; Φ fell ${p0} → ${T.phi()}.`, extra: H.claims(claims, 3),
+    els: focus(still(T), ex, "active").concat([{ t: "counter", id: "phi", x: 640, y: 358, size: 18, prefix: "Φ = ", from: p0, value: T.phi(), s: "active" }]) });
+  const U = Recorder(A); U.quiet = true; U.chmin(0, 7, 6); U.chmin(2, 7, 4); const q0 = U.phi(); U.chmin(4, 4, 3); U.quiet = false; U.st.mode = "phi"; U.st.ans = null;
+  s5.push({ say: `Claim 5: chmin(4, 4, 3) splits the value 4 inside <code>[4,7]</code> (some 4s stay): that partly covered node gains one value, Φ ${q0} → ${U.phi()}. Gains are rare and small; losses pay for every extra visit.`, extra: H.claims(claims, 4),
+    els: focus(still(U), ["n3"], "cur").concat([{ t: "counter", id: "phi", x: 640, y: 358, size: 18, prefix: "Φ = ", from: q0, value: U.phi(), s: "cur" }]) });
+}
+
+/* scene 6: the potential, animated */
+const s6 = [];
+{
+  const R = Recorder(A); R.st.mode = "phi";
+  const ctr = (p0, p1, e0, e1, s) => [{ t: "counter", id: "phi", x: 560, y: 358, size: 18, prefix: "Φ = ", from: p0, value: p1, s: s || "cur" }, { t: "counter", id: "ext", x: 700, y: 358, size: 18, prefix: "extra = ", from: e0, value: e1, s: "active" }];
+  const P0 = R.phi();
+  s6.push({ say: `Each label is the number of distinct values in that node. Their total Φ = ${P0}, at most n(log n + 1) = 32: every cell is counted once per level.`, els: still(R, ctr(0, P0, 0, 0)) });
+  const ops = [[0, 7, 6], [2, 7, 4], [4, 4, 3]];
+  let p = P0, e = 0;
+  for (const [l, r, x] of ops) {
+    R.quiet = true; const info = R.chmin(l, r, x); R.quiet = false;
+    R.st.ans = null; R.st.ns = {}; R.st.es = {};
+    info.extra.forEach(v => R.st.ns[v] = "active");
+    info.partial.forEach(v => R.st.ns[v] = "cur");
+    const p1 = R.phi(), e1 = e + info.extra.length;
+    s6.push({ say: info.extra.length ? `chmin(${l}, ${r}, ${x}): ${info.extra.length} extra node${info.extra.length === 1 ? "" : "s"} (amber), and Φ drops ${p} → ${p1}. Every extra visit took at least one distinct value with it.`
+      : `chmin(${l}, ${r}, ${x}): no extra node. The partly covered nodes (cyan) may each gain one value: Φ ${p} → ${p1}.`, hold: 2600, els: still(R, ctr(p, p1, e, e1, p1 < p ? "done" : "bad")) });
+    p = p1; e = e1;
+  }
+  clean(R);
+  s6.push({ say: "Bound: extra visits ≤ Φ<sub>0</sub> + (gains) ≤ n(log n + 1) + 2q log n. Measured on n = q = 2·10<sup>5</sup> random chmins: about 1.7 million calls in total, under 9 per chmin on average.",
+    els: still(R, ctr(p, p, e, e).concat([{ t: "counter", id: "meas", x: 400, y: 315, size: 15, prefix: "measured calls (n = q = 2·10⁵): ", from: 0, value: 1733524, s: "acc" }])) });
+  s6.push({ say: "So chmin is O(log n) amortised, sum and max are O(log n) worst case, and the memory is four arrays of size 4n.",
+    els: still(R, [{ t: "badge", id: "b1", x: 190, y: 315, label: "chmin O(log n) amortised", s: "done" }, { t: "badge", id: "b2", x: 400, y: 315, label: "sum, max O(log n)", s: "done" }, { t: "badge", id: "b3", x: 600, y: 315, label: "total O((n + q) log n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder([4, 9, 1, 9, 6, 3, 8, 2]);
+  R.snap("chmin: the first line breaks, the second tags, everything else pushes, recurses and pulls.", [LN.cHead, LN.cBreak, LN.cTag, LN.cRec]);
+  R.chmin(1, 6, 5);
+  R.snap("applyMin is the whole tag: one multiplication fixes the sum. push re-applies the parent's max to both children.", [LN.app, LN.appSum, LN.push, LN.pushL, LN.pushR]);
+  R.sum(0, 3);
+  R.qmax(3, 3);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Second max must be strict</b>, start at −∞ (NEG), and pull needs three cases: counts add only when both maxima are equal. A non-strict second max makes the tag test wrong.",
+  "<b>Tag only when smx &lt; x &lt; mx.</b> At x = smx the max cells join the second max: count and second max change, so you must recurse.",
+  "<b>Push in every query and before recursing.</b> The tag is the parent's max itself; skipping push reads stale children. Adding range add keeps it correct but the bound becomes O(log² n)."
+];
+const trig = [
+  "a[i] = min(a[i], x) (or max) on ranges together with range sum: the textbook beats problem",
+  "chmin, chmax, range add and range sum together: the same tree with min/second min too",
+  "Updates that stop changing a cell after a few steps (a[i] mod x, sqrt, floor division): break when nothing can change, recurse otherwise"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for beats when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 210, html: p, s: "done" })) }
+];
+const SIB8 = ["<b>Only a[i] mod x, sqrt or division?</b> A max + sum tree that breaks when max &lt; x is enough: each cell changes O(log V) times.","<b>chmin with max queries only (no sum)?</b> Plain lazy propagation: a min tag composes with max.","<b>Only point assignments?</b> A plain segment tree. Beats pays off only for range chmin / chmax with sums."];
+s8.push({ say: "…and when a sibling method is the better pick.", extra: "<ul>" + SIB8.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+  els: s8[s8.length - 1].els.map((e, i) => ({ ...e, html: SIB8[i], s: "active" })) });
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | op ; op ; …</code> (integers from −99 to 99, up to 12 numbers, 6 ops). <code>min l r x</code>: a[i] = min(a[i], x). <code>sum l r</code>, <code>max l r</code>: range queries.",
+  value: "8 3 7 5 9 2 9 6 | min 0 7 6 ; sum 1 4 ; min 2 7 4",
+  tests: ["5 | min 0 0 3 ; sum 0 0", "1 2 3 4 5 6 7 8 9 10 11 12 | min 0 11 6 ; min 3 8 2 ; sum 0 11 ; max 4 10", "-5 4 -3 | min 0 2 -4 ; max 0 2"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < -99 || x > 99)) throw new Error("Numbers must be integers between -99 and 99.");
+    if (a.length > 12) throw new Error("Use at most 12 numbers so the tree fits on screen.");
+    const ops = (parts[1] || "").split(";").map(s => s.trim()).filter(Boolean);
+    if (!ops.length) throw new Error("Add at least one operation after |, for example: min 0 3 5 ; sum 0 3");
+    if (ops.length > 6) throw new Error("Use at most 6 operations.");
+    const R = Recorder(a);
+    R.snap("Your array as a beats tree: max × count | second max, sum below.", null);
+    for (const op of ops) {
+      const tk = op.split(/\s+/), nums = tk.slice(1).map(Number);
+      if (nums.some(x => !Number.isInteger(x))) throw new Error(`"${op}": numbers must be integers.`);
+      const k = tk[0].toLowerCase();
+      if (!["min", "sum", "max"].includes(k)) throw new Error(`"${op}": an operation starts with min, sum or max.`);
+      const need = k === "min" ? 3 : 2;
+      if (nums.length !== need) throw new Error(`"${op}": write ${k === "min" ? "min l r x" : k + " l r"}.`);
+      const [l, r] = nums;
+      if (l < 0 || r >= a.length || l > r) throw new Error(`"${op}": need 0 <= l <= r <= ${a.length - 1}.`);
+      if (k === "min") { if (nums[2] < -99 || nums[2] > 99) throw new Error(`"${op}": x must be between -99 and 99.`); R.chmin(l, r, nums[2]); }
+      else if (k === "sum") R.sum(l, r); else R.qmax(l, r);
+    }
+    return strip(R.frames);
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "The Child and Sequence (438D)", url: "https://codeforces.com/problemset/problem/438/D", judge: "Codeforces", level: "easy", note: "range mod: break when max < x, each change at least halves a cell" },
+  { name: "Gorgeous Sequence (HDU 5306)", url: "https://acm.hdu.edu.cn/showproblem.php?pid=5306", judge: "HDU", level: "medium", note: "exactly this tree: chmin, max, sum" },
+  { name: "Range Chmin Chmax Add Range Sum", url: "https://judge.yosupo.jp/problem/range_chmin_chmax_add_range_sum", judge: "Library Checker", level: "hard", note: "keep max and min sides, compose with add" },
+  { name: "Nagini (855F)", url: "https://codeforces.com/problemset/problem/855/F", judge: "Codeforces", level: "hard", note: "two chmin trees, sum where both sides exist" },
+  { name: "Cartesian Tree (1290E)", url: "https://codeforces.com/problemset/problem/1290/E", judge: "Codeforces", level: "hard", note: "chmin plus add over insertions" }
+];
+const fin = Recorder(A);
+const s10 = [{ say: "Practice, easy to hard. 438D uses the same break-or-recurse idea with a simpler potential; the last three extend the tree with add and chmax.", extra: H.practice(practice), els: still(fin) }];
+
+const TOPIC = {
+  title: "Segment tree beats: range chmin with range sum",
+  subtitle: "Store max, its count and the strict second max. Then chmin either breaks, tags only the max cells in O(1), or recurses, and every recursion merges two distinct values, which a potential of O(n log n) pays for.",
+  code: CODE,
+  legend: LEG,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: strip(s4) },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: strip(s7) },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

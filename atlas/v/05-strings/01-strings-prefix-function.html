@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prefix function (the border fallback chain) · CP Atlas</title>
+<meta name="description" content="A border of a border is again a border, so on a mismatch k jumps to pi[k-1], and since k grows by at most 1 per step the jumps total under n.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;prefix function&quot;,&quot;borders&quot;,&quot;kmp&quot;,&quot;periods&quot;,&quot;amortised&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Prefix function (the border fallback chain)
+// @blurb A border of a border is again a border, so on a mismatch k jumps to pi[k-1], and since k grows by at most 1 per step the jumps total under n.
+// @tags prefix function, borders, kmp, periods, amortised
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+vector<int> prefixFunction(const string& s) {
+    int n = s.size();
+    vector<int> pi(n, 0);                 // pi[i] = longest proper border of s[0..i]
+    for (int i = 1; i < n; i++) {
+        int k = pi[i - 1];                // best border of s[0..i-1]
+        while (k > 0 && s[i] != s[k])     // s[k] does not extend it
+            k = pi[k - 1];                // fall back to the next shorter border
+        if (s[i] == s[k]) k++;            // extend the border by s[i]
+        pi[i] = k;
+    }
+    return pi;
+}
+
+int main() {
+    string s;
+    cin >> s;
+    vector<int> pi = prefixFunction(s);
+    for (int i = 0; i < (int)s.size(); i++)
+        cout << pi[i] << (i + 1 == (int)s.size() ? "\\n" : " ");
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("vector<int> prefixFunction"), zero: L("vector<int> pi(n, 0);"), loopI: L("for (int i = 1; i < n; i++)"),
+  init: L("int k = pi[i - 1];"), loop: L("while (k > 0 && s[i] != s[k])"), fall: L("k = pi[k - 1];"),
+  ext: L("if (s[i] == s[k]) k++;"), set: L("pi[i] = k;")
+};
+
+/* ---------- geometry ---------- */
+const SY = 150, PY = 300;
+function geo(n) {
+  const W = Math.min(48, 720 / n), X0 = 400 - W * n / 2;
+  return { n, W, X0, cx: i => X0 + i * W + W / 2, ex: i => X0 + i * W };
+}
+const PRE_Y = [78, 66, 54], SUF_Y = [178, 190, 202];
+/* a bar over s[a..b) */
+function bar(G, id, a, b, y, s, label) {
+  return { t: "box", id, x: G.ex(a) + 2, y, w: Math.max(0, (b - a) * G.W - 4), h: 7, s, label: label || "" };
+}
+/* full picture from a plain state object */
+function draw(G, s, st) {
+  const els = [];
+  els.push({ t: "text", id: "lblS", x: G.X0 - 16, y: SY + 5, label: "s", s: "idle", anchor: "end", mono: true });
+  els.push({ t: "text", id: "lblP", x: G.X0 - 16, y: PY + 5, label: "pi", s: "idle", anchor: "end", mono: true });
+  for (let j = 0; j < G.n; j++) {
+    let cs = (st.cs && st.cs[j]) || "idle";
+    els.push({ t: "cell", id: "s" + j, x: G.cx(j), y: SY, w: G.W - 6, h: 40, label: s[j], s: cs, sub: String(j), subPos: "top" });
+  }
+  for (let j = 0; j < G.n; j++) {
+    const v = st.pi ? st.pi[j] : null;
+    els.push({ t: "cell", id: "p" + j, x: G.cx(j), y: PY, w: G.W - 6, h: 40, label: v == null ? "" : String(v), s: (st.ps && st.ps[j]) || (v == null ? "ghost" : "done") });
+  }
+  (st.bars || []).forEach((b, lv) => {
+    if (b.k <= 0) return;
+    const lab = st.bars.length === 1 && b.label !== false;
+    els.push(bar(G, "bp" + lv, 0, b.k, PRE_Y[lv], b.s || "acc", lab ? `prefix, length ${b.k}` : ""));
+    els.push(bar(G, "bs" + lv, b.end - b.k, b.end, SUF_Y[lv], b.s || "acc"));
+    if (lab) els.push({ t: "text", id: "bsl", x: G.ex(b.end - b.k) + 4, y: SUF_Y[0] + 24, label: "same string as a suffix", s: "idle", anchor: "start", size: 13 });
+  });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* records frames by actually running the prefix function */
+function Recorder(s) {
+  const n = s.length, G = geo(n), pi = new Array(n).fill(null), frames = [];
+  let jumps = 0;
+  const status = (i, chain) => [
+    { t: "text", id: "chain", x: 400, y: 365, label: chain.length ? "candidates tried at i = " + i + ":  " + chain.join("  →  ") : "", s: "acc", size: 15, mono: true },
+    { t: "text", id: "jumps", x: 790, y: 432, anchor: "end", label: `fallback jumps so far = ${jumps}`, s: "cur", size: 14 }];
+  const cmpText = (i, k, ok) => ({ t: "text", id: "cmp", x: 400, y: 245, label: `s[${k}] = '${s[k]}'   ${ok ? "=" : "≠"}   s[${i}] = '${s[i]}'`, s: ok ? "done" : "bad", size: 16, mono: true });
+  const snap = (say, line, st, more) => frames.push({ say, line, els: draw(G, s, { pi: pi.slice(), ...st, extra: (st.extra || []).concat(more || []) }) });
+  return {
+    G, frames, pi,
+    run(verbose = true) {
+      pi[0] = 0;
+      if (verbose) snap("<code>pi[0] = 0</code>: one character has no proper border. Every later value is built from earlier ones.", LN.zero, { cs: { 0: "cur" }, ps: { 0: "cur" } }, status(0, []));
+      for (let i = 1; i < n; i++) {
+        let k = pi[i - 1]; const chain = [String(k)];
+        const ps = {}; ps[i - 1] = "acc";
+        if (verbose) snap(`i = ${i}: start from <code>k = pi[${i - 1}] = ${k}</code>, the longest border of <code>s[0..${i - 1}]</code>. Can it grow by <code>s[${i}]</code>?`, LN.init,
+          { cs: { [i]: "cur", [k]: "active" }, ps, bars: [{ k, end: i }] }, status(i, chain));
+        while (k > 0 && s[i] !== s[k]) {
+          if (verbose) snap(`<code>s[${k}]</code> does not match <code>s[${i}]</code>, so the border of length ${k} cannot be extended.`, LN.loop,
+            { cs: { [i]: "bad", [k]: "bad" }, bars: [{ k, end: i, s: "bad" }] }, [cmpText(i, k, false)].concat(status(i, chain)));
+          const nk = pi[k - 1]; jumps++;
+          const from = k; k = nk; chain[chain.length - 1] += " (no)"; chain.push(String(k));
+          if (verbose) snap(`Fall back to the longest border of that border: <code>k = pi[${from - 1}] = ${nk}</code>. No shorter border of length between ${nk} and ${from} exists, so nothing is skipped.`, LN.fall,
+            { cs: { [i]: "cur", [k]: "active" }, ps: { [from - 1]: "acc" }, bars: [{ k, end: i }] },
+            [{ t: "dot", id: "dot", path: [[G.cx(from - 1), PY - 22], [G.cx(from - 1), 264], [G.cx(nk), 264], [G.cx(nk), 172]] }].concat(status(i, chain)));
+        }
+        if (s[i] === s[k]) {
+          chain[chain.length - 1] += " (yes)";
+          const ok = k; k++; pi[i] = k;
+          if (verbose) snap(`<code>s[${ok}] = s[${i}]</code>: extend the border by one character. <code>pi[${i}] = ${k}</code>.`, [LN.ext, LN.set],
+            { cs: { [i]: "done", [ok]: "done" }, ps: { [i]: "cur" }, bars: [{ k, end: i + 1, s: "done" }] }, [cmpText(i, ok, true)].concat(status(i, chain)));
+        } else {
+          chain[chain.length - 1] += " (no)";
+          pi[i] = 0;
+          if (verbose) snap(`Even the empty border fails: <code>s[0] ≠ s[${i}]</code>. So <code>pi[${i}] = 0</code>.`, [LN.ext, LN.set],
+            { cs: { [i]: "bad", 0: "bad" }, ps: { [i]: "cur" } }, [cmpText(i, 0, false)].concat(status(i, chain)));
+        }
+      }
+      return { pi: pi.slice(), jumps };
+    }
+  };
+}
+function computePi(s) { const R = Recorder(s); return R.run(false); }
+
+/* ---------- scenes ---------- */
+const S = "aabaabaaa";
+const G0 = geo(S.length);
+const PI0 = computePi(S).pi;
+const emptyPi = new Array(S.length).fill(null);
+
+/* scene 1 */
+const s1 = [
+  { say: "Given a string <b>s</b>. A <b>border</b> of a string is a proper prefix that is also a suffix.", els: draw(G0, S, { pi: emptyPi }).filter(e => e.id[0] === "s" || e.id === "lblS") },
+  { say: "For every prefix <code>s[0..i]</code> we want <code>pi[i]</code> = the length of its longest border. Here <code>s[0..7] = aabaabaa</code> has the border <code>aabaa</code>, so <code>pi[7] = 5</code>.",
+    els: draw(G0, S, { pi: PI0.map((v, j) => j === 7 ? v : null), ps: { 7: "cur" }, cs: { 7: "cur" }, bars: [{ k: 5, end: 8 }] }) },
+  { say: "The whole array, in O(n). It is the engine behind KMP, periods of strings and counting prefix occurrences.", els: draw(G0, S, { pi: PI0 }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let ops = 0; const i = 7;
+  for (let k = i; k >= 5; k--) {
+    let ok = true, c = 0;
+    for (let t = 0; t < k; t++) { c++; if (S[t] !== S[i - k + 1 + t]) { ok = false; break; } }
+    ops += c;
+    s2.push({ say: k === i ? "The direct way: for <code>s[0..7]</code>, try every length k from 7 down and compare prefix with suffix." : `Length ${k}: ${ok ? "the whole prefix matches, found it" : "mismatch after " + c + " comparisons, try shorter"}.`, hold: 1200,
+      els: draw(G0, S, { pi: emptyPi, cs: { 7: "cur" }, bars: [{ k, end: 8, s: ok ? "done" : "bad", label: false }] }).concat([
+        { t: "counter", id: "ops", x: 400, y: 380, size: 26, prefix: "character comparisons: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "Per prefix that is O(n) candidates, each costing up to O(n): O(n<sup>3</sup>) in the worst case, O(n<sup>2</sup>) even with hashing. For n = 10<sup>5</sup> that is billions of checks.",
+    els: draw(G0, S, { pi: emptyPi }).filter(e => e.t === "cell" || e.t === "text").concat([
+      { t: "counter", id: "ops", x: 400, y: 380, size: 26, prefix: "candidates for n = 10^5: ", from: 9, value: 5000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 420, label: "O(n^2) candidates, O(n) each", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const pi8 = PI0.map((v, j) => j <= 7 ? v : null);
+  s3.push({ say: "Suppose we already know the longest border of <code>s[0..7]</code>: <code>aabaa</code>, length 5. The purple prefix and suffix are the same string.",
+    els: draw(G0, S, { pi: pi8, ps: { 7: "cur" }, bars: [{ k: 5, end: 8 }] }) });
+  s3.push({ say: "The prefix <code>aabaa</code> has its own longest border <code>aa</code> = <code>pi[4]</code>. Its right copy sits at 3..4, and since prefix = suffix, it reappears at 6..7: <b>a border of a border is a border</b>.",
+    els: draw(G0, S, { pi: pi8, ps: { 4: "hi" }, cs: { 0: "hi", 1: "hi", 3: "hi", 4: "hi", 6: "hi", 7: "hi" }, bars: [{ k: 5, end: 8, label: false }] }).concat([
+      { t: "dot", id: "dot", path: [[G0.ex(4), 212], [G0.ex(5.5), 232], [G0.ex(7), 212]] },
+      { t: "text", id: "t1", x: 400, y: 250, label: "copy of aa shifts by 3 along with the border", s: "hi", size: 14 }]) });
+  s3.push({ say: "Repeat it: all borders of <code>s[0..7]</code> are exactly <b>5 → pi[4] = 2 → pi[1] = 1 → 0</b>, longest first. Any border shorter than 5 is a border of <code>aabaa</code>, so none is missed.",
+    els: draw(G0, S, { pi: pi8, ps: { 4: "hi", 1: "cur", 7: "acc" }, bars: [{ k: 5, end: 8 }, { k: 2, end: 8, s: "hi" }, { k: 1, end: 8, s: "cur" }] }).concat([
+      { t: "text", id: "chain", x: 400, y: 365, label: "borders of s[0..7]:  5  →  2  →  1  →  0", s: "acc", size: 16, mono: true }]) });
+  const tries = [[5, false], [2, false], [1, true]];
+  tries.forEach(([k, ok], t) => {
+    const cs = { 8: ok ? "done" : "cur" }; cs[k] = ok ? "done" : "bad";
+    s3.push({ say: t === 0 ? "Now add <code>s[8] = a</code>. A border of <code>s[0..8]</code> is a border of <code>s[0..7]</code> plus one char, so test the chain in order: is <code>s[5] = a</code>? No." :
+      ok ? "<code>s[1] = a</code>: yes. The first hit in the chain is the longest, so <code>pi[8] = 1 + 1 = 2</code>." : "Is <code>s[2] = a</code>? No. Jump again, to <code>pi[1] = 1</code>.",
+      els: draw(G0, S, { pi: ok ? PI0 : pi8, ps: ok ? { 8: "cur" } : { [k - 1]: "acc" }, cs, bars: ok ? [{ k: 2, end: 9, s: "done", label: false }] : [{ k, end: 8, s: "acc", label: false }] }).concat([
+        { t: "text", id: "chain", x: 400, y: 365, label: "try  " + tries.slice(0, t + 1).map(([kk, o]) => kk + (o ? " (yes)" : " (no)")).join("  →  "), s: ok ? "done" : "acc", size: 16, mono: true },
+        { t: "dot", id: "dot", path: [[G0.cx(k), 172], [G0.cx(k), 228], [G0.cx(8), 228], [G0.cx(8), 172]] }]) });
+  });
+}
+
+/* scene 4: run */
+const R4 = Recorder(S); R4.run(true);
+const s4 = R4.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Drop the last char.</b> If <code>s[0..i]</code> has a border of length j ≥ 1, then <code>s[0..j-2]</code> is a border of <code>s[0..i-1]</code> and <code>s[j-1] = s[i]</code>. So every candidate is (border of s[0..i-1]) + one char, and pi[i] ≤ pi[i-1] + 1.",
+    "<b>Border of a border.</b> If u is a border of w and v a border of u, v is a border of w. Conversely a border of w shorter than its longest border b is a prefix and suffix of b, hence a border of b. So the borders of w, longest first, are b, pi[b-1], pi[pi[b-1]-1], ..., 0.",
+    "<b>First hit wins.</b> The loop walks that chain longest first and stops at the first k with s[k] = s[i]; by claim 1 this gives the longest border k + 1. If even k = 0 fails, no border exists and pi[i] = 0."
+  ];
+  s5.push({ say: "Claim 1: the border <code>aa</code> of <code>s[0..8]</code> minus its last char is the border <code>a</code> of <code>s[0..7]</code>.", extra: H.claims(claims, 0),
+    els: draw(G0, S, { pi: PI0, ps: { 8: "cur", 7: "acc" }, cs: { 1: "done", 8: "done" }, bars: [{ k: 2, end: 9, s: "done", label: false }, { k: 1, end: 8, s: "acc" }] }).concat([
+      { t: "text", id: "c1", x: 400, y: 365, label: "border(s[0..8]) = border(s[0..7]) + 'a'", s: "done", size: 15, mono: true }]) });
+  s5.push({ say: "Claim 2: nested borders form a chain linked by <code>pi</code>, and the chain contains every border.", extra: H.claims(claims, 1),
+    els: draw(G0, S, { pi: PI0, ps: { 4: "hi", 1: "cur", 7: "acc" }, bars: [{ k: 5, end: 8 }, { k: 2, end: 8, s: "hi" }, { k: 1, end: 8, s: "cur" }] }).concat([
+      { t: "text", id: "c1", x: 400, y: 365, label: "5 → pi[4] = 2 → pi[1] = 1 → pi[0] = 0", s: "acc", size: 15, mono: true }]) });
+  s5.push({ say: "Claim 3: tried longest first, the first extendable border is the answer.", extra: H.claims(claims, 2),
+    els: draw(G0, S, { pi: PI0, ps: { 8: "cur" }, cs: { 5: "bad", 2: "bad", 1: "done", 8: "done" }, bars: [{ k: 2, end: 9, s: "done", label: false }] }).concat([
+      { t: "text", id: "c1", x: 400, y: 365, label: "5 (no) → 2 (no) → 1 (yes)  =>  pi[8] = 2", s: "done", size: 15, mono: true }]) });
+  s5.push({ say: "All three hold, so by induction on i every <code>pi[i]</code> is exact.", extra: H.claims(claims, 3), els: draw(G0, S, { pi: PI0 }) });
+}
+
+/* scene 6: complexity as a potential plot */
+const s6 = [];
+{
+  const T = "aaabaaabaaaabaab", n = T.length, p = new Array(n).fill(0);
+  const X = i => 70 + i * (660 / (n - 1)), Y = k => 330 - k * 32;
+  const pts = [[X(0), Y(0)]]; const marks = []; let up = 0, dn = 0; const snapAt = [];
+  for (let i = 1; i < n; i++) {
+    let k = p[i - 1];
+    const xm = X(i - 0.5);
+    pts.push([xm, Y(k)]);
+    while (k > 0 && T[i] !== T[k]) { k = p[k - 1]; dn++; pts.push([xm, Y(k)]); marks.push({ t: "node", id: "jm" + dn, x: xm, y: Y(k), r: 5, label: "", s: "bad" }); }
+    if (T[i] === T[k]) { k++; up++; }
+    p[i] = k; pts.push([X(i), Y(k)]);
+    snapAt.push({ i, n: pts.length, up, dn });
+  }
+  const axes = [
+    { t: "edge", id: "ax", x1: 60, y1: 330, x2: 750, y2: 330, s: "idle", dir: true },
+    { t: "edge", id: "ay", x1: 60, y1: 340, x2: 60, y2: 70, s: "idle", dir: true },
+    { t: "text", id: "axl", x: 750, y: 352, label: "i", s: "idle", size: 14, anchor: "end" },
+    { t: "text", id: "ayl", x: 72, y: 76, label: "k", s: "idle", size: 14, anchor: "start" },
+    { t: "text", id: "str", x: 400, y: 380, label: "s = " + T, s: "idle", size: 15, mono: true }];
+  const cnt = (u, d, f) => [
+    { t: "counter", id: "cu", x: 230, y: 420, size: 18, prefix: "k went up: ", value: u, from: f ? f[0] : undefined, s: "done" },
+    { t: "counter", id: "cd", x: 560, y: 420, size: 18, prefix: "fallback jumps: ", value: d, from: f ? f[1] : undefined, s: "bad" }];
+  const half = snapAt[Math.floor(snapAt.length / 2)];
+  s6.push({ say: "Track k as a potential. Each step raises k by at most 1 (green). Each fallback jump lowers k by at least 1 (red dots mark where each jump lands).",
+    els: axes.concat([{ t: "poly", id: "pl", pts: pts.slice(0, half.n), closed: false, s: "active" }]).concat(cnt(half.up, half.dn, [0, 0])) });
+  s6.push({ say: `k never goes below 0, so the total drop is at most the total rise: jumps ≤ rises ≤ n - 1. Here ${dn} jumps against ${up} rises.`,
+    els: axes.concat([{ t: "poly", id: "pl2", pts, closed: false, s: "active" }], marks, [{ t: "dot", id: "dot", path: pts, dur: 3200 }]).concat(cnt(up, dn, [half.up, half.dn])), hold: 3400 });
+  s6.push({ say: "So the while loop runs O(n) times in total even though a single step can jump many times. One int array of extra memory.",
+    els: axes.concat([{ t: "poly", id: "pl2", pts, closed: false, s: "done" }], marks).concat(cnt(up, dn)).concat([
+      { t: "badge", id: "b1", x: 175, y: 100, label: "time O(n)", s: "done" },
+      { t: "badge", id: "b2", x: 175, y: 135, label: "jumps < n", s: "done" },
+      { t: "badge", id: "b3", x: 175, y: 170, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder("abacabab");
+  R.run(true);
+  s7.push({ say: "Same code on <code>abacabab</code>. Watch the <code>while</code> line fire only at the end.", line: LN.head, els: R.frames[0].els });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Jump to pi[k-1], not pi[k].</b> k is a length; the border of length k ends at index k-1.",
+  "<b>Start at i = 1 with pi[0] = 0.</b> Borders are proper, otherwise every string is its own border.",
+  "<b>Matching via p + '#' + t.</b> The separator must occur in neither string, or a border can straddle it. A match ends where pi = |p|."
+];
+const trig = [
+  "\"Longest prefix that is also a suffix\", borders, or the smallest period: n - pi[n-1]",
+  "Count how often each prefix occurs as a substring (accumulate along pi)",
+  "Find a pattern in a text in O(n + m), or build the KMP automaton for DP over strings"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 180, html: p, s: "bad" })) },
+  { say: "Reach for the prefix function when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 120, w: 230, h: 180, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type a string of lowercase letters (up to 16). The real prefix function runs on it, every fallback jump shown.",
+  value: "abcabdabcabc",
+  tests: ["a", "aaaaaaaaaaaaaaaa", "abacabadabacaba", "zz"],
+  run(text) {
+    const s = text.trim();
+    if (!s.length) throw new Error("Type at least one letter.");
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only, no spaces.");
+    if (s.length > 16) throw new Error("Use at most 16 letters so the picture fits.");
+    const R = Recorder(s); R.run(true);
+    R.frames.push({ say: `Done: <code>pi = [${R.pi.join(", ")}]</code>. Smallest period of the whole string: ${s.length} - ${R.pi[s.length - 1]} = ${s.length - R.pi[s.length - 1]}.`, line: LN.set, els: draw(R.G, s, { pi: R.pi }) });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Finding Borders", url: "https://cses.fi/problemset/task/1732", judge: "CSES", level: "easy", note: "walk the chain from pi[n-1]" },
+  { name: "Finding Periods", url: "https://cses.fi/problemset/task/1733", judge: "CSES", level: "medium" },
+  { name: "Camp Schedule (1137B)", url: "https://codeforces.com/problemset/problem/1137/B", judge: "Codeforces", level: "medium", note: "greedy with the period n - pi[n-1]" },
+  { name: "Password (126B)", url: "https://codeforces.com/problemset/problem/126/B", judge: "Codeforces", level: "medium" },
+  { name: "Prefixes and Suffixes (432D)", url: "https://codeforces.com/problemset/problem/432/D", judge: "Codeforces", level: "hard", note: "count prefix occurrences along pi" }
+];
+const s10 = [{ say: "Practice, easy to hard. All of them are one pi array plus a short observation.", extra: H.practice(practice), els: draw(G0, S, { pi: PI0, bars: [{ k: 2, end: 9, label: false }] }) }];
+
+const TOPIC = {
+  title: "Prefix function: the border fallback chain",
+  subtitle: "pi[i] is the longest proper prefix of s[0..i] that is also its suffix. Every border of a border is a border, so a mismatch jumps k to pi[k-1], and the jumps are paid for by earlier increments.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "border (prefix = suffix)"], ["cur", "current position i"], ["active", "next char to test, s[k]"], ["done", "match / computed"], ["bad", "mismatch"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

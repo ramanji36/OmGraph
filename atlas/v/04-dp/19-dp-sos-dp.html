@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SOS dp (sum over subsets) · CP Atlas</title>
+<meta name="description" content="Free the bits one at a time: after pass i, F[mask] sums every subset that differs from mask only in the low i bits, so n passes of 2^n additions replace the 3^n submask enumeration.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;sos dp&quot;,&quot;sum over subsets&quot;,&quot;zeta transform&quot;,&quot;bitmask&quot;,&quot;superset sum&quot;,&quot;hypercube&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title SOS dp (sum over subsets)
+// @blurb Free the bits one at a time: after pass i, F[mask] sums every subset that differs from mask only in the low i bits, so n passes of 2^n additions replace the 3^n submask enumeration.
+// @tags sos dp, sum over subsets, zeta transform, bitmask, superset sum, hypercube
+// @level advanced
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// Given a[mask] for all 2^n masks, print
+//   sub[mask] = sum of a[s] over all s that are subsets of mask,
+//   sup[mask] = sum of a[s] over all s that are supersets of mask.
+int main() {
+    int n; cin >> n;
+    int N = 1 << n;
+    vector<ll> a(N);
+    for (auto& x : a) cin >> x;
+    vector<ll> sub = a, sup = a;
+    for (int i = 0; i < n; i++)                          // one dimension (bit) at a time
+        for (int mask = 0; mask < N; mask++)
+            if (mask >> i & 1)
+                sub[mask] += sub[mask ^ (1 << i)];       // add the half with bit i off
+    for (int i = 0; i < n; i++)
+        for (int mask = 0; mask < N; mask++)
+            if (!(mask >> i & 1))
+                sup[mask] += sup[mask | (1 << i)];       // add the half with bit i on
+    for (int m = 0; m < N; m++) cout << sub[m] << " \n"[m == N - 1];
+    for (int m = 0; m < N; m++) cout << sup[m] << " \n"[m == N - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  copy: L("vector<ll> sub = a, sup = a;"), dim: L("// one dimension (bit) at a time"),
+  mloop: L("for (int mask = 0; mask < N; mask++)"), test: L("if (mask >> i & 1)"), add: L("sub[mask] += sub[mask ^ (1 << i)];"),
+  dim2: L("if (!(mask >> i & 1))"), add2: L("sup[mask] += sup[mask | (1 << i)];"), out: L("for (int m = 0; m < N; m++) cout << sub[m]")
+};
+const bin = (m, n) => n ? m.toString(2).padStart(n, "0") : "∅";
+
+/* ---------- geometry: the hypercube ---------- */
+function geo(n) {
+  const big = n <= 3;
+  const off = n <= 2 ? [[250, 0], [0, -210]] : big ? [[190, 0], [0, -170], [95, -80]] : [[120, 0], [0, -150], [70, -70], [365, 0]];
+  const o = n <= 2 ? [140, 340] : big ? [95, 355] : [70, 360];
+  const pos = m => { let x = o[0], y = o[1]; for (let i = 0; i < n; i++) if (m >> i & 1) { x += off[i][0]; y += off[i][1]; } return [x, y]; };
+  return { n, N: 1 << n, pos, r: big ? 25 : 20, table: big };
+}
+/* st: {F, a, ns, es, dots:[[from,to]], col:"sub"|"sup", G2 (second column values), say..., extra} */
+function draw(G, st) {
+  const els = [];
+  for (let m = 0; m < G.N; m++) for (let i = 0; i < G.n; i++) if (m >> i & 1) {
+    const p = G.pos(m ^ (1 << i)), q = G.pos(m);
+    els.push({ t: "edge", id: "e" + (m ^ (1 << i)) + "_" + m, x1: p[0], y1: p[1], x2: q[0], y2: q[1], r1: G.r, r2: G.r, s: (st.es && st.es[i]) || "idle", w: st.es && st.es[i] && st.es[i] !== "idle" ? 2.6 : 1.4 });
+  }
+  for (let m = 0; m < G.N; m++) {
+    const [x, y] = G.pos(m);
+    els.push({ t: "node", id: "n" + m, x, y, r: G.r, label: st.F[m] == null ? "" : String(st.F[m]), s: (st.ns && st.ns[m]) || "idle", sub: bin(m, G.n), subPos: (m >> 1 & 1) ? "top" : "bottom" });
+  }
+  (st.dots || []).forEach((d, q) => { const p = G.pos(d[0]), r = G.pos(d[1]); els.push({ t: "dot", id: "dot" + q, path: [p, r], s: d[2] || "cur" }); });
+  if (G.table && !st.noTable) {
+    const X = 545, Y0 = 72, RH = 37;
+    els.push({ t: "text", id: "th0", x: X, y: Y0 - 32, size: 13, s: "plain", label: "mask" });
+    els.push({ t: "text", id: "th1", x: X + 75, y: Y0 - 32, size: 13, s: "plain", label: "a" });
+    els.push({ t: "text", id: "th2", x: X + 150, y: Y0 - 32, size: 13, s: "plain", label: st.colName || "sub" });
+    if (st.G2) els.push({ t: "text", id: "th3", x: X + 220, y: Y0 - 32, size: 13, s: "plain", label: "sup" });
+    for (let m = 0; m < G.N; m++) {
+      const y = Y0 + m * RH;
+      els.push({ t: "text", id: "tm" + m, x: X, y, size: 14, mono: true, s: (st.ns && st.ns[m] && st.ns[m] !== "idle") ? st.ns[m] : "idle", label: bin(m, G.n) });
+      els.push({ t: "cell", id: "ta" + m, x: X + 75, y, w: 52, h: 30, label: String(st.a[m]), s: "idle" });
+      els.push({ t: "cell", id: "tf" + m, x: X + 150, y, w: 60, h: 30, label: st.T1 ? String(st.T1[m]) : String(st.F[m]), s: (st.ts && st.ts[m]) || "done" });
+      if (st.G2) els.push({ t: "cell", id: "tg" + m, x: X + 220, y, w: 60, h: 30, label: String(st.G2[m]), s: (st.ts2 && st.ts2[m]) || "acc" });
+    }
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real passes and records frames */
+function Recorder(a, n) {
+  const G = geo(n), N = 1 << n, frames = [];
+  const sub = a.slice(), sup = a.slice();
+  const snap = (say, line, st) => frames.push({ say, line, els: draw(G, Object.assign({ a, F: sub.slice() }, st)) });
+  let adds = 0;
+  return {
+    G, frames, sub, sup, snap, get adds() { return adds; },
+    subset(perStep = true) {
+      snap(`Start with <code>sub = a</code>: each mask counts only itself. Each node is a mask (binary below it), its number is the current <code>sub[mask]</code>.`, LN.copy, {});
+      for (let i = 0; i < n; i++) {
+        const ns = {}; for (let m = 0; m < N; m++) ns[m] = (m >> i & 1) ? "active" : "idle";
+        snap(`<b>Pass i = ${i}</b>: look only along direction ${i} (the highlighted parallel edges). Every mask with bit ${i} on pulls the value of its partner with bit ${i} off.`, LN.dim,
+          { es: { [i]: "active" }, ns, dots: [...Array(N).keys()].filter(m => m >> i & 1).map(m => [m ^ (1 << i), m, "active"]) });
+        for (let m = 0; m < N; m++) if (m >> i & 1) {
+          const p = m ^ (1 << i), old = sub[m]; sub[m] += sub[p]; adds++;
+          if (perStep) {
+            const ns2 = { ...ns, [m]: "cur", [p]: "done" };
+            snap(`<code>sub[${bin(m, n)}] += sub[${bin(p, n)}]</code>: ${old} + ${sub[p]} = <b>${sub[m]}</b>. The partner has bit ${i} off, so this pass never writes it: we read a value from before the pass.`, LN.add,
+              { es: { [i]: "active" }, ns: ns2, dots: [[p, m]], ts: { [m]: "cur" } });
+          }
+        }
+        if (!perStep) snap(`Pass ${i} done: ${N / 2} additions.`, LN.add, { es: { [i]: "done" } });
+      }
+      const ns = {}; for (let m = 0; m < N; m++) ns[m] = "done";
+      snap(`After ${n} passes every <code>sub[mask]</code> is the sum over all subsets of mask. E.g. <code>sub[${bin(N - 1, n)}] = ${sub[N - 1]}</code> = sum of all a.`, LN.out, { ns });
+    },
+    superset() {
+      for (let i = 0; i < n; i++) {
+        for (let m = 0; m < N; m++) if (!(m >> i & 1)) sup[m] += sup[m | (1 << i)];
+        const ns = {}; for (let m = 0; m < N; m++) ns[m] = (m >> i & 1) ? "idle" : "acc";
+        snap(`Superset version, pass ${i}: now masks with bit ${i} <b>off</b> pull from the partner with it on. Same edges, opposite direction.`, LN.add2,
+          { F: sup.slice(), es: { [i]: "acc" }, ns, dots: [...Array(N).keys()].filter(m => !(m >> i & 1)).map(m => [m | (1 << i), m, "acc"]), G2: sup.slice(), T1: sub.slice() });
+      }
+      snap(`<code>sup[mask]</code> = sum over all supersets: <code>sup[${bin(0, n)}] = ${sup[0]}</code> (everything), <code>sup[${bin(N - 1, n)}] = ${sup[N - 1]}</code> (only itself).`, LN.add2,
+        { F: sup.slice(), ns: Object.fromEntries([...Array(N).keys()].map(m => [m, "acc"])), G2: sup.slice(), T1: sub.slice() });
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [3, 1, 4, 1, 5, 9, 2, 6], NB = 3;
+const G0 = geo(NB);
+const RA = Recorder(A, NB); RA.subset(true); RA.superset();
+
+/* scene 1 */
+const s1 = [
+  { say: "Every mask of n bits has a value <code>a[mask]</code>. Drawn as a cube: masks are corners, an edge flips one bit.", els: draw(G0, { a: A, F: A, noTable: false }) },
+  { say: `For <b>every</b> mask we want <code>sub[mask] = Σ a[s]</code> over all subsets s ⊆ mask. For 101 that is a[000] + a[001] + a[100] + a[101] = 3 + 1 + 5 + 9 = 18.`,
+    els: draw(G0, { a: A, F: A, ns: { 0: "cur", 1: "cur", 4: "cur", 5: "active" }, extra: [{ t: "badge", id: "q", x: 250, y: 420, label: "sub[101] = 3 + 1 + 5 + 9 = 18", s: "cur" }] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let work = 0; const masks = [7, 6, 5, 3];
+  masks.forEach((M, q) => {
+    const ns = {}; let c = 0; for (let s = M; ; s = (s - 1) & M) { ns[s] = "cur"; c++; if (!s) break; } ns[M] = "active"; work += c;
+    s2.push({ say: q === 0 ? "Direct way: for each mask, walk all its submasks (<code>s = (s − 1) & mask</code>) and add." : `mask ${bin(M, 3)}: ${c} more submasks. The same small subsets are re-added for every mask above them.`, hold: 1100,
+      els: draw(G0, { a: A, F: A, ns, noTable: true, extra: [{ t: "counter", id: "c", x: 640, y: 200, size: 22, prefix: "additions: ", value: work, s: "active" }] }) });
+  });
+  s2.push({ say: "Over all masks that is Σ 2<sup>popcount</sup> = <b>3<sup>n</sup></b> (each bit: not in mask, in mask but not in s, in both). For n = 20: 3.5·10<sup>9</sup>.",
+    els: draw(G0, { a: A, F: A, noTable: true, ns: Object.fromEntries(A.map((_, m) => [m, "bad"])), extra: [{ t: "counter", id: "c", x: 640, y: 200, size: 22, prefix: "additions ≈ ", from: work, value: 3486784401, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 640, y: 245, label: "O(3^n)", s: "bad" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const M = 7, sets = [[7], [7, 6], [7, 6, 5, 4], [0, 1, 2, 3, 4, 5, 6, 7]];
+  const txt = ["only 111 itself", "111, 110 (bit 0 freed)", "11·, 10· (bits 0, 1 freed)", "all of ··· (every bit freed)"];
+  sets.forEach((S, i) => {
+    const ns = {}; S.forEach(m => ns[m] = "cur"); ns[M] = "active";
+    s3.push({ say: i === 0 ? "Watch which a-values <code>sub[111]</code> contains after each pass. Before any pass: just itself." : `After pass ${i - 1}: the low ${i} bit${i > 1 ? "s are" : " is"} <b>free</b> (may be 0 or 1), the higher bits still match 111. The set doubles.`,
+      els: draw(G0, { a: A, F: A, ns, noTable: true, es: i ? { [i - 1]: "active" } : {}, extra: [{ t: "text", id: "k3", x: 640, y: 180, size: 16, s: "cur", label: txt[i] }, { t: "badge", id: "k3b", x: 640, y: 220, label: `${S.length} subsets counted`, s: "active" }] }) });
+  });
+  s3.push({ say: "Each subset s reaches mask along exactly one path: switch on the missing bits in increasing order (000 → 001 → 011 → 111). So every subset is added <b>once</b>, and a pass costs only 2<sup>n−1</sup> additions.",
+    els: draw(G0, { a: A, F: A, noTable: true, ns: { 0: "cur", 1: "cur", 3: "cur", 7: "active" }, es: {}, dots: [], extra: [{ t: "dot", id: "path", path: [G0.pos(0), G0.pos(1), G0.pos(3), G0.pos(7)], s: "cur", dur: 2200 },
+      { t: "text", id: "k3", x: 640, y: 180, size: 16, s: "cur", label: "pass 0, then pass 1, then pass 2" }, { t: "badge", id: "k3b", x: 640, y: 220, label: "one path per (subset, mask)", s: "done" }] }) });
+}
+
+/* scene 4: run */
+const s4 = RA.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> After passes 0..i−1, sub[mask] = Σ a[s] over s ⊆ mask with s equal to mask on every bit ≥ i. True at i = 0 (s = mask only).",
+    "<b>Step.</b> Pass i, mask with bit i on: those s split by bit i. Bit i = 1: exactly the old sub[mask]; bit i = 0: exactly the old sub[mask ^ 2<sup>i</sup>]. Mask with bit i off: s must have bit i = 0, already right.",
+    "<b>In place is safe.</b> Pass i writes only masks with bit i on and reads only masks with bit i off, so every read sees the value from before the pass. Mask order inside a pass does not matter.",
+    "<b>Finish.</b> After n passes every bit is free: sub[mask] = Σ over all s ⊆ mask. Supersets: swap the roles of on/off. Subtracting instead of adding undoes it (Möbius inversion)."
+  ];
+  const f = RA.frames;
+  const pick = re => f.find(x => re.test(x.say)).els;
+  s5.push({ say: "Claim 1: the invariant is the picture from the key idea, one pass at a time.", extra: H.claims(claims, 0), els: s3[2].els });
+  s5.push({ say: "Claim 2: sub[111] in pass 2 = (11· part, bit 2 = 1) + (01· part, bit 2 = 0).", extra: H.claims(claims, 1), els: pick(/sub\[111\] \+= sub\[011\]/) });
+  s5.push({ say: "Claim 3: in pass 1 the active (bit 1 on) masks are written, the gray ones are only read.", extra: H.claims(claims, 2), els: pick(/Pass i = 1/) });
+  s5.push({ say: "Claim 4: after all passes, compare with the brute force sums: 111 holds everything.", extra: H.claims(claims, 3), els: pick(/After 3 passes/) });
+  s5.push({ say: "All four hold, so n passes compute every subset sum exactly.", extra: H.claims(claims, 4), els: f[f.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = RA.frames.find(x => /After 3 passes/.test(x.say)).els;
+  s6.push({ say: `Each pass touches 2<sup>n−1</sup> masks once: here 3 × 4 = ${RA.adds} additions instead of 27.`, els: fin.filter(e => !/^t[hmaf]/.test(e.id)).concat([{ t: "counter", id: "c1", x: 640, y: 180, size: 20, prefix: "additions = ", from: 0, value: RA.adds, s: "cur" }]) });
+  s6.push({ say: "n = 20: 20 · 2<sup>19</sup> ≈ 10<sup>7</sup> additions instead of 3.5·10<sup>9</sup>. Memory: the 2<sup>n</sup> array itself.",
+    els: fin.filter(e => !/^t[hmaf]/.test(e.id)).concat([{ t: "counter", id: "c1", x: 640, y: 180, size: 20, prefix: "n = 20: ", from: RA.adds, value: 10485760, s: "done" },
+      { t: "badge", id: "b1", x: 640, y: 225, label: "time O(n · 2^n)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 257, label: "memory O(2^n)", s: "done" }, { t: "badge", id: "b3", x: 640, y: 289, label: "submask walk: O(3^n)", s: "bad" }]) });
+}
+
+/* scene 7: code synced on n = 2 */
+const s7 = [];
+{ const R = Recorder([2, 7, 1, 8], 2); R.subset(true); R.superset(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8 */
+const pit = [
+  "<b>Dimension loop outside.</b> With mask outside and bit inside, sub[mask ^ bit] is already a full subset sum: subsets get added many times.",
+  "<b>Direction.</b> Subsets: if bit on, add sub[mask ^ bit]. Supersets: if bit off, add sup[mask | bit]. Mixing them silently gives the other transform.",
+  "<b>Size and type.</b> 2<sup>n</sup> values: n = 20 is 8 MB of long long, n = 23 is 64 MB. Sums overflow int; work mod p if asked, and subtract for the inverse."
+];
+const trig = [
+  "\"For every mask, sum / count / max over all its submasks (or supermasks)\"",
+  "Pairs with x & y = 0 (look up sub[~x]), x | y = x, counting AND / OR conditions with values below 2<sup>20</sup>",
+  "Inclusion–exclusion over bits, OR / AND convolution (transform, multiply pointwise, invert)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use SOS dp when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type 2, 4, 8 or 16 integers (|x| ≤ 99): a[0], a[1], … for n = 1..4 bits. Both passes run on them; n = 4 draws a 4D cube (two linked cubes).",
+  value: "3 1 4 1 5 9 2 6",
+  tests: ["5 7", "1 2 3 4", "1 1 1 1 1 1 1 1 1 1 1 1 1 1 1 1", "-1 2 -3 4 -5 6 -7 8"],
+  run(text) {
+    const a = text.split(/[\s,|]+/).filter(Boolean).map(Number);
+    if (a.some(x => !Number.isInteger(x) || Math.abs(x) > 99)) throw new Error("Values must be integers between -99 and 99.");
+    const n = [2, 4, 8, 16].indexOf(a.length) + 1;
+    if (n < 1) throw new Error("Give exactly 2, 4, 8 or 16 values (n = 1, 2, 3 or 4 bits).");
+    const R = Recorder(a, n); R.subset(n <= 3); R.superset(); return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Bit Problem", url: "https://cses.fi/problemset/task/1654", judge: "CSES", level: "easy", note: "subset and superset counts" },
+  { name: "Compatible Numbers (165E)", url: "https://codeforces.com/problemset/problem/165/E", judge: "Codeforces", level: "medium", note: "any submask of the complement" },
+  { name: "Vowels (383E)", url: "https://codeforces.com/problemset/problem/383/E", judge: "Codeforces", level: "medium", note: "count via complements" },
+  { name: "Jzzhu and Numbers (449D)", url: "https://codeforces.com/problemset/problem/449/D", judge: "Codeforces", level: "hard", note: "superset sums + inclusion–exclusion" },
+  { name: "Bits And Pieces (1208F)", url: "https://codeforces.com/problemset/problem/1208/F", judge: "Codeforces", level: "hard", note: "keep the two largest indices per superset" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: RA.frames.find(x => /After 3 passes/.test(x.say)).els }];
+
+const TOPIC = {
+  title: "SOS dp (sum over subsets)",
+  subtitle: "Treat the 2^n masks as corners of a cube and sum along one direction at a time. After pass i the low i bits are free, so n passes give every subset sum in O(n · 2^n).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "finished sums / read partner"], ["active", "masks written in this pass"], ["cur", "current update / counted subsets"], ["acc", "superset pass"], ["bad", "wasted work"], ["idle", "not involved"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

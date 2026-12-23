@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Berlekamp–Massey (shortest recurrence from terms) · CP Atlas</title>
+<meta name="description" content="When the current recurrence errs by d, subtract (d/b)·x^m·B, an older recurrence that erred by b: the error cancels and every checked position stays correct.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;berlekamp-massey&quot;,&quot;linear recurrence&quot;,&quot;discrepancy&quot;,&quot;linear complexity&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Berlekamp–Massey (shortest recurrence from terms)
+// @blurb When the current recurrence errs by d, subtract (d/b)·x^m·B, an older recurrence that erred by b: the error cancels and every checked position stays correct.
+// @tags berlekamp-massey, linear recurrence, discrepancy, linear complexity
+// @level advanced
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+const ll MOD = 998244353;
+ll power(ll b, ll e) { ll r = 1; b %= MOD; for (; e; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD; return r; }
+
+// returns c[1..L] with s[i] = sum c[j] s[i-j] for all L <= i < n, L minimal
+vector<ll> berlekampMassey(const vector<ll>& s) {
+    int n = s.size(), L = 0, m = 1;
+    vector<ll> C(n + 1, 0), B(n + 1, 0);      // C(x) = 1 - c1 x - ... : connection polynomial
+    C[0] = B[0] = 1;                           // B = C just before the last length change
+    ll b = 1;                                  // b = discrepancy B made when it failed
+    for (int i = 0; i < n; i++, m++) {
+        ll d = 0;                              // discrepancy: how wrong C predicts s[i]
+        for (int j = 0; j <= L; j++) d = (d + C[j] * s[i - j]) % MOD;
+        if (d == 0) continue;                  // C still works: nothing to do
+        vector<ll> T = C;
+        ll coef = d * power(b, MOD - 2) % MOD;
+        for (int j = m; j <= n; j++)           // C -= (d/b) x^m B : cancels d at i, 0 earlier
+            C[j] = (C[j] - coef * B[j - m] % MOD + MOD) % MOD;
+        if (2 * L > i) continue;               // fix fit inside length L
+        L = i + 1 - L;                         // length must grow to i+1-L
+        B = T; b = d; m = 0;                   // old C becomes the new fixer
+    }
+    vector<ll> c(L + 1);
+    for (int j = 1; j <= L; j++) c[j] = (MOD - C[j]) % MOD;
+    return c;
+}
+
+int main() {
+    int n; cin >> n;
+    vector<ll> s(n);
+    for (auto& x : s) { cin >> x; x %= MOD; }
+    vector<ll> c = berlekampMassey(s);
+    int L = c.size() - 1;
+    cout << L << "\n";
+    for (int j = 1; j <= L; j++) cout << c[j] << " \n"[j == L];
+    if (L == 0) cout << "\n";
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  init: L_("C[0] = B[0] = 1;"), loop: L_("for (int i = 0; i < n; i++, m++)"), disc: L_("for (int j = 0; j <= L; j++) d ="),
+  ok: L_("if (d == 0) continue;"), coef: L_("ll coef = d * power(b"), upd: L_("C[j] = (C[j] - coef * B[j - m]"),
+  keep: L_("if (2 * L > i) continue;"), grow: L_("L = i + 1 - L;"), swap: L_("B = T; b = d; m = 0;"),
+  out: L_("c[j] = (MOD - C[j]) % MOD"), read: L_("for (auto& x : s)")
+};
+const MODN = 998244353, P = 998244353n;
+const mm = (a, b) => Number((BigInt(a) * BigInt(b)) % P);
+const ad = (a, b) => (a + b) % MODN;
+const pw = (b, e) => { let r = 1n, x = BigInt(b) % P, E = BigInt(e); while (E > 0n) { if (E & 1n) r = r * x % P; x = x * x % P; E >>= 1n; } return Number(r); };
+const fmt = v => v > MODN / 2 ? "−" + (MODN - v) : String(v);           // symmetric representative
+const SUB = "₀₁₂₃₄₅₆₇₈₉";
+const sub = i => (i < 0 ? "₋" : "") + String(Math.abs(i)).split("").map(d => SUB[d]).join("");
+const deg = A => { let d = 0; A.forEach((v, j) => { if (v) d = j; }); return d; };
+function recStr(C, L) {
+  if (L === 0) return "s(i) = 0  (L = 0)";
+  const t = []; for (let j = 1; j <= L; j++) { const c = (MODN - C[j]) % MODN; if (c) t.push((c === 1 ? "" : fmt(c) + "·") + `s(i−${j})`); }
+  return `L = ${L}:  s(i) = ` + (t.length ? t.join(" + ") : "0");
+}
+
+/* ---------- recorder: the real Berlekamp–Massey, one snapshot per decision ---------- */
+function Recorder(s, opt) {
+  opt = opt || {};
+  const n = s.length, frames = [];
+  let C = Array(n + 1).fill(0), B = Array(n + 1).fill(0), L = 0, m = 1, b = 1;
+  C[0] = B[0] = 1;
+  // pre-run to size cells
+  const labs = s.map(fmt);
+  { let C2 = C.slice(), B2 = B.slice(), L2 = 0, m2 = 1, b2 = 1;
+    for (let i = 0; i < n; i++, m2++) { let d = 0; for (let j = 0; j <= L2; j++) d = ad(d, mm(C2[j], s[i - j])); if (!d) continue; const T = C2.slice(), cf = mm(d, pw(b2, MODN - 2)); labs.push(fmt(cf));
+      for (let j = m2; j <= n; j++) C2[j] = (C2[j] - mm(cf, B2[j - m2]) + MODN) % MODN; C2.forEach(v => labs.push(fmt(v))); if (2 * L2 > i) continue; L2 = i + 1 - L2; B2 = T; b2 = d; m2 = 0; } }
+  const len = Math.max(...labs.map(x => x.length));
+  const cw = Math.min(Math.max(44, len * 7.3 + 10), 720 / (n + 1) - 4), size = len > 6 ? 11 : undefined;
+  const x0 = Math.max(60, 400 - (n + 1) * (cw + 4) / 2), col = p => x0 + (p + 1) * (cw + 4) + cw / 2;                // p = -1 is the virtual slot
+  const Y = { S: 70, C: 170, B: 250, bar: 345, rec: 405 };
+  function draw(o) {
+    const els = [];
+    els.push({ t: "text", id: "lS", x: 12, y: Y.S + 5, label: "s", anchor: "start", size: 15, s: "plain" });
+    s.forEach((v, p) => els.push({ t: "cell", id: "s" + p, x: col(p), y: Y.S, w: cw, h: 34, label: fmt(v), size, sub: "s" + sub(p),
+      s: o.sSt ? o.sSt(p) : p === o.i ? "cur" : p < o.i ? "done" : "idle" }));
+    // C row: C_j sits under s_{i-j}
+    els.push({ t: "text", id: "lC", x: 12, y: Y.C + 5, label: "C", anchor: "start", size: 15, s: "cur" });
+    const Lc = o.L ?? L, Cd = Math.max(o.Lshow ?? Lc, deg(o.C));
+    for (let j = 0; j <= Cd; j++) {
+      const p = o.i - j; if (p < -1) continue;
+      els.push({ t: "cell", id: "C" + j, x: col(p), y: Y.C, w: cw, h: 34, label: fmt(o.C[j]), size, sub: "C" + sub(j), s: o.cSt ? o.cSt(j) : j === 0 ? "cur" : o.C[j] ? "active" : "idle" });
+    }
+    if (o.showB) {
+      const f = o.i - o.m, Bd = deg(o.B);
+      els.push({ t: "text", id: "lB", x: 12, y: Y.B + 5, label: "xᵐB", anchor: "start", size: 15, s: "acc" });
+      for (let j = 0; j <= Bd; j++) { const p = f - j; if (p < -1) continue;
+        els.push({ t: "cell", id: "B" + j, x: col(p), y: Y.B, w: cw, h: 34, label: fmt(o.B[j]), size, sub: (j === 0 && f < 0 ? "virtual" : "B" + sub(j)), s: o.bSt || "acc" }); }
+      els.push({ t: "box", id: "fbox", x: col(f) - cw / 2 - 3, y: Y.B - 22, w: cw + 6, h: 44, s: "acc", dash: true });
+    }
+    if (o.dots) els.push(...o.dots);
+    const bar = [["L", Lc], ["m", o.m], ["b", fmt(o.b)], ["d", o.d == null ? "?" : fmt(o.d)]];
+    bar.forEach(([k, v], t) => els.push({ t: "cell", id: "bar" + k, x: 175 + t * 150, y: Y.bar, w: 120, h: 34, label: `${k} = ${v}`, size: String(v).length > 6 ? 11 : 14,
+      s: k === "d" ? (o.d == null ? "idle" : o.d ? "bad" : "done") : (o.barHi === k ? "cur" : "idle") }));
+    els.push({ t: "text", id: "rec", x: 400, y: Y.rec, label: recStr(o.C, o.Lshow ?? Lc), size: 15, s: o.recS || "plain", mono: true });
+    if (o.extra) els.push(...o.extra);
+    return els;
+  }
+  const snap = (say, line, o) => frames.push({ say, line, els: draw(o) });
+  const discDots = i => { const out = []; for (let j = 0; j <= L; j++) out.push({ t: "dot", id: "dd" + j, path: [[col(i - j), Y.S + 18], [col(i - j), Y.C - 18]], dur: 700 }); return out; };
+  if (opt.intro !== false) snap("Start with <code>C = 1</code> (length 0: predicts every term is 0) and <code>B = 1, b = 1</code>: a virtual failure just before the sequence.", LN.init,
+    { i: -1, C: C.slice(), B: B.slice(), m, b, showB: false, sSt: () => "idle" });
+  for (let i = 0; i < n; i++, m++) {
+    let d = 0; for (let j = 0; j <= L; j++) d = ad(d, mm(C[j], s[i - j]));
+    const terms = []; for (let j = 0; j <= L; j++) terms.push(`${fmt(C[j])}·${fmt(s[i - j])}`);
+    snap(`Step ${i}: slide C so <code>C₀</code> sits under <code>s${sub(i)}</code>. Discrepancy <code>d = ${terms.join(" + ")} = <b>${fmt(d)}</b></code>.`, LN.disc,
+      { i, C: C.slice(), B: B.slice(), m, b, d, dots: discDots(i) });
+    if (!d) { if (opt.verbose !== false) snap(`d = 0: C already predicts <code>s${sub(i)}</code>. Keep it.`, LN.ok, { i, C: C.slice(), B: B.slice(), m, b, d, recS: "done", sSt: p => p <= i ? "done" : "idle" }); continue; }
+    const T = C.slice(), coef = mm(d, pw(b, MODN - 2)), f = i - m;
+    snap(`d ≠ 0. Bring in <b>B</b>: it last failed at <code>s${sub(f)}</code> with error <b>b = ${fmt(b)}</b>. Shifted by <code>m = ${m}</code> it is measured at i too, and there it errs by exactly b, while it errs by 0 wherever C was already checked.`, LN.coef,
+      { i, C: C.slice(), B: B.slice(), m, b, d, showB: true, barHi: "m" });
+    for (let j = m; j <= n; j++) C[j] = (C[j] - mm(coef, B[j - m]) + MODN) % MODN;
+    const grow = !(2 * L > i), newL = grow ? i + 1 - L : L;
+    snap(`<code>C ← C − (d/b)·xᵐB</code> with <code>d/b = ${fmt(coef)}</code>: the error at <code>s${sub(i)}</code> cancels to 0, the earlier zeros stay zeros.`, LN.upd,
+      { i, C: C.slice(), B: B.slice(), m, b, d: 0, showB: true, Lshow: Math.max(L, deg(C)), cSt: j => j === 0 ? "cur" : "done", recS: "cur", sSt: p => p <= i ? "done" : "idle" });
+    if (!grow) {
+      snap(`<code>2L = ${2 * L} &gt; i = ${i}</code>: the fix fits inside the current length L = ${L}. B stays as the fixer.`, LN.keep, { i, C: C.slice(), B: B.slice(), m, b, d: 0, recS: "done", sSt: p => p <= i ? "done" : "idle" });
+      continue;
+    }
+    const oldL = L; L = newL;
+    snap(`<code>2L = ${2 * oldL} ≤ i = ${i}</code>: the shifted B reaches further back, so the length must grow to <code>i + 1 − L = ${i} + 1 − ${oldL} = <b>${L}</b></code>. No shorter recurrence can explain s₀…s${sub(i)}.`, LN.grow,
+      { i, C: C.slice(), B: B.slice(), m, b, d: 0, barHi: "L", recS: "cur", sSt: p => p <= i ? "done" : "idle" });
+    B = T; b = d; m = 0;
+    snap(`The <b>old C</b> (before this fix) becomes the new B, with its error <code>b = ${fmt(d)}</code> at <code>s${sub(i)}</code>; m restarts.`, LN.swap,
+      { i, C: C.slice(), B: B.slice(), m: 0, b, d: 0, showB: true, barHi: "b", bSt: "acc", sSt: p => p <= i ? "done" : "idle" });
+  }
+  const c = []; for (let j = 1; j <= L; j++) c.push((MODN - C[j]) % MODN);
+  snap(`Done: the shortest recurrence has <b>L = ${L}</b>, <code>c = [${c.map(fmt).join(", ")}]</code>. It reproduces all ${n} terms` + (2 * L <= n ? "; with n ≥ 2L terms it is also the unique one." : ", but n &lt; 2L, so it is not yet trustworthy: feed more terms."), LN.out,
+    { i: n - 1, C: C.slice(), B: B.slice(), m, b, d: null, recS: "done", sSt: () => "done" });
+  return { frames, L, c, col, Y, cw, size, draw };
+}
+
+/* ---------- example: tribonacci prefix ---------- */
+const S0 = [0, 1, 1, 2, 4, 7, 13, 24];
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(S0, { intro: false });
+  const cells = R.frames[0].els.filter(e => e.t === "cell" && /^s\d/.test(e.id)).map(e => ({ ...e, s: "idle" }));
+  s1.push({ say: "We are given the first N terms of a sequence that we believe satisfies some linear recurrence mod p (often: the first few hundred values of a DP).",
+    els: cells.concat([{ t: "text", id: "q", x: 400, y: 200, label: "s(i) = c1·s(i−1) + … + cL·s(i−L)  with  L = ?,  c = ?", size: 18, s: "cur", mono: true }]) });
+  s1.push({ say: "Find the <b>shortest</b> such recurrence (length L and coefficients c), in O(N²).",
+    els: cells.map(e => ({ ...e, s: "done" })).concat([{ t: "text", id: "q", x: 400, y: 200, label: "s(i) = s(i−1) + s(i−2) + s(i−3),  L = 3", size: 18, s: "done", mono: true }]) });
+}
+
+/* scene 2 */
+const s2 = [];
+{
+  for (let Lg = 0; Lg <= 3; Lg++) {
+    s2.push({ say: Lg === 0 ? "Naive: guess L = 0, 1, 2, … and solve the linear system <code>s<sub>i</sub> = Σ c<sub>j</sub>s<sub>i−j</sub></code> (N − L equations) by Gaussian elimination each time." : `L = ${Lg}: another elimination, ${Lg < 3 ? "inconsistent" : "consistent: found it"}.`, hold: 1000,
+      els: [{ t: "text", id: "t", x: 400, y: 110, label: `try L = ${Lg}`, size: 22, s: Lg < 3 ? "bad" : "done" },
+        { t: "counter", id: "c", x: 400, y: 190, size: 24, prefix: "systems solved: ", value: Lg + 1, s: "active" }] });
+  }
+  s2.push({ say: "Each try costs O(N·L²); over all L that is O(N⁴), or O(N³ log N) with binary search. For N = 5000 terms: hopeless. BM reuses one step's work in the next.",
+    els: [{ t: "counter", id: "c", x: 400, y: 190, size: 24, prefix: "N³·log N ≈ ", from: 4, value: 1.5e12, s: "bad" }, { t: "badge", id: "b", x: 400, y: 250, label: "naive: O(N³ log N) or worse", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 290, label: "Berlekamp–Massey: O(N²)", s: "done" }] });
+}
+
+/* scene 3: the key picture, step i = 4 of the example */
+const s3 = [];
+{
+  const R = Recorder(S0);
+  const i = 4, col = R.col, Y = R.Y;
+  const C = [1, MODN - 1, MODN - 1, 0, 0, 0, 0, 0, 0], B = [1, 0, 0, 0, 0, 0, 0, 0, 0], m = 3, b = 1;
+  const base = (o) => R.draw({ i, C, B, m, b, d: 1, L: 2, ...o });
+  s3.push({ say: "Online view: C has length L = 2 and is right on s₂, s₃, but at <code>s₄</code> it predicts 2 + 1 = 3 instead of 4: discrepancy <b>d = 1</b>. We must fix C without breaking the positions already checked.",
+    els: base({}) });
+  s3.push({ say: "Keep <b>B</b>: an older connection polynomial that was right up to some point f and then erred by <b>b</b> at f (here B = 1 with error b = s₁ = 1 at f = 1).",
+    els: base({ showB: true, i: i, m: 3 }) });
+  // slide the pair: check positions t = 3 (both errors 0) then t = 4
+  const pairAt = (t, dC, dB) => R.draw({ i: t, C, B, m, b, d: dC, L: 2, showB: true, sSt: p => p === t ? "cur" : p < t ? "done" : "idle" }).concat([
+    { t: "text", id: "eC", x: 700, y: Y.C + 5, label: `error ${dC}`, size: 14, s: dC ? "bad" : "done", anchor: "start" },
+    { t: "text", id: "eB", x: 700, y: Y.B + 5, label: `error ${dB}`, size: 14, s: dB ? "acc" : "done", anchor: "start" }]);
+  s3.push({ say: "Tie B to C with a fixed offset <code>m = i − f = 3</code> (that is the polynomial <code>xᵐB</code>) and slide the pair back to an already-checked position: both errors are <b>0</b> there.", els: pairAt(3, 0, 0) });
+  s3.push({ say: "At <code>i = 4</code> the errors are <b>d</b> for C and <b>b</b> for xᵐB. So <code>C − (d/b)·xᵐB</code> has error d − (d/b)·b = <b>0</b> here and 0 + 0 everywhere earlier.", els: pairAt(4, 1, 1) });
+  const C2 = [1, MODN - 1, MODN - 1, MODN - 1, 0, 0, 0, 0, 0];
+  s3.push({ say: "Result: <code>C = 1 − x − x² − x³</code>. It reaches back to s₁ now, so its length is <code>max(L, i + 1 − L) = 3</code>, and no shorter recurrence fits s₀…s₄ (Massey's bound). That is the whole algorithm.",
+    els: R.draw({ i, C: C2, B, m, b, d: 0, L: 3, cSt: j => j === 0 ? "cur" : "done", recS: "done", sSt: p => p <= i ? "done" : "idle" }) });
+}
+
+/* scene 4 */
+const s4 = Recorder(S0).frames;
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Errors are linear.</b> The error of a connection polynomial A at position t is <code>Σ A<sub>j</sub>s<sub>t−j</sub></code>, linear in A. A has length L and is valid on [L, i) iff those errors are 0.",
+    "<b>The shifted B is harmless.</b> The error of <code>xᵐB</code> at t equals B's error at t − m: 0 for t − m in [L<sub>B</sub>, f), and b at t = i. So <code>C − (d/b)xᵐB</code> is valid up to and including i.",
+    "<b>Its length is max(L, i + 1 − L).</b> xᵐB has degree m + L<sub>B</sub>, and at B's own length change L = f + 1 − L<sub>B</sub>, so m + L<sub>B</sub> = i + 1 − L.",
+    "<b>Minimal (Massey).</b> If a length-L recurrence fits s₀…s<sub>i−1</sub> but not s<sub>i</sub>, every recurrence fitting s₀…s<sub>i</sub> has length ≥ i + 1 − L (otherwise feeding one recurrence's predictions into the other forces s<sub>i</sub> to be predicted correctly). BM always meets this bound."
+  ];
+  const F = s4;
+  const last = re => F.filter(f => re.test(f.say)).pop();
+  const fixF = last(/cancels/), growF = last(/must grow/), discF = F.find(f => /^Step 4/.test(f.say)) || F[1];
+  s5.push({ say: "Claim 1: the discrepancy is a dot product, so errors add and scale.", extra: H.claims(claims, 0), els: discF.els });
+  s5.push({ say: "Claim 2: the shifted fixer is silent on every checked position and errs by b at i.", extra: H.claims(claims, 1), els: s3[2].els });
+  s5.push({ say: "Claim 3: the new length is where the shifted B reaches back to.", extra: H.claims(claims, 2), els: fixF.els });
+  s5.push({ say: "Claim 4: no shorter recurrence exists, so lengthening exactly to i + 1 − L is forced, never wasteful.", extra: H.claims(claims, 3), els: growF.els });
+  s5.push({ say: "By induction over i, C is always a shortest recurrence for the prefix seen so far.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6 */
+const s6 = [
+  { say: "Step i: the discrepancy costs O(L) and the update costs O(N) (it runs over the whole array; in practice only up to the new length).",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "per step ≤ ", from: 0, value: 10000, suffix: " ops (N = 10⁴)", s: "cur" }] },
+  { say: "N steps: O(N²) total. Each nonzero discrepancy also needs one modular inverse, O(log p).",
+    els: [{ t: "counter", id: "c1", x: 400, y: 150, size: 24, prefix: "total ≈ ", from: 10000, value: 100000000, suffix: " ops", s: "done" },
+      { t: "badge", id: "b1", x: 400, y: 220, label: "time O(N² + N log p)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 260, label: "memory O(N)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 300, label: "then a_n by Kitamasa: O(L² log n)", s: "acc" }] }
+];
+
+/* scene 7 */
+const s7 = [];
+{
+  const R7 = Recorder([1, 1, 2, 3, 5, 8]);
+  s7.push({ say: "Input: <code>1 1 2 3 5 8</code>. Read the terms, run the loop; watch each line fire.", line: LN.read, els: R7.frames[0].els });
+  R7.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Feed at least 2L terms.</b> With N terms only L ≤ N/2 is determined. Too few terms gives a recurrence that fits them and is wrong later. Use a generous margin (e.g. 2L + 10).",
+  "<b>Field only.</b> The update divides by b, so the modulus must be prime. Mod 2<sup>64</sup> or a composite fails silently; split by CRT into primes or use Reeds–Sloane.",
+  "<b>Signs.</b> C(x) = 1 − Σ c<sub>j</sub>xʲ; output c<sub>j</sub> = −C<sub>j</sub>. If the true sequence is not linearly recurrent (e.g. contains n!), BM returns length ≈ N/2: treat that as a red flag."
+];
+const trig = [
+  "the answer is a linear DP / walk count with a huge or unknown transition matrix and n up to 10<sup>18</sup>: brute-force 2L terms, BM, then Kitamasa",
+  "\"find the minimal polynomial\" (Wiedemann: rank, determinant of sparse matrices)",
+  "a sequence where you suspect but cannot derive a recurrence"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use Berlekamp–Massey when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Type up to 12 terms (integers, taken mod 998244353). With large values use at most 9 terms so the numbers fit.",
+  value: "1 2 4 8 17 35 72 149",
+  tests: ["0 1 1 2 4 7 13 24", "5", "0 0 0 1", "1 0 1 0 2 0 3", "2 1 3 4 7 11 18 29 47", "123456789 987654321 5 7 11", "-1 1 -1 1 -1 1"],
+  run(text) {
+    const tok = text.split(/[\s,]+/).filter(Boolean);
+    if (!tok.length) throw new Error("Type at least one term.");
+    if (tok.some(x => !/^-?\d+$/.test(x))) throw new Error("Terms must be integers.");
+    if (tok.length > 12) throw new Error("Use at most 12 terms so the drawing fits.");
+    const s = tok.map(x => Number(((BigInt(x) % P) + P) % P));
+    const R = Recorder(s);
+    if (R.size && s.length > 9) throw new Error("These values get large: use at most 9 terms so the numbers fit.");
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Find Linear Recurrence", url: "https://judge.yosupo.jp/problem/find_linear_recurrence", judge: "Library Checker", level: "easy", note: "BM itself, N ≤ 10^4" },
+  { name: "Throwing Dice", url: "https://cses.fi/problemset/task/1096", judge: "CSES", level: "easy", note: "DP 20 terms, BM finds k = 6, then Kitamasa" },
+  { name: "Decoding Genome (222E)", url: "https://codeforces.com/problemset/problem/222/E", judge: "Codeforces", level: "medium", note: "order ≤ 52 by Cayley–Hamilton: BM on ~120 terms" },
+  { name: "Mr. Kitayuta's Gift (506E)", url: "https://codeforces.com/problemset/problem/506/E", judge: "Codeforces", level: "hard", note: "big automaton DP, answer is linearly recurrent in n" }
+];
+const s10 = [{ say: "Practice, easy to hard. The pattern: brute-force a few hundred terms, BM, then Kitamasa for the n-th term.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Berlekamp–Massey",
+  subtitle: "Scan the terms keeping the shortest recurrence C. When C errs by d, subtract (d/b)·xᵐB, where B is an older recurrence that erred by b: the error cancels, nothing checked breaks, and the length grows only when Massey's bound forces it.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

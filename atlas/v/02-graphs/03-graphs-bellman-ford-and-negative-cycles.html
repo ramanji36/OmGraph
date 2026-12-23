@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bellman–Ford and negative cycles · CP Atlas</title>
+<meta name="description" content="Each round of relaxing every edge makes one more edge of every shortest path correct, so n − 1 rounds suffice; anything still improving after that sits behind a negative cycle.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;bellman-ford&quot;,&quot;shortest paths&quot;,&quot;negative cycles&quot;,&quot;negative weights&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Bellman–Ford and negative cycles
+// @blurb Each round of relaxing every edge makes one more edge of every shortest path correct, so n − 1 rounds suffice; anything still improving after that sits behind a negative cycle.
+// @tags bellman-ford, shortest paths, negative cycles, negative weights
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long INF = LLONG_MAX / 4;
+
+int main() {
+    int n, m; cin >> n >> m;                     // vertices 1..n, source 1
+    vector<array<long long, 3>> edges(m);        // directed a -> b, weight may be < 0
+    for (auto& [a, b, w] : edges) cin >> a >> b >> w;
+    vector<long long> dist(n + 1, INF);
+    dist[1] = 0;
+    for (int round = 1; round <= n - 1; round++) {   // n-1 rounds: paths of <= n-1 edges
+        bool changed = false;
+        for (auto [a, b, w] : edges)
+            if (dist[a] != INF && dist[a] + w < dist[b]) {
+                dist[b] = dist[a] + w;               // relax a -> b
+                changed = true;
+            }
+        if (!changed) break;                         // already stable: done early
+    }
+    vector<bool> neg(n + 1, false);                  // dist[v] = -infinity ?
+    for (int round = 1; round <= n; round++)         // n more rounds spread "-inf"
+        for (auto [a, b, w] : edges)
+            if (dist[a] != INF && (neg[a] || dist[a] + w < dist[b])) {
+                dist[b] = min(dist[b], dist[a] + w);
+                neg[b] = true;                       // still improving: on/after a negative cycle
+            }
+    for (int v = 1; v <= n; v++) {
+        if (dist[v] == INF) cout << "INF";
+        else if (neg[v]) cout << "-INF";
+        else cout << dist[v];
+        cout << " \\n"[v == n];
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  init: L("dist[1] = 0;"), r1: L("for (int round = 1; round <= n - 1"), cond: L("if (dist[a] != INF && dist[a] + w < dist[b])"),
+  relax: L("// relax a -> b"), brk: L("if (!changed) break;"), r2: L("for (int round = 1; round <= n; round++)"),
+  cond2: L("(neg[a] || dist[a] + w < dist[b])"), mark: L("neg[b] = true;"), out: L("else if (neg[v])")
+};
+const INF = Infinity;
+
+/* ---------- shared graph geometry ---------- */
+function withBends(edges) {
+  const groups = {};
+  edges.forEach((e, i) => { const k = Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b); (groups[k] = groups[k] || []).push(i); });
+  return edges.map((e, i) => {
+    const g = groups[Math.min(e.a, e.b) + "_" + Math.max(e.a, e.b)];
+    if (e.bend != null) return { ...e };
+    if (g.length === 1) return { ...e, bend: 0 };
+    const j = g.indexOf(i), o = (j - (g.length - 1) / 2) * 30;
+    return { ...e, bend: e.a < e.b ? o : -o };
+  });
+}
+function edgePath(A, B, bend) {
+  if (!bend) return [A, B];
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const C = [(A[0] + B[0]) / 2 - 2 * uy * bend, (A[1] + B[1]) / 2 + 2 * ux * bend], pts = [];
+  for (let k = 0; k <= 12; k++) { const t = k / 12, s = 1 - t; pts.push([s * s * A[0] + 2 * s * t * C[0] + t * t * B[0], s * s * A[1] + 2 * s * t * C[1] + t * t * B[1]]); }
+  return pts;
+}
+
+/* ---------- examples ---------- */
+const EX = {
+  n: 7,
+  lab: { 5: [0, 37] },
+  pos: { 1: [70, 175], 2: [205, 70], 3: [205, 285], 4: [490, 285], 5: [350, 175], 6: [490, 70], 7: [70, 320] },
+  edges: withBends([
+    { a: 1, b: 2, w: 4 }, { a: 1, b: 3, w: 2 }, { a: 3, b: 2, w: -3 }, { a: 2, b: 5, w: 2 },
+    { a: 5, b: 6, w: 2 }, { a: 6, b: 5, w: -4 }, { a: 6, b: 4, w: 1 }, { a: 7, b: 1, w: 5 }
+  ])
+};
+const SMALL = {
+  n: 4,
+  pos: { 1: [80, 180], 2: [260, 70], 3: [440, 180], 4: [260, 300] },
+  edges: withBends([{ a: 1, b: 2, w: 2 }, { a: 2, b: 3, w: -1 }, { a: 3, b: 4, w: 2 }, { a: 1, b: 4, w: 4 }, { a: 4, b: 2, w: -2 }])
+};
+
+const fmtD = (st, v) => st.neg[v] ? "−∞" : st.dist[v] === INF ? "∞" : String(st.dist[v]);
+const rowY = i => 64 + i * 29;
+
+function draw(P, st, more) {
+  const els = [];
+  let cx = 0, cy = 0; for (let v = 1; v <= P.n; v++) { cx += P.pos[v][0] / P.n; cy += P.pos[v][1] / P.n; }
+  P.edges.forEach((e, i) => {
+    const A = P.pos[e.a], B = P.pos[e.b];
+    els.push({ t: "edge", id: "e" + i, x1: A[0], y1: A[1], x2: B[0], y2: B[1], r1: 20, r2: 20, dir: true, bend: e.bend, label: String(e.w), s: (st.es && st.es[i]) || "idle" });
+  });
+  for (let v = 1; v <= P.n; v++) {
+    const [x, y] = P.pos[v];
+    let ox = x - cx, oy = y - cy, ol = Math.hypot(ox, oy); if (ol < 1) { ox = 0; oy = -1; ol = 1; }
+    const s = (st.ns && st.ns[v]) || (st.neg[v] ? "bad" : st.dist[v] === INF ? "idle" : st.final ? "done" : "active");
+    els.push({ t: "node", id: "n" + v, x, y, r: 20, label: String(v), s });
+    const off = P.lab && P.lab[v] ? P.lab[v] : [36 * ox / ol, 36 * oy / ol];
+    els.push({ t: "text", id: "dl" + v, x: x + off[0], y: y + off[1], size: 14, bold: true, label: fmtD(st, v), s });
+  }
+  if (!st.noList) {
+    els.push({ t: "text", id: "lt", x: 690, y: 34, size: 13, label: st.title || "edge list (any fixed order)", s: "idle" });
+    P.edges.forEach((e, i) => els.push({ t: "cell", id: "r" + i, x: 690, y: rowY(i), w: 170, h: 25, label: `${e.a} → ${e.b}    w = ${e.w}`, s: (st.rs && st.rs[i]) || "idle" }));
+    if (st.ptr != null) els.push({ t: "text", id: "ptr", x: 594, y: rowY(st.ptr), size: 14, label: "▶", s: "cur" });
+  }
+  if (st.strip) {
+    const n = P.n, k1 = Math.max(0, n - 1), W = Math.min(34, 700 / (k1 + n + 2)), x0 = 40;
+    for (let r = 1; r <= k1; r++) els.push({ t: "cell", id: "p1_" + r, x: x0 + (r - 1) * (W + 3) + W / 2, y: 424, w: W, h: 24, label: String(r), s: st.phase === 1 && st.round === r ? "cur" : (st.phase > 1 || r < st.round) ? (st.skipped && r > st.lastRound ? "ghost" : "done") : "idle" });
+    if (k1) els.push({ t: "box", id: "bp1", x: x0 - 3, y: 409, w: k1 * (W + 3) + 3, h: 30, s: "idle", label: "phase 1: n − 1 rounds" });
+    const x2 = x0 + k1 * (W + 3) + 24;
+    for (let r = 1; r <= n; r++) els.push({ t: "cell", id: "p2_" + r, x: x2 + (r - 1) * (W + 3) + W / 2, y: 424, w: W, h: 24, label: String(r), s: st.phase === 2 && st.round === r ? "cur" : (st.phase > 2 || (st.phase === 2 && r < st.round)) ? "bad" : "idle" });
+    els.push({ t: "box", id: "bp2", x: x2 - 3, y: 409, w: n * (W + 3) + 3, h: 30, s: "idle", label: "phase 2: n rounds spread −∞" });
+  }
+  (more || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm; detail(phase, round) decides per-edge frames vs one summary frame per round */
+function Recorder(P, opts = {}) {
+  const st = { dist: {}, neg: {}, es: {}, rs: {}, ptr: null, phase: 0, round: 0, strip: true, final: false, lastRound: 0, skipped: false };
+  for (let v = 1; v <= P.n; v++) { st.dist[v] = INF; st.neg[v] = false; }
+  const frames = [], detail = opts.detail || ((ph, r) => r === 1);
+  let relaxCount = 0, checks = 0;
+  const cloneState = () => ({ ...st, dist: { ...st.dist }, neg: { ...st.neg }, es: { ...st.es }, rs: { ...st.rs } });
+  const snap = (say, line, more) => { if (!opts.quiet) frames.push({ say, line, els: draw(P, cloneState(), more) }); };
+  const dotE = i => { const e = P.edges[i]; return [{ t: "dot", id: "dot", path: edgePath(P.pos[e.a], P.pos[e.b], e.bend) }]; };
+  const f = x => x === INF ? "∞" : String(x);
+  return {
+    st, frames, cloneState, get relaxCount() { return relaxCount; }, get checks() { return checks; },
+    run(stopAt) {
+      st.dist[1] = 0;
+      snap(`Start: <code>dist[1] = 0</code>, everything else ∞. Phase 1 relaxes the whole edge list n − 1 = ${P.n - 1} times.`, LN.init);
+      st.phase = 1;
+      for (let r = 1; r <= P.n - 1; r++) {
+        if (stopAt && stopAt(1, r)) return;
+        st.round = r; st.lastRound = r; let changed = false; const D = detail(1, r); const relaxed = [];
+        st.es = {}; st.rs = {};
+        P.edges.forEach((e, i) => {
+          checks++;
+          const ok = st.dist[e.a] !== INF && st.dist[e.a] + e.w < st.dist[e.b];
+          if (ok) { const old = st.dist[e.b]; st.dist[e.b] = st.dist[e.a] + e.w; changed = true; relaxCount++; relaxed.push(i); }
+          if (D) {
+            st.ptr = i; st.es = { [i]: ok ? "cur" : "acc" }; st.rs = { ...st.rs, [i]: ok ? "cur" : "acc" };
+            const msg = st.dist[e.a] === INF && !ok ? `Round ${r}: <code>${e.a}→${e.b}</code>, but <code>dist[${e.a}]</code> = ∞: nothing to extend yet.` :
+              ok ? `Round ${r}: <code>${e.a}→${e.b}</code>: ${st.dist[e.a]} + (${e.w}) = ${st.dist[e.b]} is better. Relax.` :
+              `Round ${r}: <code>${e.a}→${e.b}</code>: ${st.dist[e.a]} + (${e.w}) = ${st.dist[e.a] + e.w} ≥ ${f(st.dist[e.b])}. No change.`;
+            snap(msg, ok ? [LN.cond, LN.relax] : LN.cond, ok ? dotE(i) : []);
+            st.rs[i] = ok ? "active" : "idle";
+          }
+        });
+        st.ptr = null;
+        if (!D) {
+          st.es = {}; st.rs = {}; relaxed.forEach(i => { st.es[i] = "active"; st.rs[i] = "active"; });
+          snap(changed ? `Round ${r}: ${relaxed.length} edge${relaxed.length > 1 ? "s" : ""} still improved (amber). Paths with up to ${r} edges are now accounted for.` : `Round ${r}: nothing improved.`, LN.r1);
+        }
+        st.es = {}; st.rs = {};
+        if (!changed) { st.skipped = true; snap(`No edge improved in round ${r}, so no later round can change anything: stop early.`, LN.brk); break; }
+      }
+      st.phase = 2; st.round = 0;
+      snap("Phase 2: any edge that can <b>still</b> be relaxed now must be fed by a negative cycle. Mark its head −∞ and let the mark flow along edges.", LN.r2);
+      for (let r = 1; r <= P.n; r++) {
+        if (stopAt && stopAt(2, r)) return;
+        st.round = r; const D = detail(2, r) && !st.skipped; const marked = [];
+        st.es = {}; st.rs = {};
+        P.edges.forEach((e, i) => {
+          checks++;
+          const ok = st.dist[e.a] !== INF && (st.neg[e.a] || st.dist[e.a] + e.w < st.dist[e.b]);
+          const why = ok ? (st.neg[e.a] ? "inherits" : "improves") : "";
+          const was = st.neg[e.b];
+          if (ok) { st.dist[e.b] = Math.min(st.dist[e.b], st.dist[e.a] + e.w); st.neg[e.b] = true; if (!was) marked.push(e.b); }
+          if (D) {
+            st.ptr = i; st.es = { [i]: ok ? "bad" : "acc" }; st.rs = { ...st.rs, [i]: ok ? "bad" : "acc" };
+            const msg = !ok ? `Phase 2, round ${r}: <code>${e.a}→${e.b}</code> cannot improve and <code>${e.a}</code> is not −∞. Nothing.` :
+              why === "improves" ? `Phase 2, round ${r}: <code>${e.a}→${e.b}</code> <b>still improves</b> after n − 1 rounds: ${e.b} is fed by a negative cycle, mark it −∞.` :
+              `Phase 2, round ${r}: <code>${e.a}</code> is −∞, so <code>${e.b}</code> reachable through it is −∞ too.`;
+            snap(msg, ok ? [LN.cond2, LN.mark] : LN.cond2, ok ? dotE(i) : []);
+            st.rs[i] = ok ? "bad" : "idle";
+          }
+        });
+        st.ptr = null;
+        if (!D) {
+          st.es = {}; st.rs = {};
+          snap(marked.length ? `Phase 2, round ${r}: newly marked −∞: ${marked.join(", ")}.` : st.skipped ? `Phase 2, round ${r}: phase 1 already went quiet, so nothing can be relaxed and no vertex is −∞.` : `Phase 2, round ${r}: no new −∞ vertex.`, LN.r2);
+        }
+        st.es = {}; st.rs = {};
+      }
+      st.final = true; st.phase = 3;
+      const negs = []; for (let v = 1; v <= P.n; v++) if (st.neg[v]) negs.push(v);
+      snap(negs.length ? `Done. Red vertices (${negs.join(", ")}) have no shortest path: walk the cycle as often as you like. Green ones are exact; gray ones are unreachable.` : "Done: no negative cycle is reachable, every finite distance is exact.", LN.out);
+    }
+  };
+}
+const finalR = Recorder(EX, { quiet: true }); finalR.run();
+
+/* ---------- scene 1 ---------- */
+const s1 = [];
+{
+  const st = { dist: {}, neg: {}, noList: true }; for (let v = 1; v <= EX.n; v++) { st.dist[v] = v === 1 ? 0 : INF; st.neg[v] = false; }
+  s1.push({ say: "Shortest distances from vertex 1 when edge weights can be <b>negative</b>.", els: draw(EX, st).map(e => e.id && e.id.startsWith("dl") && e.id !== "dl1" ? { ...e, label: "?" } : e) });
+  s1.push({ say: "…and report <b>−∞</b> where a negative cycle makes \"shortest\" meaningless, ∞ where unreachable.", els: draw(EX, { ...finalR.cloneState(), noList: true, strip: false }, [{ t: "badge", id: "b", x: 670, y: 175, label: "n ≤ 2500, m ≤ 5000", s: "cur" }]) });
+}
+
+/* ---------- scene 2 ---------- */
+const s2 = [];
+{
+  const NEG = { n: 3, pos: { 1: [150, 200], 2: [360, 90], 3: [360, 320] }, edges: [{ a: 1, b: 2, w: 2, bend: 0 }, { a: 1, b: 3, w: 5, bend: 0 }, { a: 3, b: 2, w: -4, bend: 0 }] };
+  const st = { dist: { 1: 0, 2: 2, 3: 5 }, neg: {}, noList: true, ns: { 1: "done", 2: "done", 3: "active" }, es: { 0: "done" } };
+  s2.push({ say: "Dijkstra finalises vertex 2 at distance 2 the moment it is the closest…", els: draw(NEG, st, [{ t: "text", id: "t", x: 620, y: 150, size: 16, label: "Dijkstra: dist(2) = 2", s: "active" }]) });
+  s2.push({ say: "…but 1→3→2 = 5 − 4 = 1. A negative edge can make a longer detour cheaper, so greedy finalising is unsound.", els: draw(NEG, { ...st, dist: { 1: 0, 2: 1, 3: 5 }, es: { 1: "bad", 2: "bad" }, ns: { 2: "bad" } }, [{ t: "text", id: "t", x: 620, y: 150, size: 16, label: "true dist(2) = 1", s: "bad" }, { t: "dot", id: "dot", path: [NEG.pos[1], NEG.pos[3], NEG.pos[2]], s: "bad" }]) });
+  let c = 1; const counts = [];
+  for (let k = 1; k <= 12; k++) { c *= k; counts.push(c); }
+  s2.push({ say: "The honest brute force tries every simple path: up to (n − 2)! of them.", hold: 1400, els: draw(NEG, { ...st, noList: true }, [{ t: "counter", id: "c", x: 620, y: 200, size: 22, prefix: "paths ≈ ", from: 1, value: counts[11], dur: 1400, s: "bad" }, { t: "badge", id: "b", x: 620, y: 250, label: "(n − 2)! for n = 14", s: "bad" }]) });
+  s2.push({ say: "We need something polynomial that still works with negative weights, and that can <b>detect</b> negative cycles.", els: draw(NEG, { ...st, noList: true }, [{ t: "badge", id: "b", x: 620, y: 250, label: "goal: O(n · m)", s: "cur" }]) });
+}
+
+/* ---------- scene 3: key idea on a chain listed in the worst order ---------- */
+const s3 = [];
+{
+  const CH = { n: 5, lab: { 1: [0, -36], 2: [0, -36], 3: [0, -36], 4: [0, -36], 5: [0, -36] }, pos: { 1: [70, 190], 2: [185, 190], 3: [300, 190], 4: [415, 190], 5: [530, 190] }, edges: [{ a: 4, b: 5, w: 1, bend: 0 }, { a: 3, b: 4, w: 3, bend: 0 }, { a: 2, b: 3, w: -1, bend: 0 }, { a: 1, b: 2, w: 2, bend: 0 }] };
+  const R = Recorder(CH, { quiet: true });
+  const st = { dist: { 1: 0, 2: INF, 3: INF, 4: INF, 5: INF }, neg: {}, title: "edge list (worst order)" };
+  const ns = { 1: "done" };
+  s3.push({ say: "Relax <b>every</b> edge once per round. Watch a shortest path 1→2→3→4→5 whose edges are listed backwards: the worst possible order.", els: draw(CH, { ...st, ns: { ...ns } }) });
+  for (let r = 1; r <= 4; r++) {
+    // one round, real relaxation in list order
+    const rs = {}, es = {};
+    CH.edges.forEach((e, i) => { if (st.dist[e.a] !== INF && st.dist[e.a] + e.w < st.dist[e.b]) { st.dist[e.b] = st.dist[e.a] + e.w; rs[i] = "cur"; es[i] = "cur"; } });
+    const v = r + 1; ns[v] = "done";
+    const i = CH.edges.findIndex(e => e.b === v);
+    s3.push({ say: `Round ${r}: the sweep only helps <code>${v}</code>, whose edge comes after its predecessor was fixed. After round ${r}, every path of ≤ ${r} edges is accounted for.`,
+      els: draw(CH, { ...st, dist: { ...st.dist }, ns: { ...ns }, rs, es }, [{ t: "dot", id: "dot", path: [CH.pos[v - 1], CH.pos[v]] }, { t: "counter", id: "rc", x: 300, y: 300, size: 20, prefix: "round ", value: r, s: "cur" }]) });
+  }
+  s3.push({ say: "A shortest path that repeats no vertex has at most n − 1 edges, so <b>n − 1 rounds</b> always suffice, whatever the order.",
+    els: draw(CH, { ...st, dist: { ...st.dist }, ns: { ...ns } }, [{ t: "badge", id: "bb", x: 300, y: 300, label: "simple path ≤ n − 1 edges  ⇒  n − 1 rounds", s: "done" }]) });
+  // negative cycle: the values never settle
+  const CY = { n: 5, lab: { 1: [0, -36], 2: [0, -36], 3: [0, -36], 4: [0, 36], 5: [0, -36] }, pos: { 1: [80, 200], 2: [240, 90], 3: [380, 200], 4: [240, 310], 5: [530, 200] }, edges: withBends([{ a: 1, b: 2, w: 1 }, { a: 2, b: 3, w: 1 }, { a: 3, b: 4, w: -4 }, { a: 4, b: 2, w: 2 }, { a: 3, b: 5, w: 3 }]) };
+  const cyc = [CY.pos[2], CY.pos[3], CY.pos[4], CY.pos[2]];
+  let d2 = 1;
+  for (let k = 0; k < 3; k++) {
+    const d = { 1: 0, 2: d2, 3: d2 + 1, 4: d2 - 3, 5: d2 + 4 };
+    s3.push({ say: k === 0 ? "Now a cycle 2→3→4→2 of total weight 1 − 4 + 2 = <b>−1</b>. Every lap makes everything on it 1 cheaper…" : `…lap ${k + 1}: still dropping. It never stabilises.`,
+      els: draw(CY, { dist: d, neg: {}, noList: true, es: { 1: "bad", 2: "bad", 3: "bad" } }, [{ t: "dot", id: "dot", path: cyc, s: "bad", loop: true, dur: 1600 }, { t: "badge", id: "cw", x: 670, y: 120, label: "cycle weight −1", s: "bad" }]) });
+    d2 -= 1;
+  }
+  s3.push({ say: "So if anything still improves in round n, a negative cycle exists; every vertex reachable from it (here 5) has distance <b>−∞</b>.",
+    els: draw(CY, { dist: { 1: 0, 2: -9, 3: -9, 4: -9, 5: -9 }, neg: { 2: true, 3: true, 4: true, 5: true }, noList: true, ns: { 1: "done" }, es: { 1: "bad", 2: "bad", 3: "bad", 4: "bad" } }, [{ t: "badge", id: "cw", x: 670, y: 120, label: "round n still relaxes ⇒ cycle", s: "bad" }]) });
+}
+
+/* ---------- scene 4 ---------- */
+const s4 = [];
+{ const R = Recorder(EX, { detail: (ph, r) => r === 1 }); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* ---------- scene 5 ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>Upper bound.</b> Every finite dist[v] is the length of a real walk 1 ⇝ v, so dist[v] ≥ δ(v) at all times.",
+    "<b>Round k covers k edges.</b> After round k, dist[v] ≤ the best walk with ≤ k edges: its last edge (u, v) is scanned in round k, after dist[u] already reached the best (k − 1)-edge value.",
+    "<b>No negative cycle ⇒ n − 1 rounds.</b> Then some shortest walk is a simple path (≤ n − 1 edges), so dist = δ after round n − 1 and nothing changes afterwards.",
+    "<b>Negative cycle ⇒ never stable.</b> Summing dist[a] + w − dist[b] around a reachable cycle C gives w(C) < 0, so some edge of C is relaxable in every round.",
+    "<b>Phase 2 is exact.</b> An improvement after n − 1 rounds needs a walk of ≥ n edges beating all short ones, so it passes a negative cycle: the head is −∞. Claim 4 marks a cycle vertex in round 1, and marks spread one edge per round, so n rounds reach everything behind the cycle."
+  ];
+  const at = (ph, r) => { const R = Recorder(EX, { quiet: true }); R.run((p, q) => p === ph && q === r); return R.cloneState(); };
+  const a = at(1, 2);
+  s5.push({ say: "Claim 1: the numbers only ever come from real walks, so they can only overestimate.", extra: H.claims(claims, 0), els: draw(EX, a) });
+  s5.push({ say: "Claim 2: after one round, 1, 3 and 2 (through 3→2 = −3) are already right: their shortest paths have ≤ 2 edges and the list order was kind.", extra: H.claims(claims, 1), els: draw(EX, { ...a, es: { 1: "done", 2: "done" } }) });
+  const PL = { n: 4, pos: SMALL.pos, edges: withBends([{ a: 1, b: 2, w: 2 }, { a: 2, b: 3, w: -1 }, { a: 3, b: 4, w: 2 }, { a: 1, b: 4, w: 4 }]) };
+  const R3 = Recorder(PL, { quiet: true }); R3.run();
+  s5.push({ say: "Claim 3: remove the edge 4→2 and there is no negative cycle: round 2 changes nothing, the algorithm stops early, all exact.", extra: H.claims(claims, 2), els: draw(PL, { ...R3.cloneState() }) });
+  const b = at(2, 1);
+  s5.push({ say: "Claim 4: around the cycle 5→6→5 (weight 2 − 4 = −2) one of the two edges is relaxable in every round.", extra: H.claims(claims, 3), els: draw(EX, { ...b, es: { 4: "bad", 5: "bad" }, rs: { 4: "bad", 5: "bad" } }, [{ t: "dot", id: "dot", path: edgePath(EX.pos[5], EX.pos[6], EX.edges[4].bend).concat(edgePath(EX.pos[6], EX.pos[5], EX.edges[5].bend)), s: "bad", loop: true, dur: 1600 }]) });
+  s5.push({ say: "Claim 5: the mark reaches 5 and 6 (on the cycle) and 4 (behind it), but never 1, 2, 3, which the cycle cannot reach.", extra: H.claims(claims, 4), els: draw(EX, finalR.cloneState()) });
+  s5.push({ say: "So the output is exact: numbers, −∞ and ∞ alike.", extra: H.claims(claims, 5), els: draw(EX, finalR.cloneState()) });
+}
+
+/* ---------- scene 6 ---------- */
+const s6 = [];
+{
+  const R = Recorder(EX, { quiet: true }); R.run(); const n = EX.n, m = EX.edges.length;
+  const f = { ...finalR.cloneState(), strip: true };
+  s6.push({ say: "Phase 1 scans all m edges in each of up to n − 1 rounds.", els: draw(EX, f, [{ t: "counter", id: "k1", x: 690, y: 330, size: 16, prefix: "phase 1: ", from: 0, value: (n - 1) * m, suffix: ` = (n − 1)·m`, s: "active" }]) });
+  s6.push({ say: "Phase 2 scans them n more times. Total about 2·n·m edge checks.", els: draw(EX, f, [{ t: "counter", id: "k1", x: 690, y: 330, size: 16, prefix: "phase 1: ", value: (n - 1) * m, suffix: ` = (n − 1)·m`, s: "done" }, { t: "counter", id: "k2", x: 690, y: 360, size: 16, prefix: "total: ", from: (n - 1) * m, value: R.checks, s: "active" }]) });
+  s6.push({ say: "O(n·m) time, O(n + m) memory. Early stop makes it fast on friendly inputs, but the worst case stays n·m. For all pairs with negative edges, see Johnson.",
+    els: draw(EX, { ...f, noList: true }, [{ t: "badge", id: "b1", x: 670, y: 120, label: "time O(n · m)", s: "done" }, { t: "badge", id: "b2", x: 670, y: 160, label: "memory O(n + m)", s: "done" }, { t: "badge", id: "b3", x: 670, y: 200, label: "early exit when a round is idle", s: "cur" }]) });
+}
+
+/* ---------- scene 7 ---------- */
+const s7 = [];
+{ const R = Recorder(SMALL, { detail: (ph, r) => r === 1 }); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>\"Round n relaxed\" is not \"v is −∞\".</b> Only vertices reachable from the cycle are −∞; finish with the spreading phase (or a DFS from the relaxed heads).",
+  "<b>Skip ∞ sources.</b> Without <code>dist[a] != INF</code>, INF + (−5) &lt; INF \"improves\" unreachable vertices. Also keep INF small enough that INF + w cannot overflow.",
+  "<b>Cycle reachable from where?</b> Detecting any negative cycle in the graph: start with dist = 0 everywhere (a virtual source). To find one, follow parents n times, then walk the loop."
+];
+const trig = [
+  "Negative edge weights, single source, n·m up to about 10<sup>7</sup>–10<sup>8</sup>",
+  "\"Is there a negative cycle / arbitrage / infinite score?\" (negate weights for longest paths)",
+  "Systems of difference constraints x<sub>b</sub> − x<sub>a</sub> ≤ w, and potentials for Johnson's algorithm"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 240, html: p, s: "bad" })) },
+  { say: "Use Bellman–Ford when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 240, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9 ---------- */
+function parseGraph(text, maxN, maxM) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean);
+  if (!parts.length) throw new Error("Give edges as \"a b w\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the edge list fits.`);
+  const edges = parts.map(p => {
+    const t = p.split(/\s+/).map(Number);
+    if (t.length !== 3 || t.some(x => !Number.isInteger(x))) throw new Error(`"${p}" is not three integers "a b w".`);
+    if (t[0] < 1 || t[1] < 1 || t[0] > maxN || t[1] > maxN) throw new Error(`Vertices must be 1..${maxN}.`);
+    if (Math.abs(t[2]) > 99) throw new Error("Keep weights between -99 and 99.");
+    return { a: t[0], b: t[1], w: t[2] };
+  });
+  const n = Math.max(...edges.flatMap(e => [e.a, e.b]));
+  const pos = {};
+  for (let v = 1; v <= n; v++) { const ang = Math.PI + 2 * Math.PI * (v - 1) / n; pos[v] = [290 + 215 * Math.cos(ang), 190 + 120 * Math.sin(ang)]; }
+  return { n, pos, edges: withBends(edges) };
+}
+const tryIt = {
+  hint: "Edges <code>a b w</code> separated by commas (vertices 1..7, weights −99..99, at most 11 edges). Source is vertex 1. Round 1 of each phase is shown edge by edge, later rounds as summaries.",
+  value: "1 2 6, 1 3 7, 2 4 5, 2 5 -4, 3 4 -3, 4 2 -2, 5 4 7, 3 5 9",
+  tests: ["1 1 -1", "1 2 3, 2 3 -1, 3 2 -1, 3 4 2, 5 1 1", "2 3 4", "1 2 1, 2 3 1, 3 4 1, 4 5 1, 5 6 1, 6 7 1, 7 1 -7"],
+  run(text) { const P = parseGraph(text, 7, 11); const R = Recorder(P, { detail: (ph, r) => r === 1 }); R.run(); return R.frames; }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Single source shortest path, negative weights", url: "https://open.kattis.com/problems/shortestpath3", judge: "Kattis", level: "easy", note: "exactly this program" },
+  { name: "Wormholes (POJ 3259)", url: "http://poj.org/problem?id=3259", judge: "POJ", level: "easy", note: "does any negative cycle exist?" },
+  { name: "Cycle Finding", url: "https://cses.fi/problemset/task/1197", judge: "CSES", level: "medium", note: "print the cycle via parents" },
+  { name: "High Score", url: "https://cses.fi/problemset/task/1673", judge: "CSES", level: "medium", note: "negate for longest; −∞ must reach n" },
+  { name: "Coins Respawn (ABC137 E)", url: "https://atcoder.jp/contests/abc137/tasks/abc137_e", judge: "AtCoder", level: "hard", note: "a cycle only matters if it reaches n" }
+];
+const s10 = [{ say: "Practice, easy to hard. The theme: find, or rule out, a negative cycle that matters.", extra: H.practice(practice), els: draw(EX, { ...finalR.cloneState(), noList: true, strip: false }) }];
+
+const TOPIC = {
+  title: "Bellman–Ford and negative cycles",
+  subtitle: "Relax every edge, n − 1 times. Each round fixes one more edge of every shortest path; an edge that is still relaxable after that proves a negative cycle, and everything it reaches is −∞.",
+  code: CODE,
+  legend: [["done", "exact"], ["active", "reached / relaxed this round"], ["cur", "edge being relaxed"], ["acc", "checked, no change"], ["bad", "−∞ (behind a negative cycle)"], ["idle", "unreached"]],
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

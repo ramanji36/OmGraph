@@ -1,0 +1,492 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convex hull: Chan's algorithm (output-sensitive) · CP Atlas</title>
+<meta name="description" content="Hull small groups cheaply, then gift-wrap over the group hulls with one binary-search tangent per group; squaring the guess for h keeps the total at O(n log h).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;convex hull&quot;,&quot;chan's algorithm&quot;,&quot;output-sensitive&quot;,&quot;jarvis march&quot;,&quot;binary search&quot;,&quot;tangent&quot;,&quot;geometry&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Convex hull: Chan's algorithm (output-sensitive)
+// @blurb Hull small groups cheaply, then gift-wrap over the group hulls with one binary-search tangent per group; squaring the guess for h keeps the total at O(n log h).
+// @tags convex hull, chan's algorithm, output-sensitive, jarvis march, binary search, tangent, geometry
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+struct Pt { ll x, y; bool operator<(const Pt& o) const { return x != o.x ? x < o.x : y < o.y; }
+                     bool operator==(const Pt& o) const { return x == o.x && y == o.y; } };
+// > 0 if o -> a -> b turns left (counter-clockwise), 0 if collinear, < 0 if right
+ll cross(const Pt& o, const Pt& a, const Pt& b) { return (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x); }
+ll dist2(const Pt& a, const Pt& b) { return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y); }
+
+vector<Pt> hull(vector<Pt> p) {                         // monotone chain: strict, counter-clockwise
+    sort(p.begin(), p.end());
+    p.erase(unique(p.begin(), p.end()), p.end());
+    int n = p.size();
+    if (n <= 1) return p;
+    vector<Pt> h(2 * n);
+    int k = 0;
+    for (int i = 0; i < n; i++) {
+        while (k >= 2 && cross(h[k - 2], h[k - 1], p[i]) <= 0) k--;
+        h[k++] = p[i];
+    }
+    for (int i = n - 2, t = k + 1; i >= 0; i--) {
+        while (k >= t && cross(h[k - 2], h[k - 1], p[i]) <= 0) k--;
+        h[k++] = p[i];
+    }
+    h.resize(k - 1);
+    return h;
+}
+
+// Seen from the hull vertex p, is a a better next vertex than b?
+// Better = more clockwise; on the same ray, farther; p itself is the worst.
+bool better(const Pt& p, const Pt& a, const Pt& b) {
+    if (a == p) return false;
+    if (b == p) return true;
+    ll c = cross(p, a, b);
+    if (c != 0) return c > 0;                           // b lies counter-clockwise of a
+    return dist2(p, a) > dist2(p, b);                   // same ray: the farther point wins
+}
+
+// Index of the best vertex of the strict CCW polygon H seen from p, in O(log |H|).
+// Walking around H the order is cyclically bitonic: one best and one worst vertex.
+int tangent(const vector<Pt>& H, const Pt& p) {
+    int k = H.size();
+    if (k == 1) return 0;
+    auto B = [&](int i, int j) { return better(p, H[i], H[j]); };
+    if (B(0, 1) && B(0, k - 1)) return 0;               // H[0] beats both neighbours
+    bool down0 = B(1, 0);                               // do things improve right after H[0]?
+    int lo = 1, hi = k - 1;                             // first index at or past the best one
+    while (lo < hi) {
+        int mid = (lo + hi) / 2;
+        bool down = B(mid + 1, mid);                    // the next vertex is better
+        bool past = down0 ? (!down || B(0, mid)) : (!down && B(mid, 0));
+        if (past) hi = mid; else lo = mid + 1;
+    }
+    return lo;
+}
+
+vector<Pt> chan(const vector<Pt>& p) {
+    int n = p.size();
+    Pt start = *min_element(p.begin(), p.end());        // lowest x, then lowest y: a hull vertex
+    for (int t = 1; ; t++) {
+        ll m = n;                                       // guess h <= m = 2^(2^t), capped at n
+        if ((1 << t) < 62) m = min<ll>(n, 1LL << (1 << t));
+        vector<vector<Pt>> mini;                        // hull each group of m points
+        for (ll i = 0; i < n; i += m)
+            mini.push_back(hull(vector<Pt>(p.begin() + i, p.begin() + min<ll>(n, i + m))));
+        vector<Pt> res = {start};
+        for (ll step = 0; step < m; step++) {           // Jarvis wrap, at most m steps
+            Pt cur = res.back(), best = cur;
+            for (auto& H : mini) {                      // each mini hull offers one candidate
+                Pt c = H[tangent(H, cur)];
+                if (better(cur, c, best)) best = c;
+            }
+            if (best == start) return res;              // the loop closed: this is the hull
+            res.push_back(best);
+        }
+        // m steps were not enough, so h > m: square the guess and start over
+    }
+}
+
+int main() {
+    int n; cin >> n;
+    vector<Pt> p(n);
+    for (auto& q : p) cin >> q.x >> q.y;
+    vector<Pt> h = chan(p);                             // counter-clockwise, no collinear points
+    cout << h.size() << "\\n";
+    for (auto& q : h) cout << q.x << " " << q.y << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  cross: L("ll cross(const Pt& o"), mono: L("vector<Pt> hull(vector<Pt> p)"),
+  bHead: L("bool better("), bSelf: [L("if (a == p) return false;"), L("if (b == p) return true;")], bCross: L("if (c != 0) return c > 0;"), bFar: L("// same ray: the farther point wins"),
+  tHead: L("int tangent("), tOne: L("if (k == 1) return 0;"), t0: L("// H[0] beats both neighbours"), tDown0: L("bool down0"), tLoop: L("while (lo < hi)"),
+  tMid: L("int mid = (lo + hi) / 2;"), tDown: L("bool down = B(mid + 1, mid);"), tPast: L("bool past ="), tUpd: L("if (past) hi = mid; else lo = mid + 1;"), tRet: L("return lo;"),
+  cHead: L("vector<Pt> chan("), cStart: L("Pt start = *min_element"), cGuess: [L("ll m = n;"), L("if ((1 << t) < 62)")], cGroups: [L("vector<vector<Pt>> mini;"), L("for (ll i = 0; i < n; i += m)"), L("mini.push_back(hull(")],
+  cWrap: L("for (ll step = 0; step < m; step++)"), cCur: L("Pt cur = res.back(), best = cur;"), cCand: L("Pt c = H[tangent(H, cur)];"), cBest: L("if (better(cur, c, best)) best = c;"),
+  cClose: L("if (best == start) return res;"), cPush: L("res.push_back(best);"), cRestart: L("// m steps were not enough")
+};
+
+/* ---------- exact geometry, mirrors sol.cpp ---------- */
+const crs = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+const d2 = (a, b) => (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y);
+const same = (a, b) => a.x === b.x && a.y === b.y;
+const cnt = { c: 0 };                                        // counts better() calls
+function better(p, a, b) {
+  cnt.c++;
+  if (same(a, p)) return false;
+  if (same(b, p)) return true;
+  const c = crs(p, a, b);
+  if (c !== 0) return c > 0;
+  return d2(p, a) > d2(p, b);
+}
+function monoHull(P) {                                       // monotone chain, keeps point objects
+  const p = P.slice().sort((a, b) => a.x - b.x || a.y - b.y).filter((q, i, s) => i === 0 || !same(q, s[i - 1]));
+  const n = p.length; if (n <= 1) return p;
+  const h = [];
+  for (let i = 0; i < n; i++) { while (h.length >= 2 && crs(h[h.length - 2], h[h.length - 1], p[i]) <= 0) h.pop(); h.push(p[i]); }
+  for (let i = n - 2, t = h.length + 1; i >= 0; i--) { while (h.length >= t && crs(h[h.length - 2], h[h.length - 1], p[i]) <= 0) h.pop(); h.push(p[i]); }
+  h.pop(); return h;
+}
+function tangent(Hh, p, tr) {                                // same control flow as tangent() in C++
+  const k = Hh.length; if (k === 1) { tr && tr.push({ kind: "one" }); return 0; }
+  const B = (i, j) => better(p, Hh[i], Hh[j]);
+  const b01 = B(0, 1), b0k = b01 && B(0, k - 1);
+  if (b01 && b0k) { tr && tr.push({ kind: "zero" }); return 0; }
+  const down0 = B(1, 0); tr && tr.push({ kind: "down0", down0 });
+  let lo = 1, hi = k - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1, down = B(mid + 1, mid);
+    const past = down0 ? (!down || B(0, mid)) : (!down && B(mid, 0));
+    tr && tr.push({ kind: "step", lo, hi, mid, down, past, down0 });
+    if (past) hi = mid; else lo = mid + 1;
+  }
+  tr && tr.push({ kind: "done", lo });
+  return lo;
+}
+const guessM = (t, n) => (1 << t) < 62 ? Math.min(n, Math.pow(2, 1 << t)) : n;
+
+/* ---------- plot: points on the left (x <= 580), panel on the right ---------- */
+function geo(raw) {
+  let x0 = Math.min(...raw.map(p => p[0])), x1 = Math.max(...raw.map(p => p[0])), y0 = Math.min(...raw.map(p => p[1])), y1 = Math.max(...raw.map(p => p[1]));
+  if (x1 === x0) { x0 -= 1; x1 += 1; } if (y1 === y0) { y0 -= 1; y1 += 1; }
+  const s = Math.min(500 / (x1 - x0), 340 / (y1 - y0));
+  const ox = 60 + (500 - s * (x1 - x0)) / 2, oy = 405 - (340 - s * (y1 - y0)) / 2;
+  return { X: p => ox + (p.x - x0) * s, Y: p => oy - (p.y - y0) * s };
+}
+/* st: { pts, G, mini, act, res, cur, rays:[{to,s}], ps, panel, final, dot, round } */
+function draw(st) {
+  const { pts, G } = st, els = [], P = q => [G.X(q), G.Y(q)];
+  if (st.final) els.push({ t: "poly", id: "hullPoly", pts: st.final.map(P), s: "done", filled: true });
+  (st.mini || []).forEach((h, g) => els.push({ t: "poly", id: "mh" + st.round + "_" + g, pts: h.map(P), s: st.act === g ? "active" : "acc", dash: true, filled: st.act === g }));
+  const res = st.res || [];
+  for (let q = 1; q < res.length; q++) { const a = P(res[q - 1]), b = P(res[q]); els.push({ t: "edge", id: "he" + q, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 11, r2: 11, s: "done", w: 2.8, dir: !st.final }); }
+  (st.rays || []).forEach((r, g) => { if (!r || !st.cur || same(r.to, st.cur)) return; const a = P(st.cur), b = P(r.to); els.push({ t: "edge", id: "ray" + g, x1: a[0], y1: a[1], x2: b[0], y2: b[1], r1: 11, r2: 12, s: r.s, dir: true, w: r.s === "hi" ? 2.6 : 1.6 }); });
+  pts.forEach((q, i) => els.push({ t: "node", id: "p" + i, x: G.X(q), y: G.Y(q), r: 11, label: String(q.id), s: (st.ps && st.ps[i]) || "idle", size: 11 }));
+  (st.panel || []).forEach((t, q) => els.push({ t: "text", id: "pn" + q, x: 790, y: 28 + q * 23, label: t[0], s: t[1] || "plain", size: 14, anchor: "end" }));
+  if (st.dot) els.push({ t: "dot", id: "dot", path: st.dot.map(P), s: st.dotS || "done", dur: 1100 });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- Recorder: runs chan() from sol.cpp and snapshots it ---------- */
+function Recorder(raw, opts) {
+  opts = opts || {};
+  const pts = raw.map((p, i) => ({ x: p[0], y: p[1], id: i }));
+  const G = geo(raw), n = pts.length, frames = [];
+  const nm = q => "p" + q.id;
+  let start = pts[0]; pts.forEach(q => { if (q.x < start.x || (q.x === start.x && q.y < start.y)) start = q; });
+  const idx = q => pts.indexOf(q);
+  const rounds = [];
+  const base = (mini, res, cur, t) => { const ps = {}; res.forEach(q => ps[idx(q)] = "done"); if (cur) ps[idx(cur)] = "cur"; return { pts, G, mini, res: res.slice(), cur, ps, round: t }; };
+  const snap = (say, line, st) => frames.push({ say, line, els: draw(st), hold: opts.hold });
+  cnt.c = 0;
+  snap(`Start at <code>${nm(start)}(${start.x},${start.y})</code>: lowest x, then lowest y. It is surely a hull vertex, found in one O(n) scan, no sorting.`, LN.cStart,
+    { ...base([], [], start, 0), panel: [["n = " + n, "plain"], ["start = " + nm(start), "cur"]] });
+  for (let t = 1; ; t++) {
+    const m = guessM(t, n), mini = [], c0 = cnt.c;
+    for (let i = 0; i < n; i += m) mini.push(monoHull(pts.slice(i, Math.min(n, i + m))));
+    const detail = opts.detail ? opts.detail(t, m, mini.length) : false;
+    const head = () => [["round t = " + t, "plain"], ["m = 2^(2^" + t + ") = " + (m === n && Math.pow(2, 1 << t) > n ? n + " (capped)" : m), "plain"], ["groups = " + mini.length, "acc"]];
+    snap(`Round ${t}: guess <b>h ≤ m = ${m}</b>${m === n && Math.pow(2, 1 << t) > n ? " (2^(2^" + t + ") is past n, so m = n)" : ""}. Cut the input into ${mini.length} group${mini.length > 1 ? "s" : ""} of ≤ ${m} points (just input order) and hull each with monotone chain (purple). ${mini.length === 1 ? "With one group the mini hull is already the whole hull." : "Interior points of a group vanish now and are never looked at again."}`,
+      LN.cGroups, { ...base(mini, [], null, t), panel: head() });
+    const res = [start]; let closed = false, steps = 0;
+    for (let step = 0; step < m; step++) {
+      steps++;
+      const cur = res[res.length - 1]; let best = cur; const rays = [], log = [];
+      for (let g = 0; g < mini.length; g++) {
+        const tr = [], before = cnt.c, ti = tangent(mini[g], cur, tr), used = cnt.c - before, c = mini[g][ti];
+        const wins = better(cur, c, best), was = best; if (wins) best = c;
+        rays.forEach(r => { if (r) r.s = "idle"; });
+        rays[g] = { to: c, s: wins ? "hi" : "active" };
+        if (!wins) rays.forEach((r, j) => { if (r && j !== g && same(r.to, best)) r.s = "hi"; });
+        log.push([`G${g} → ${same(c, cur) ? "only p itself" : nm(c)}`, "idle", c]);
+        log.forEach(e => e[1] = same(e[2], best) && !same(best, cur) ? "hi" : "idle");
+        if (detail) {
+          const ps = base(mini, res, cur, t).ps; mini[g].forEach(q => { const i = idx(q); if (!ps[i]) ps[i] = "active"; });
+          if (!same(best, cur)) ps[idx(best)] = ps[idx(best)] === "done" ? "done" : "hi";
+          const txt = same(c, cur) ? `Group ${g}'s mini hull is just <code>${nm(cur)}</code> itself: no candidate.` :
+            `Ask group ${g}: binary search on its ${mini[g].length}-vertex mini hull returns <code>${nm(c)}</code>, the vertex that is most clockwise as seen from <code>${nm(cur)}</code> (${used} comparisons). ` +
+            (wins ? (same(was, cur) ? "First candidate: best so far." : `It beats <code>${nm(was)}</code>: new best.`) : `<code>${nm(best)}</code> is still more clockwise, so it stays best.`);
+          snap(txt, [LN.cCand, LN.cBest], { ...base(mini, res, cur, t), act: g, ps, rays: rays.map(r => r && { ...r }), panel: head().concat([["wrap step " + (step + 1) + " of ≤ " + m, "plain"], ["comparisons = " + (cnt.c - c0), "plain"]]).concat(log.map(e => [e[0], e[1]])) });
+        }
+      }
+      const fin = rays.map(r => r && { ...r, s: same(r.to, best) ? "hi" : "idle" });
+      if (same(best, start)) {
+        closed = true;
+        snap(`Step ${step + 1}: the best candidate is <code>${nm(start)}</code>, the start. The loop closed after ${res.length} vertices ≤ m, so this round succeeds.`, LN.cClose,
+          { ...base(mini, res, cur, t), rays: fin, panel: head().concat([["wrap step " + (step + 1) + " of ≤ " + m, "plain"], ["comparisons = " + (cnt.c - c0), "plain"], ["closed: h = " + res.length, "done"]]), dot: [cur, start] });
+        break;
+      }
+      res.push(best);
+      snap(mini.length === 1 ? `Step ${step + 1}: the only mini hull is the whole hull, so its binary search hands back the next vertex directly: <code>${nm(best)}</code>. Walk there.`
+      : `Step ${step + 1}: the winner among the ${mini.length} candidates${detail ? "" : " (one per mini hull, each found by binary search)"} is <code>${nm(best)}</code>: the next hull vertex counter-clockwise. Walk there.`,
+        LN.cPush, { ...base(mini, res, best, t), rays: detail ? [] : fin.map(r => r && { ...r, s: same(r.to, best) ? "done" : "idle" }), cur: detail ? best : cur, ps: base(mini, res, best, t).ps,
+          panel: head().concat([["wrap step " + (step + 1) + " of ≤ " + m, "plain"], ["comparisons = " + (cnt.c - c0), "plain"], ["found " + res.length + " vertices", "done"]]), dot: [cur, best] });
+    }
+    rounds.push({ t, m, groups: mini.length, steps, closed, cmp: cnt.c - c0, mini, found: res.length });
+    if (closed) {
+      const ps = {}; res.forEach(q => ps[idx(q)] = "done");
+      frames.push({ say: `Hull, counter-clockwise from <code>${nm(start)}</code>: <b>${res.map(nm).join(", ")}</b> (h = ${res.length}). Total comparisons over all rounds: ${cnt.c}.`, line: LN.cClose,
+        els: draw({ pts, G, res: res.concat([start]), ps, final: res, round: "f", panel: rounds.map(r => ["round " + r.t + ": m = " + r.m + (r.closed ? ", closed" : ", aborted"), r.closed ? "done" : "bad"]).concat([["h = " + res.length, "done"]]) }) });
+      return { frames, hull: res.map(q => [q.x, q.y]), rounds, pts, G, start, total: cnt.c };
+    }
+    snap(`${m} wrap steps used and the loop is still open, so h > ${m}. The ${res.length} vertices found are real hull vertices, but the guess was too small: <b>square m</b> and start over.`, LN.cRestart,
+      { ...base(mini, res, null, t), panel: head().concat([["comparisons = " + (cnt.c - c0), "plain"], ["after " + m + " steps: not closed", "bad"], ["next: m = " + guessM(t + 1, n), "active"]]) });
+  }
+}
+
+/* ---------- tangent demo on one bigger mini hull ---------- */
+const DEC = [[-10, 0], [-8, -6], [-3, -9], [3, -9], [8, -6], [10, 0], [8, 6], [3, 9], [-3, 9], [-8, 6]].map((p, i) => ({ x: p[0], y: p[1], id: i }));
+const DP = { x: 21, y: 8, id: "p" };
+const DX = q => 205 + q.x * 14, DY = q => 228 - q.y * 14;
+function drawDec(o) {
+  const els = [];
+  els.push({ t: "poly", id: "dec", pts: DEC.map(q => [DX(q), DY(q)]), s: "acc", dash: true });
+  (o.rays || []).forEach(([i, s], j) => els.push({ t: "edge", id: "dr" + j, x1: DX(DP), y1: DY(DP), x2: DX(DEC[i]), y2: DY(DEC[i]), r1: 13, r2: 13, s, dir: true, w: 1.8 }));
+  DEC.forEach((q, i) => els.push({ t: "node", id: "dv" + i, x: DX(q), y: DY(q), r: 13, label: o.rank ? String(o.rank[i]) : String(i), s: (o.vs && o.vs[i]) || "idle", size: 12, sub: o.rank ? "H" + i : "", subPos: "top" }));
+  els.push({ t: "node", id: "dp", x: DX(DP), y: DY(DP), r: 13, label: "p", s: "cur" });
+  if (o.range) {
+    o.range.forEach((s, i) => els.push({ t: "cell", id: "ix" + i, x: 64 + i * 40, y: 425, w: 34, h: 30, label: String(i), s, size: 13 }));
+    els.push({ t: "text", id: "ixT", x: 64 + 10 * 40 - 8, y: 430, label: "indices of H", s: "idle", size: 13, anchor: "start" });
+  }
+  (o.panel || []).forEach((t, q) => els.push({ t: "text", id: "dpn" + q, x: 790, y: 236 + q * 23, label: t[0], s: t[1] || "plain", size: 14, anchor: "end" }));
+  return els;
+}
+const DRANK = DEC.map(v => DEC.filter(w => better(DP, w, v)).length + 1);
+function tanFrames() {
+  cnt.c = 0; const tr = []; const ans = tangent(DEC, DP, tr); const fr = [];
+  const k = DEC.length;
+  fr.push({ say: "Zoom in on one mini hull H (10 vertices, counter-clockwise from its smallest point) and the current hull vertex p. We want the vertex with all of H to the left of the ray from p: the most clockwise one, farther on ties.", line: LN.tHead,
+    els: drawDec({ range: DEC.map(() => "idle"), panel: [["k = 10", "plain"]] }) });
+  const w01 = better(DP, DEC[0], DEC[1]), w0k = better(DP, DEC[0], DEC[k - 1]);
+  fr.push({ say: `Is H[0] already the answer? It must beat both neighbours: beats H[1]? <b>${w01 ? "yes" : "no"}</b>; beats H[9]? <b>${w0k ? "yes" : "no"}</b>. Not the best. Then <code>down0</code> = "H[1] beats H[0]" = <b>${tr[0].down0}</b>: ${tr[0].down0 ? "things improve right after H[0], so the best comes after a descent" : "things get worse right after H[0], so going forward we climb to the worst vertex first and only then descend to the best"}.`,
+    line: [LN.t0, LN.tDown0], els: drawDec({ rays: [[0, "active"], [1, w01 ? "idle" : "hi"], [k - 1, w0k ? "idle" : "hi"]], vs: { 0: "active", 1: w01 ? "idle" : "hi", [k - 1]: w0k ? "idle" : "hi" }, range: DEC.map((_, i) => i === 0 ? "bad" : "active"),
+      panel: [["H[0] beats H[1]: " + (w01 ? "yes" : "no"), "plain"], ["H[0] beats H[9]: " + (w0k ? "yes" : "no"), "plain"], ["down0 = " + tr[0].down0, "active"]] }) });
+  tr.filter(s => s.kind === "step").forEach(s => {
+    const range = DEC.map((_, i) => i === 0 ? "bad" : (i >= s.lo && i <= s.hi ? "active" : "idle")); range[s.mid] = "cur";
+    const why = s.down0
+      ? (!s.down ? `H[${s.mid + 1}] is worse than H[${s.mid}]: the descent is over, we are at or past the best.` : (s.past ? `H[${s.mid + 1}] beats H[${s.mid}], but H[${s.mid}] is worse than H[0]: this is the final descent, past the best.` : `H[${s.mid + 1}] beats H[${s.mid}] and H[${s.mid}] beats H[0]: still on the first descent.`))
+      : (s.down ? `H[${s.mid + 1}] beats H[${s.mid}]: we are descending towards the best, not past it.` : (s.past ? `H[${s.mid + 1}] is worse, and H[${s.mid}] beats H[0]: we are on the final climb, so the best is at mid or before.` : `H[${s.mid + 1}] is worse, and H[${s.mid}] is worse than H[0] too: still on the first climb.`));
+    fr.push({ say: `lo = ${s.lo}, hi = ${s.hi}, mid = <b>${s.mid}</b>. ${why} So ${s.past ? "hi = mid" : "lo = mid + 1"}.`, line: [LN.tMid, LN.tDown, LN.tPast, LN.tUpd],
+      els: drawDec({ rays: [[s.mid, "cur"], [s.mid + 1, s.down ? "hi" : "idle"], [0, "acc"]], vs: { [s.mid]: "cur", [s.mid + 1]: s.down ? "hi" : "idle", 0: "acc" }, range,
+        panel: [["lo = " + s.lo + ", hi = " + s.hi + ", mid = " + s.mid, "plain"], ["down = H[" + (s.mid + 1) + "] better? " + s.down, s.down ? "hi" : "plain"], ["past = " + s.past, s.past ? "done" : "active"]] }) });
+  });
+  fr.push({ say: `lo = hi = <b>${ans}</b>: H[${ans}] is the tangent point, with all of H on the left of the ray p → H[${ans}]. ${cnt.c} calls to <code>better</code>. At k = 10 a scan is just as cheap, but the search costs about 2 log₂ k + 3: some 37 calls at k = 10<sup>5</sup> instead of 10<sup>5</sup>.`, line: LN.tRet,
+    els: drawDec({ rays: [[ans, "done"]], vs: { [ans]: "done" }, range: DEC.map((_, i) => i === ans ? "done" : "idle"), panel: [["answer: H[" + ans + "]", "done"], ["comparisons = " + cnt.c, "plain"]] }) });
+  return fr;
+}
+
+/* ---------- main example: 16 points, groups of 4 by input order, h = 6 ---------- */
+const PTS = [[3, 5], [5, 0], [0, 4], [6, 3], [11, 2], [14, 5], [15, 1], [10, 5], [16, 9], [20, 7], [12, 8], [13, 13], [8, 10], [3, 8], [4, 12], [7, 7]];
+const R0 = Recorder(PTS, { detail: t => t === 1 });
+const G0 = R0.G, P0 = R0.pts, IX = q => P0.indexOf(q);
+const finalEls = R0.frames[R0.frames.length - 1].els;
+const plainEls = (ps, more) => draw(Object.assign({ pts: P0, G: G0, ps: ps || {}, round: 0 }, more || {}));
+const mini1 = R0.rounds[0].mini;
+
+/* scene 1 */
+const s1 = [
+  { say: "Given n points, find the convex hull. Monotone chain does it in O(n log n), but the answer often has far fewer corners than there are points.", els: plainEls({}) },
+  { say: `Here the hull has <b>h = ${R0.hull.length}</b> corners out of n = 16 points. Chan's algorithm runs in <b>O(n log h)</b>: it pays for the size of the answer, and that bound is optimal.`,
+    els: finalEls.filter(e => !/^pn/.test(e.id)).concat([{ t: "badge", id: "bg", x: 690, y: 200, label: "h = 6, n = 16", s: "done" }, { t: "badge", id: "bg2", x: 690, y: 240, label: "goal: O(n log h)", s: "cur" }]) }
+];
+
+/* scene 2: the two classic costs, with real counts */
+const s2 = [];
+{
+  const nlog = Math.round(16 * Math.log2(16));
+  s2.push({ say: `Monotone chain sorts all n points first: about n·log₂n = <b>${nlog}</b> comparisons here, no matter that only 6 points end up on the hull.`, hold: 2000,
+    els: plainEls({}).concat([{ t: "counter", id: "cnt", x: 690, y: 150, size: 20, prefix: "sort ≈ ", value: nlog, from: 0, s: "active" }, { t: "badge", id: "b1", x: 690, y: 200, label: "monotone chain: O(n log n)", s: "active" }]) });
+  // Jarvis step from the start: real scan in input order
+  const st = R0.start; let best = st, tests = 0; const ups = [];
+  P0.forEach(q => { if (q === st) return; tests++; if (better(st, q, best)) { best = q; ups.push([q, tests]); } });
+  ups.forEach(([q, k], j) => s2.push({ say: j === 0 ? `Jarvis march (gift wrapping) from <code>p${st.id}</code>: scan every point and keep the most clockwise one. First best: <code>p${q.id}</code>.` : `Scanning on, <code>p${q.id}</code> is more clockwise: new best after ${k} tests.` + (j === ups.length - 1 ? ` The scan still has to visit every remaining point (the moving dot); none beats it.` : ""), hold: j === ups.length - 1 ? 2800 : 1100,
+    els: plainEls({ [IX(st)]: "cur", [IX(q)]: "hi" }, { cur: st, rays: [{ to: q, s: "hi" }] }).concat([{ t: "counter", id: "cnt", x: 690, y: 150, size: 20, prefix: "tests ", value: k, from: j ? ups[j - 1][1] : 0, s: "active" }])
+      .concat(j === ups.length - 1 ? [{ t: "dot", id: "scan", path: P0.filter(r => r !== st).map(r => [G0.X(r), G0.Y(r)]), s: "active", dur: 2600 }] : []) }));
+  s2.push({ say: `One wrap step tests all n − 1 = 15 other points to find one hull edge. h = 6 steps cost ≈ 6 × 15 = 90 tests: <b>O(n·h)</b>. Lovely when h is tiny, but O(n²) when every point is on the hull.`,
+    els: plainEls({ [IX(st)]: "done", [IX(best)]: "done" }, { res: [st, best] }).concat([{ t: "counter", id: "cnt", x: 690, y: 150, size: 20, prefix: "tests ≈ ", value: 90, from: tests, s: "bad" }, { t: "badge", id: "b1", x: 690, y: 200, label: "Jarvis: O(n·h)", s: "bad" }]) });
+  s2.push({ say: "Chan's algorithm takes the best of both: <b>O(n log h)</b>, which is never worse than either (log h ≤ log n and log h ≤ h). With n = 10<sup>6</sup> and h = 20 that is about 4.3·10<sup>6</sup> steps instead of 2·10<sup>7</sup>.",
+    els: plainEls({}).concat([{ t: "badge", id: "b1", x: 690, y: 160, label: "monotone chain: O(n log n)", s: "active" }, { t: "badge", id: "b2", x: 690, y: 200, label: "Jarvis: O(n·h)", s: "bad" }, { t: "badge", id: "b3", x: 690, y: 240, label: "Chan: O(n log h)", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const TF = tanFrames();
+const s3 = [];
+{
+  const st = R0.start;
+  s3.push({ say: "Step one: cut the points into groups of size <b>m</b> (here m = 4, simply by input order) and hull each group with monotone chain. That costs (n/m)·m log m = <b>O(n log m)</b>, and points inside a mini hull are gone for good.",
+    els: plainEls({}, { mini: mini1, round: 1 }).concat([{ t: "text", id: "lbl", x: 690, y: 200, label: "4 mini hulls of ≤ 4 points", s: "acc", size: 15 }]) });
+  const f = R0.frames.find(fr => /Ask group 3/.test(fr.say));
+  s3.push({ say: `Step two: gift-wrap, but ask the <b>mini hulls</b> instead of the points. From the current hull vertex <code>p${st.id}</code>, each mini hull reports its most clockwise vertex by <b>binary search</b> in O(log m).`, els: f.els });
+  const g = R0.frames.find(fr => /^Step 1:/.test(fr.say));
+  s3.push({ say: "The best of these n/m candidates is exactly the next hull vertex. One wrap step now costs (n/m)·log m instead of n, so h steps cost <b>(h/m)·n log m</b>: with m ≈ h that is O(n log h).", els: g.els });
+  s3.push({ say: "Why binary search works on a mini hull: label each vertex with its rank as seen from p (1 = most clockwise). Walking around H the ranks rise once and fall once, one best and one worst: a cyclic bitonic sequence.",
+    els: drawDec({ rank: DRANK, vs: Object.fromEntries(DEC.map((_, i) => [i, DRANK[i] === 1 ? "done" : "idle"])), rays: [[DRANK.indexOf(1), "done"]], panel: [["ranks around H:", "plain"], [DRANK.join(" "), "active"]] }) });
+  s3.push({ say: "We do not know h. Guess <b>m = 2<sup>2<sup>t</sup></sup></b> = 4, 16, 256, 65536, …: wrap at most m steps; if the loop has not closed, h &gt; m, so square m and start again. Squaring makes the rounds' costs grow geometrically, so the last round pays for all.",
+    els: [{ t: "cell", id: "gt0", x: 140, y: 150, w: 90, h: 44, label: "m = 4", s: "bad", sub: "t = 1" }, { t: "cell", id: "gt1", x: 280, y: 150, w: 90, h: 44, label: "m = 16", s: "bad", sub: "t = 2" },
+      { t: "cell", id: "gt2", x: 420, y: 150, w: 90, h: 44, label: "m = 256", s: "done", sub: "t = 3" }, { t: "cell", id: "gt3", x: 560, y: 150, w: 100, h: 44, label: "m = 65536", s: "idle", sub: "t = 4" },
+      { t: "edge", id: "ga0", x1: 185, y1: 150, x2: 235, y2: 150, s: "idle", dir: true }, { t: "edge", id: "ga1", x1: 325, y1: 150, x2: 375, y2: 150, s: "idle", dir: true }, { t: "edge", id: "ga2", x1: 465, y1: 150, x2: 510, y2: 150, s: "idle", dir: true },
+      { t: "para", id: "gp", x: 90, y: 230, w: 560, h: 110, s: "acc", html: "Say h = 100. Round 1 (m = 4) and round 2 (m = 16) run out of steps and abort. Round 3 (m = 256 ≥ 100) closes the loop. Each round costs O(n log m) = O(n·2<sup>t</sup>): the costs double, so the total is under twice the last round." },
+      { t: "dot", id: "gd", path: [[140, 120], [280, 120], [420, 120]], s: "cur", dur: 1600 }] });
+}
+
+/* scene 4: the real run */
+const s4 = R0.frames;
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Mini hulls lose nothing.</b> The best point of a group seen from p is extreme in that group (all of the group is on one side of its ray), so it is a vertex of the group's strict hull. The best of the group winners is the best overall point: the next hull vertex.",
+    "<b>Binary search is exact.</b> p is a vertex of the whole hull, so it is never inside a mini hull: it is outside or one of its vertices. Then all of H sits in a cone of angle &lt; 180° at p, \"more clockwise, then farther, p worst\" is a strict total order, and around H it is cyclically bitonic. <code>past</code> is monotone in mid.",
+    "<b>Wrapping is right, rounds are safe.</b> From the lowest point each step yields the counter-clockwise successor, so after h steps we are back at the start. A round with m ≥ h closes; a round with m &lt; h stops after m true vertices and only wastes its own O(n log m) work.",
+    "<b>Degenerate input.</b> Ties on one ray go to the farther point, so collinear boundary points are skipped. Duplicates compare equal and p itself is worst, so a candidate equal to p never wins. All collinear: start → far end → start, two points."
+  ];
+  // claim 1: group 2 drops its interior point; its best from the start is a mini hull vertex
+  const ex1 = R0.frames.find(fr => /Ask group 2/.test(fr.say)) || R0.frames[3];
+  s5.push({ say: "Claim 1: a point strictly inside its group's hull (like p8 inside group 2) can never be the most clockwise one: the ray through it would leave group points on both sides.", extra: H.claims(claims, 0), els: ex1.els });
+  s5.push({ say: "Claim 2: ranks around a mini hull fall once and rise once, so a binary search with one reference vertex (H[0]) finds the minimum.", extra: H.claims(claims, 1),
+    els: drawDec({ rank: DRANK, vs: Object.fromEntries(DEC.map((_, i) => [i, DRANK[i] === 1 ? "done" : "idle"])), rays: [[DRANK.indexOf(1), "done"], [DRANK.indexOf(10), "bad"]], panel: [["best = rank 1", "done"], ["worst = rank 10", "bad"]] }) });
+  const ab = R0.frames.find(fr => /still open/.test(fr.say));
+  s5.push({ say: "Claim 3: round 1 stopped after 4 steps with 5 genuine hull vertices (green). Nothing wrong was produced, the budget simply ran out.", extra: H.claims(claims, 2), els: ab.els });
+  const col = Recorder([[0, 1], [4, 3], [2, 2], [6, 4], [2, 2], [8, 5]]);
+  s5.push({ say: "Claim 4: six collinear points (one duplicated) wrap to the two endpoints, exactly like monotone chain.", extra: H.claims(claims, 3), els: col.frames[col.frames.length - 1].els });
+  s5.push({ say: "So the output is the strict hull, counter-clockwise from the lowest point: the same list monotone chain prints.", extra: H.claims(claims, 4), els: finalEls });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const [r1, r2] = R0.rounds;
+  s6.push({ say: `One round with guess m: building mini hulls is (n/m)·O(m log m) = O(n log m); each of ≤ m wrap steps asks n/m hulls at O(log m) each, again O(n log m). Our run: round 1 used <b>${r1.cmp}</b> comparisons, round 2 used <b>${r2.cmp}</b>.`,
+    els: finalEls.filter(e => !/^pn/.test(e.id)).concat([{ t: "counter", id: "c1", x: 690, y: 160, size: 17, prefix: "round 1: ", value: r1.cmp, from: 0, s: "bad" }, { t: "counter", id: "c2", x: 690, y: 195, size: 17, prefix: "round 2: ", value: r2.cmp, from: 0, s: "done" }, { t: "badge", id: "bR", x: 690, y: 245, label: "round cost O(n log m)", s: "active" }]) });
+  // bars: squaring vs doubling, for h = 1000
+  const sq = [2, 4, 8, 16], db = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+  const bars = (arr, x0, w, gap, upto, s, pre) => arr.slice(0, upto).map((v, i) => ({ t: "box", id: pre + i, x: x0 + i * (w + gap), y: 400 - v * 16, w, h: v * 16, s }));
+  const lab = (arr, x0, w, gap, upto, pre, f) => arr.slice(0, upto).map((v, i) => ({ t: "text", id: pre + "t" + i, x: x0 + i * (w + gap) + w / 2, y: 418, label: f(i), s: "idle", size: 12 }));
+  const frame = (k, say, final) => ({
+    say, hold: 1500,
+    els: [{ t: "text", id: "h1", x: 190, y: 60, label: "squaring: m = 2^(2^t)", s: "done", size: 15 }, { t: "text", id: "h2", x: 590, y: 60, label: "doubling: m = 2^t", s: "bad", size: 15 }]
+      .concat(bars(sq, 90, 40, 12, Math.min(k, 4), "done", "bs")).concat(lab(sq, 90, 40, 12, Math.min(k, 4), "bs", i => "t=" + (i + 1)))
+      .concat(bars(db, 430, 22, 8, Math.min(k * 2.5, 10), "bad", "bd")).concat(lab(db, 430, 22, 8, Math.min(k * 2.5, 10), "bd", i => String(i + 1)))
+      .concat([{ t: "counter", id: "cs", x: 190, y: 95, size: 17, prefix: "total = ", suffix: "·n", value: sq.slice(0, Math.min(k, 4)).reduce((a, b) => a + b, 0), s: "done" },
+        { t: "counter", id: "cd", x: 590, y: 95, size: 17, prefix: "total = ", suffix: "·n", value: db.slice(0, Math.min(k * 2.5, 10)).reduce((a, b) => a + b, 0), s: "bad" }])
+      .concat(final ? [{ t: "badge", id: "bf1", x: 190, y: 130, label: "< 2·(last) < 4 n log h", s: "done" }, { t: "badge", id: "bf2", x: 590, y: 130, label: "≈ n log² h / 2", s: "bad" }] : [])
+  });
+  s6.push(frame(1, "Why square and not double? Take h = 1000. Bars show each round's cost in units of n (log₂ m). Squaring: log m = 2<sup>t</sup>, so the costs are 2, 4, 8, 16: each round doubles."));
+  s6.push(frame(2, "Doubling instead (m = 2, 4, 8, …) makes round t cost only t·n, but it needs log₂ h = 10 rounds to reach m ≥ h."));
+  s6.push(frame(4, "Squaring stops at the first t with 2<sup>2<sup>t</sup></sup> ≥ h, so 2<sup>t</sup> &lt; 2 log₂ h; a doubling series is below twice its last term: total &lt; 4·n·log₂ h. Doubling adds up to 1 + 2 + … + log h ≈ (log² h)/2 rounds of n.", true));
+  s6.push({ say: "Final bound: <b>O(n log h)</b> time, O(n) memory. It matches the Ω(n log h) lower bound (Kirkpatrick–Seidel), so no comparison-based algorithm does better.",
+    els: finalEls.filter(e => !/^pn/.test(e.id)).concat([{ t: "badge", id: "f1", x: 690, y: 150, label: "time O(n log h)", s: "done" }, { t: "badge", id: "f2", x: 690, y: 190, label: "memory O(n)", s: "done" }, { t: "badge", id: "f3", x: 690, y: 230, label: "optimal: Ω(n log h)", s: "cur" }]) });
+}
+
+/* scene 7: code synced, on a small input that closes in round 1, then the tangent search */
+const s7 = (() => {
+  const R = Recorder([[3, 2], [8, 1], [5, 4], [0, 0], [2, 5], [7, 8], [4, 6], [6, 3], [1, 7], [4, 4]], { detail: () => true });
+  return [{ say: "<code>better(p, a, b)</code> is the whole geometry: a beats b if b lies counter-clockwise of the ray p → a (cross &gt; 0); on the same ray the farther point wins; p itself always loses.", line: [LN.bHead, LN.bCross, LN.bFar], els: R.frames[0].els }]
+    .concat(R.frames).concat(TF);
+})();
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Tangent ties.</b> The binary search needs a strict order: more clockwise, then farther, and p itself worst (p may be a vertex of its own group, or a duplicate in another group). Mini hulls must be strict, with no collinear vertices.",
+  "<b>The guess schedule.</b> Square m, do not double it (doubling gives n log² h). Cap m at n, and compute 2<sup>2<sup>t</sup></sup> only while it fits in 64 bits: 1LL &lt;&lt; 64 is undefined.",
+  "<b>Constant factor.</b> Rebuilding mini hulls every round and the binary searches cost more than one sort. For n ≤ 2·10<sup>5</sup>, monotone chain is simpler and usually faster."
+];
+const trig = [
+  "h is tiny and n is huge (10<sup>7</sup> points, a few dozen corners): you want to pay O(n log h), not O(n log n)",
+  "You need a tangent from a point to a convex polygon in O(log n): the bitonic binary search here is the reusable part",
+  "Theory questions: an output-sensitive, optimal hull. Note Jarvis is the case m = 1 and monotone chain is m = n"
+];
+const cmp = [
+  "<b>Monotone chain:</b> one sort plus a stack, O(n log n), tiny code. The default in contests, and it is what each Chan round uses inside.",
+  "<b>Jarvis march:</b> O(n·h) with no sort. Fine when h ≤ ~20; Chan is Jarvis made fast by asking mini hulls instead of points.",
+  "<b>Chan:</b> same output as monotone chain (strict, counter-clockwise), O(n log h). Pick it only when h ≪ n and n is very large."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for Chan's ideas when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) },
+  { say: "How it compares with its siblings.", extra: "<ul>" + cmp.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: cmp.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: i === 2 ? "cur" : "acc" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Points as <code>x y</code> pairs separated by commas, integers in −50..50, at most 20 points. Groups are taken in input order. More than 4 hull corners forces a restart with m = 16.",
+  value: "0 0, 3 1, 1 3, 4 4, 9 1, 7 2, 8 4, 6 3, 10 9, 1 10, 5 8, 6 6",
+  tests: ["3 3", "1 1, 1 1, 1 1", "0 0, 1 1, 2 2, 3 3, 2 2", "0 0, 4 0, 4 4, 0 4, 2 0, 2 2", "0 0, 10 1, 18 5, 22 12, 20 20, 12 24, 4 22, -2 16, -3 8, 5 10, 9 9, 12 14",
+    "-50 -50, 50 50, -50 50, 50 -50, 0 0, 10 -3, -7 22, 33 1, 0 49, -49 0, 12 12, 5 -40, 7 7, 8 8, -20 30, 30 -20, 1 2, 2 1, 45 45, -45 -45"],
+  run(text) {
+    const nums = text.split(/[\s,;]+/).filter(Boolean).map(Number);
+    if (!nums.length || nums.length % 2 || nums.some(v => !Number.isInteger(v) || Math.abs(v) > 50)) throw new Error("Give integer pairs x y with |x|, |y| ≤ 50.");
+    if (nums.length / 2 > 20) throw new Error("Use at most 20 points so the picture stays readable.");
+    const pts = []; for (let i = 0; i < nums.length; i += 2) pts.push([nums[i], nums[i + 1]]);
+    return Recorder(pts, { detail: (t, m, g) => t === 1 && g <= 3 }).frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Convex Hull", url: "https://cses.fi/problemset/task/2195", judge: "CSES", level: "easy", note: "any hull method; it wants collinear boundary points too" },
+  { name: "Convex Hull", url: "https://open.kattis.com/problems/convexhull", judge: "Kattis", level: "easy", note: "many test cases, duplicates included" },
+  { name: "Build the Fence (BSHEEP)", url: "https://www.spoj.com/problems/BSHEEP/", judge: "SPOJ", level: "medium", note: "hull plus careful output order and ties" },
+  { name: "Polygons (166B)", url: "https://codeforces.com/problemset/problem/166/B", judge: "Codeforces", level: "hard", note: "logarithmic tests against a convex polygon, the same bitonic idea" }
+];
+const s10 = [{ say: "Practice. Chan's algorithm is rarely required in contests; use these to drill hull output conventions and logarithmic searches on a convex polygon.", extra: H.practice(practice), els: finalEls }];
+
+/* scene 8, last frame: which convex hull method to pick (the same table on every hull page) */
+s8.push((() => {
+  const ME = 5;
+  const rows = [
+    ["Monotone chain", "O(n log n)", "Default for a fresh point set: (x, y) sort, no angles, easy collinear output"],
+    ["Graham scan", "O(n log n)", "You already sort by angle around a point, or want the hull from the lowest one"],
+    ["Jarvis march", "O(n·h)", "h is tiny (h < log n) or you only need the next few corners; no sort at all"],
+    ["QuickHull", "O(n log n) typical, O(n·h) worst", "Random clouds with few corners; the same idea is the practical 3D hull"],
+    ["Divide and conquer", "O(n log n) guaranteed", "You hold two hulls split by a line and must merge them: the bridge walk"],
+    ["Chan's algorithm", "O(n log h) guaranteed", "n is huge, h is small, and the bound must hold on every input"],
+    ["Online hull (map)", "O(log n) amortised per add", "Points arrive between queries, insert-only (deletions: go offline)"]
+  ];
+  const els = [{ t: "text", id: "pkT", x: 400, y: 30, label: "Which hull method? Pick by n, h and how the points arrive", s: "plain", size: 15, anchor: "middle", bold: true }];
+  rows.forEach(([name, cost, when], i) => {
+    const y = 78 + i * 52, me = i === ME;
+    if (me) els.push({ t: "box", id: "pkB", x: 12, y: y - 25, w: 776, h: 50, s: "cur" });
+    els.push({ t: "cell", id: "pkN" + i, x: 112, y, w: 184, h: 38, label: name, size: 14, s: me ? "cur" : i === 0 ? "done" : "idle" });
+    els.push({ t: "text", id: "pkC" + i, x: 218, y: y - 7, label: cost, s: me ? "cur" : "acc", size: 13, anchor: "start", mono: true });
+    els.push({ t: "text", id: "pkW" + i, x: 218, y: y + 13, label: when, s: me ? "cur" : "plain", size: 13, anchor: "start" });
+  });
+  const extra = "<ul>" + rows.map(([name, cost, when], i) => "<li>" + (i === ME ? "<b>" + name + "</b>" : name) + " (" + cost + "): " + when.replace("<", "&lt;") + "</li>").join("") + "</ul>";
+  return { say: "All seven hull methods side by side. Highlighted: this page. When the trigger on another row matches your problem better, reach for that one instead.", extra, els, hold: 4000 };
+})());
+
+const TOPIC = {
+  title: "Convex hull: Chan's algorithm",
+  subtitle: "Hull groups of m points with monotone chain, then gift-wrap over those mini hulls with one binary-search tangent each. Guess m = 2^(2^t) and restart when m wrap steps are not enough: O(n log h) in total.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "hull vertex / edge found"], ["cur", "current hull vertex p"], ["acc", "mini hull of a group"], ["active", "group being asked"], ["hi", "best candidate so far"], ["idle", "other points / beaten candidates"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

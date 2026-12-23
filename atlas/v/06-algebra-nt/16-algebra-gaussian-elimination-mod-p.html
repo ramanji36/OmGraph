@@ -1,0 +1,310 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gaussian elimination mod p (rank and solution count) · CP Atlas</title>
+<meta name="description" content="Mod a prime any nonzero entry is an exact pivot: scale it to 1 with a^(p−2), clear its column; pivots give the rank and a consistent system has p^(m − rank) solutions.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;gaussian elimination&quot;,&quot;linear algebra&quot;,&quot;modular inverse&quot;,&quot;rank&quot;,&quot;linear system&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Gaussian elimination mod p (rank and solution count)
+// @blurb Mod a prime any nonzero entry is an exact pivot: scale it to 1 with a^(p−2), clear its column; pivots give the rank and a consistent system has p^(m − rank) solutions.
+// @tags gaussian elimination, linear algebra, modular inverse, rank, linear system
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+ll P;                                          // prime modulus
+ll power(ll b, ll e) { ll r = 1; b %= P; for (; e; e >>= 1, b = b * b % P) if (e & 1) r = r * b % P; return r; }
+
+// a: n rows of m coefficients + 1 right-hand side. Returns -1 if no solution,
+// else the number of free variables f (there are P^f solutions); x gets one of them.
+int gauss(vector<vector<ll>> a, int m, vector<ll>& x) {
+    int n = a.size(), row = 0;
+    vector<int> where(m, -1);                  // where[col] = pivot row of col, -1 = free
+    for (int col = 0; col < m && row < n; col++) {
+        int sel = -1;
+        for (int i = row; i < n; i++) if (a[i][col]) { sel = i; break; }   // any nonzero pivot
+        if (sel == -1) continue;               // no pivot: col is a free variable
+        swap(a[sel], a[row]);
+        where[col] = row;
+        ll inv = power(a[row][col], P - 2);    // Fermat inverse, P prime
+        for (int j = col; j <= m; j++) a[row][j] = a[row][j] * inv % P;   // scale pivot to 1
+        for (int i = 0; i < n; i++) if (i != row && a[i][col]) {          // clear col elsewhere
+            ll f = a[i][col];
+            for (int j = col; j <= m; j++) a[i][j] = ((a[i][j] - f * a[row][j]) % P + P) % P;
+        }
+        row++;                                 // rank grows by one
+    }
+    for (int i = row; i < n; i++) if (a[i][m]) return -1;   // 0 = nonzero: inconsistent
+    x.assign(m, 0);                            // free variables = 0
+    for (int col = 0; col < m; col++) if (where[col] != -1) x[col] = a[where[col]][m];
+    return m - row;                            // rank = row, free = m - rank
+}
+
+int main() {
+    int n, m; cin >> n >> m >> P;
+    vector<vector<ll>> a(n, vector<ll>(m + 1));
+    for (auto& r : a) for (auto& v : r) { cin >> v; v = (v % P + P) % P; }
+    vector<ll> x;
+    int f = gauss(a, m, x);
+    if (f < 0) { cout << -1 << "\n"; return 0; }
+    cout << f << "\n";                         // P^f solutions
+    for (int j = 0; j < m; j++) cout << x[j] << " \n"[j == m - 1];
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  col: L_("for (int col = 0; col < m && row < n; col++)"), find: L_("if (a[i][col]) { sel = i; break; }"), free: L_("if (sel == -1) continue;"),
+  swap: L_("swap(a[sel], a[row]);"), inv: L_("ll inv = power(a[row][col], P - 2);"), scale: L_("a[row][j] = a[row][j] * inv % P;"),
+  elim: L_("for (int i = 0; i < n; i++) if (i != row && a[i][col])"), sub: L_("a[i][j] = ((a[i][j] - f * a[row][j]) % P + P) % P;"),
+  rank: L_("row++;"), incons: L_("if (a[i][m]) return -1;"), xs: L_("x[col] = a[where[col]][m];"), ret: L_("return m - row;"),
+  read: L_("v = (v % P + P) % P;")
+};
+const powm = (b, e, p) => { let r = 1n, x = BigInt(b) % BigInt(p), E = BigInt(e), P = BigInt(p); while (E > 0n) { if (E & 1n) r = r * x % P; x = x * x % P; E >>= 1n; } return Number(r); };
+const mulm = (a, b, p) => Number(BigInt(a) * BigInt(b) % BigInt(p));
+const SUB = "₀₁₂₃₄₅₆₇₈₉", sub = i => String(i).split("").map(d => SUB[d]).join("");
+
+/* ---------- recorder: runs the real elimination, rows keep their identity so swaps slide ---------- */
+function Recorder(A, m, p, opt) {
+  opt = opt || {};
+  const n = A.length, frames = [];
+  let a = A.map((r, id) => ({ id, v: r.map(x => ((x % p) + p) % p) }));
+  const where = Array(m).fill(-1), freeCols = new Set();
+  let row = 0, done = false, verdict = null, xsol = null;
+  const len = Math.max(1, ...a.flatMap(r => r.v.map(x => String(x).length)), String(p - 1).length);
+  const cw = Math.min(len <= 3 ? 60 : len * 8 + 14, 440 / (m + 1) - 6), ch = Math.min(46, 260 / n - 10);
+  const gridW = (m + 1) * (cw + 6) + 14, X0 = Math.max(70, (800 - (gridW + 220)) / 2 + 40);
+  const cx = j => X0 + j * (cw + 6) + cw / 2 + (j === m ? 14 : 0), Y0 = n <= 3 ? 160 : 135, cy = r => Y0 + r * (ch + 10);
+  const right = cx(m) + cw / 2 + 30;
+  function draw(o) {
+    o = o || {};
+    const els = [];
+    els.push({ t: "text", id: "ptxt", x: 400, y: 22, label: `${n} equations, ${m} unknowns, all arithmetic mod p = ${p}`, size: 14 });
+    for (let j = 0; j <= m; j++) {
+      const fr = freeCols.has(j), pv = j < m && where[j] !== -1;
+      els.push({ t: "text", id: "h" + j, x: cx(j), y: Y0 - ch / 2 - 22, label: j === m ? "b" : "x" + sub(j), size: 14, s: o.colHi === j ? "cur" : fr ? "plain" : pv ? "done" : "plain" });
+      if (j < m && (fr || pv)) els.push({ t: "text", id: "ht" + j, x: cx(j), y: Y0 - ch / 2 - 6, label: fr ? "free" : "pivot", size: 12, s: fr ? "idle" : "done" });
+    }
+    els.push({ t: "box", id: "sep", x: cx(m) - cw / 2 - 10, y: Y0 - ch / 2 - 6, w: 0.5, h: n * (ch + 10), s: "idle" });
+    a.forEach((r, ri) => {
+      els.push({ t: "text", id: "rl" + r.id, x: X0 - 36, y: cy(ri) + 5, label: "eq" + sub(r.id), size: 13, s: o.rowHi && o.rowHi[ri] ? (o.rowHi[ri] === "cur" ? "cur" : "active") : "plain" });
+      r.v.forEach((x, j) => {
+        let s = "idle";
+        if (ri < row && j < m && where[j] === ri) s = "done";
+        if (o.cellSt) s = o.cellSt(ri, j, x) || s;
+        els.push({ t: "cell", id: "c" + r.id + "_" + j, x: cx(j), y: cy(ri), w: cw, h: ch, label: String(x), s, size: len > 4 ? 12 : undefined });
+      });
+    });
+    // side panel
+    els.push({ t: "counter", id: "rk", x: right, y: Y0, value: row, prefix: "rank = ", size: 18, s: o.rankHi ? "cur" : "done", anchor: "start" });
+    els.push({ t: "text", id: "fr", x: right, y: Y0 + 35, label: `free so far: ${freeCols.size}`, size: 15, s: "plain", anchor: "start" });
+    if (o.note) els.push({ t: "text", id: "note", x: right, y: Y0 + 70, label: o.note, size: 14, s: o.noteS || "active", anchor: "start" });
+    if (o.extra) els.push(...o.extra);
+    return els;
+  }
+  const snap = (say, line, o) => frames.push({ say, line, els: draw(o) });
+  const scanDot = (col, from) => ({ t: "dot", id: "scan", path: [[cx(col), cy(from) - ch / 2 - 4], [cx(col), cy(n - 1) + ch / 2 + 4]], dur: 900 });
+  if (opt.intro !== false) snap("The augmented matrix [A | b]. Each row is one equation; the column after the bar is the right-hand side.", LN.read, {});
+  for (let col = 0; col < m && row < n; col++) {
+    let sel = -1; for (let i = row; i < n; i++) if (a[i].v[col]) { sel = i; break; }
+    if (sel === -1) {
+      freeCols.add(col);
+      snap(`Column x${sub(col)}: every entry from row ${row} down is 0, so there is no pivot. <b>x${sub(col)} is free</b>: any of the p values works, the pivots adjust.`, LN.free,
+        { colHi: col, cellSt: (ri, j) => j === col && ri >= row ? "bad" : null, extra: [scanDot(col, row)] });
+      continue;
+    }
+    snap(`Column x${sub(col)}: scan down from row ${row} for any nonzero entry. Found <b>${a[sel].v[col]}</b> in row ${sel}. Mod a prime, any nonzero is a good pivot (no precision issues).`, LN.find,
+      { colHi: col, cellSt: (ri, j) => j === col && ri >= row ? (ri === sel ? "cur" : ri < sel ? "bad" : null) : null, extra: [scanDot(col, row)] });
+    if (sel !== row) {
+      [a[sel], a[row]] = [a[row], a[sel]];
+      snap(`Swap rows ${sel} and ${row} so the pivot sits on the diagonal (same equations, new order).`, LN.swap, { colHi: col, cellSt: (ri, j) => ri === row ? (j === col ? "cur" : "acc") : ri === sel ? "acc" : null, rowHi: { [row]: "cur", [sel]: "act" } });
+    }
+    where[col] = row;
+    const pv = a[row].v[col], inv = powm(pv, p - 2, p);
+    for (let j = col; j <= m; j++) a[row].v[j] = mulm(a[row].v[j], inv, p);
+    snap(`Scale the pivot row by <code>${pv}⁻¹ = ${pv}^(p−2) = ${inv}</code> (Fermat): the pivot becomes <b>1</b>. Check: ${pv}·${inv} = ${pv * inv} ≡ 1 (mod ${p}).`, [LN.inv, LN.scale],
+      { colHi: col, cellSt: (ri, j) => ri === row && j >= col ? (j === col ? "cur" : "active") : null, note: `${pv}⁻¹ ≡ ${inv}`, rowHi: { [row]: "cur" } });
+    const targets = []; for (let i = 0; i < n; i++) if (i !== row && a[i].v[col]) targets.push(i);
+    for (const i of targets) {
+      const f = a[i].v[col];
+      for (let j = col; j <= m; j++) a[i].v[j] = ((a[i].v[j] - mulm(f, a[row].v[j], p)) % p + p) % p;
+      if (opt.verbose !== false || targets.length <= 2) {
+        const dots = []; for (let j = col; j <= m; j++) dots.push({ t: "dot", id: "ed" + j, path: [[cx(j), cy(row)], [cx(j) + 10, (cy(row) + cy(i)) / 2], [cx(j), cy(i)]], dur: 800 });
+        snap(`Row ${i} −= ${f} × (pivot row): its x${sub(col)} entry becomes 0. Subtracting a multiple of another equation never changes the solution set.`, LN.sub,
+          { colHi: col, cellSt: (ri, j) => ri === row && j >= col ? (j === col ? "cur" : "done") : ri === i && j >= col ? "active" : null, rowHi: { [row]: "cur", [i]: "act" }, extra: dots });
+      }
+    }
+    if (opt.verbose === false && targets.length > 2) snap(`Cleared column x${sub(col)} in rows ${targets.join(", ")}.`, LN.sub, { colHi: col });
+    row++;
+    snap(`Column x${sub(col)} is now a unit column (1 at row ${row - 1}, 0 elsewhere). Rank grows to <b>${row}</b>.`, LN.rank,
+      { rankHi: true, cellSt: (ri, j) => j === col ? (ri === row - 1 ? "done" : "idle") : null });
+  }
+  for (let col = 0; col < m; col++) if (where[col] === -1) freeCols.add(col);
+  const bad = []; for (let i = row; i < n; i++) if (a[i].v[m]) bad.push(i);
+  if (row < n) {
+    if (bad.length) {
+      verdict = -1;
+      snap(`Row ${bad[0]} now reads <code>0 = ${a[bad[0]].v[m]}</code>: impossible. The system has <b>no solution</b>.`, LN.incons,
+        { cellSt: (ri, j) => ri === bad[0] ? (j === m ? "bad" : "bad") : null, note: "inconsistent", noteS: "bad" });
+      return { frames, verdict, draw };
+    }
+    snap(`Rows ${row}…${n - 1} became <code>0 = 0</code>: they were combinations of the others. Consistent.`, LN.incons,
+      { cellSt: (ri) => ri >= row ? "idle" : null, note: "consistent", noteS: "done" });
+  }
+  const free = m - row;
+  xsol = Array(m).fill(0); for (let c = 0; c < m; c++) if (where[c] !== -1) xsol[c] = a[where[c]].v[m];
+  verdict = free;
+  const cnt = BigInt(p) ** BigInt(free);
+  snap(`Set every free variable to 0 and read each pivot variable from b: <code>x = (${xsol.join(", ")})</code>. Each free variable has p choices, so there are <b>p^${free} = ${cnt <= 10n ** 15n ? cnt : p + "^" + free}</b> solutions.`, LN.xs,
+    { cellSt: (ri, j) => j === m && ri < row ? "cur" : null, note: `rank ${row}, free ${free}`, noteS: "done",
+      extra: [{ t: "text", id: "xs", x: 400, y: 410, label: `x = (${xsol.join(", ")})   ·   ${cnt <= 10n ** 15n ? cnt : p + "^" + free} solution${cnt === 1n ? "" : "s"}`, size: 17, s: "done", bold: true }] });
+  return { frames, verdict, xsol, draw, row, where };
+}
+
+/* ---------- example: rank 2, one swap, two free columns ---------- */
+const P0 = 7, A0 = [[0, 2, 4, 1, 3], [3, 1, 2, 0, 5], [6, 4, 1, 1, 6]], M0 = 4;
+
+/* scene 1 */
+const eqs = A => A.map(r => r.slice(0, -1).map((c, j) => c ? `${c === 1 ? "" : c}x${sub(j)}` : null).filter(Boolean).join(" + ") + ` ≡ ${r[r.length - 1]}`);
+const s1 = [
+  { say: "Solve a system of linear equations where all arithmetic is modulo a prime p.", els: eqs(A0).map((t, i) => ({ t: "text", id: "eq" + i, x: 400, y: 150 + i * 45, label: t + "  (mod 7)", size: 20, s: "cur", mono: true })) },
+  { say: "Report whether a solution exists, the <b>rank</b>, one solution, and <b>how many</b> solutions there are.", els: Recorder(A0, M0, P0).frames[0].els }
+];
+
+/* scene 2 */
+const s2 = [];
+{
+  for (let t = 1; t <= 4; t++) s2.push({ say: t === 1 ? "Brute force: try every assignment of the m unknowns, p choices each." : "…and keep going.", hold: 700,
+    els: [{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "assignments tried: ", value: Math.pow(7, t), s: "active" }, { t: "text", id: "t", x: 400, y: 100, label: `p = 7, m = ${t}`, size: 18 }] });
+  s2.push({ say: "That is p<sup>m</sup>. With p = 10<sup>9</sup>+7 and m = 100 the count has 900 digits. We need polynomial time: O(n·m·min(n, m)).",
+    els: [{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "p^m ≈ 10^", from: 4, value: 900, s: "bad" }, { t: "text", id: "t", x: 400, y: 100, label: "p ≈ 10^9, m = 100", size: 18 }, { t: "badge", id: "b", x: 400, y: 230, label: "O(p^m): impossible", s: "bad" }] });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(A0, M0, P0, { intro: false });
+  const F = R.frames;
+  const invRow = [1, 2, 3, 4, 5, 6].map((v, i) => ({ t: "cell", id: "iv" + i, x: 220 + i * 70, y: 330, w: 54, h: 36, label: `${v}→${powm(v, 5, 7)}`, s: "acc", sub: i === 0 ? "a → a⁻¹ mod 7" : undefined }));
+  s3.push({ say: "Three row moves never change the set of solutions: swap two equations, multiply one by a <b>nonzero</b> constant, add a multiple of one equation to another. Each can be undone.",
+    els: [{ t: "badge", id: "m1", x: 400, y: 120, label: "swap rows", s: "acc" }, { t: "badge", id: "m2", x: 400, y: 170, label: "scale a row by c ≠ 0", s: "active" }, { t: "badge", id: "m3", x: 400, y: 220, label: "row_i −= f · row_j", s: "cur" }] });
+  s3.push({ say: "Mod a <b>prime</b> p, every nonzero a has an inverse <code>a^(p−2)</code>. So any nonzero entry can be scaled to 1, exactly like division over the reals, and with exact integers.",
+    els: [{ t: "badge", id: "m1", x: 400, y: 120, label: "swap rows", s: "acc" }, { t: "badge", id: "m2", x: 400, y: 170, label: "scale a row by c ≠ 0", s: "active" }, { t: "badge", id: "m3", x: 400, y: 220, label: "row_i −= f · row_j", s: "cur" }].concat(invRow) });
+  const fin = F[F.length - 1];
+  s3.push({ say: "Use one pivot per column to turn that column into a unit vector. The end state: pivot columns form an identity, columns with no pivot are <b>free</b>. Free variables can be anything, pivots are then forced: <b>p<sup>(m − rank)</sup></b> solutions.",
+    els: fin.els, line: fin.line });
+}
+
+/* scene 4 */
+const s4 = Recorder(A0, M0, P0).frames;
+
+/* scene 5 */
+const s5 = [];
+{
+  const claims = [
+    "<b>Same solutions.</b> Swap, scale by c ≠ 0, and <code>row<sub>i</sub> −= f·row<sub>j</sub></code> are invertible (swap back, scale by c⁻¹, add back), so every intermediate system has exactly the original solution set.",
+    "<b>Pivots always work mod p.</b> A nonzero pivot has inverse <code>a<sup>p−2</sup></code> by Fermat because p is prime. If a column has no nonzero below the current row, its variable is not determined by these rows: free.",
+    "<b>The end form is reduced.</b> Each pivot column is a unit vector, every row below the rank has all-zero coefficients. Rank = number of pivots = row.",
+    "<b>Count.</b> A zero row with b ≠ 0 means <code>0 = b</code>: no solution. Otherwise each assignment of the m − rank free variables extends uniquely (pivot x = b − Σ coef·free), giving <b>p<sup>m − rank</sup></b> solutions."
+  ];
+  const F = s4, swapF = F.find(f => /Swap rows/.test(f.say)), invF = F.find(f => /Fermat/.test(f.say)), redF = F.filter(f => /unit column/.test(f.say)).pop();
+  const bad = Recorder([[0, 2, 4, 1, 3], [3, 1, 2, 0, 5], [6, 4, 1, 1, 5]], M0, P0, { intro: false }).frames;
+  s5.push({ say: "Claim 1: a swap (and every other move) keeps the solution set.", extra: H.claims(claims, 0), els: swapF.els });
+  s5.push({ say: "Claim 2: the pivot is scaled to 1 with a Fermat inverse.", extra: H.claims(claims, 1), els: invF.els });
+  s5.push({ say: "Claim 3: after the loop, pivot columns are unit columns.", extra: H.claims(claims, 2), els: redF.els });
+  s5.push({ say: "Claim 4, the failing case: change one right-hand side (6 → 5) and the last row becomes 0 = nonzero.", extra: H.claims(claims, 3), els: bad[bad.length - 1].els });
+  s5.push({ say: "Claim 4, the good case: rank 2 with 4 unknowns gives 7² = 49 solutions.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6 */
+const s6 = [
+  { say: "Each of at most min(n, m) pivots clears its column in n rows, touching up to m + 1 entries per row.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 140, size: 24, prefix: "per pivot: n·(m+1) ≈ ", from: 0, value: 250500, s: "cur" }, { t: "text", id: "t", x: 400, y: 70, label: "n = m = 500", size: 18 }] },
+  { say: "Total about n·m·min(n, m) = 1.25·10<sup>8</sup> multiply-mods for n = m = 500, plus one O(log p) inverse per pivot.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 140, size: 24, prefix: "total ≈ ", from: 250500, value: 125250000, s: "done" }, { t: "text", id: "t", x: 400, y: 70, label: "n = m = 500", size: 18 },
+      { t: "badge", id: "b1", x: 400, y: 210, label: "time O(n·m·min(n,m))", s: "done" }, { t: "badge", id: "b2", x: 400, y: 250, label: "memory O(n·m)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 290, label: "mod 2: use bitset rows, /64", s: "acc" }] }
+];
+
+/* scene 7 */
+const s7 = [];
+{
+  const R7 = Recorder([[1, 2, 3], [2, 4, 1], [1, 1, 0]], 2, 5);
+  R7.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Prime modulus only.</b> Mod a composite (e.g. 10<sup>9</sup> or 2<sup>32</sup>) a nonzero pivot may have no inverse. Mod 2 use bitsets; mod p<sup>k</sup> or composites need Smith form / CRT.",
+  "<b>Keep values in [0, p).</b> Normalise negative input and write <code>((x − f·y) % P + P) % P</code>. For p near 2<sup>62</sup> the product needs <code>__int128</code>.",
+  "<b>The count is p<sup>free</sup>, not 1 or ∞.</b> Free = m − rank, including columns never reached because rows ran out. Report it mod the required modulus with fast power."
+];
+const trig = [
+  "count assignments / subsets satisfying linear constraints mod p: answer p<sup>m−rank</sup>",
+  "lights-out and XOR puzzles (p = 2), or digits/shifts mod a small prime",
+  "probabilities or expectations with cycles asked mod 998244353; rank, determinant, inverse mod p"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Use Gaussian elimination mod p when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const isPrime = q => { if (q < 2) return false; for (let d = 2; d * d <= q; d++) if (q % d === 0) return false; return true; };
+const tryIt = {
+  hint: "Format: <code>p; row; row; …</code>, each row is <code>a1 … am b</code>. Prime p &lt; 1000, at most 5 rows and 5 unknowns.",
+  value: "5; 1 2 3 4; 2 4 1 0; 3 1 0 2",
+  tests: ["7; 0 2 4 1 3; 3 1 2 0 5; 6 4 1 1 5", "2; 1 1 0 1; 0 1 1 1; 1 0 1 0", "997; 5 3; 10 6", "3; 0 0 0; 0 0 1", "11; 1 2 3 4 5 6; 2 3 4 5 6 7; 3 4 5 6 7 8; 1 1 1 1 1 1; 5 4 3 2 1 0", "13; -1 4 2; 6 -8 9"],
+  run(text) {
+    const parts = text.split(/[;\n]/).map(s => s.trim()).filter(Boolean);
+    if (parts.length < 2) throw new Error("Give p, then at least one row, separated by ;");
+    if (!/^\d+$/.test(parts[0])) throw new Error("p must be a positive integer.");
+    const p = Number(parts[0]);
+    if (p >= 1000 || !isPrime(p)) throw new Error("p must be a prime below 1000.");
+    const rows = parts.slice(1).map(r => r.split(/[\s,]+/).filter(Boolean).map(x => { if (!/^-?\d+$/.test(x)) throw new Error("Only integers please: " + x); return Number(x); }));
+    const w = rows[0].length;
+    if (w < 2) throw new Error("Each row needs at least one coefficient and the right-hand side.");
+    if (rows.some(r => r.length !== w)) throw new Error("All rows must have the same length.");
+    if (rows.length > 5 || w - 1 > 5) throw new Error("Use at most 5 rows and 5 unknowns.");
+    if (rows.flat().some(x => Math.abs(x) > 1e9)) throw new Error("Keep numbers below 10^9 in absolute value.");
+    return Recorder(rows, w - 1, p).frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Rank of Matrix", url: "https://judge.yosupo.jp/problem/matrix_rank", judge: "Library Checker", level: "easy", note: "the rank part alone" },
+  { name: "System of Linear Equations", url: "https://judge.yosupo.jp/problem/system_of_linear_equations", judge: "Library Checker", level: "medium", note: "one solution plus a basis of the free directions" },
+  { name: "Guess the Root (1155E)", url: "https://codeforces.com/problemset/problem/1155/E", judge: "Codeforces", level: "medium", note: "11 queries, solve a Vandermonde system mod 10^6+3" },
+  { name: "Vasya and Shifts (832E)", url: "https://codeforces.com/problemset/problem/832/E", judge: "Codeforces", level: "hard", note: "mod 5, answer 5^(free) per query" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one is exactly the solution-count formula.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Gaussian elimination mod p",
+  subtitle: "Mod a prime every nonzero entry is invertible, so pick any nonzero pivot, scale it to 1 and clear its column. Pivots give the rank, the rest are free, and a consistent system has exactly p^(m − rank) solutions.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

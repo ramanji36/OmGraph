@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Quickselect and median of medians · CP Atlas</title>
+<meta name="description" content="Partition around a pivot and keep only the side that holds index k; a median-of-medians pivot always throws away 30%, so the work is a geometric series: O(n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;selection&quot;,&quot;k-th smallest&quot;,&quot;quickselect&quot;,&quot;median of medians&quot;,&quot;partition&quot;,&quot;nth_element&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Quickselect and median of medians
+// @blurb Partition around a pivot and keep only the side that holds index k; a median-of-medians pivot always throws away 30%, so the work is a geometric series: O(n).
+// @tags selection, k-th smallest, quickselect, median of medians, partition, nth_element
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+mt19937 rng(chrono::steady_clock::now().time_since_epoch().count());
+
+// 3-way partition of a[l..r) around the value p.
+// Afterwards a[l,lt) < p, a[lt,gt) == p, a[gt,r) > p; returns {lt, gt}.
+pair<int, int> partition3(vector<long long>& a, int l, int r, long long p) {
+    int lt = l, i = l, gt = r;
+    while (i < gt) {
+        if (a[i] < p) swap(a[lt++], a[i++]);        // smaller: grow the left block
+        else if (a[i] > p) swap(a[i], a[--gt]);     // larger: send to the right block
+        else i++;                                   // equal: stays in the middle
+    }
+    return {lt, gt};
+}
+
+// Randomised quickselect: value that would sit at index k of sorted a[l..r).
+long long quickselect(vector<long long>& a, int l, int r, int k) {
+    while (r - l > 1) {
+        long long p = a[l + rng() % (r - l)];       // random pivot
+        auto [lt, gt] = partition3(a, l, r, p);
+        if (k < lt) r = lt;                         // answer is among the smaller values
+        else if (k >= gt) l = gt;                   // answer is among the larger values
+        else return p;                              // k lands in the block equal to p
+    }
+    return a[l];
+}
+
+// Deterministic selection (median of medians, groups of 5).
+long long select_mom(vector<long long>& a, int l, int r, int k);
+long long pivot_mom(vector<long long>& a, int l, int r) {
+    int m = l;
+    for (int i = l; i < r; i += 5) {                // each group of 5 ...
+        int j = min(i + 5, r);
+        sort(a.begin() + i, a.begin() + j);         // ... sorted (at most 10 compares)
+        swap(a[m++], a[i + (j - i) / 2]);           // its median moves to the front
+    }
+    return select_mom(a, l, m, l + (m - l) / 2);    // median of the ~n/5 medians
+}
+long long select_mom(vector<long long>& a, int l, int r, int k) {
+    while (r - l > 5) {
+        long long p = pivot_mom(a, l, r);           // guaranteed-good pivot
+        auto [lt, gt] = partition3(a, l, r, p);
+        if (k < lt) r = lt;                         // keep the side that holds k
+        else if (k >= gt) l = gt;
+        else return p;
+    }
+    sort(a.begin() + l, a.begin() + r);             // tiny base case
+    return a[k];
+}
+
+int main() {
+    int n, k; cin >> n >> k;                        // k is 1-indexed: k-th smallest
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;
+    vector<long long> b = a;
+    cout << select_mom(a, 0, n, k - 1) << "\\n";     // O(n) worst case
+    cout << quickselect(b, 0, n, k - 1) << "\\n";    // O(n) expected
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  pHead: L("pair<int, int> partition3("), pLess: L("if (a[i] < p) swap"), pGreater: L("else if (a[i] > p) swap"), pEq: L("else i++;"), pRet: L("return {lt, gt};"),
+  qsHead: L("long long quickselect("), qsPivot: L("long long p = a[l + rng()"), qsLeft: L("// answer is among the smaller"), qsRight: L("// answer is among the larger"), qsHit: L("// k lands in the block"), qsBase: L("return a[l];"),
+  gHead: L("long long pivot_mom("), gLoop: L("for (int i = l; i < r; i += 5)"), gSort: L("sort(a.begin() + i"), gMed: L("swap(a[m++]"), gRec: L("return select_mom(a, l, m"),
+  mHead: L("long long select_mom(vector<long long>& a, int l, int r, int k) {"), mLoop: L("while (r - l > 5)"), mPivot: L("long long p = pivot_mom"), mKeep: L("// keep the side that holds k"),
+  mBase: L("sort(a.begin() + l"), mRet: L("return a[k];"), main1: L("cout << select_mom"), main2: L("cout << quickselect")
+};
+LN.mPart = LN.mPivot + 1; LN.mRight = LN.mKeep + 1; LN.mHit = LN.mKeep + 2;
+
+/* ---------- drawing ---------- */
+const ROWY = 222;
+function geom(n) { const W = Math.min(48, 720 / Math.max(1, n)); const x0 = 400 - n * W / 2; return { W, x0, cx: i => x0 + i * W + W / 2, cw: W - 6 }; }
+function draw(G, S) {
+  const els = [];
+  S.outer.forEach((o, d) => els.push({ t: "box", id: "ob" + d, x: G.x0 + o[0] * G.W - 3, y: ROWY - 54, w: (o[1] - o[0]) * G.W + 6, h: 108, s: "idle", dash: true, label: o[2] }));
+  if (S.range) { const [l, r] = S.range; els.push({ t: "box", id: "rng", x: G.x0 + l * G.W + 1, y: ROWY - 30, w: Math.max(4, (r - l) * G.W - 2), h: 60, s: "cur", label: S.rlabel || `range [${l}, ${r})` }); }
+  (S.groups || []).forEach((g, q) => els.push({ t: "box", id: "gb" + q, x: G.x0 + g[0] * G.W + 3, y: ROWY - 25, w: (g[1] - g[0]) * G.W - 6, h: 50, s: g[2], dash: true }));
+  S.a.forEach((v, p) => els.push({ t: "cell", id: "v" + S.uid[p], x: G.cx(p), y: ROWY, w: G.cw, h: 40, label: String(v), s: S.col[S.uid[p]] || "idle", sub: String(p) }));
+  if (S.k != null) {
+    els.push({ t: "text", id: "kt", x: G.cx(S.k), y: ROWY - 104, label: "k", s: "cur", bold: true, size: 15 });
+    els.push({ t: "edge", id: "ka", x1: G.cx(S.k), y1: ROWY - 94, x2: G.cx(S.k), y2: ROWY - 22, s: "cur", dir: true });
+  }
+  if (S.ptr) {
+    const P = S.ptr;
+    [["lt", P.lt, 54, "done"], ["i", P.i, 72, "cur"], ["gt", P.gt, 90, "acc"]].forEach(([nm, at, dy, s]) =>
+      els.push({ t: "text", id: "pt" + nm, x: G.x0 + at * G.W + (nm === "i" ? G.W / 2 : 0), y: ROWY + dy, label: nm === "i" ? "i" : "| " + nm, s, mono: true, size: 14, anchor: nm === "i" ? "middle" : "start" }));
+  }
+  (S.gmeds || []).forEach((g, q) => els.push({ t: "text", id: "gm" + q, x: g[0], y: ROWY + 52, label: g[1], s: "active", size: 13 }));
+  S.calls.forEach((c, d) => els.push({ t: "text", id: "call" + d, x: 16, y: 24 + d * 20, label: "  ".repeat(d) + c, s: d === S.calls.length - 1 ? "cur" : "idle", mono: true, size: 13, anchor: "start" }));
+  if (S.pivot != null) els.push({ t: "badge", id: "piv", x: 400, y: 345, label: "pivot p = " + S.pivot, s: "hi" });
+  els.push({ t: "counter", id: "wk", x: 784, y: 430, anchor: "end", size: 14, prefix: "element touches: ", value: S.work, s: "active" });
+  return els;
+}
+
+function mulberry(seed) { let s = seed >>> 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = s; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0); }; }
+
+/* Recorder: runs the real select_mom / quickselect on the array and snapshots every step */
+function Recorder(vals, opt = {}) {
+  const G = geom(vals.length);
+  const S = { a: vals.slice(), uid: vals.map((_, i) => i), col: {}, range: [0, vals.length], rlabel: null, outer: [], groups: [], gmeds: [], ptr: null, k: null, calls: [], pivot: null, work: 0 };
+  const frames = [];
+  const snap = (say, line, more, hold) => { const f = { say, line, els: draw(G, S).concat(more || []) }; if (hold) f.hold = hold; frames.push(f); };
+  const sw = (i, j) => { [S.a[i], S.a[j]] = [S.a[j], S.a[i]]; [S.uid[i], S.uid[j]] = [S.uid[j], S.uid[i]]; };
+  const setCol = (l, r, s) => { for (let p = l; p < r; p++) S.col[S.uid[p]] = s; };
+  const quiet = !!opt.quietPartition;
+
+  function partition3(l, r, p) {
+    let lt = l, i = l, gt = r; S.ptr = { lt, i, gt }; S.pivot = p; setCol(l, r, "idle");
+    snap(`Partition <code>[${l}, ${r})</code> around <b>p = ${p}</b>. Invariant: <code>[l,lt)</code> &lt; p, <code>[lt,i)</code> = p, <code>[gt,r)</code> &gt; p, <code>[i,gt)</code> unseen.`, LN.pHead);
+    while (i < gt) {
+      const v = S.a[i]; S.work++; let line, msg;
+      if (v < p) { S.col[S.uid[i]] = "done"; sw(lt, i); lt++; i++; line = LN.pLess; msg = `<code>${v} &lt; ${p}</code>: swap it to the end of the smaller block; lt and i both move right.`; }
+      else if (v > p) { S.col[S.uid[i]] = "acc"; gt--; sw(i, gt); line = LN.pGreater; msg = `<code>${v} &gt; ${p}</code>: swap it to the right end. i stays: the value swapped in is still unseen.`; }
+      else { S.col[S.uid[i]] = "hi"; i++; line = LN.pEq; msg = `<code>${v} = p</code>: leave it in the middle block.`; }
+      S.ptr = { lt, i, gt };
+      if (!quiet) snap(msg, line, null, 1000);
+    }
+    if (quiet) snap(`One pass (${r - l} touches) splits it: ${lt - l} smaller, ${gt - lt} equal, ${r - gt} larger.`, LN.pRet);
+    return [lt, gt];
+  }
+
+  function pivotMom(l, r) {
+    const gs = []; for (let i = l; i < r; i += 5) gs.push([i, Math.min(i + 5, r)]);
+    S.groups = gs.map(g => [g[0], g[1], "idle"]); S.gmeds = []; S.ptr = null; S.pivot = null; setCol(l, r, "idle");
+    snap(`Cut <code>[${l}, ${r})</code> into ${gs.length} group${gs.length > 1 ? "s" : ""} of 5 (the last may be shorter).`, LN.gLoop);
+    let m = l;
+    gs.forEach(([i, j], q) => {
+      const seg = S.a.slice(i, j).map((v, t) => [v, S.uid[i + t]]).sort((x, y) => x[0] - y[0]);
+      seg.forEach(([v, u], t) => { S.a[i + t] = v; S.uid[i + t] = u; });
+      S.work += j - i; S.groups[q][2] = "active";
+      const mid = i + ((j - i) >> 1); S.col[S.uid[mid]] = "active";
+      S.gmeds.push([G.cx(mid), "med " + S.a[mid]]);
+      snap(`Group ${q + 1}: sort its ${j - i} values (constant work). Its median is <b>${S.a[mid]}</b>.`, LN.gSort);
+      S.gmeds.pop(); sw(m, mid); S.groups[q][2] = "idle";
+      snap(`Swap the median <b>${S.a[m]}</b> to slot ${m}. The medians gather at the front: <code>[${l}, ${m + 1})</code>.`, LN.gMed, null, 1100);
+      m++;
+    });
+    S.groups = [];
+    snap(`Now recurse: the pivot is the median of these ${m - l} medians, found by the same select.`, LN.gRec);
+    return selectMom(l, m, l + ((m - l) >> 1), true);
+  }
+
+  function selectMom(l, r, k, inner) {
+    const saved = { range: S.range, rlabel: S.rlabel, k: S.k };
+    if (inner) S.outer.push([saved.range[0], saved.range[1], "outer"]);
+    S.calls.push(`select_mom([${l},${r}), k=${k})`); S.range = [l, r]; S.rlabel = inner ? `medians [${l}, ${r})` : null; S.k = k;
+    let res;
+    while (true) {
+      if (r - l <= 5) {
+        const seg = S.a.slice(l, r).map((v, t) => [v, S.uid[l + t]]).sort((x, y) => x[0] - y[0]);
+        seg.forEach(([v, u], t) => { S.a[l + t] = v; S.uid[l + t] = u; });
+        S.work += r - l; setCol(l, r, "idle"); S.col[S.uid[k]] = "cur"; S.ptr = null; S.pivot = null;
+        snap(`Only ${r - l} value${r - l > 1 ? "s" : ""} left: sort them and read index ${k}: <b>${S.a[k]}</b>.`, LN.mBase);
+        res = S.a[k]; break;
+      }
+      snap(`<code>[${l}, ${r})</code> holds ${r - l} &gt; 5 values: first get a pivot that is guaranteed to be near the middle.`, LN.mLoop);
+      S.calls.push(`pivot_mom([${l},${r}))`);
+      const p = pivotMom(l, r);
+      S.calls.pop(); S.range = [l, r]; S.rlabel = inner ? `medians [${l}, ${r})` : null; S.k = k; S.pivot = p;
+      snap(`Back in <code>[${l}, ${r})</code> with pivot <b>${p}</b>.`, LN.mPivot);
+      const [lt, gt] = partition3(l, r, p);
+      if (k < lt) { setCol(lt, r, "bad"); r = lt; S.range = [l, r]; S.ptr = null; snap(`k = ${k} &lt; lt = ${lt}: the answer is among the smaller values. Drop everything from ${lt} on (red).`, LN.mKeep); }
+      else if (k >= gt) { setCol(l, gt, "bad"); l = gt; S.range = [l, r]; S.ptr = null; snap(`k = ${k} &ge; gt = ${gt}: the answer is among the larger values. Drop every index below ${gt} (red).`, LN.mRight); }
+      else { S.ptr = null; S.col[S.uid[k]] = "cur"; snap(`k = ${k} lies in the equal block <code>[${lt}, ${gt})</code>: the answer is the pivot <b>${p}</b>.`, LN.mHit); res = p; break; }
+    }
+    S.calls.pop();
+    if (inner) { S.outer.pop(); S.range = saved.range; S.rlabel = saved.rlabel; S.k = saved.k; }
+    return res;
+  }
+
+  function quickselect(k, seed) {
+    const rnd = mulberry(seed); let l = 0, r = S.a.length; S.k = k; S.calls = [`quickselect([0,${r}), k=${k})`];
+    while (r - l > 1) {
+      const idx = l + rnd() % (r - l), p = S.a[idx]; S.ptr = null; S.pivot = p;
+      snap(`Random index ${idx} in <code>[${l}, ${r})</code> gives pivot <b>${p}</b>.`, LN.qsPivot, [{ t: "dot", id: "rd", path: [[400, 330], [G.cx(idx), ROWY + 22]] }]);
+      const [lt, gt] = partition3(l, r, p);
+      if (k < lt) { setCol(lt, r, "bad"); r = lt; S.range = [l, r]; S.ptr = null; snap(`k = ${k} &lt; lt = ${lt}: keep only the smaller block <code>[${l}, ${r})</code>.`, LN.qsLeft); }
+      else if (k >= gt) { setCol(l, gt, "bad"); l = gt; S.range = [l, r]; S.ptr = null; snap(`k = ${k} &ge; gt = ${gt}: keep only the larger block <code>[${l}, ${r})</code>.`, LN.qsRight); }
+      else { S.ptr = null; S.col[S.uid[k]] = "cur"; snap(`k = ${k} is inside the equal block: answer <b>${p}</b>.`, LN.qsHit); return p; }
+    }
+    S.col[S.uid[l]] = "cur"; snap(`One value left at index ${l}: answer <b>${S.a[l]}</b>.`, LN.qsBase); return S.a[l];
+  }
+  return { G, S, frames, snap, selectMom: k => selectMom(0, S.a.length, k, false), quickselect };
+}
+
+/* ---------- scenes ---------- */
+const A = [31, 7, 58, 22, 90, 14, 66, 3, 45, 81, 27, 52, 9, 73, 38];
+const KA = 9; // 0-indexed: the 10th smallest
+const G0 = geom(A.length);
+const plain = (cs, extra) => { const S = { a: A, uid: A.map((_, i) => i), col: cs || {}, range: null, outer: [], groups: [], ptr: null, k: null, calls: [], pivot: null, work: 0 }; return draw(G0, S).filter(e => e.t === "cell").concat(extra || []); };
+
+/* scene 1 */
+const s1 = [
+  { say: "Given <b>n</b> numbers in no order, find the <b>k-th smallest</b> (the median when k = n/2).", els: plain({}) },
+  { say: "Here n = 15 and k = 10: which value would sit at index 9 if we sorted? We want it in <b>O(n)</b>, without sorting.",
+    els: plain({ 9: "cur" }, [{ t: "text", id: "q", x: 400, y: 330, size: 20, label: "10th smallest of 15 values = ?", s: "cur" }]) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const srt = A.slice().sort((x, y) => x - y);
+  const cells = (st, ex) => H.arr("v", srt, { x: G0.x0 + 3, y: ROWY, w: G0.cw, gap: 6, states: st, subs: true }).concat(ex || []);
+  s2.push({ say: "Easy way: sort, then read index k. But sorting orders <b>every</b> pair, while we need the rank of one value.",
+    els: cells(srt.map((_, i) => i === 9 ? "cur" : "done"), [{ t: "badge", id: "b1", x: 400, y: 330, label: "sort: Θ(n log n) comparisons", s: "active" }]) });
+  let work = 0;
+  for (let step = 0; step < 5; step++) {
+    work += 15 - step; const st = srt.map((_, i) => i >= 15 - step ? "bad" : i === 14 - step ? "hi" : "idle");
+    s2.push({ say: step === 0 ? "Quickselect with a naive pivot rule (always the last element). On sorted input and k = 0 every pivot is the maximum…" : `…so each pass removes just one value and rescans the rest (${15 - step} touches).`, hold: 950,
+      els: cells(st, [{ t: "box", id: "rng", x: G0.x0 + 1, y: ROWY - 30, w: (15 - step) * G0.W - 2, h: 60, s: "cur", label: `range [0, ${15 - step})` },
+        { t: "counter", id: "c2", x: 400, y: 330, size: 24, prefix: "touches: ", value: work, s: "active" }]) });
+  }
+  s2.push({ say: "Total n + (n−1) + … + 1 ≈ n²/2. For n = 10<sup>6</sup> that is 5·10<sup>11</sup>: an adversary who knows your pivot rule gets quadratic time.",
+    els: cells(srt.map(() => "bad"), [{ t: "counter", id: "c2", x: 400, y: 330, size: 24, prefix: "touches ≈ ", from: work, value: 500000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 380, label: "bad pivots: Θ(n²)", s: "bad" }]) });
+}
+
+/* scene 3: the 5-column picture */
+const s3 = [];
+{
+  const V = [61, 12, 88, 35, 70, 5, 47, 93, 26, 54, 19, 77, 40, 66, 2, 84, 31, 58, 9, 72, 45, 97, 23, 50, 14, 81, 38, 63, 29, 91, 7, 56, 74, 17, 42];
+  const C = 7, R = 5, cxp = c => 400 + (c - 3) * 82, cyp = r => 78 + r * 50;
+  let cols = []; for (let c = 0; c < C; c++) cols.push(V.slice(c * 5, c * 5 + 5));
+  const grid = (cl, stf, extra) => { const els = []; (extra && extra.pre || []).forEach(e => els.push(e)); cl.forEach((col, c) => col.forEach((v, r) => els.push({ t: "cell", id: "q" + v, x: cxp(c), y: cyp(r), w: 50, h: 40, label: String(v), s: stf(c, r, v) }))); (extra && extra.post || []).forEach(e => els.push(e)); return els; };
+  s3.push({ say: "Take 35 values and cut them into 7 groups of 5. Draw each group as a column.", els: grid(cols, () => "idle") });
+  cols = cols.map(c => c.slice().sort((x, y) => x - y));
+  s3.push({ say: "Sort each column (5 values: constant work). The middle row now holds the 7 group medians.", els: grid(cols, (c, r) => r === 2 ? "active" : "idle", { post: [{ t: "text", id: "lab", x: 400, y: 345, label: "smaller at the top, larger at the bottom", s: "idle", size: 13 }] }) });
+  cols.sort((x, y) => x[2] - y[2]);
+  const p = cols[3][2];
+  s3.push({ say: `Imagine the columns ordered by their median (only the proof does this). The middle median, <b>p = ${p}</b>, is the <b>median of medians</b>.`,
+    els: grid(cols, (c, r) => c === 3 && r === 2 ? "cur" : r === 2 ? "active" : "idle", { post: [{ t: "text", id: "lab", x: 400, y: 345, label: "medians in increasing order, left to right", s: "idle", size: 13 }] }) });
+  const gbox = { t: "box", id: "gb", x: cxp(0) - 31, y: cyp(0) - 26, w: cxp(3) - cxp(0) + 62, h: cyp(2) - cyp(0) + 52, s: "done" };
+  const pbox = { t: "box", id: "pb", x: cxp(3) - 31, y: cyp(2) - 26, w: cxp(6) - cxp(3) + 62, h: cyp(4) - cyp(2) + 52, s: "acc" };
+  const st4 = (c, r) => c === 3 && r === 2 ? "cur" : (c <= 3 && r <= 2) ? "done" : "idle";
+  s3.push({ say: `Up-left block: in the 4 columns whose median is ≤ p, the median and the 2 values above it are ≤ p. That is <b>12 values ≤ p</b>, whatever the input.`,
+    els: grid(cols, st4, { pre: [gbox], post: [{ t: "text", id: "lab", x: 400, y: 345, label: "≥ 3·⌈g/2⌉ values are ≤ p   (g = number of groups)", s: "done", size: 14 }] }) });
+  const st5 = (c, r) => c === 3 && r === 2 ? "cur" : (c <= 3 && r <= 2) ? "done" : (c >= 3 && r >= 2) ? "acc" : "idle";
+  s3.push({ say: "Down-right block, by the same argument: <b>12 values ≥ p</b>. So p is never in the outer 30% of the order.",
+    els: grid(cols, st5, { pre: [gbox, pbox], post: [{ t: "text", id: "lab", x: 400, y: 345, label: "≥ 3·⌈g/2⌉ values are ≥ p", s: "acc", size: 14 }] }) });
+  s3.push({ say: "Partition around p and keep the side holding k: it has at most <b>7n/10 + 6</b> values. Finding p costs a select on n/5 medians. Since 1/5 + 7/10 &lt; 1, the work shrinks geometrically: <b>O(n)</b>.",
+    els: grid(cols, st5, { pre: [gbox, pbox], post: [{ t: "badge", id: "b3", x: 400, y: 350, label: "T(n) ≤ T(n/5) + T(7n/10) + O(n)  =  O(n)", s: "done" }, { t: "badge", id: "b4", x: 400, y: 390, label: "each round discards ≥ 30%", s: "cur" }] }) });
+}
+
+/* scene 4: run median of medians */
+const s4 = [];
+{
+  const R = Recorder(A);
+  R.S.k = KA;
+  R.snap("Run <code>select_mom</code> on 15 values for k = 9 (the 10th smallest). The arrow marks the target index.", LN.mHead);
+  const ans = R.selectMom(KA);
+  R.S.calls = []; R.S.range = null;
+  R.snap(`Done: the 10th smallest is <b>${ans}</b>, found in ${R.S.work} element touches; a full sort was never needed.`, LN.main1);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Discarding is safe.</b> After partition3, every value in [l,lt) is smaller than every value in [lt,r), and so on. Sorting the range would keep each block in place, so the value for index k lies in the block that contains k.",
+    "<b>The pivot is central.</b> With g = ⌈n/5⌉ groups, at least ⌈g/2⌉ medians are ≤ p and each such full group gives 3 values ≤ p: at least 3n/10 − 6 values ≤ p, and symmetrically ≥ p. The kept side has ≤ 7n/10 + 6 values.",
+    "<b>Linear total.</b> T(n) ≤ T(n/5) + T(7n/10 + 6) + cn. Guess T(n) ≤ Cn: the right side is ≤ C·9n/10 + 7C + cn ≤ Cn for C = 20c and large n. Each tree level does 9/10 of the level above.",
+    "<b>Random pivots work in expectation.</b> A uniform pivot lands in the middle half of the range with probability 1/2, and then the kept side has ≤ 3/4 of the values. So about 2 rounds per shrink by 3/4: E[work] ≤ 2n·(1 + 3/4 + 9/16 + …) = 8n."
+  ];
+  let snapAfter = null;
+  {
+    // run until the first partition finishes, take that frame
+    const R2 = Recorder(A); R2.S.k = KA; R2.selectMom(KA);
+    snapAfter = R2.frames.find(f => /answer is among the/.test(f.say)) || R2.frames[R2.frames.length - 1];
+  }
+  s5.push({ say: "Claim 1: the three blocks are already in their final relative order, so only the block holding k matters.", extra: H.claims(claims, 0), els: snapAfter.els });
+  const g = s3[s3.length - 2].els;
+  s5.push({ say: "Claim 2: the grid argument gives 30% on each side of p, for every input.", extra: H.claims(claims, 1), els: g });
+  const lvl = [[700], [140, 490], [28, 98, 98, 343]];
+  const treeEls = [];
+  lvl.forEach((ws, d) => { let x = 50; const tot = ws.reduce((a, b) => a + b, 0); ws.forEach((w, i) => { treeEls.push({ t: "box", id: "tb" + d + "_" + i, x, y: 80 + d * 95, w, h: 44, s: d === 0 ? "cur" : i === ws.length - 1 ? "acc" : "active" }); x += w + 12; });
+    treeEls.push({ t: "text", id: "tt" + d, x: 785, y: 102 + d * 95, anchor: "end", label: ["n", "0.9 n", "0.81 n"][d], s: "done", size: 15, bold: true }); });
+  treeEls.push({ t: "text", id: "ttl", x: 50, y: 60, anchor: "start", label: "work per recursion level (purple: the 7n/10 branch, amber: the n/5 branch)", s: "idle", size: 13 });
+  treeEls.push({ t: "badge", id: "tsum", x: 400, y: 400, label: "n (1 + 0.9 + 0.81 + …) = 10 n", s: "done" });
+  s5.push({ say: "Claim 3: the two recursive calls together see only 9/10 of their parent's values, so level sums form a geometric series.", extra: H.claims(claims, 2), els: treeEls });
+  const srt = A.slice().sort((x, y) => x - y);
+  const good = H.arr("v", srt, { x: G0.x0 + 3, y: ROWY, w: G0.cw, gap: 6, subs: true, states: srt.map((_, i) => i < 4 || i > 10 ? "bad" : "done") });
+  s5.push({ say: "Claim 4: half of all positions are good pivots (green); each good one cuts the range to ≤ 3/4.", extra: H.claims(claims, 3),
+    els: [{ t: "box", id: "mh", x: G0.x0 + 4 * G0.W - 2, y: ROWY - 32, w: 7 * G0.W + 4, h: 64, s: "done", label: "middle half: good pivots" }].concat(good) });
+  s5.push({ say: "All four hold: the answer is exact, MoM is O(n) in the worst case, random quickselect is O(n) in expectation.", extra: H.claims(claims, 4), els: treeEls });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const bars = (k, s) => { const els = []; let sum = 0; for (let i = 0; i < 9; i++) { const w = 680 * Math.pow(0.9, i); sum += i < k ? Math.pow(0.9, i) : 0; els.push({ t: "box", id: "lb" + i, x: 60, y: 40 + i * 34, w: i < k ? w : 0, h: 24, s: i < k ? s : "idle" }); } return { els, sum }; };
+  for (const k of [1, 3, 9]) {
+    const B = bars(k, "active");
+    s6.push({ say: k === 1 ? "Median of medians: the top level touches n values (grouping, sorting groups, partition)." : k === 3 ? "Each level below touches at most 9/10 of the one above…" : "…so the whole recursion touches at most n·(1 + 0.9 + 0.81 + …) = 10n values.", hold: 1500,
+      els: B.els.concat([{ t: "counter", id: "c6", x: 760, y: 400, anchor: "end", size: 22, prefix: "≈ ", suffix: " n", fixed: 2, value: k === 9 ? 10 : B.sum, s: "cur" }]) });
+  }
+  s6.push({ say: "Final bounds. MoM has a big constant (sorting groups, recursion), so random pivots or <code>std::nth_element</code> win in practice; MoM is the worst-case guarantee.",
+    els: bars(9, "done").els.concat([{ t: "badge", id: "b1", x: 215, y: 360, label: "median of medians: O(n) worst case", s: "done" }, { t: "badge", id: "b2", x: 585, y: 360, label: "random quickselect: O(n) expected (≤ 8n)", s: "done" },
+      { t: "badge", id: "b3", x: 215, y: 400, label: "sorting: Θ(n log n)", s: "idle" }, { t: "badge", id: "b4", x: 585, y: 400, label: "extra memory: O(1) + recursion", s: "cur" }]) });
+}
+
+/* scene 7: code synced, randomised quickselect */
+const s7 = [];
+{
+  const B = [42, 17, 93, 8, 56, 17, 71, 30, 64, 25];
+  const R = Recorder(B);
+  R.S.k = 6; R.S.calls = ["quickselect([0,10), k=6)"];
+  R.snap("Now the randomised version, <code>quickselect(b, 0, 10, 6)</code>: same partition, a random pivot, a loop instead of recursion.", LN.qsHead);
+  const ans = R.quickselect(6, 22);
+  R.snap(`Returned <b>${ans}</b>, the 7th smallest. Pivot indices here come from a fixed-seed generator so the run is repeatable.`, LN.main2);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Equal keys.</b> A 2-way partition on many duplicates (all values equal) recurses on n−1 values every time: Θ(n²) even with random pivots. Use the 3-way split.",
+  "<b>Groups of 3 fail.</b> n/3 + 2n/3 = n, so the levels do not shrink: Θ(n log n). Groups of 5 (or 7) give n/5 + 7n/10 &lt; n.",
+  "<b>Fixed pivot rules get hacked.</b> First, middle or last element: anti-tests force Θ(n²). Seed the generator from the clock, or just call <code>nth_element</code>."
+];
+const trig = [
+  "\"k-th smallest\" or \"median\" of a static array, once: <code>nth_element(a.begin(), a.begin() + k, a.end())</code> (k 0-indexed)",
+  "Minimise Σ|x<sub>i</sub> − c| or the sum of distances to a meeting point: c is a median, found in O(n)",
+  "You need a worst-case linear pivot inside another algorithm (e.g. quicksort that is O(n log n) worst case). For many queries, use a different tool (wavelet tree, merge sort tree)."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "bad" })) },
+  { say: "Reach for selection when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | k</code> with up to 16 integers and 1 ≤ k ≤ n (k-th smallest, 1-indexed). Runs the real <code>select_mom</code>.",
+  value: "12 5 33 8 27 19 41 3 15 22 36 1 9 30 | 4",
+  tests: ["7 | 1", "5 5 5 5 5 5 5 5 | 3", "16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1 | 16", "4 -2 9 0 | 2"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const a = (parts[0] || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 999)) throw new Error("Numbers must be integers between -999 and 999.");
+    if (a.length > 16) throw new Error("Use at most 16 numbers so the row fits on screen.");
+    const k = Number(parts[1]);
+    if (!Number.isInteger(k) || k < 1 || k > a.length) throw new Error(`Give k after a bar, with 1 <= k <= ${a.length}.`);
+    const R = Recorder(a); R.S.k = k - 1;
+    R.snap(`Your array; looking for the ${k}-th smallest (index ${k - 1} after sorting).`, LN.mHead);
+    const ans = R.selectMom(k - 1);
+    R.S.calls = []; R.S.range = null;
+    const chk = a.slice().sort((x, y) => x - y)[k - 1];
+    R.snap(`Answer: <b>${ans}</b>${ans === chk ? " (matches sorting)" : " (MISMATCH with sorting!)"} after ${R.S.work} element touches.`, LN.main1);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Stick Lengths", url: "https://cses.fi/problemset/task/1074", judge: "CSES", level: "easy", note: "the best common length is a median" },
+  { name: "Kth Largest Element in an Array", url: "https://leetcode.com/problems/kth-largest-element-in-an-array/", judge: "LeetCode", level: "easy", note: "write quickselect, then compare with nth_element" },
+  { name: "Eastern Exhibition (1486B)", url: "https://codeforces.com/problemset/problem/1486/B", judge: "Codeforces", level: "medium", note: "count the medians in x and y separately" },
+  { name: "Wiggle Sort II", url: "https://leetcode.com/problems/wiggle-sort-ii/", judge: "LeetCode", level: "hard", note: "O(n) median plus a 3-way partition with index mapping" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one needs both halves of this topic: an O(n) median and the 3-way partition.", extra: H.practice(practice), els: s3[s3.length - 1].els }];
+
+const TOPIC = {
+  title: "Quickselect and median of medians",
+  subtitle: "Partition around a pivot and keep only the block that holds index k. A random pivot gives O(n) expected; the median of the group-of-5 medians always discards 30%, giving O(n) worst case.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "target / current"], ["done", "smaller than p"], ["hi", "equal to p"], ["acc", "larger than p"], ["active", "group / medians"], ["bad", "discarded"], ["idle", "unseen"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

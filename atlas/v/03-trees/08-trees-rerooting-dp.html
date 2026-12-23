@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rerooting DP (down pass, up pass, prefix/suffix of children) · CP Atlas</title>
+<meta name="description" content="Solve the tree DP once downward, then push &quot;everything outside my subtree&quot; from parent to child, excluding the child itself with prefix/suffix merges; every vertex gets its all-roots answer in O(n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;rerooting&quot;,&quot;tree dp&quot;,&quot;all roots&quot;,&quot;prefix suffix&quot;,&quot;tree distances&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Rerooting DP (down pass, up pass, prefix/suffix of children)
+// @blurb Solve the tree DP once downward, then push "everything outside my subtree" from parent to child, excluding the child itself with prefix/suffix merges; every vertex gets its all-roots answer in O(n).
+// @tags rerooting, tree dp, all roots, prefix suffix, tree distances
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false); cin.tie(nullptr);
+    int n; cin >> n;
+    vector<vector<int>> adj(n + 1);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    // BFS from root 1: parents appear before children in \`order\`
+    vector<int> par(n + 1, 0), order{1};
+    for (int i = 0; i < (int)order.size(); i++) {
+        int v = order[i];
+        for (int c : adj[v]) if (c != par[v]) { par[c] = v; order.push_back(c); }
+    }
+    vector<int> down(n + 1, 0), up(n + 1, 0);
+    // pass 1 (down): down[v] = farthest node inside v's subtree
+    for (int i = n - 1; i > 0; i--) {
+        int v = order[i];
+        down[par[v]] = max(down[par[v]], down[v] + 1);
+    }
+    // pass 2 (up): up[c] = farthest node whose path from c starts with the edge to v
+    for (int v : order) {
+        vector<int> kids;
+        for (int c : adj[v]) if (c != par[v]) kids.push_back(c);
+        int k = kids.size();
+        vector<int> pre(k + 1, 0), suf(k + 1, 0);    // best over kids[0..i-1] / kids[i..k-1]
+        for (int i = 0; i < k; i++) pre[i + 1] = max(pre[i], down[kids[i]] + 1);
+        for (int i = k - 1; i >= 0; i--) suf[i] = max(suf[i + 1], down[kids[i]] + 1);
+        for (int i = 0; i < k; i++)                  // all of v except the branch kids[i]
+            up[kids[i]] = 1 + max({up[v], pre[i], suf[i + 1]});
+    }
+    for (int v = 1; v <= n; v++) cout << max(down[v], up[v]) << " \\n"[v == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bfs: L("// BFS from root 1"), down: L("down[par[v]] = max(down[par[v]], down[v] + 1);"), downC: L("// pass 1 (down)"),
+  upC: L("// pass 2 (up)"), kids: L("if (c != par[v]) kids.push_back(c);"), pre: L("pre[i + 1] = max(pre[i], down[kids[i]] + 1);"),
+  suf: L("suf[i] = max(suf[i + 1], down[kids[i]] + 1);"), up: L("up[kids[i]] = 1 + max({up[v], pre[i], suf[i + 1]});"), out: L("cout << max(down[v], up[v])")
+};
+
+/* ---------- tree toolkit ---------- */
+function buildTree(n, edges) {
+  const adj = [...Array(n + 1)].map(() => []);
+  edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const par = Array(n + 1).fill(0), ch = [...Array(n + 1)].map(() => []), dep = Array(n + 1).fill(0);
+  (function rec(v, p) { for (const c of adj[v]) if (c !== p) { par[c] = v; dep[c] = dep[v] + 1; ch[v].push(c); rec(c, v); } })(1, 0);
+  const order = [1];                               /* BFS order exactly as the C++ builds it */
+  for (let i = 0; i < order.length; i++) for (const c of adj[order[i]]) if (c !== par[order[i]]) order.push(c);
+  return { n, adj, par, ch, dep, order };
+}
+function layoutTree(T, o) {
+  const maxd = Math.max(1, ...T.dep.slice(1)), dy = Math.min(o.dy, (o.y1 - o.y0) / maxd);
+  let leaf = 0; const X = {}, P = {};
+  (function rec(v) { if (!T.ch[v].length) { X[v] = leaf++; return; } T.ch[v].forEach(rec); X[v] = (X[T.ch[v][0]] + X[T.ch[v][T.ch[v].length - 1]]) / 2; })(1);
+  const Lf = Math.max(1, leaf - 1);
+  for (let v = 1; v <= T.n; v++) P[v] = [leaf === 1 ? (o.x0 + o.x1) / 2 : o.x0 + (o.x1 - o.x0) * X[v] / Lf, o.y0 + T.dep[v] * dy];
+  return P;
+}
+function geom(T) { return { T, P: layoutTree(T, { x0: 120, x1: 690, y0: 36, y1: 215, dy: 58 }), r: 17 }; }
+
+/* state -> element list. st.dn / st.up: computed values (undefined = not yet) */
+function draw(G, st) {
+  const T = G.T, P = G.P, els = [];
+  for (let v = 2; v <= T.n; v++) { const p = T.par[v]; els.push({ t: "edge", id: "e" + v, x1: P[p][0], y1: P[p][1], x2: P[v][0], y2: P[v][1], r1: G.r, r2: G.r, s: (st.es && st.es[v]) || "idle" }); }
+  for (let v = 1; v <= T.n; v++) {
+    els.push({ t: "node", id: "n" + v, x: P[v][0], y: P[v][1], r: G.r, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+    const yo = v === 1 ? -13 : 4;
+    if (st.dn && st.dn[v] !== undefined) els.push({ t: "text", id: "dn" + v, x: P[v][0] + G.r + 4, y: P[v][1] + yo, label: "↓" + st.dn[v], size: 13, anchor: "start", bold: true, mono: true, s: (st.dsS && st.dsS[v]) || "done" });
+    if (st.up && st.up[v] !== undefined) els.push({ t: "text", id: "up" + v, x: P[v][0] - G.r - 4, y: P[v][1] + yo, label: "↑" + st.up[v], size: 13, anchor: "end", bold: true, mono: true, s: (st.usS && st.usS[v]) || "acc" });
+  }
+  if (st.panel) {
+    const p = st.panel, k = p.kids.length, cols = k + 2, cw = Math.min(54, 560 / cols - 6), gap = 6;
+    const px0 = 440 - (cols * (cw + gap) - gap) / 2, cx = j => px0 + (j + 1) * (cw + gap) + cw / 2;
+    const rows = { c: 284, pre: 334, suf: 390 };
+    els.push({ t: "text", id: "ph", x: 18, y: 240, label: `at v = ${p.v}:  up[${p.v}] = ${p.upv}`, size: 15, anchor: "start", s: "acc", mono: true });
+    els.push({ t: "text", id: "lc", x: px0 - 10, y: rows.c + 4, label: "↓child + 1", size: 13, anchor: "end", s: "plain" });
+    els.push({ t: "text", id: "lp", x: px0 - 10, y: rows.pre + 4, label: "pre", size: 13, anchor: "end", s: "plain" });
+    els.push({ t: "text", id: "ls", x: px0 - 10, y: rows.suf + 4, label: "suf", size: 13, anchor: "end", s: "plain" });
+    const cs = p.cs || {};
+    for (let i = 0; i < k; i++) els.push({ t: "cell", id: "pc" + i, x: cx(i), y: rows.c, w: cw, h: 36, label: p.c[i] === undefined ? "" : String(p.c[i]), s: cs["c" + i] || "idle", sub: "child " + p.kids[i], subPos: "top" });
+    for (let i = 0; i <= k; i++) {   /* pre[i] sits in column i-1, suf[i] in column i */
+      els.push({ t: "cell", id: "pp" + i, x: cx(i - 1), y: rows.pre, w: cw, h: 36, label: p.pre[i] === undefined ? "" : String(p.pre[i]), s: cs["p" + i] || (p.pre[i] === undefined ? "ghost" : "idle"), sub: "[" + i + "]" });
+      els.push({ t: "cell", id: "ps" + i, x: cx(i), y: rows.suf, w: cw, h: 36, label: p.suf[i] === undefined ? "" : String(p.suf[i]), s: cs["s" + i] || (p.suf[i] === undefined ? "ghost" : "idle"), sub: "[" + i + "]" });
+    }
+    if (p.formula) els.push({ t: "text", id: "pf", x: 440, y: 442, label: p.formula, size: 14, s: "cur", mono: true });
+  }
+  if (st.ans) {
+    const n = T.n, cw = Math.min(54, 600 / n - 6), gap = 6, x0 = 440 - (n * (cw + gap) - gap) / 2;
+    els.push({ t: "text", id: "la", x: x0 - 10, y: 352, label: "answer", size: 13, anchor: "end", s: "plain" });
+    for (let v = 1; v <= n; v++) els.push({ t: "cell", id: "ans" + v, x: x0 + (v - 1) * (cw + gap) + cw / 2, y: 348, w: cw, h: 40, label: st.ans[v] === undefined ? "" : String(st.ans[v]), s: (st.as && st.as[v]) || "done", sub: "v=" + v });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real two passes and records frames */
+function Recorder(T) {
+  const G = geom(T), n = T.n;
+  const st = { dn: {}, up: {}, ns: {}, es: {}, dsS: {}, usS: {}, panel: null, ans: null, as: {}, extra: [] };
+  const down = Array(n + 1).fill(0), up = Array(n + 1).fill(0), frames = [];
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, dn: { ...st.dn }, up: { ...st.up }, ns: { ...st.ns }, es: { ...st.es }, dsS: { ...st.dsS }, usS: { ...st.usS }, panel: st.panel && H.clone(st.panel), ans: st.ans && st.ans.slice(), as: { ...st.as }, extra: (st.extra || []).concat(more || []) }) });
+  const dot = (a, b) => [{ t: "dot", id: "dot", path: [G.P[a], G.P[b]], dur: 650 }];
+  return {
+    G, st, frames, snap, down, up,
+    downPass(verbose = true) {
+      for (let v = 1; v <= n; v++) if (!T.ch[v].length) st.dn[v] = 0;
+      if (verbose) snap("Pass 1, bottom-up (reverse BFS order). Leaves start at <code>down = 0</code>.", LN.downC);
+      for (let i = n - 1; i > 0; i--) {
+        const v = T.order[i], p = T.par[v];
+        down[p] = Math.max(down[p], down[v] + 1);
+        st.ns = { [v]: "done", [p]: "active" }; st.es = { [v]: "done" }; st.dn[p] = down[p]; st.dsS = { [p]: "active" };
+        if (verbose) snap(`<code>down[${p}] = max(…, down[${v}] + 1 = ${down[v] + 1})</code> → <b>${down[p]}</b>.`, LN.down, dot(v, p));
+      }
+      st.ns = {}; st.es = {}; st.dsS = {};
+      for (let v = 1; v <= n; v++) st.dn[v] = down[v];
+    },
+    upPass(verbose = true) {
+      st.up[1] = 0; st.usS = { 1: "acc" };
+      if (verbose) snap("Pass 2, top-down (BFS order). The root has nothing above it: <code>up[1] = 0</code>.", LN.upC);
+      for (const v of T.order) {
+        const kids = T.adj[v].filter(c => c !== T.par[v]), k = kids.length;
+        if (!k) continue;
+        const c = kids.map(x => down[x] + 1), pre = Array(k + 1).fill(0), suf = Array(k + 1).fill(0);
+        for (let i = 0; i < k; i++) pre[i + 1] = Math.max(pre[i], c[i]);
+        for (let i = k - 1; i >= 0; i--) suf[i] = Math.max(suf[i + 1], c[i]);
+        st.ns = { [v]: "active" }; st.es = {}; kids.forEach(x => { st.ns[x] = "idle"; });
+        st.panel = { v, upv: up[v], kids, c, pre, suf, cs: {} };
+        if (verbose) snap(`At <b>${v}</b>: children ${kids.join(", ")} offer <code>down + 1 = ${c.join(", ")}</code>. Prefix and suffix maxima let us drop any one child in O(1).`, [LN.pre, LN.suf]);
+        for (let i = 0; i < k; i++) {
+          const x = kids[i];
+          up[x] = 1 + Math.max(up[v], pre[i], suf[i + 1]);
+          st.up[x] = up[x]; st.usS = { [x]: "cur" };
+          st.ns = { [v]: "active", [x]: "cur" }; st.es = { [x]: "cur" };
+          const cs = { ["c" + i]: "bad", ["p" + i]: "cur", ["s" + (i + 1)]: "cur" };
+          st.panel = { v, upv: up[v], kids, c, pre, suf, cs, formula: `up[${x}] = 1 + max(${up[v]}, pre[${i}]=${pre[i]}, suf[${i + 1}]=${suf[i + 1]}) = ${up[x]}` };
+          if (verbose) snap(`Child <b>${x}</b>: everything at ${v} except ${x}'s own branch is <code>max(up[${v}], pre[${i}], suf[${i + 1}])</code>; one more edge gives <code>up[${x}] = ${up[x]}</code>.`, LN.up, dot(v, x));
+        }
+      }
+      st.panel = null; st.ns = {}; st.es = {}; st.usS = {};
+    },
+    answers() {
+      st.ans = [0]; for (let v = 1; v <= n; v++) st.ans.push(Math.max(down[v], up[v]));
+      st.ns = {}; for (let v = 1; v <= n; v++) st.ns[v] = "done";
+      snap(`Every vertex: <code>max(down, up)</code> = ${st.ans.slice(1).join(" ")}. Two O(n) passes instead of n BFS runs.`, LN.out);
+      return st.ans;
+    }
+  };
+}
+function bruteFar(T) { const res = [0]; for (let s = 1; s <= T.n; s++) { const d = Array(T.n + 1).fill(-1); d[s] = 0; const q = [s]; let best = 0; for (let i = 0; i < q.length; i++) { const v = q[i]; best = Math.max(best, d[v]); for (const c of T.adj[v]) if (d[c] < 0) { d[c] = d[v] + 1; q.push(c); } } res.push(best); } return res; }
+
+/* ---------- example ---------- */
+const E = buildTree(8, [[1, 2], [1, 3], [1, 4], [2, 5], [2, 6], [4, 7], [6, 8]]);
+const G0 = geom(E);
+const full = (() => { const R = Recorder(E); R.downPass(false); R.upPass(false); return R; })();
+const DN = full.st.dn, UP = full.st.up;
+const pic = o => draw(G0, Object.assign({ dn: {}, up: {}, ns: {}, es: {} }, o || {}));
+const subOf = v => { const s = [v]; for (let i = 0; i < s.length; i++) E.ch[s[i]].forEach(c => s.push(c)); return s; };
+
+/* scene 1 */
+const s1 = [
+  { say: "An unweighted tree with n vertices.", els: pic() },
+  { say: "For <b>every</b> vertex v, find the distance to the vertex farthest from v. n up to 2·10<sup>5</sup>. (From 8 the farthest is 7, at distance 5.)",
+    els: pic({ ns: { 8: "cur", 7: "hi", 6: "acc", 2: "acc", 1: "acc", 4: "acc" }, es: { 8: "cur", 6: "cur", 2: "cur", 4: "cur", 7: "cur" }, extra: [{ t: "dot", id: "dot", path: [8, 6, 2, 1, 4, 7].map(v => G0.P[v]), dur: 2200 }, { t: "text", id: "q", x: 440, y: 330, size: 17, mono: true, s: "cur", label: "far(8) = 5,  far(1) = 3,  far(3) = ?" }] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const order = []; { const d = Array(9).fill(-1); d[3] = 0; const q = [3]; for (let i = 0; i < q.length; i++) { const v = q[i]; order.push(v); for (const c of E.adj[v]) if (d[c] < 0) { d[c] = d[v] + 1; q.push(c); } } }
+  const ns = {};
+  order.forEach((v, k) => {
+    ns[v] = k === 0 ? "cur" : "done";
+    if (k % 2 === 1 || k === order.length - 1 || k === 0) s2.push({ say: k === 0 ? "The direct way: run a BFS (or root the DP) at each vertex. From 3:" : `BFS from 3 has reached ${k + 1} of 8 vertices…`, hold: 800, els: pic({ ns: { ...ns }, extra: [{ t: "counter", id: "ops", x: 440, y: 330, size: 26, prefix: "steps for one root: ", value: k + 1, s: "active" }] }) });
+  });
+  s2.push({ say: "That is O(n) per vertex and <b>O(n²)</b> overall: 4·10<sup>10</sup> for n = 2·10<sup>5</sup>. Rooting the DP somewhere else should not cost a full recomputation.",
+    els: pic({ ns: {}, extra: [{ t: "counter", id: "ops", x: 440, y: 320, size: 26, prefix: "n roots × n ≈ ", from: 8, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 440, y: 365, label: "O(n) per root  →  O(n²)", s: "bad" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  s3.push({ say: "From any vertex, the farthest path either goes <b>down</b> into its subtree or starts with the edge <b>up</b> to its parent. The usual DP at root 1 gives every <code>↓ down[v]</code>.", els: pic({ dn: DN }) });
+  const out3 = {}; for (let v = 1; v <= 8; v++) if (v !== 3) out3[v] = "acc";
+  s3.push({ say: "For 3 (a leaf) the whole answer is <b>up</b>: the farthest vertex outside subtree(3), reached through 1. That is the same tree DP, but on the part of the tree <b>above</b> 3.", hold: 2600,
+    els: pic({ dn: DN, ns: { ...out3, 3: "cur" }, es: { 3: "cur", 6: "acc", 8: "acc", 2: "acc" }, extra: [{ t: "dot", id: "dot", path: [3, 1, 2, 6, 8].map(v => G0.P[v]), dur: 2000 }] }) });
+  const R = Recorder(E); R.downPass(false); R.st.up = { 1: 0 };
+  const kids = [2, 3, 4], c = [3, 1, 2], pre = [0, 3, 3, 3], suf = [3, 2, 2, 0];
+  R.st.ns = { 1: "active", 3: "cur" }; R.st.es = { 3: "cur" };
+  R.st.panel = { v: 1, upv: 0, kids, c, pre, suf, cs: { c1: "bad", p1: "cur", s2: "cur" }, formula: "up[3] = 1 + max(up[1]=0, pre[1]=3, suf[2]=2) = 4" };
+  R.snap("Above 3, vertex 1 offers: up[1], or one more step into a <b>sibling</b> branch (down + 1). Not 3's own branch. Max has no inverse, so take <b>prefix max before 3</b> and <b>suffix max after 3</b>.", LN.up);
+  R.st.ns = { 1: "active", 2: "cur" }; R.st.es = { 2: "cur" };
+  R.st.panel = { v: 1, upv: 0, kids, c, pre, suf, cs: { c0: "bad", p0: "cur", s1: "cur" }, formula: "up[2] = 1 + max(up[1]=0, pre[0]=0, suf[1]=2) = 3" };
+  R.snap("For child 2 (which holds the overall best, 3) the formula correctly falls back to the second best, 2. \"Total max minus mine\" would be wrong here.", LN.up);
+  R.frames.forEach(f => s3.push({ ...f, hold: 3000 }));
+  s3.push({ say: "So: <b>down pass</b> (children → parent), then <b>up pass</b> (parent → children, excluding the child by prefix/suffix). <code>answer(v) = max(down[v], up[v])</code>.",
+    els: pic({ dn: DN, up: UP, extra: [{ t: "badge", id: "k1", x: 440, y: 300, label: "up[c] = 1 + max(up[v], best sibling branch)", s: "done" }, { t: "badge", id: "k2", x: 440, y: 340, label: "answer = max(↓, ↑)", s: "cur" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(E);
+  R.snap("BFS from 1 fixes parents and an order where every parent comes before its children.", LN.bfs);
+  R.downPass(); R.upPass(); R.answers();
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>down is right.</b> The farthest vertex inside subtree(v) is v (0) or lies in some child c's subtree, at 1 + down[c]. Reverse BFS order finishes every child before its parent.",
+    "<b>Two kinds of paths.</b> A simple path from c either stays in subtree(c) or leaves it through the edge c–v. So far(c) = max(down[c], up[c]).",
+    "<b>What up[c] can see.</b> After the step c → v the path stops at v (0), goes on to v's parent (up[v]), or enters a sibling s (1 + down[s]). It cannot re-enter c's branch.",
+    "<b>Prefix/suffix = all siblings.</b> max(pre[i], suf[i+1]) covers exactly children 0..i−1 and i+1..k−1. up[v] is final before v's children are processed, because BFS order lists parents first."
+  ];
+  const sub2 = {}; subOf(2).forEach(v => sub2[v] = "done");
+  s5.push({ say: "Claim 1: down[2] = 1 + max(down[5], down[6]) = 2, computed after 5 and 6 were final.", extra: H.claims(claims, 0),
+    els: pic({ dn: DN, ns: sub2, es: { 5: "done", 6: "done", 8: "done" }, dsS: { 2: "active" }, extra: [{ t: "dot", id: "dot", path: [8, 6, 2].map(v => G0.P[v]), dur: 1200 }] }) });
+  const in6 = {}; subOf(6).forEach(v => in6[v] = "cur"); const out6 = {}; for (let v = 1; v <= 8; v++) if (!in6[v]) out6[v] = "acc";
+  s5.push({ say: "Claim 2: from 6, cyan paths stay inside subtree(6) (down = 1); purple ones cross the edge 6–2 (up = 4).", extra: H.claims(claims, 1),
+    els: pic({ dn: DN, up: { 6: UP[6] }, ns: { ...in6, ...out6 }, es: { 8: "cur", 6: "hi" } }) });
+  s5.push({ say: "Claim 3: after 6 → 2 the path may stop at 2, climb via up[2] = 3, or enter sibling 5. Never back into 6.", extra: H.claims(claims, 2),
+    els: pic({ dn: DN, up: { 2: UP[2], 6: UP[6] }, usS: { 2: "acc", 6: "cur" }, ns: { 6: "cur", 2: "active", 5: "acc", 1: "acc", 8: "bad" }, es: { 6: "cur", 5: "acc", 2: "acc", 8: "bad" } }) });
+  const R = Recorder(E); R.downPass(false); R.st.up = { 1: 0, 2: 3, 3: 4, 4: 4 };
+  R.st.ns = { 2: "active", 6: "cur" }; R.st.es = { 6: "cur" };
+  R.st.panel = { v: 2, upv: 3, kids: [5, 6], c: [1, 2], pre: [0, 1, 2], suf: [2, 2, 0], cs: { c1: "bad", p1: "cur", s2: "cur" }, formula: "up[6] = 1 + max(up[2]=3, pre[1]=1, suf[2]=0) = 4" };
+  R.snap("Claim 4: for child 6 of 2, pre[1] covers child 5 only and suf[2] is empty; up[2] = 3 was already final.", LN.up);
+  s5.push({ ...R.frames[0], extra: H.claims(claims, 3) });
+  const F = (() => { const Q = Recorder(E); Q.downPass(false); Q.upPass(false); Q.answers(); return Q.frames[Q.frames.length - 1].els; })();
+  s5.push({ say: "All four hold, so <code>max(down, up)</code> is the true farthest distance for every vertex.", extra: H.claims(claims, 4), els: F });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = pic({ dn: DN, up: UP });
+  const ctr = (value, from, prefix, s) => ({ t: "counter", id: "ctr", x: 440, y: 300, size: 20, prefix, from, value, s });
+  s6.push({ say: "Pass 1 touches each edge once: <b>O(n)</b>.", els: base.concat([ctr(7, 0, "down updates = n − 1 = ", "cur")]) });
+  s6.push({ say: "Pass 2 builds pre/suf of size deg + 1 at each vertex; the degrees sum to 2(n − 1): <b>O(n)</b>.", els: base.concat([ctr(14, 0, "pre/suf cells ≈ Σ children · 2 = ", "cur")]) });
+  s6.push({ say: "Total <b>O(n)</b> time and memory, about 10<sup>6</sup> steps for n = 2·10<sup>5</sup>, instead of 4·10<sup>10</sup>.",
+    els: base.concat([ctr(1000000, 0, "total ≈ ", "done"), { t: "badge", id: "k1", x: 280, y: 350, label: "down pass O(n)", s: "done" }, { t: "badge", id: "k2", x: 440, y: 350, label: "up pass O(n)", s: "done" }, { t: "badge", id: "k3", x: 600, y: 350, label: "memory O(n)", s: "cur" }]) });
+}
+
+/* scene 7: code synced on a smaller tree */
+const s7 = [];
+{
+  const T7 = buildTree(6, [[1, 2], [1, 3], [1, 4], [2, 5], [4, 6]]);
+  const R = Recorder(T7);
+  R.snap("BFS from 1: <code>order</code> lists parents before children.", LN.bfs);
+  R.downPass(); R.upPass(); R.answers();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>\"Total minus mine\" needs an inverse.</b> Fine for sums (Tree Distances II), wrong for max, and wrong for products mod p when a factor is 0. Prefix/suffix (or top-2) always works.",
+  "<b>Two orders.</b> Down pass: children before parents (reverse BFS). Up pass: parents before children (BFS). A recursive DFS on a 2·10<sup>5</sup> path may also overflow the stack.",
+  "<b>Neutral elements.</b> pre[0], suf[k] and up[root] must be the identity of your merge (0 here, as v itself is at distance 0; often 1 for counting products)."
+];
+const trig = [
+  "\"For every vertex v, compute X when the tree is rooted at v\" with n up to 2·10<sup>5</sup>",
+  "Sum of distances / farthest vertex / number of valid colourings with each vertex as root",
+  "A tree DP whose child merge is associative: re-use it with the parent side treated as one more child"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for rerooting when you see… When the merge has an inverse (sums, counts), total-minus-mine is simpler than prefix/suffix; when the per-root state is a whole set or array, rerooting gets expensive and DSU on tree or centroid decomposition usually fits better.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parseTree(edgeText, maxN) {
+  const toks = edgeText.split(/[\s,|]+/).filter(Boolean);
+  const edges = toks.map(t => {
+    const m = t.match(/^(\d+)-(\d+)$/);
+    if (!m) throw new Error(`Edges look like 1-2 3-1 ... ("${t}" is not an edge).`);
+    return [+m[1], +m[2]];
+  });
+  const n = edges.length ? Math.max(...edges.flat()) : 1;
+  if (n > maxN) throw new Error(`Use at most ${maxN} vertices so the drawing fits.`);
+  if (edges.length !== n - 1) throw new Error(`Vertices are 1..${n}, so a tree needs exactly ${n - 1} edges (got ${edges.length}).`);
+  if (edges.some(([a, b]) => a < 1 || b < 1 || a === b)) throw new Error("Vertices are numbered from 1 and an edge joins two different vertices.");
+  const adj = [...Array(n + 1)].map(() => []); edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const seen = Array(n + 1).fill(false), stk = [1]; seen[1] = true; let cnt = 1;
+  while (stk.length) { const v = stk.pop(); for (const c of adj[v]) if (!seen[c]) { seen[c] = true; cnt++; stk.push(c); } }
+  if (cnt !== n) throw new Error("Those edges are not connected, so they do not form a tree.");
+  return { n, edges };
+}
+const tryIt = {
+  hint: "Type the edges of a tree, e.g. <code>1-2 1-3 2-4</code> (root 1, up to 10 vertices). The animation runs both passes and checks against a BFS from every vertex.",
+  value: "1-2 1-3 1-4 2-5 2-6 3-7 7-8 7-9 4-10",
+  tests: ["1-2", "1-2 2-3 3-4 4-5 5-6", "1-2 1-3 1-4 1-5 1-6 1-7 1-8 1-9 1-10", "2-1 3-2 4-2"],
+  run(text) {
+    const { n, edges } = parseTree(text, 10);
+    if (n < 2) throw new Error("Give at least one edge.");
+    const T = buildTree(n, edges), R = Recorder(T);
+    R.snap("Your tree. BFS from 1 gives the order.", LN.bfs);
+    R.downPass(); R.upPass();
+    const a = R.answers(), b = bruteFar(T);
+    R.snap(`Check with a BFS from every vertex: ${b.slice(1).join(" ")}. ${a.slice(1).join(" ") === b.slice(1).join(" ") ? "Same answer." : "Mismatch!"}`, LN.out);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Tree Distances I", url: "https://cses.fi/problemset/task/1132", judge: "CSES", level: "easy", note: "exactly this page" },
+  { name: "Tree Distances II", url: "https://cses.fi/problemset/task/1133", judge: "CSES", level: "easy", note: "sums invert: ans[c] = ans[v] + n − 2·sz[c]" },
+  { name: "Tree Painting (1187E)", url: "https://codeforces.com/problemset/problem/1187/E", judge: "Codeforces", level: "medium", note: "sum of subtree sizes for every root" },
+  { name: "Subtree (EDPC V)", url: "https://atcoder.jp/contests/dp/tasks/dp_v", judge: "AtCoder", level: "hard", note: "products mod arbitrary M: prefix/suffix is required" },
+  { name: "Road Improvement (543D)", url: "https://codeforces.com/problemset/problem/543/D", judge: "Codeforces", level: "hard", note: "products mod p with zeros" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two cannot divide, which is exactly why prefix/suffix exists.", extra: H.practice(practice), els: pic({ dn: DN, up: UP }) }];
+
+const TOPIC = {
+  title: "Rerooting DP",
+  subtitle: "Run the tree DP once bottom-up, then push \"the best outside my subtree\" from each parent to its children, dropping the child's own branch with prefix and suffix merges. All n roots in O(n).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "down value / finished"], ["acc", "up value / outside part"], ["cur", "current child"], ["active", "current parent"], ["bad", "excluded branch"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

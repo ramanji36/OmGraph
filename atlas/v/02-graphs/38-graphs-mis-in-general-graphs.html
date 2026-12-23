@@ -1,0 +1,368 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Maximum independent set in general graphs (branch and reduce) · CP Atlas</title>
+<meta name="description" content="Take any vertex of degree at most 1 for free, split off components, otherwise branch on a max-degree vertex: skipping it removes 1 vertex, taking it removes at least 4, so T(n) = T(n-1) + T(n-4) = O(1.381^n).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;independent set&quot;,&quot;vertex cover&quot;,&quot;clique&quot;,&quot;branching&quot;,&quot;bitmask&quot;,&quot;exponential algorithm&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Maximum independent set in general graphs (branch and reduce)
+// @blurb Take any vertex of degree at most 1 for free, split off components, otherwise branch on a max-degree vertex: skipping it removes 1 vertex, taking it removes at least 4, so T(n) = T(n-1) + T(n-4) = O(1.381^n).
+// @tags independent set, vertex cover, clique, branching, bitmask, exponential algorithm
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+using u64 = unsigned long long;
+
+int n, m;
+vector<u64> adj;                                    // adj[v] = neighbours of v as a bitmask
+
+u64 component(u64 alive) {                          // alive vertices reachable from the lowest one
+    u64 comp = alive & -alive, frontier = comp;
+    while (frontier) {
+        int v = __builtin_ctzll(frontier); frontier &= frontier - 1;
+        u64 fresh = adj[v] & alive & ~comp;
+        comp |= fresh; frontier |= fresh;
+    }
+    return comp;
+}
+
+u64 mis(u64 alive) {                                // a maximum independent set inside alive
+    if (!alive) return 0;
+    u64 comp = component(alive);
+    if (comp != alive) return mis(comp) | mis(alive & ~comp);   // solve components apart
+    int bv = -1, bdeg = -1;
+    for (u64 s = alive; s; s &= s - 1) {
+        int v = __builtin_ctzll(s), d = __builtin_popcountll(adj[v] & alive);
+        if (d <= 1) return (1ULL << v) | mis(alive & ~(1ULL << v) & ~adj[v]);   // safe: take v
+        if (d > bdeg) bdeg = d, bv = v;
+    }
+    u64 v = 1ULL << bv;                             // branch on a max-degree vertex
+    u64 skip = mis(alive & ~v);                     // case 1: v is not in the set
+    u64 take = v | mis(alive & ~v & ~adj[bv]);      // case 2: v is in, N(v) is out
+    return __builtin_popcountll(take) >= __builtin_popcountll(skip) ? take : skip;
+}
+
+int main() {
+    cin >> n >> m;                                  // simple graph, vertices 0..n-1, n <= 64
+    adj.assign(n, 0);
+    for (int i = 0; i < m; i++) {
+        int u, v; cin >> u >> v;
+        adj[u] |= 1ULL << v;
+        adj[v] |= 1ULL << u;
+    }
+    u64 all = n == 64 ? ~0ULL : (1ULL << n) - 1;
+    u64 best = mis(all);
+    cout << __builtin_popcountll(best) << "\\n";
+    for (int v = 0; v < n; v++)
+        if (best >> v & 1) cout << v << " ";
+    cout << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("u64 mis(u64 alive) {"), empty: L("if (!alive) return 0;"), comp: L("// solve components apart"), compFn: L("u64 component(u64 alive)"),
+  scan: L("int v = __builtin_ctzll(s), d ="), safe: L("// safe: take v"), pick: L("if (d > bdeg)"), branch: L("// branch on a max-degree vertex"),
+  skip: L("// case 1: v is not in the set"), take: L("// case 2: v is in, N(v) is out"), cmp: L("return __builtin_popcountll(take) >="), out: L("u64 best = mis(all);")
+};
+
+/* ---------- bit helpers on plain numbers (n <= 12 here, so 32-bit ints are fine) ---------- */
+const bits = x => { const r = []; for (let v = 0; x >> v; v++) if (x >> v & 1) r.push(v); return r; };
+const pc = x => bits(x).length;
+const setStr = x => "{" + bits(x).join(", ") + "}";
+
+/* ---------- example ---------- */
+const EX = {
+  n: 9,
+  pos: [[90, 95], [230, 60], [370, 95], [55, 245], [175, 215], [300, 215], [405, 250], [130, 385], [330, 385]],
+  edges: [[0, 1], [1, 2], [0, 3], [0, 4], [1, 4], [1, 5], [2, 5], [2, 6], [3, 4], [4, 5], [5, 6], [3, 7], [4, 7], [5, 8], [6, 8], [7, 8]]
+};
+
+/* two triangles joined through hub 4: exercises the component split */
+const C7 = { n: 7, pos: [[150, 120], [150, 340], [55, 230], [330, 120], [240, 230], [330, 340], [425, 230]], edges: [[0, 1], [1, 2], [0, 2], [3, 5], [5, 6], [3, 6], [4, 0], [4, 1], [4, 3], [4, 5]] };
+
+/* ---------- drawing ---------- */
+const STK = { x: 625, y0: 72, dy: 33, show: 9 };
+function draw(P, st) {
+  const els = [], alive = st.alive, vs = st.vs || {};
+  P.edges.forEach(([a, b], i) => {
+    if ((alive >> a & 1) && (alive >> b & 1)) els.push({ t: "edge", id: "e" + i, x1: P.pos[a][0], y1: P.pos[a][1], x2: P.pos[b][0], y2: P.pos[b][1], r1: 20, r2: 20, s: (st.es && st.es[i]) || "idle" });
+  });
+  for (let v = 0; v < P.n; v++) {
+    let s = vs[v];
+    if (!s) s = (st.taken >> v & 1) ? "done" : (alive >> v & 1) ? "idle" : (st.skipped >> v & 1) ? "bad" : "ghost";
+    const deg = pc(P.adj[v] & alive);
+    els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: 20, label: String(v), s, sub: (alive >> v & 1) && st.degs ? "deg " + deg : "" });
+  }
+  if (st.stack) {
+    els.push({ t: "text", id: "sth", x: STK.x, y: 42, label: "decision stack (top = deepest call)", size: 13, s: "idle" });
+    const st0 = Math.max(0, st.stack.length - STK.show);
+    st.stack.forEach((e, i) => {
+      if (i < st0) return;
+      els.push({ t: "cell", id: "k" + i, x: STK.x, y: STK.y0 + (i - st0) * STK.dy, w: 310, h: 27, label: e.label, s: e.s, size: 13 });
+    });
+    els.push({ t: "counter", id: "calls", x: 545, y: 400, size: 16, prefix: "calls: ", value: st.calls, s: "active" });
+    els.push({ t: "counter", id: "cur", x: 705, y: 400, size: 16, prefix: "taken on path: ", value: pc(st.taken), s: "done" });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+function prep(P) { const adj = Array(P.n).fill(0); P.edges.forEach(([a, b]) => { adj[a] |= 1 << b; adj[b] |= 1 << a; }); return { ...P, adj }; }
+
+/* runs the real branch-and-reduce, recording frames. opts.quiet: only count calls */
+function Recorder(P0, opts) {
+  opts = opts || {};
+  const P = prep(P0), frames = [], stack = [];
+  let calls = 0, taken = 0, skipped = 0, splits = 0;
+  const snap = (say, line, alive, vs, extra, es) => {
+    if (opts.quiet || frames.length > (opts.cap || 400)) return;
+    frames.push({ say, line, els: draw(P, { alive, taken, skipped, vs, stack: stack.map(e => ({ ...e })), calls, degs: true, extra, es }) });
+  };
+  const component = alive => {
+    let comp = alive & -alive, fr = comp;
+    while (fr) { const v = 31 - Math.clz32(fr & -fr); fr &= fr - 1; const fresh = P.adj[v] & alive & ~comp; comp |= fresh; fr |= fresh; }
+    return comp;
+  };
+  const mis = alive => {
+    calls++;
+    if (!alive) { snap(`Nothing alive in this call: return. Vertices taken on the current path: <b>${pc(taken)}</b>.`, LN.empty, alive); return 0; }
+    const comp = component(alive);
+    if (comp !== alive) {
+      splits++;
+      const vs = {}; bits(comp).forEach(v => vs[v] = "acc");
+      stack.push({ label: `component ${setStr(comp)}`, s: "acc" });
+      snap(`The alive graph fell apart. Solve the purple component <code>${setStr(comp)}</code> and the rest separately and take the union: no edge joins them.`, LN.comp, alive, vs);
+      const a = mis(comp); stack.pop();
+      stack.push({ label: `rest ${setStr(alive & ~comp)}, keep ${setStr(a)}`, s: "acc" }); taken |= a;
+      const b = mis(alive & ~comp); stack.pop(); taken &= ~a;
+      return a | b;
+    }
+    let bv = -1, bdeg = -1;
+    for (const v of bits(alive)) {
+      const d = pc(P.adj[v] & alive);
+      if (d <= 1) {
+        const nb = P.adj[v] & alive, vs = { [v]: "active" }; bits(nb).forEach(u => vs[u] = "bad");
+        stack.push({ label: d === 0 ? `take ${v} (isolated)` : `take ${v} (degree 1), drop ${bits(nb)[0]}`, s: "done" });
+        snap(d === 0 ? `Vertex <b>${v}</b> has no alive neighbour: taking it can only help.`
+          : `Vertex <b>${v}</b> has degree 1 (neighbour ${bits(nb)[0]}). Any optimal set using ${bits(nb)[0]} can swap it for ${v}, so take ${v} for free and delete ${bits(nb)[0]}.`, LN.safe, alive, vs);
+        taken |= 1 << v;
+        const r = (1 << v) | mis(alive & ~(1 << v) & ~P.adj[v]);
+        taken &= ~(1 << v); stack.pop(); return r;
+      }
+      if (d > bdeg) { bdeg = d; bv = v; }
+    }
+    const v = 1 << bv, nb = P.adj[bv] & alive;
+    const es = {}; P.edges.forEach(([a, b], i) => { if (a === bv || b === bv) es[i] = "cur"; });
+    snap(`Every alive vertex has degree ≥ 2, so no free move. Branch on a <b>max-degree</b> vertex: <b>${bv}</b> (degree ${bdeg}).`, LN.branch, alive, { [bv]: "cur" }, [], es);
+    stack.push({ label: `skip ${bv}`, s: "bad" }); skipped |= v;
+    snap(`Case 1: <b>${bv} is not in the set</b>. Only ${bv} disappears.`, LN.skip, alive & ~v);
+    const sk = mis(alive & ~v); stack.pop(); skipped &= ~v;
+    const vs2 = { [bv]: "done" }; bits(nb).forEach(u => vs2[u] = "ghost");
+    stack.push({ label: `take ${bv}, drop ${setStr(nb)}`, s: "done" }); taken |= v;
+    snap(`Case 2: <b>${bv} is in the set</b>, so all ${pc(nb)} neighbours ${setStr(nb)} leave too: ${1 + pc(nb)} vertices gone in one step.`, LN.take, alive & ~v & ~P.adj[bv], vs2);
+    const tk = v | mis(alive & ~v & ~P.adj[bv]); stack.pop(); taken &= ~v;
+    const win = pc(tk) >= pc(sk) ? tk : sk;
+    stack.push({ label: `at ${bv}: skip ${pc(sk)}  vs  take ${pc(tk)}`, s: "cur" });
+    const vs3 = {}; bits(win).forEach(u => vs3[u] = "done");
+    snap(`Back at the branch on ${bv}: the skip call returned <b>${pc(sk)}</b> vertices, the take call <b>${pc(tk)}</b> (counting ${bv}). Keep ${pc(tk) >= pc(sk) ? "take" : "skip"}: <code>${setStr(win)}</code>.`, LN.cmp, alive, vs3);
+    stack.pop();
+    return win;
+  };
+  const all = (1 << P.n) - 1;
+  snap(`Start: <code>mis(all ${P.n} vertices)</code>. The label under each vertex is its degree among <b>alive</b> vertices.`, LN.out, all);
+  const res = mis(all);
+  const vs = {}; bits(res).forEach(v => vs[v] = "done");
+  if (!opts.quiet) frames.push({ say: `Done after <b>${calls}</b> calls: maximum independent set <code>${setStr(res)}</code> of size <b>${pc(res)}</b>. No two green vertices are adjacent.${splits ? "" : " Rule 3 never fired here: the alive graph stayed connected in every call. Scene 7 runs a graph that does split (or try <code>0-1 1-2 2-0 3-4 4-5 5-3</code>)."}`, line: LN.out,
+    els: draw(P, { alive: all, taken: res, skipped: 0, vs, stack: [], calls, extra: [{ t: "badge", id: "ans", x: 625, y: 200, label: `|MIS| = ${pc(res)}`, s: "done" }] }) });
+  return { frames, res, calls, P };
+}
+
+/* ---------- scenes ---------- */
+const PX = prep(EX), ALL = (1 << EX.n) - 1;
+const FIN = Recorder(EX, { quiet: true });
+const plain = (st) => draw(PX, { alive: ALL, taken: 0, skipped: 0, ...st });
+
+const s1 = [
+  { say: "A general graph (not bipartite, not a tree), n up to about 40–60.", els: plain({}) },
+  { say: "Pick as many vertices as possible with <b>no edge between any two</b>. Equivalently: smallest vertex cover = n − MIS, largest clique = MIS of the complement.",
+    els: plain({ taken: FIN.res, vs: Object.fromEntries(bits(FIN.res).map(v => [v, "done"])) }).concat([{ t: "badge", id: "b1", x: 625, y: 200, label: `here |MIS| = ${pc(FIN.res)}: ${setStr(FIN.res)}`, s: "done" }]) }
+];
+
+const s2 = [];
+{
+  const subs = [0b000010001, 0b010100001, 0b101000101, 0b100100011];
+  subs.forEach((S, i) => {
+    const vs = {}; bits(S).forEach(v => vs[v] = "active");
+    const es = {}; EX.edges.forEach(([a, b], j) => { if ((S >> a & 1) && (S >> b & 1)) { es[j] = "bad"; vs[a] = vs[b] = "bad"; } });
+    s2.push({ say: i === 0 ? "Naive: try every subset and check it has no inner edge." : `Subset <code>${setStr(S)}</code>: ${Object.keys(es).length ? "an inner edge (red), rejected" : "independent, size " + pc(S)}.`, hold: 1000,
+      els: plain({ vs, es }).concat([{ t: "counter", id: "cnt", x: 625, y: 200, size: 24, prefix: "subsets: ", from: i ? [1, 2, 3][i - 1] : 0, value: [1, 2, 3, 4][i], s: "active" }]) });
+  });
+  s2.push({ say: "2<sup>n</sup> subsets. For n = 40 that is 1.1·10<sup>12</sup> checks: too slow. The fix is to never enumerate sets that a simple argument already rules out.",
+    els: plain({}).concat([{ t: "counter", id: "cnt", x: 625, y: 200, size: 22, prefix: "subsets = ", from: 4, value: 1099511627776, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 625, y: 250, label: "O(2^n · m)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const D = { n: 5, pos: [[80, 230], [190, 230], [300, 150], [300, 310], [410, 230]], edges: [[0, 1], [1, 2], [1, 3], [2, 4], [3, 4], [2, 3]] };
+  const PD = prep(D), all = 31;
+  const dd = st => draw(PD, { alive: all, taken: 0, skipped: 0, degs: true, ...st });
+  s3.push({ say: "Rule 1, <b>free move</b>: vertex 0 has degree 1. Suppose an optimal set uses its neighbour 1 instead.",
+    els: dd({ vs: { 1: "done", 4: "done", 0: "active" } }).concat([{ t: "para", id: "r1", x: 470, y: 120, w: 310, h: 120, s: "active", html: "Set {1, 4} is optimal here. Vertex 0 only touches 1." }]) });
+  s3.push({ say: "Swap 1 for 0: 0's only neighbour has just left, so the set stays independent and the same size. So <b>some</b> optimal set contains 0: take it, delete 1, no branching.",
+    els: dd({ vs: { 0: "done", 4: "done", 1: "ghost" } }).concat([{ t: "dot", id: "sw", path: [D.pos[1], D.pos[0]] }, { t: "para", id: "r1", x: 470, y: 120, w: 310, h: 120, s: "done", html: "{0, 4} is just as large. Degree 0 or 1 vertex: always take it." }]) });
+  s3.push({ say: "Rule 2, <b>branch</b>: when every degree is ≥ 2, pick v of maximum degree d. Either v is out (1 vertex removed) or v is in and its d neighbours go too (1 + d removed).",
+    els: draw(PX, { alive: ALL, taken: 0, skipped: 0, degs: true, vs: { 4: "cur" } }).concat([{ t: "para", id: "r1", x: 470, y: 100, w: 310, h: 130, s: "cur", html: "skip v: n − 1 vertices left<br>take v: n − 1 − d left, and d ≥ 3" }]) });
+  const nb = PX.adj[4];
+  const vs = { 4: "done" }; bits(nb).forEach(u => vs[u] = "ghost");
+  s3.push({ say: "Taking vertex 4 (degree 5) deletes 6 vertices in one step. With d ≥ 3 the recursion is <b>T(n) = T(n−1) + T(n−4)</b>, about <b>1.38<sup>n</sup></b> instead of 2<sup>n</sup>.",
+    els: draw(PX, { alive: ALL & ~(1 << 4) & ~nb, taken: 1 << 4, skipped: 0, degs: true, vs }).concat([{ t: "para", id: "r1", x: 470, y: 100, w: 310, h: 130, s: "done", html: "take 4: 9 − 6 = 3 vertices left<br>T(n) = T(n−1) + T(n−4) ⇒ 1.38<sup>n</sup>" }]) });
+  const PC = prep(C7);
+  s3.push({ say: "Rule 3, <b>components</b>: here skipping hub 4 leaves two triangles with no edge between them. Solve each alone and take the union; never branch on one while carrying the other along.",
+    els: draw(PC, { alive: 127 & ~(1 << 4), taken: 0, skipped: 1 << 4, degs: true, vs: { 0: "acc", 1: "acc", 2: "acc" } }).concat([{ t: "para", id: "r1", x: 470, y: 100, w: 310, h: 130, s: "acc", html: "Purple {0, 1, 2} and gray {3, 5, 6} are solved separately. Without this, k components cost 2<sup>k</sup> more." }]) });
+  s3.push({ say: "A component where every degree is 2 is a cycle: one branch turns it into a path, and rule 1 eats a path with no further branching. Rules 1–3 are the whole algorithm.",
+    els: draw(PC, { alive: 127 & ~(1 << 4) & ~1, taken: 0, skipped: (1 << 4) | 1, degs: true, vs: { 1: "active", 2: "active" } }).concat([{ t: "para", id: "r1", x: 470, y: 100, w: 310, h: 130, s: "active", html: "Skip 0: triangle becomes the path 1–2, both of degree 1: free moves." }]) });
+}
+
+/* scene 4 */
+const s4 = Recorder(EX).frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Branching is exhaustive.</b> Every independent set either avoids v, or contains v and then avoids all of N(v). The two calls search exactly these two families.",
+    "<b>Free moves are safe.</b> If deg(v) ≤ 1 and an optimal set I misses v, then I contains v's neighbour u (else add v). I − u + v is independent and as large, so an optimum containing v exists.",
+    "<b>Components add up.</b> No edge joins two components, so the union of their maximum sets is independent and every independent set splits the same way.",
+    "<b>Output is valid.</b> A vertex is taken only together with deleting its alive neighbours, so taken vertices never touch. Each call deletes ≥ 1 vertex, so it terminates."
+  ];
+  const D = { n: 5, pos: [[80, 230], [190, 230], [300, 150], [300, 310], [410, 230]], edges: [[0, 1], [1, 2], [1, 3], [2, 4], [3, 4], [2, 3]] };
+  const PD = prep(D);
+  const nb = PX.adj[4];
+  s5.push({ say: "Claim 1: skip 4 (red) or take 4 and lose its neighbours (dashed). Nothing else is possible.", extra: H.claims(claims, 0),
+    els: draw(PX, { alive: ALL & ~(1 << 4) & ~nb, taken: 1 << 4, skipped: 0, vs: Object.fromEntries([[4, "done"], ...bits(nb).map(u => [u, "ghost"])]) }) });
+  s5.push({ say: "Claim 2: the exchange argument on a degree-1 vertex.", extra: H.claims(claims, 1),
+    els: draw(PD, { alive: 31, taken: 0, skipped: 0, vs: { 0: "done", 4: "done", 1: "ghost" } }).concat([{ t: "dot", id: "sw", path: [D.pos[1], D.pos[0]] }]) });
+  s5.push({ say: "Claim 3: once hub 4 is gone, the two triangles never interact, so their best sets just add up.", extra: H.claims(claims, 2),
+    els: draw(prep(C7), { alive: 127 & ~(1 << 4), taken: 0, skipped: 1 << 4, vs: { 0: "acc", 1: "acc", 2: "acc" } }) });
+  s5.push({ say: "Claim 4: green vertices never share an edge; the recursion shrinks every call.", extra: H.claims(claims, 3),
+    els: draw(PX, { alive: ALL, taken: FIN.res, skipped: 0, vs: Object.fromEntries(bits(FIN.res).map(v => [v, "done"])) }) });
+  s5.push({ say: "So the recursion returns a maximum independent set.", extra: H.claims(claims, 4),
+    els: draw(PX, { alive: ALL, taken: FIN.res, skipped: 0, vs: Object.fromEntries(bits(FIN.res).map(v => [v, "done"])) }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  // recursion-tree picture of T(n) = T(n-1) + T(n-4)
+  const levels = [], ids = [];
+  (function build(nn, d, x0, x1, path) {
+    if (d > 3 || nn < 0) return;
+    const x = (x0 + x1) / 2, y = 70 + d * 85, id = "t" + path;
+    levels.push({ id, x, y, nn, d, path });
+    const mid = (x0 + x1) / 2;
+    build(nn - 1, d + 1, x0, mid, path + "s"); build(nn - 4, d + 1, mid, x1, path + "t");
+  })(40, 0, 20, 470, "");
+  const pos = {}; levels.forEach(l => pos[l.path] = l);
+  const treeEls = upTo => {
+    const out = [];
+    levels.forEach(l => { if (l.d > 0 && l.d <= upTo) { const p = pos[l.path.slice(0, -1)]; out.push({ t: "edge", id: "te" + l.path, x1: p.x, y1: p.y, x2: l.x, y2: l.y, r1: 18, r2: 18, s: l.path.endsWith("s") ? "bad" : "done", label: l.path.endsWith("s") ? "−1" : "−4" }); } });
+    levels.forEach(l => { if (l.d <= upTo) out.push({ t: "node", id: l.id, x: l.x, y: l.y, r: 18, label: String(l.nn), s: l.d === upTo ? "cur" : "idle" }); });
+    return out;
+  };
+  const leaves = [1, 2, 4, 8];
+  for (let d = 0; d <= 3; d++)
+    s6.push({ say: d === 0 ? "Each branch node with degree ≥ 3 spawns a child with n − 1 vertices (skip) and one with ≤ n − 4 (take)." : [null,
+      "Level 1: 2 calls, sizes 39 (skip, red) and 36 (take, green). The take side already lost 4 vertices in one move.",
+      "Level 2: 4 calls. Sizes now spread from 38 down to 32: every take subtracts 4, every skip only 1.",
+      "Level 3: 8 calls, but the rightmost is already at 28. A path of k skips and t takes reaches size 0 after k + 4t = n, so take-heavy paths are short and the tree is lopsided, not a full binary tree."][d], hold: 1100,
+      els: treeEls(d).concat([{ t: "counter", id: "c1", x: 640, y: 120, size: 20, prefix: "nodes on this level: ", from: d ? leaves[d - 1] : 0, value: leaves[d], s: "active" }]) });
+  s6.push({ say: "Leaves satisfy T(n) = T(n−1) + T(n−4). Try T = x<sup>n</sup>: x<sup>4</sup> = x<sup>3</sup> + 1 gives x ≈ <b>1.3803</b>. Pure-cycle components cost only one branch each, and free moves are polynomial.",
+    els: treeEls(3).concat([{ t: "counter", id: "c1", x: 640, y: 120, size: 20, prefix: "1.3803^40 ≈ ", from: 4, value: 395000, s: "done" }, { t: "badge", id: "b0", x: 640, y: 170, label: "vs 2^40 ≈ 1.1·10^12", s: "bad" }]) });
+  s6.push({ say: `On the 9-vertex example the code made <b>${FIN.calls}</b> calls instead of 512 subsets. Each call is O(n) word operations on 64-bit masks.`,
+    els: treeEls(3).concat([{ t: "badge", id: "b0", x: 640, y: 170, label: "vs 2^40 ≈ 1.1·10^12", s: "bad" }, { t: "badge", id: "b1", x: 640, y: 230, label: "time O(1.381^n · n)", s: "done" }, { t: "badge", id: "b2", x: 640, y: 270, label: "memory O(n) words of stack", s: "done" }, { t: "badge", id: "b3", x: 640, y: 310, label: "n = 64 random: a few ms", s: "cur" }]) });
+}
+
+/* scene 7: code synced, on a small graph that exercises every line */
+const s7 = Recorder(C7).frames;
+
+/* scene 8 */
+const pit = [
+  "<b>1 &lt;&lt; v overflows.</b> Use 1ULL &lt;&lt; v and build the full mask as ~0ULL when n = 64. __builtin_popcount (no ll) silently counts only 32 bits.",
+  "<b>Branch on max degree.</b> Branching on any vertex (or a low-degree one) loses the T(n−4) side and drifts back toward 2<sup>n</sup>. Without the degree ≤ 1 rule, trees and paths explode.",
+  "<b>Weighted MIS breaks rule 1.</b> Taking a leaf is only safe if w(v) ≥ w(u). For weights keep the branching (and components) or use meet in the middle."
+];
+const trig = [
+  "General graph, n ≤ 40–60, \"choose the most items with no conflicting pair\" or \"fewest items that touch every conflict\" (vertex cover = n − MIS)",
+  "Max clique: run this on the complement graph. Bipartite graph: use König / max flow instead (polynomial, any n)",
+  "Alternative for n ≤ 40: meet in the middle, best set of the first half plus SOS dp over the second half, O(2<sup>n/2</sup> · n)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 230, html: p, s: "bad" })) },
+  { say: "Reach for branch-and-reduce MIS when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 230, html: p, s: "done" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Format: edges <code>u-v</code> separated by spaces, vertices 0..11 (at most 12). Isolated vertices: list them alone, e.g. <code>7</code>.",
+  value: "0-1 1-2 2-3 3-4 4-0 0-5 1-6 2-7 3-8 4-9 5-7 7-9 9-6 6-8 8-5",
+  tests: ["0-1", "0-1 1-2 2-0", "0-1 0-2 0-3 0-4 5", "0-1 1-2 2-3 3-4 4-5 5-0 0-3", "0-1 0-2 0-3 1-2 1-3 2-3 4-5 5-6 6-4 7-8 9-10 10-11 11-9"],
+  run(text) {
+    const toks = text.split(/[\s,]+/).filter(Boolean); if (!toks.length) throw new Error("Type some edges like 0-1 1-2.");
+    const edges = [], seen = new Set(); let n = 0;
+    for (const tk of toks) {
+      let m = tk.match(/^(\d+)-(\d+)$/), m2 = tk.match(/^(\d+)$/);
+      if (m2) { const v = +m2[1]; if (v > 11) throw new Error("Use vertices 0..11."); n = Math.max(n, v + 1); continue; }
+      if (!m) throw new Error(`Cannot read "${tk}". Use u-v, for example 2-5.`);
+      const a = +m[1], b = +m[2];
+      if (a > 11 || b > 11) throw new Error("Use vertices 0..11 so the drawing fits.");
+      if (a === b) throw new Error("No self-loops: a vertex with a loop can never be chosen anyway.");
+      const key = Math.min(a, b) + "-" + Math.max(a, b); if (seen.has(key)) continue; seen.add(key);
+      edges.push([a, b]); n = Math.max(n, a + 1, b + 1);
+    }
+    const pos = []; for (let v = 0; v < n; v++) { const a = -Math.PI / 2 + 2 * Math.PI * v / n; pos.push([240 + 170 * Math.cos(a), 235 + 170 * Math.sin(a)]); }
+    const R = Recorder({ n, pos, edges }, { cap: 160 });
+    if (R.frames.length > 160) R.frames.push({ say: `(Recording stopped after 160 steps; the search still finished.) Result: size <b>${pc(R.res)}</b>, <code>${setStr(R.res)}</code>, ${R.calls} calls.`, line: LN.out, els: R.frames[R.frames.length - 1].els });
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Maximum Independent Set", url: "https://judge.yosupo.jp/problem/maximum_independent_set", judge: "Library Checker", level: "easy", note: "n ≤ 40, same input and output as this code" },
+  { name: "Helping Hiasat (1105E)", url: "https://codeforces.com/problemset/problem/1105/E", judge: "Codeforces", level: "medium", note: "build the conflict graph on ≤ 40 friends" },
+  { name: "Mother of Dragons (839E)", url: "https://codeforces.com/problemset/problem/839/E", judge: "Codeforces", level: "medium", note: "max clique = MIS of the complement, then an inequality" },
+  { name: "Algebra Flash (1767E)", url: "https://codeforces.com/problemset/problem/1767/E", judge: "Codeforces", level: "hard", note: "weighted vertex cover on 40 colours: rule 1 needs care" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: plain({ taken: FIN.res, vs: Object.fromEntries(bits(FIN.res).map(v => [v, "done"])) }) }];
+
+const TOPIC = {
+  title: "Maximum independent set in general graphs",
+  subtitle: "Exact MIS for n up to about 60: take degree-0/1 vertices for free, split components, and otherwise branch on a maximum-degree vertex. Taking it deletes at least 4 vertices, so the search tree has O(1.381^n) leaves.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "taken / in the set"], ["cur", "branch vertex"], ["active", "free move"], ["bad", "skipped / conflict"], ["ghost", "deleted neighbour"], ["acc", "component"], ["idle", "alive"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -117,9 +117,11 @@ func splitRoot(mine, theirs State) bool {
 	if !used(a) || !used(b) {
 		return false
 	}
-	for f, c := range a {
-		if s := stampOf(c); s != "0" && s == stampOf(b[f]) {
-			return false
+	for id, fs := range mine { // any shared edit means they have met before
+		for f, c := range fs {
+			if s := stampOf(c); s != "0" && s == stampOf(theirs[id][f]) {
+				return false
+			}
 		}
 	}
 	id := randHex(6)
@@ -146,10 +148,16 @@ func (a *App) cloudLoop() {
 		if code := a.getCode(); c == nil || c.code != code {
 			c = &cloud{url: cloudURL, code: code}
 		}
+		if old := a.oldCodes(); len(old) > 0 && forget(old[0]) {
+			a.dropOldCode()
+		}
 		again, err := c.step(a.store)
 		wait := 3 * time.Second
 		if err != nil {
 			set("off")
+			if strings.HasPrefix(err.Error(), "403") {
+				set("code")
+			}
 			wait = 15 * time.Second
 		} else if again {
 			wait = 0
@@ -160,15 +168,14 @@ func (a *App) cloudLoop() {
 	}
 }
 
-// forget removes the online copy that belonged to a replaced code.
-func forget(code string) {
-	if cloudURL == "" {
-		return
-	}
+// forget shuts down the online copy of a replaced code.
+func forget(code string) bool {
 	if h, err := http.NewRequest("POST", cloudURL+"/api/forget", nil); err == nil {
 		h.Header.Set("X-K", code)
 		if res, err := web.Do(h); err == nil {
 			res.Body.Close()
+			return res.StatusCode == 200 || res.StatusCode == 403 // refused already
 		}
 	}
+	return false
 }

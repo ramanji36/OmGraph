@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Delaunay triangulation and Voronoi diagram · CP Atlas</title>
+<meta name="description" content="Flip every edge whose neighbour sits inside its circumcircle; when no flip is left, every circumcircle is empty, and joining the circumcentres gives the Voronoi diagram.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;geometry&quot;,&quot;delaunay&quot;,&quot;voronoi&quot;,&quot;edge flip&quot;,&quot;in-circle test&quot;,&quot;euclidean mst&quot;],&quot;level&quot;:&quot;expert&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Delaunay triangulation and Voronoi diagram
+// @blurb Flip every edge whose neighbour sits inside its circumcircle; when no flip is left, every circumcircle is empty, and joining the circumcentres gives the Voronoi diagram.
+// @tags geometry, delaunay, voronoi, edge flip, in-circle test, euclidean mst
+// @level expert
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+typedef __int128 i128;
+
+int n;
+vector<ll> X, Y;
+ll orient(int a, int b, int c) {                 // > 0: a, b, c turn counterclockwise
+    return (X[b] - X[a]) * (Y[c] - Y[a]) - (Y[b] - Y[a]) * (X[c] - X[a]);
+}
+// true iff d is strictly inside the circumcircle of the CCW triangle a, b, c
+bool inCircle(int a, int b, int c, int d) {
+    i128 ax = X[a] - X[d], ay = Y[a] - Y[d], bx = X[b] - X[d], by = Y[b] - Y[d];
+    i128 cx = X[c] - X[d], cy = Y[c] - Y[d];
+    i128 det = (ax * ax + ay * ay) * (bx * cy - cx * by)
+             - (bx * bx + by * by) * (ax * cy - cx * ay)
+             + (cx * cx + cy * cy) * (ax * by - bx * ay);
+    return det > 0;                              // the lifted point d is below plane abc
+}
+
+vector<array<int, 3>> tri;                       // CCW triangles
+vector<char> alive;
+unordered_map<ll, int> owner;                    // directed edge a->b -> triangle on its left
+ll key(int a, int b) { return (ll)a * n + b; }
+vector<pair<int, int>> stk;                      // edges to check
+
+void addTri(int a, int b, int c) {
+    int t = tri.size();
+    tri.push_back({a, b, c}); alive.push_back(1);
+    owner[key(a, b)] = owner[key(b, c)] = owner[key(c, a)] = t;
+    stk.push_back({a, b}); stk.push_back({b, c}); stk.push_back({c, a});
+}
+void delTri(int t) {
+    alive[t] = 0;
+    for (int i = 0; i < 3; i++) owner.erase(key(tri[t][i], tri[t][(i + 1) % 3]));
+}
+int third(int t, int a, int b) { return tri[t][0] + tri[t][1] + tri[t][2] - a - b; }
+
+void legalize() {                                // Lawson flips until every edge is locally Delaunay
+    while (!stk.empty()) {
+        auto [a, b] = stk.back(); stk.pop_back();
+        auto i1 = owner.find(key(a, b)), i2 = owner.find(key(b, a));
+        if (i1 == owner.end() || i2 == owner.end()) continue;   // hull edge
+        int t1 = i1->second, t2 = i2->second;
+        int c = third(t1, a, b), d = third(t2, b, a);           // t1 = (a,b,c), t2 = (b,a,d)
+        if (!inCircle(a, b, c, d)) continue;                    // locally Delaunay: keep
+        delTri(t1); delTri(t2);                                 // flip ab -> cd
+        addTri(a, d, c); addTri(d, b, c);
+    }
+}
+
+int main() {
+    if (scanf("%d", &n) != 1) return 0;
+    X.resize(n); Y.resize(n);
+    for (int i = 0; i < n; i++) if (scanf("%lld %lld", &X[i], &Y[i]) != 2) return 0;
+    vector<int> ord(n);
+    iota(ord.begin(), ord.end(), 0);
+    sort(ord.begin(), ord.end(), [](int a, int b) { return X[a] != X[b] ? X[a] < X[b] : Y[a] < Y[b]; });
+
+    vector<pair<int, int>> edges;                // Delaunay edges (for the EMST)
+    int j = min(n, 2);
+    while (j < n && orient(ord[0], ord[1], ord[j]) == 0) j++;   // leading collinear chain
+    if (j == n) {                                // all points collinear: no triangles
+        for (int i = 0; i + 1 < n; i++) edges.push_back({ord[i], ord[i + 1]});
+    } else {
+        vector<int> nxt(n), prv(n);              // boundary, counterclockwise
+        int p = ord[j], s = orient(ord[0], ord[1], p) > 0 ? 1 : -1;
+        for (int i = 0; i + 1 < j; i++) {        // fan from p over the chain
+            if (s > 0) addTri(ord[i], ord[i + 1], p); else addTri(ord[i + 1], ord[i], p);
+            if (s > 0) { nxt[ord[i]] = ord[i + 1]; prv[ord[i + 1]] = ord[i]; }
+            else       { nxt[ord[i + 1]] = ord[i]; prv[ord[i]] = ord[i + 1]; }
+        }
+        int first = s > 0 ? ord[0] : ord[j - 1], last = s > 0 ? ord[j - 1] : ord[0];
+        nxt[last] = p; prv[p] = last; nxt[p] = first; prv[first] = p;
+        legalize();
+        int prevPt = p;
+        for (int k = j + 1; k < n; k++) {        // each new point is outside the hull (x-sorted)
+            int v = ord[k], u = prevPt, w = prevPt;
+            while (orient(u, nxt[u], v) < 0) { addTri(nxt[u], u, v); u = nxt[u]; }  // visible edges
+            while (orient(prv[w], w, v) < 0) { addTri(w, prv[w], v); w = prv[w]; }
+            nxt[w] = v; prv[v] = w; nxt[v] = u; prv[u] = v;
+            legalize();
+            prevPt = v;
+        }
+        for (int t = 0; t < (int)tri.size(); t++) if (alive[t])
+            for (int i = 0; i < 3; i++) {
+                int a = tri[t][i], b = tri[t][(i + 1) % 3];
+                if (a < b || !owner.count(key(b, a))) edges.push_back({a, b});  // each edge once
+            }
+    }
+    // output the triangulation
+    int T = 0;
+    for (int t = 0; t < (int)tri.size(); t++) T += alive[t];
+    printf("%d\\n", T);
+    for (int t = 0; t < (int)tri.size(); t++)
+        if (alive[t]) printf("%d %d %d\\n", tri[t][0], tri[t][1], tri[t][2]);
+    // the Euclidean MST lives inside the Delaunay graph: Kruskal on O(n) edges
+    auto d2 = [&](pair<int, int> e) { ll dx = X[e.first] - X[e.second], dy = Y[e.first] - Y[e.second]; return dx * dx + dy * dy; };
+    sort(edges.begin(), edges.end(), [&](auto& a, auto& b) { return d2(a) < d2(b); });
+    vector<int> dsu(n);
+    iota(dsu.begin(), dsu.end(), 0);
+    function<int(int)> find = [&](int x) { return dsu[x] == x ? x : dsu[x] = find(dsu[x]); };
+    double mst = 0;
+    for (auto e : edges) {
+        int a = find(e.first), b = find(e.second);
+        if (a != b) { dsu[a] = b; mst += sqrt((double)d2(e)); }
+    }
+    printf("%.6f\\n", mst);
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  inc: L("bool inCircle(int a, int b, int c, int d)"), det: L("i128 det = (ax * ax"), add: L("void addTri(int a, int b, int c)"),
+  pop: L("auto [a, b] = stk.back()"), hullEdge: L("// hull edge"), test: L("if (!inCircle(a, b, c, d)) continue;"), flip: L("delTri(t1); delTri(t2);"),
+  flipAdd: L("addTri(a, d, c); addTri(d, b, c);"), sort: L("sort(ord.begin(), ord.end()"), chain: L("while (j < n && orient(ord[0], ord[1], ord[j]) == 0) j++;"),
+  coll: L("if (j == n) {"), fan: L("if (s > 0) addTri(ord[i], ord[i + 1], p); else"), fwd: L("while (orient(u, nxt[u], v) < 0)"), bwd: L("while (orient(prv[w], w, v) < 0)"),
+  link: L("nxt[w] = v; prv[v] = w;"), leg: L("prevPt = v;"), out: L("// output the triangulation"), kr: L("if (a != b) { dsu[a] = b;")
+};
+
+/* ---------- exact predicates (same as the C++) ---------- */
+const orient = (P, a, b, c) => (P[b][0] - P[a][0]) * (P[c][1] - P[a][1]) - (P[b][1] - P[a][1]) * (P[c][0] - P[a][0]);
+function inCircle(P, a, b, c, d) {
+  const ax = P[a][0] - P[d][0], ay = P[a][1] - P[d][1], bx = P[b][0] - P[d][0], by = P[b][1] - P[d][1], cx = P[c][0] - P[d][0], cy = P[c][1] - P[d][1];
+  return (ax * ax + ay * ay) * (bx * cy - cx * by) - (bx * bx + by * by) * (ax * cy - cx * ay) + (cx * cx + cy * cy) * (ax * by - bx * ay) > 0;
+}
+function circum(P, a, b, c) {   // circumcentre and radius (world)
+  const [ax, ay] = P[a], [bx, by] = P[b], [cx, cy] = P[c], d = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by));
+  const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / d;
+  const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / d;
+  return [ux, uy, Math.hypot(ax - ux, ay - uy)];
+}
+const ek = (a, b) => a < b ? a + "-" + b : b + "-" + a;
+const tk = t => [...t].sort((x, y) => x - y).join("-");
+
+/* ---------- drawing ---------- */
+const PB = [34, 30, 496, 418];
+function fit(P) {
+  const xs = P.map(p => p[0]), ys = P.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const S = Math.min(40, (PB[2] - PB[0] - 50) / Math.max(1, x1 - x0), (PB[3] - PB[1] - 60) / Math.max(1, y1 - y0));
+  const cx = (PB[0] + PB[2]) / 2 - S * (x0 + x1) / 2, cy = (PB[1] + PB[3]) / 2 + S * (y0 + y1) / 2;
+  return { S, X: x => cx + x * S, Y: y => cy - y * S, P: p => [cx + p[0] * S, cy - p[1] * S] };
+}
+function circlePts(G, c, k = 44) { const [x, y] = G.P(c), r = c[2] * G.S, out = []; for (let i = 0; i < k; i++) { const a = 2 * Math.PI * i / k; out.push([x + r * Math.cos(a), y + r * Math.sin(a)]); } return out; }
+function clipSeg(p, q) {   // Liang-Barsky against the plot box (screen coords)
+  let t0 = 0, t1 = 1; const dx = q[0] - p[0], dy = q[1] - p[1];
+  for (const [pp, qq] of [[-dx, p[0] - PB[0]], [dx, PB[2] - p[0]], [-dy, p[1] - PB[1]], [dy, PB[3] - p[1]]]) {
+    if (pp === 0) { if (qq < 0) return null; continue; }
+    const r = qq / pp; if (pp < 0) { if (r > t1) return null; if (r > t0) t0 = r; } else { if (r < t0) return null; if (r < t1) t1 = r; }
+  }
+  return [[p[0] + t0 * dx, p[1] + t0 * dy], [p[0] + t1 * dx, p[1] + t1 * dy]];
+}
+const info = (lines, y0 = 46) => lines.map((l, i) => ({ t: "text", id: "i" + i, x: 514, y: y0 + i * 27, label: l[0], s: l[1] || "plain", size: 13.5, anchor: "start" }));
+
+/* ---------- recorder: runs the real algorithm and snapshots it ---------- */
+function Recorder(P, opt = {}) {
+  const n = P.length, G = opt.G || fit(P), frames = [];
+  const tri = [], alive = [], owner = new Map(), stk = [];
+  const key = (a, b) => a + "," + b;
+  let flips = 0, checks = 0, nxt = [], prv = [], collinear = false;
+  const R = { G, frames, P, tri, alive, stats: () => ({ flips, checks }) };
+  const addTri = (a, b, c) => { const t = tri.length; tri.push([a, b, c]); alive.push(true); owner.set(key(a, b), t); owner.set(key(b, c), t); owner.set(key(c, a), t); stk.push([a, b], [b, c], [c, a]); return t; };
+  const delTri = t => { alive[t] = false; for (let i = 0; i < 3; i++) owner.delete(key(tri[t][i], tri[t][(i + 1) % 3])); };
+  const third = (t, a, b) => tri[t][0] + tri[t][1] + tri[t][2] - a - b;
+  const edgesNow = () => { const m = new Map(); tri.forEach((t, i) => { if (alive[i]) for (let k = 0; k < 3; k++) m.set(ek(t[k], t[(k + 1) % 3]), [t[k], t[(k + 1) % 3]]); }); return m; };
+  R.edges = () => { const m = edgesNow(); if (!m.size && collinear) { const o = R.ord; for (let i = 0; i + 1 < n; i++) m.set(ek(o[i], o[i + 1]), [o[i], o[i + 1]]); } return m; };
+  R.draw = (o = {}) => {
+    const els = [];
+    (o.ts || []).forEach(([t, s]) => els.push({ t: "poly", id: "t" + tk(t), pts: t.map(v => G.P(P[v])), s, filled: true }));
+    (o.circles || []).forEach(([c, s], i) => els.push({ t: "poly", id: "circ" + i, pts: circlePts(G, c), s, dash: true }));
+    if (o.vor) {
+      const V = R.voronoi();
+      V.edges.forEach(e => { const cl = clipSeg(e.p, e.q); if (cl) els.push({ t: "edge", id: "v" + e.id, x1: cl[0][0], y1: cl[0][1], x2: cl[1][0], y2: cl[1][1], s: "acc", w: 2 }); });
+    }
+    const hide = new Set(o.hide || []);
+    if (!o.noEdges) R.edges().forEach(([a, b], k) => { if (hide.has(k)) return; const A = G.P(P[a]), B = G.P(P[b]); els.push({ t: "edge", id: "d" + k, x1: A[0], y1: A[1], x2: B[0], y2: B[1], s: (o.es && o.es[k]) || (o.vor ? "ghost" : "idle"), w: (o.es && o.es[k]) ? 3.2 : (o.vor ? 1.2 : 1.8) }); });
+    if (o.vor && o.centres !== false) R.voronoi().centres.forEach(c => { if (c.p[0] > PB[0] && c.p[0] < PB[2] && c.p[1] > PB[1] && c.p[1] < PB[3]) els.push({ t: "node", id: "cc" + c.id, x: c.p[0], y: c.p[1], r: 4, label: "", s: "acc" }); });
+    (o.more0 || []).forEach(e => els.push(e));
+    const cy = P.reduce((s, p) => s + p[1], 0) / n;
+    P.forEach((p, i) => els.push({ t: "node", id: "p" + i, x: G.X(p[0]), y: G.Y(p[1]), r: 6, label: "", s: (o.ps && o.ps[i]) || "done", sub: "p" + i, subPos: p[1] >= cy ? "top" : undefined }));
+    return els.concat(info(o.info || [])).concat(o.more || []);
+  };
+  R.snap = (say, line, o) => frames.push({ say, line, els: R.draw(o || {}) });
+  R.voronoi = () => {
+    const centres = [], edges = [], cc = new Map();
+    tri.forEach((t, i) => { if (!alive[i]) return; const c = circum(P, ...t); cc.set(i, c); centres.push({ id: tk(t), p: G.P(c) }); });
+    tri.forEach((t, i) => {
+      if (!alive[i]) return;
+      for (let k = 0; k < 3; k++) {
+        const a = t[k], b = t[(k + 1) % 3], j = owner.get(key(b, a)), c = G.P(cc.get(i));
+        if (j !== undefined) { if (a < b) edges.push({ id: ek(a, b), p: c, q: G.P(cc.get(j)) }); }
+        else {   // hull edge: ray to the outside (right of a->b), perpendicular to ab
+          const dx = P[b][0] - P[a][0], dy = P[b][1] - P[a][1], L = Math.hypot(dx, dy);
+          edges.push({ id: ek(a, b), p: c, q: [c[0] + dy / L * 3000, c[1] + dx / L * 3000] });   // screen y is flipped
+        }
+      }
+    });
+    return { centres, edges };
+  };
+  R.hullVisible = (v, prevPt) => {   // visible boundary edges, same walks as the C++
+    const vis = []; let u = prevPt, w = prevPt;
+    while (orient(P, u, nxt[u], v) < 0) { vis.push([u, nxt[u]]); u = nxt[u]; }
+    while (orient(P, prv[w], w, v) < 0) { vis.push([prv[w], w]); w = prv[w]; }
+    return vis;
+  };
+  R.legalize = (verbose, label) => {
+    let local = 0;
+    while (stk.length) {
+      const [a, b] = stk.pop();
+      const t1 = owner.get(key(a, b)), t2 = owner.get(key(b, a));
+      if (t1 === undefined || t2 === undefined) continue;
+      checks++; local++;
+      const c = third(t1, a, b), d = third(t2, b, a);
+      if (!inCircle(P, a, b, c, d)) continue;
+      flips++;
+      if (verbose) {
+        const circ = circum(P, a, b, c), A = G.P(P[a]), B = G.P(P[b]), C = G.P(P[c]), D = G.P(P[d]);
+        R.snap(`Check edge p${a}p${b}: p${d} lies <b>inside</b> the circumcircle of p${a} p${b} p${c}. The edge is illegal.`, LN.test,
+          { ts: [[[a, b, c], "bad"], [[b, a, d], "active"]], circles: [[circ, "bad"]], es: { [ek(a, b)]: "bad" }, ps: { [d]: "bad" }, info: [[label, "cur"], [`illegal: p${d} inside circle(p${a} p${b} p${c})`, "bad"], [`flips so far: ${flips}`, "acc"]] });
+        R.snap(`Flip: delete p${a}p${b}, add p${c}p${d}. The two triangles are replaced by p${a} p${d} p${c} and p${d} p${b} p${c}.`, LN.flip,
+          { ts: [[[a, b, c], "bad"], [[b, a, d], "active"]], circles: [[circ, "bad"]], hide: [ek(a, b)], ps: { [d]: "bad" },
+            more0: [{ t: "edge", id: "fl", x1: A[0], y1: A[1], x2: B[0], y2: B[1], s: "bad", w: 3.4 }], info: [[label, "cur"], [`flip p${a}p${b} → p${c}p${d}`, "active"], [`flips so far: ${flips}`, "acc"]] });
+      }
+      delTri(t1); delTri(t2); addTri(a, d, c); addTri(d, b, c);
+      if (verbose) {
+        const C = G.P(P[c]), D = G.P(P[d]);
+        R.snap(`After the flip p${c}p${d} is legal: neither new circle contains the opposite corner. The 4 outer edges of the quad go back on the stack, since their neighbours changed.`, LN.flipAdd,
+          { ts: [[[a, d, c], "done"], [[d, b, c], "done"]], circles: [[circum(P, a, d, c), "done"], [circum(P, d, b, c), "done"]], hide: [ek(c, d)],
+            more0: [{ t: "edge", id: "fl", x1: C[0], y1: C[1], x2: D[0], y2: D[1], s: "done", w: 3.4 }], info: [[label, "cur"], [`new edge p${c}p${d}`, "done"], [`flips so far: ${flips}`, "acc"]] });
+      }
+    }
+    return local;
+  };
+  R.run = (verbose = true) => {
+    const ord = [...Array(n).keys()].sort((a, b) => P[a][0] !== P[b][0] ? P[a][0] - P[b][0] : P[a][1] - P[b][1]); R.ord = ord;
+    if (verbose) R.snap(`Sort the points by (x, y): ${ord.map(i => "p" + i).join(", ")}. Each new point is then outside the current hull.`, LN.sort,
+      { ps: Object.fromEntries(ord.map(i => [i, "idle"])), info: [["insert left to right", "cur"]] });
+    let j = Math.min(n, 2);
+    while (j < n && orient(P, ord[0], ord[1], ord[j]) === 0) j++;
+    if (j === n) {
+      collinear = true;
+      R.snap(`All ${n} points are collinear: there is no triangle. The Delaunay graph is just the chain of neighbours.`, LN.coll, { es: Object.fromEntries([...R.edges().keys()].map(k => [k, "active"])), info: [["all points collinear", "bad"]] });
+      return;
+    }
+    const ps = {}; ord.forEach((v, i) => ps[v] = i < j ? "done" : "idle");
+    const p = ord[j], s = orient(P, ord[0], ord[1], p) > 0 ? 1 : -1;
+    for (let i = 0; i + 1 < j; i++) {
+      if (s > 0) addTri(ord[i], ord[i + 1], p); else addTri(ord[i + 1], ord[i], p);
+      if (s > 0) { nxt[ord[i]] = ord[i + 1]; prv[ord[i + 1]] = ord[i]; } else { nxt[ord[i + 1]] = ord[i]; prv[ord[i]] = ord[i + 1]; }
+    }
+    const first = s > 0 ? ord[0] : ord[j - 1], last = s > 0 ? ord[j - 1] : ord[0];
+    nxt[last] = p; prv[p] = last; nxt[p] = first; prv[first] = p;
+    ps[p] = "cur";
+    if (verbose) R.snap(j > 2 ? `The first ${j} points are collinear; p${p} is the first point off their line, so fan it over the chain: ${j - 1} triangles.` : `The first three points p${ord[0]}, p${ord[1]}, p${p} make the first triangle.`, j > 2 ? LN.fan : LN.fan,
+      { ps: { ...ps }, ts: tri.map(t => [t, "active"]), info: [[`start: ${j - 1} triangle${j > 2 ? "s" : ""}`, "cur"]] });
+    R.legalize(verbose, "start");
+    ps[p] = "done";
+    let prevPt = p;
+    for (let k = j + 1; k < n; k++) {
+      const v = ord[k], vis = R.hullVisible(v, prevPt), label = `insert p${v}`, V = G.P(P[v]);
+      ps[v] = "cur";
+      if (verbose) {
+        const es = {}; vis.forEach(([a, b]) => es[ek(a, b)] = "active");
+        R.snap(`Insert <b>p${v}</b>. It is right of the hull, so it sees ${vis.length} hull edge${vis.length > 1 ? "s" : ""} (amber): walk from the last point p${prevPt} both ways while the edge is visible.`, [LN.fwd, LN.bwd],
+          { ps: { ...ps }, es, info: [[label, "cur"], [`visible hull edges: ${vis.length}`, "active"], [`flips so far: ${flips}`, "acc"]],
+            more: vis.map(([a, b], i) => ({ t: "dot", id: "dot" + i, path: [V, G.P([(P[a][0] + P[b][0]) / 2, (P[a][1] + P[b][1]) / 2])] })) });
+      }
+      let u = prevPt, w = prevPt; const nt = [];
+      while (orient(P, u, nxt[u], v) < 0) { nt.push(addTri(nxt[u], u, v)); u = nxt[u]; }
+      while (orient(P, prv[w], w, v) < 0) { nt.push(addTri(w, prv[w], v)); w = prv[w]; }
+      nxt[w] = v; prv[v] = w; nxt[v] = u; prv[u] = v;
+      if (verbose) R.snap(`Connect p${v} to every visible edge: ${nt.length} new triangle${nt.length > 1 ? "s" : ""}. Their edges go on the stack; now flip until every edge is legal.`, LN.link,
+        { ps: { ...ps }, ts: nt.map(t => [tri[t], "active"]), info: [[label, "cur"], [`new triangles: ${nt.length}`, "active"], [`flips so far: ${flips}`, "acc"]] });
+      const f0 = flips, c = R.legalize(verbose, label);
+      ps[v] = "done";
+      if (verbose) R.snap(flips > f0 ? `Stack empty after ${c} edge checks and ${flips - f0} flip${flips - f0 > 1 ? "s" : ""}: the triangulation is Delaunay again.` : `${c} edge check${c === 1 ? "" : "s"}, all legal: no flip needed. Still Delaunay.`, LN.leg,
+        { ps: { ...ps }, info: [[label, "cur"], [`checks this step: ${c}`, "plain"], [`flips so far: ${flips}`, "acc"]] });
+      prevPt = v;
+    }
+  };
+  R.mst = () => {   // Kruskal on the Delaunay edges
+    const es = [...R.edges().values()].sort((x, y) => { const d = e => (P[e[0]][0] - P[e[1]][0]) ** 2 + (P[e[0]][1] - P[e[1]][1]) ** 2; return d(x) - d(y); });
+    const par = [...Array(n).keys()], f = x => par[x] === x ? x : (par[x] = f(par[x])); let tot = 0; const used = [];
+    es.forEach(([a, b]) => { const x = f(a), y = f(b); if (x !== y) { par[x] = y; tot += Math.hypot(P[a][0] - P[b][0], P[a][1] - P[b][1]); used.push(ek(a, b)); } });
+    return { tot, used, m: es.length };
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const PTS = [[0, 1], [4, 3], [6, 10], [8, 6], [10, 3], [13, 0], [16, 10], [19, 2]];
+const RF = Recorder(PTS); RF.run(false);
+const G0 = RF.G;
+const finalEls = o => RF.draw(o || {});
+
+/* scene 1 */
+const s1 = [
+  { say: "n points in the plane (sites).", els: finalEls({ noEdges: true }) },
+  { say: "<b>Delaunay triangulation</b>: triangulate them so that no point lies inside any triangle's circumcircle. It avoids skinny triangles and contains the Euclidean MST.", els: finalEls({}) },
+  { say: "Its dual is the <b>Voronoi diagram</b>: the region of each site is the set of points closer to it than to any other site. Today: build the first, read off the second.", els: finalEls({ vor: true }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const P = PTS, n = P.length; let ops = 0, shown = 0;
+  const triples = [[0, 1, 3], [0, 2, 3], [2, 3, 4], [1, 3, 5], [3, 4, 6], [4, 5, 6]];
+  for (const t of triples) {
+    let [a, b, c] = t; if (orient(P, a, b, c) < 0) [b, c] = [c, b];
+    const bad = []; for (let d = 0; d < n; d++) if (d !== a && d !== b && d !== c && inCircle(P, a, b, c, d)) bad.push(d);
+    ops += n - 3; shown++;
+    const ps = {}; bad.forEach(d => ps[d] = "bad");
+    s2.push({ say: shown === 1 ? "Brute force: try every triple of points and test whether its circumcircle is empty…" : bad.length ? `p${a} p${b} p${c}: p${bad.join(", p")} inside, reject.` : `p${a} p${b} p${c}: circle empty, keep.`, hold: 900,
+      els: RF.draw({ noEdges: true, ts: [[[a, b, c], bad.length ? "bad" : "done"]], circles: [[circum(P, a, b, c), bad.length ? "bad" : "done"]], ps })
+        .concat([{ t: "counter", id: "ops", x: 650, y: 200, size: 22, prefix: "point tests: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "That is C(n, 3) triples × n points = <b>O(n⁴)</b>. Even n = 2000 is about 10<sup>12</sup> tests. Incremental insertion with flips does it in roughly O(n log n) on typical inputs.",
+    els: RF.draw({}).concat([{ t: "counter", id: "ops", x: 650, y: 200, size: 22, prefix: "n = 2000: ≈ ", from: ops, value: 1.33e12, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 650, y: 250, label: "all triples × all points = O(n⁴)", s: "bad" }]) });
+}
+
+/* scene 3: key idea (4 points, one flip) */
+const s3 = [];
+{
+  const Q = [[2, 6], [10, 6], [6, 9], [6, 4]];   // a, b, c, d
+  const R = Recorder(Q, { G: fit([[0, 1], [12, 11]]) });
+  const tri = (t, s) => [t, s];
+  const g = R.G, A = g.P(Q[0]), B = g.P(Q[1]), C = g.P(Q[2]), D = g.P(Q[3]);
+  const E = (id, p, q, s, w) => ({ t: "edge", id, x1: p[0], y1: p[1], x2: q[0], y2: q[1], s, w: w || 2 });
+  const outer = s => [E("ea", A, C, s), E("eb", B, C, s), E("ec", A, D, s), E("ed", B, D, s)];
+  const lbl = ["a", "b", "c", "d"].map((l, i) => ({ t: "text", id: "lb" + i, x: g.X(Q[i][0]) + (i === 0 ? -14 : i === 1 ? 14 : 0), y: g.Y(Q[i][1]) + (i === 2 ? -14 : i === 3 ? 22 : 5), label: l, s: "plain", size: 14, bold: true }));
+  const draw = (o) => R.draw({ noEdges: true, ...o }).map(e => e.t === "node" && /^p\d/.test(e.id) ? { ...e, sub: "" } : e).concat(lbl);
+  const c1 = circum(Q, 0, 1, 2);
+  s3.push({ say: "Four points, triangulated with diagonal <b>ab</b>: triangles abc and bad. Every triangulation of these 4 points has one of two diagonals. Which one is better?",
+    els: draw({ ts: [tri([0, 1, 2], "idle"), tri([1, 0, 3], "idle")], more0: outer("idle").concat([E("fl", A, B, "cur", 3)]) }) });
+  s3.push({ say: "Draw the circumcircle of abc: it contains <b>d</b>. Then ab is <b>illegal</b>: the triangles are skinny (tiny angles at c and d).",
+    els: draw({ ts: [tri([0, 1, 2], "bad"), tri([1, 0, 3], "idle")], circles: [[c1, "bad"]], ps: { 3: "bad" }, more0: outer("idle").concat([E("fl", A, B, "bad", 3)]) }) });
+  s3.push({ say: "<b>Flip</b> the diagonal: ab becomes cd. Same 4 points, same outer edges, other pair of triangles.",
+    els: draw({ ts: [tri([0, 3, 2], "active"), tri([3, 1, 2], "active")], circles: [[c1, "bad"]], more0: outer("idle").concat([E("fl", C, D, "active", 3)]) }) });
+  s3.push({ say: "Now both circumcircles are empty: cd is <b>legal</b>. (In-circle is symmetric: d inside circle(abc) ⇔ the flipped pair is the legal one.)",
+    els: draw({ ts: [tri([0, 3, 2], "done"), tri([3, 1, 2], "done")], circles: [[circum(Q, 0, 3, 2), "done"], [circum(Q, 3, 1, 2), "done"]], more0: outer("done").concat([E("fl", C, D, "done", 3)]) }) });
+  s3.push({ say: "<b>The whole algorithm</b>: insert points left to right, join each to the hull edges it sees, then flip illegal edges until none is left. Theorem: no illegal edge anywhere ⇒ every circumcircle is empty.",
+    els: RF.draw({ info: [["1. sort by x", "plain"], ["2. join to visible hull edges", "active"], ["3. flip while an edge is illegal", "bad"], ["4. no illegal edge = Delaunay", "done"]] }) });
+  s3.push({ say: "Each Delaunay circle is empty, so its centre is equally close to 3 sites and closer to none else: a <b>Voronoi vertex</b>. Join the centres of triangles that share an edge: the Voronoi diagram.",
+    els: RF.draw({ vor: true, info: [["purple dots: circumcentres", "acc"], ["purple lines: Voronoi edges", "acc"], ["each crosses its Delaunay edge", "plain"], ["at a right angle", "plain"]] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(PTS); R.run(true);
+  const T4 = R.tri.filter((t, i) => R.alive[i]).length;
+  R.snap(`Done: ${T4} triangles = 2n − 2 − h with n = ${PTS.length} points, h = ${2 * PTS.length - 2 - T4} on the hull. ${R.stats().flips} flips in total.`, LN.out, { info: [[`triangles: ${R.tri.filter((t, i) => R.alive[i]).length}`, "done"], [`flips: ${R.stats().flips}`, "acc"], [`edge checks: ${R.stats().checks}`, "plain"]] });
+  R.snap("Voronoi for free: the circumcentre of every triangle is a Voronoi vertex…", null, { vor: true, info: [["circumcentres = Voronoi vertices", "acc"]] });
+  R.snap("…and every Delaunay edge gives the Voronoi edge between its two circumcentres (a ray for hull edges). Each region holds the points nearest to its site.", null, { vor: true, info: [["circumcentres = Voronoi vertices", "acc"], ["Delaunay edge ↔ Voronoi edge", "acc"]] });
+  R.frames.forEach(f => s4.push(f));
+  s4[s4.length - 2].els = s4[s4.length - 2].els.filter(e => !/^v\d/.test(e.id));   // centres first, edges next
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Lifting.</b> Map (x, y) to (x, y, x² + y²) on a paraboloid. A circle lifts to a plane section, and d is inside circle(abc) iff d' is below the plane through a' b' c'. The inCircle determinant is exactly that orientation test.",
+    "<b>A flip fixes an illegal edge.</b> d inside circle(abc) forces abcd convex, so cd is a valid diagonal. Lifted, a' b' c' d' form a tetrahedron; ab is its upper diagonal, cd the lower one, and the lower pair is legal.",
+    "<b>Termination.</b> Each flip replaces two lifted triangles by the two below them, so the lifted surface only moves down. No triangulation repeats and there are finitely many: the loop stops.",
+    "<b>Local ⇒ global.</b> All edges legal means the lifted surface is convex across every edge, so it is the lower convex hull of the lifted points. Every point is on or above every face's plane: every circumcircle is empty.",
+    "<b>Bonus facts.</b> An EMST edge pq has an empty disk on diameter pq (a point inside would give shorter edges), so it is a Delaunay edge. An empty circumcircle's centre is a Voronoi vertex."
+  ];
+  // a small parabola panel (1D analogue of the lifting map) on the right
+  const px = x => 655 + x * 24, pz = z => 405 - z * 15;
+  const xsP = [-4, -1.5, 1, 4], parab = []; for (let x = -4.8; x <= 4.81; x += 0.3) parab.push([px(x), pz(x * x)]);
+  const lift = (x, s, id) => [{ t: "edge", id: "lv" + id, x1: px(x), y1: 410, x2: px(x), y2: pz(x * x), s: "idle", w: 1 }, { t: "node", id: "lp" + id, x: px(x), y: pz(x * x), r: 5, label: "", s }];
+  const chord = (a, b, s, id) => ({ t: "edge", id, x1: px(a), y1: pz(a * a), x2: px(b), y2: pz(b * b), s, w: 2.4 });
+  const panel = (chords, ps) => [{ t: "poly", id: "par", pts: parab, s: "idle", closed: false }, { t: "text", id: "pt", x: 655, y: 432, label: "1D analogue: lift x → (x, x²)", s: "plain", size: 12 }]
+    .concat(...xsP.map((x, i) => lift(x, (ps && ps[i]) || "done", i)), chords);
+  const Q = [[2, 6], [10, 6], [6, 9], [6, 4]], R4 = Recorder(Q, { G: fit([[0, -4], [20, 15]]) });
+  const sm = o => R4.draw({ noEdges: true, ...o }).map(e => e.t === "node" ? { ...e, sub: "" } : e);
+  const E = (id, a, b, s) => { const A = R4.G.P(Q[a]), B = R4.G.P(Q[b]); return { t: "edge", id, x1: A[0], y1: A[1], x2: B[0], y2: B[1], s, w: 2.4 }; };
+  const quadOuter = s => [E("qa", 0, 2, s), E("qb", 1, 2, s), E("qc", 0, 3, s), E("qd", 1, 3, s)];
+  s5.push({ say: "Claim 1: in 1D the same idea reads: a point is inside the interval [a, b] iff its lifted copy is below the chord a'b'. In 2D: inside the circle iff below the plane.", extra: H.claims(claims, 0),
+    els: sm({ ts: [[[0, 1, 2], "bad"]], circles: [[circum(Q, 0, 1, 2), "bad"]], ps: { 3: "bad" }, more0: [E("fl", 0, 1, "bad")].concat(quadOuter("idle")) }).concat(panel([chord(-4, 4, "bad", "ch")], { 1: "bad", 2: "bad" })) });
+  s5.push({ say: "Claim 2: flipping swaps the upper chord for the lower ones; the new diagonal cd is legal.", extra: H.claims(claims, 1),
+    els: sm({ ts: [[[0, 3, 2], "done"], [[3, 1, 2], "done"]], circles: [[circum(Q, 0, 3, 2), "done"], [circum(Q, 3, 1, 2), "done"]], more0: [E("fl", 2, 3, "done")].concat(quadOuter("done")) })
+      .concat(panel([chord(-4, -1.5, "done", "ch"), chord(-1.5, 1, "done", "ch2"), chord(1, 4, "done", "ch3")])) });
+  s5.push({ say: "Claim 3: every flip pushes the lifted surface down, like the chord dropping onto the parabola; it can never come back up, so flipping ends.", extra: H.claims(claims, 2),
+    els: sm({ ts: [[[0, 3, 2], "done"], [[3, 1, 2], "done"]], more0: [E("fl", 2, 3, "done")].concat(quadOuter("done")) })
+      .concat(panel([chord(-4, -1.5, "done", "ch"), chord(-1.5, 1, "done", "ch2"), chord(1, 4, "done", "ch3")]), [{ t: "dot", id: "dot", path: [[px(0), pz(16)], [px(0), pz(4)]] }]) });
+  const allC = RF.tri.map((t, i) => RF.alive[i] ? [circum(PTS, ...t), "done"] : null).filter(Boolean);
+  s5.push({ say: "Claim 4: no illegal edge left in the example, so all its circumcircles are empty at once.", extra: H.claims(claims, 3), els: RF.draw({ circles: allC }) });
+  const M = RF.mst(), es = {}; M.used.forEach(k => es[k] = "done");
+  s5.push({ say: `Claim 5: the EMST (green) uses only Delaunay edges: Kruskal on ${M.m} edges instead of n² = ${PTS.length ** 2} pairs.`, extra: H.claims(claims, 4),
+    els: RF.draw({ es, info: [[`EMST length = ${M.tot.toFixed(3)}`, "done"], [`Delaunay edges: ${M.m} ≤ 3n − 3 − h`, "plain"]] }) });
+  s5.push({ say: "All five hold: the flips stop at the Delaunay triangulation, and the Voronoi diagram and the EMST come for free.", extra: H.claims(claims, 5), els: RF.draw({ vor: true }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(PTS); R.run(false); const st = R.stats(), n = PTS.length;
+  s6.push({ say: `Sorting is O(n log n). The hull walks are O(n) in total: every visible edge stops being a hull edge forever.`,
+    els: RF.draw({}).concat([{ t: "badge", id: "b1", x: 650, y: 150, label: "sort O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 650, y: 190, label: "hull walks O(n) total", s: "done" }]) });
+  s6.push({ say: `Flips: here ${st.flips} flips and ${st.checks} edge checks for n = ${n}. On random inputs a point gets a handful of flips (100 000 random points run in about a second).`,
+    els: RF.draw({}).concat([{ t: "counter", id: "c1", x: 650, y: 150, size: 22, prefix: "flips = ", from: 0, value: st.flips, s: "cur" }, { t: "counter", id: "c2", x: 650, y: 190, size: 22, prefix: "checks = ", from: 0, value: st.checks, s: "cur" }]) });
+  s6.push({ say: "Worst case the flips are Θ(n²) (points on a parabola, inserted in x order). For a guaranteed O(n log n) use divide and conquer (Guibas–Stolfi) or Fortune's sweep. Output: 2n − 2 − h triangles, at most 3n edges.",
+    els: RF.draw({}).concat([{ t: "badge", id: "b1", x: 650, y: 150, label: "typical: ≈ O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 650, y: 190, label: "worst case: O(n²) flips", s: "bad" },
+      { t: "badge", id: "b3", x: 650, y: 230, label: "size: ≤ 3n edges, ≤ 2n faces", s: "cur" }, { t: "badge", id: "b4", x: 650, y: 270, label: "EMST: + O(n log n) Kruskal", s: "done" }]) });
+}
+
+/* scene 7: code synced (a collinear start, then flips) */
+const s7 = [];
+{
+  const P7 = [[0, 0], [0, 4], [0, 8], [4, 2], [6, 7], [9, 3]];
+  const R = Recorder(P7); R.run(true);
+  const M = R.mst(), es = {}; M.used.forEach(k => es[k] = "done");
+  R.snap(`Finally Kruskal over the ${M.m} Delaunay edges keeps n − 1 = ${P7.length - 1} of them: the EMST, length ${M.tot.toFixed(3)}.`, LN.kr, { es, info: [[`EMST = ${M.tot.toFixed(3)}`, "done"]] });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Exactness.</b> inCircle is a degree-4 polynomial: coordinates up to 10<sup>6</sup> give about 10<sup>26</sup>, so use __int128 (or long double with care). A wrong sign means flipping forever or a broken mesh.",
+  "<b>Degeneracies.</b> Four cocircular points: both diagonals are Delaunay, so flip only when strictly inside (det &gt; 0). All points collinear: no triangles, handle it before anything else.",
+  "<b>Voronoi output.</b> Hull edges give infinite rays, and skinny triangles put circumcentres far away. Use doubles only to print geometry, never to make decisions."
+];
+const trig = [
+  "Euclidean MST or minimax (bottleneck) paths between many points: Kruskal on ≤ 3n Delaunay edges",
+  "Nearest site regions, all nearest neighbours, the largest empty circle (centred at a Voronoi vertex)",
+  "A \"nice\" mesh: Delaunay maximises the minimum angle among all triangulations"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Use Delaunay / Voronoi when you see… (small n: the O(n²) half-plane cut of a Voronoi cell is simpler).", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: points <code>x y</code> separated by commas, 3 to 10 distinct points with coordinates between -30 and 30. Watch the insertions and flips, then the Voronoi diagram and the EMST.",
+  value: "0 0, 2 6, 5 3, 7 9, 9 1, 11 6, 14 3",
+  tests: ["0 0, 4 0, 4 4, 0 4", "0 0, 1 1, 2 2, 3 3", "0 0, 6 0, 3 5, 3 2", "-5 0, 5 0, 0 5, 0 -5, 3 4, -4 3, 4 -3"],
+  run(text) {
+    const P = text.split(",").map(t => t.trim()).filter(Boolean).map(t => {
+      const v = t.split(/\s+/).map(Number);
+      if (v.length !== 2 || v.some(x => !Number.isInteger(x) || Math.abs(x) > 30)) throw new Error(`"${t}" must be two integers between -30 and 30.`);
+      return v;
+    });
+    if (P.length < 3 || P.length > 10) throw new Error("Give 3 to 10 points.");
+    if (new Set(P.map(p => p.join(","))).size !== P.length) throw new Error("Points must be distinct.");
+    const R = Recorder(P); R.run(true);
+    const M = R.mst(), es = {}; M.used.forEach(k => es[k] = "done");
+    if (R.tri.some((t, i) => R.alive[i])) R.snap("The Voronoi diagram: circumcentres joined across every Delaunay edge.", null, { vor: true });
+    R.snap(`EMST (green) by Kruskal on the ${M.m} Delaunay edges: length ${M.tot.toFixed(3)}.`, LN.kr, { es, info: [[`EMST = ${M.tot.toFixed(3)}`, "done"]] });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Holes (AGC 021 B)", url: "https://atcoder.jp/contests/agc021/tasks/agc021_b", judge: "AtCoder", level: "easy", note: "unbounded Voronoi cells of hull points" },
+  { name: "Caravans (acm.sgu.ru 383)", url: "https://codeforces.com/problemsets/acmsguru/problem/99999/383", judge: "SGU", level: "medium", note: "minimax path = EMST on Delaunay edges" },
+  { name: "Panda Preserve (ICPC WF 2018)", url: "https://open.kattis.com/problems/pandapreserve", judge: "Kattis", level: "hard", note: "Voronoi cells clipped to a polygon" }
+];
+const s10 = [{ say: "Practice, easy to hard. All but the first need a real Delaunay / Voronoi build.", extra: H.practice(practice), els: RF.draw({ vor: true }) }];
+
+const TOPIC = {
+  title: "Delaunay triangulation and Voronoi diagram",
+  subtitle: "Insert points left to right, join each to the hull edges it sees, and flip every edge whose opposite corner falls inside a circumcircle. No illegal edge left means every circle is empty; the circumcentres are the Voronoi vertices.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "legal / empty circle / EMST"], ["bad", "illegal / point inside circle"], ["active", "new or visible"], ["acc", "Voronoi"], ["cur", "point being inserted"], ["idle", "edges so far"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

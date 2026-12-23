@@ -1,0 +1,415 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Palindromic factorisation (series links) · CP Atlas</title>
+<meta name="description" content="Split a string into the fewest palindromes in O(n log n): the palindromic suffixes of every prefix form O(log n) arithmetic progressions, and each progression's best dp value is the one stored for the same progression one period earlier, plus a single new start.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;palindromes&quot;,&quot;eertree&quot;,&quot;series links&quot;,&quot;dp&quot;,&quot;factorisation&quot;,&quot;strings&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Palindromic factorisation (series links)
+// @blurb Split a string into the fewest palindromes in O(n log n): the palindromic suffixes of every prefix form O(log n) arithmetic progressions, and each progression's best dp value is the one stored for the same progression one period earlier, plus a single new start.
+// @tags palindromes, eertree, series links, dp, factorisation, strings
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Minimum palindromic factorisation in O(n log n).
+// Eertree + diff / series links: the palindromic suffixes of every prefix
+// split into O(log n) arithmetic progressions ("series"); each series is
+// answered in O(1) from the same series one period (diff) earlier.
+int main() {
+    string s;
+    cin >> s;
+    int n = s.size();
+    vector<array<int, 26>> nxt(n + 2);
+    vector<int> len(n + 2), link(n + 2), diff(n + 2), slink(n + 2);
+    vector<pair<int, int>> sans(n + 2);          // best (dp[j], j) over the starts of v's series
+    len[0] = -1; len[1] = 0;                      // node 0: len -1 root, node 1: empty string
+    link[0] = link[1] = 0;                        // diff and slink of both roots are 0
+    int sz = 2, last = 1;
+    auto extendable = [&](int v, int i) {         // walk links until s[i - len - 1] == s[i]
+        while (i - len[v] - 1 < 0 || s[i - len[v] - 1] != s[i]) v = link[v];
+        return v;
+    };
+    const int INF = INT_MAX / 2;
+    vector<int> dp(n + 1, INF), from(n + 1, 0);   // dp[p] = fewest palindromes for s[0, p)
+    dp[0] = 0;
+    for (int i = 0; i < n; i++) {
+        int c = s[i] - 'a';
+        int v = extendable(last, i);
+        if (!nxt[v][c]) {                         // new palindrome c X c
+            int w = sz++;
+            len[w] = len[v] + 2;
+            link[w] = len[w] == 1 ? 1 : nxt[extendable(link[v], i)][c];
+            diff[w] = len[w] - len[link[w]];
+            slink[w] = diff[w] == diff[link[w]] ? slink[link[w]] : link[w];
+            nxt[v][c] = w;
+        }
+        last = nxt[v][c];
+        int p = i + 1;                            // prefix length now known
+        for (int u = last; len[u] > 0; u = slink[u]) {        // one step per series
+            int j = p - (len[slink[u]] + diff[u]);              // start of the series' shortest
+            sans[u] = {dp[j], j};
+            if (diff[u] == diff[link[u]])                       // rest of the series:
+                sans[u] = min(sans[u], sans[link[u]]);          // stored at p - diff[u]
+            if (sans[u].first + 1 < dp[p]) {
+                dp[p] = sans[u].first + 1;
+                from[p] = sans[u].second;
+            }
+        }
+    }
+    vector<string> parts;
+    for (int p = n; p > 0; p = from[p]) parts.push_back(s.substr(from[p], p - from[p]));
+    reverse(parts.begin(), parts.end());
+    cout << dp[n] << "\\n";
+    for (int k = 0; k < (int)parts.size(); k++) cout << parts[k] << " \\n"[k + 1 == (int)parts.size()];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  roots: L("len[0] = -1; len[1] = 0;"), init: L("dp[0] = 0;"), walk: L("int v = extendable(last, i);"),
+  node: L("len[w] = len[v] + 2;"), lk: L("link[w] = len[w] == 1 ? 1 : nxt[extendable(link[v], i)][c];"),
+  diff: L("diff[w] = len[w] - len[link[w]];"), slink: L("slink[w] = diff[w] == diff[link[w]] ? slink[link[w]] : link[w];"),
+  last: L("last = nxt[v][c];"), p: L("int p = i + 1;"), loop: L("for (int u = last; len[u] > 0; u = slink[u])"),
+  j: L("int j = p - (len[slink[u]] + diff[u]);"), base: L("sans[u] = {dp[j], j};"), same: L("if (diff[u] == diff[link[u]])"),
+  reuse: L("sans[u] = min(sans[u], sans[link[u]]);"), upd: L("if (sans[u].first + 1 < dp[p])"), upd2: L("dp[p] = sans[u].first + 1;"),
+  rec: L("for (int p = n; p > 0; p = from[p])"), out: L("cout << dp[n]")
+};
+const q1 = c => "<code>" + c + "</code>";
+const setTxt = a => a.length > 4 ? `{${a[0]}, ${a[1]}, …, ${a[a.length - 1]}}` : "{" + a.join(", ") + "}";
+
+/* ---------- recorder: runs the C++ algorithm step by step, then draws it ---------- */
+function FRec(s, opt) {
+  opt = opt || {};
+  const n = s.length, frames = [];
+  const nx = [new Map(), new Map()], len = [-1, 0], link = [0, 0], diff = [0, 0], slink = [0, 0], sans = [null, null], endp = [-1, -1];
+  const dp = [0], from = [0];
+  for (let p = 1; p <= n; p++) { dp.push(Infinity); from.push(0); }
+  let last = 1;
+  const ext = (v, i) => { while (i - len[v] - 1 < 0 || s[i - len[v] - 1] !== s[i]) v = link[v]; return v; };
+  const pal = v => v < 2 ? "" : s.substr(endp[v] - len[v] + 1, len[v]);
+  const less = (a, b) => a[0] < b[0] || (a[0] === b[0] && a[1] < b[1]);      // std::pair operator<
+  const chains = [null];
+  for (let i = 0; i < n; i++) {
+    const c = s[i], v = ext(last, i);
+    let created = -1;
+    if (!nx[v].has(c)) {
+      const w = len.length;
+      len.push(len[v] + 2); endp.push(i); nx.push(new Map()); sans.push(null);
+      link.push(len[w] === 1 ? 1 : nx[ext(link[v], i)].get(c));
+      diff.push(len[w] - len[link[w]]);
+      slink.push(diff[w] === diff[link[w]] ? slink[link[w]] : link[w]);
+      nx[v].set(c, w); created = w;
+    }
+    last = nx[v].get(c);
+    const p = i + 1, info = { p, created, suf: [], series: [] };
+    for (let u = last; len[u] > 0; u = link[u]) info.suf.push(u);
+    for (let u = last; len[u] > 0; u = slink[u]) {
+      const j = p - (len[slink[u]] + diff[u]), lens = [];
+      for (let q = len[u]; q > len[slink[u]]; q -= diff[u]) lens.push(q);
+      const before = dp[p];
+      sans[u] = [dp[j], j];
+      const base = sans[u].slice();
+      let reuse = null;
+      if (diff[u] === diff[link[u]]) { reuse = sans[link[u]].slice(); if (less(reuse, sans[u])) sans[u] = reuse.slice(); }
+      const better = sans[u][0] + 1 < dp[p];
+      if (better) { dp[p] = sans[u][0] + 1; from[p] = sans[u][1]; }
+      info.series.push({ u, d: diff[u], lens, j, base, reuse, lk: link[u], sl: slink[u], sans: sans[u].slice(), before, after: dp[p], better });
+    }
+    chains.push(info);
+  }
+  const pieces = [];
+  for (let p = n; p > 0; p = from[p]) pieces.push([from[p], p]);
+  pieces.reverse();
+
+  /* geometry */
+  const cw = opt.cw || Math.min(44, 470 / Math.max(1, n)), X0 = 64;
+  const cx = i => X0 + i * cw + cw / 2, bx = j => X0 + j * cw;
+  const maxSuf = Math.max(1, ...chains.slice(1).map(c => c.suf.length));
+  const pitch = Math.min(28, 178 / maxSuf), BY = 96, GY = BY + maxSuf * pitch + 4, DY = 352;
+  const nm = v => v === 1 ? "empty" : q1(pal(v));
+  function draw(st) {
+    const els = [];
+    (st.pieces || []).forEach((pc, k) => els.push({ t: "box", id: "pc" + k, x: bx(pc[0]) + 1, y: 36, w: (pc[1] - pc[0]) * cw - 2, h: 40, s: pc[2] || "done", label: "" }));
+    for (let i = 0; i < n; i++) els.push({ t: "cell", id: "c" + i, x: cx(i), y: 56, w: cw - 6, h: 30, label: s[i], size: 14,
+      s: (st.cs && st.cs[i]) || (st.p === undefined ? "idle" : i < st.p - 1 ? "done" : i === st.p - 1 ? "cur" : "idle") });
+    (st.bars || []).forEach((b, k) => {
+      const y = BY + (b.row === undefined ? k : b.row) * pitch, h = Math.max(6, Math.min(16, pitch - 6));
+      els.push({ t: "box", id: b.id, x: bx(b.a) + 2, y, w: (b.b - b.a) * cw - 4, h, s: b.s || "idle", label: "" });
+      els.push({ t: "text", id: "t" + b.id, x: bx(b.b) + 5, y: y + h / 2, label: String(b.b - b.a), s: b.s === "idle" ? "idle" : b.s || "idle", size: 12, anchor: "start" });
+      if (b.down) els.push({ t: "edge", id: "ln" + b.a, x1: bx(b.a), y1: y + h, x2: bx(b.a), y2: DY - 15, r1: 0, r2: 0, s: b.down, dir: true, w: 1.3 });
+    });
+    if (st.ghost) {
+      const g = st.ghost;
+      els.push({ t: "box", id: "gh", x: bx(g.a) + 2, y: GY, w: (g.b - g.a) * cw - 4, h: 14, s: "acc", dash: true, label: "" });
+      els.push({ t: "text", id: "ght", x: bx(g.b) + 5, y: GY + 7, label: g.label, s: "acc", size: 12, anchor: "start" });
+    }
+    if (st.dp !== false) {
+      els.push({ t: "text", id: "dpl", x: 20, y: DY, label: "dp", s: "idle", size: 13, anchor: "start" });
+      els.push({ t: "text", id: "jl", x: 20, y: DY + 26, label: "j", s: "idle", size: 12, anchor: "start" });
+      for (let j = 0; j <= n; j++) {
+        const known = st.p !== undefined && j < st.p, v = st.dpv && st.dpv[j] !== undefined ? st.dpv[j] : known ? dp[j] : "";
+        els.push({ t: "cell", id: "d" + j, x: bx(j), y: DY, w: Math.min(cw - 6, 36), h: 28, label: v === Infinity ? "∞" : String(v), sub: String(j),
+          s: (st.dpSt && st.dpSt[j]) || (known ? "done" : "idle") });
+      }
+    }
+    (st.panel || []).forEach((r, k) => els.push({ t: "text", id: r.id || "pn" + k, x: r.x || 590, y: r.y, label: r.label, s: r.s || "plain", size: r.size || 13, anchor: r.anchor || "start", mono: r.mono }));
+    return els.concat(st.more || []);
+  }
+  /* the standard picture at prefix p, handling series k (k = -1: before the first) */
+  function stateAt(p, k) {
+    const C = chains[p], ser = C.series, sid = {};
+    C.suf.forEach(u => { sid[u] = ser.findIndex(T => T.lens.includes(len[u])); });
+    const S = k >= 0 ? ser[k] : null;
+    const bars = C.suf.map(u => {
+      const q = sid[u];
+      const st = k < 0 ? (u === C.created ? "cur" : "idle") : q < k ? "done" : q === k ? "active" : "idle";
+      let down = null;
+      if (S && q === k) down = p - len[u] === S.j ? "cur" : "acc";
+      return { id: "b" + u, a: p - len[u], b: p, s: st, down };
+    });
+    const dpSt = {}, dpv = {};
+    dpSt[p] = "active";
+    dpv[p] = k < 0 ? "?" : S.after;
+    if (S) { S.lens.forEach(L0 => { dpSt[p - L0] = p - L0 === S.j ? "cur" : "acc"; }); }
+    const panel = [{ id: "pt", y: 104, label: `p = ${p}   (letter ${s[p - 1]})`, s: "cur", size: 14 },
+      { id: "dpf", y: 128, label: k < 0 ? `dp[${p}] = ?` : `dp[${p}] = ${S.after}`, s: "active", size: 13 }];
+    ser.forEach((T, q) => {
+      panel.push({ id: "sr" + q, y: 160 + q * 38, label: `${setTxt(T.lens)}  d = ${T.d}`, s: k < 0 ? "idle" : q < k ? "done" : q === k ? "active" : "idle", size: 13 });
+      if (k >= 0 && q <= k) panel.push({ id: "sv" + q, y: 177 + q * 38, label: `sans = ${T.sans[0]} (j = ${T.sans[1]})`, s: q === k ? "cur" : "done", size: 12 });
+    });
+    const st = { p, bars, dpSt, dpv, panel };
+    if (S && S.reuse) st.ghost = { a: p - S.lens[0], b: p - S.d, label: `link at ${p - S.d}` };
+    return st;
+  }
+  const snap = (say, line, st) => { if (!opt.quiet) frames.push({ say, line, els: draw(st) }); };
+  function play(fromP, toP) {
+    for (let p = fromP; p <= toP; p++) {
+      const C = chains[p], ser = C.series;
+      const lensAll = C.suf.map(u => len[u]);
+      let say = `p = ${p}: append ${q1(s[p - 1])}. `;
+      if (C.created >= 0) { const w = C.created; say += `New palindrome ${q1(pal(w))}: diff = ${diff[w]}, series link → ${nm(slink[w])}. `; }
+      say += `Palindromic suffixes: ${lensAll.join(", ")}; ${ser.length} series.`;
+      snap(say, C.created >= 0 ? [LN.node, LN.diff, LN.slink] : [LN.walk, LN.last], stateAt(p, -1));
+      ser.forEach((S, k) => {
+        let t = `Series ${setTxt(S.lens)}, d = ${S.d}: `;
+        if (S.reuse) t += `new start j = ${S.j} gives dp[${S.j}] = ${S.base[0]}. The other starts are exactly those of link(u) = ${nm(S.lk)}'s series at p − d = ${p - S.d}, stored as sans = ${S.reuse[0]}. min = ${S.sans[0]}.`;
+        else t += `one palindrome, start j = ${S.j}, sans = dp[${S.j}] = ${S.base[0]}.`;
+        t += S.better ? ` dp[${p}] becomes ${S.after}.` : ` dp[${p}] stays ${S.after}.`;
+        const ln = S.reuse ? [LN.j, LN.base, LN.same, LN.reuse, LN.upd] : [LN.j, LN.base, LN.upd];
+        if (S.better) ln.push(LN.upd2);
+        snap(t, ln, stateAt(p, k));
+      });
+    }
+  }
+  function finale() {
+    snap(`All prefixes done: dp[${n}] = <b>${dp[n]}</b> palindromes.`, LN.out, { p: n + 1, dpSt: { [n]: "cur" }, panel: [{ id: "pt", y: 104, label: `answer: ${dp[n]}`, s: "cur", size: 14 }] });
+    const path = {}; pieces.forEach(pc => { path[pc[0]] = "cur"; path[pc[1]] = "cur"; });
+    snap(`Follow <code>from</code> back from ${n}: ${pieces.map(pc => q1(s.slice(pc[0], pc[1]))).join(" | ")}.`, [LN.rec, LN.out],
+      { p: n + 1, pieces, dpSt: path, panel: [{ id: "pt", y: 104, label: `answer: ${dp[n]}`, s: "cur", size: 14 }].concat(pieces.map((pc, k) => ({ id: "pz" + k, y: 140 + k * 22, label: s.slice(pc[0], pc[1]), s: "done", mono: true }))) });
+  }
+  return { frames, chains, dp, from, pieces, len, link, diff, slink, pal, draw, stateAt, snap, play, finale, bx, cx, n,
+    run() { snap("dp[0] = 0: the empty prefix needs no pieces. The eertree starts with its two roots (len −1 and the empty one).", [LN.roots, LN.init], { p: 1, dpSt: { 0: "done" }, dpv: { 0: 0 }, panel: [] }); play(1, n); finale(); } };
+}
+function bruteMin(s) {
+  const n = s.length, dp = [0];
+  const isPal = (a, b) => { while (a < b - 1) { if (s[a] !== s[b - 1]) return false; a++; b--; } return true; };
+  for (let p = 1; p <= n; p++) { let b = Infinity; for (let j = 0; j < p; j++) if (isPal(j, p)) b = Math.min(b, dp[j] + 1); dp.push(b); }
+  return dp[n];
+}
+
+/* ---------- scenes ---------- */
+const S = "aabbabbabbb";
+const FULL = (() => { const R = FRec(S, { quiet: true }); return R; })();
+
+/* scene 1: problem */
+const s1 = [];
+{
+  const R = FRec(S, { quiet: true });
+  s1.push({ say: "Cut a string into the <b>fewest palindromes</b>. Input: one string s. Output: the minimum count k and one optimal split.",
+    els: R.draw({ dp: false, panel: [{ id: "pt", y: 104, label: "n = " + S.length, s: "plain" }] }) });
+  const greedy = [[0, 2], [2, 7], [7, 8], [8, 11]];
+  s1.push({ say: "Greedy (take the longest palindrome from the left) gives <code>aa | bbabb | a | bbb</code>: 4 pieces. Greedy is wrong here.",
+    els: R.draw({ dp: false, pieces: greedy.map(g => g.concat("bad")), panel: [{ id: "pt", y: 104, label: "greedy: 4", s: "bad" }] }) });
+  s1.push({ say: `Optimal: ${R.pieces.map(pc => q1(S.slice(pc[0], pc[1]))).join(" | ")} = ${R.dp[S.length]} pieces. We need a dp over prefixes, and a fast way to take its minimum.`,
+    els: R.draw({ dp: false, pieces: R.pieces, panel: [{ id: "pt", y: 104, label: "optimal: " + R.dp[S.length], s: "done" }] }) });
+}
+
+/* scene 2: naive dp */
+const s2 = [];
+{
+  const W = "aaaaaaaa", R = FRec(W, { quiet: true });
+  let tot = 0;
+  const pic = (p, final) => {
+    const C = R.chains[p];
+    const bars = C.suf.map(u => ({ id: "b" + u, a: p - R.len[u], b: p, s: final ? "bad" : "active", down: final ? null : "acc" }));
+    const dpSt = { [p]: "cur" }; C.suf.forEach(u => dpSt[p - R.len[u]] = final ? "bad" : "acc");
+    return { p, bars, dpSt, dpv: { [p]: R.dp[p] }, panel: [{ id: "pt", y: 104, label: `p = ${p}: ${p} terms`, s: "cur", size: 14 }] };
+  };
+  s2.push({ say: "dp[p] = fewest palindromes for the prefix s[0, p). The last piece is a palindromic suffix s[j, p), so dp[p] = 1 + min dp[j] over all such j.",
+    line: LN.upd2, els: R.draw(pic(3)).concat([{ t: "counter", id: "cn", x: 670, y: 210, size: 17, prefix: "terms: ", value: 6, s: "active" }]) });
+  [5, 8].forEach(p => { tot = p * (p + 1) / 2;
+    s2.push({ say: `On ${q1(W)} every suffix is a palindrome: dp[${p}] looks at ${p} starts. The eertree lists them by suffix links, but there are still ${p}.`, hold: 1300, line: LN.upd2,
+      els: R.draw(pic(p)).concat([{ t: "counter", id: "cn", x: 670, y: 210, size: 17, prefix: "terms: ", value: tot, s: "active" }]) }); });
+  s2.push({ say: "Total work = number of (prefix, palindromic suffix) pairs = n(n+1)/2 on aⁿ. For n = 10⁶ that is 5·10¹¹.",
+    els: R.draw(pic(8, true)).concat([{ t: "counter", id: "cn", x: 670, y: 210, size: 17, prefix: "terms: ", from: 36, value: 500000500000, dur: 1300, s: "bad" }, { t: "badge", id: "bg", x: 690, y: 250, label: "naive O(n²)", s: "bad" }]) });
+}
+
+/* scene 3: the key picture */
+const s3 = [];
+{
+  const W = "abaabaabaaba", R = FRec(W, { quiet: true }), p = 12, C = R.chains[p];
+  const ser = C.series, A = ser[0];             // {12, 9, 6}, d = 3
+  const sc = ["active", "acc", "hi"];
+  const serOf = u => { for (let q = 0; q < ser.length; q++) if (ser[q].lens.includes(R.len[u])) return q; return 0; };
+  const allBars = (f) => C.suf.map((u, k) => ({ id: "s" + (p - R.len[u]), a: p - R.len[u], b: p, row: k, s: f(u), down: null }));
+  const basePanel = [{ id: "pt", y: 104, label: `p = ${p}`, s: "cur", size: 14 }];
+  s3.push({ say: `Prefix ${q1(W)}: its palindromic suffixes have lengths ${C.suf.map(u => R.len[u]).join(", ")}. Each one is a candidate last piece.`,
+    els: R.draw({ p, bars: allBars(() => "idle"), dpSt: { [p]: "active" }, dpv: { [p]: "?" }, panel: basePanel }) });
+  s3.push({ say: "Group them by the gap to the next shorter one. 12, 9, 6 drop by 3: one <b>series</b> (arithmetic progression). Then {3} and {1}. Only O(log n) series ever appear (claim 2).",
+    els: R.draw({ p, bars: allBars(u => sc[serOf(u)]), dpSt: { [p]: "active" }, dpv: { [p]: "?" },
+      panel: basePanel.concat(ser.map((T, q) => ({ id: "sr" + q, y: 160 + q * 38, label: `${setTxt(T.lens)}  d = ${T.d}`, s: sc[q] }))) }) });
+  const starts = A.lens.map(L0 => p - L0);
+  const st3 = { p, bars: allBars(u => serOf(u) === 0 ? "active" : "idle").map(b => serOf(C.suf[b.row]) === 0 ? Object.assign(b, { down: "active" }) : b),
+    dpSt: Object.assign({ [p]: "active" }, ...starts.map(j => ({ [j]: "active" }))), dpv: { [p]: "?" },
+    panel: basePanel.concat([{ id: "sr0", y: 160, label: `${setTxt(A.lens)}  d = 3`, s: "active" }, { id: "sv0", y: 182, label: `need min dp[${starts.join("], dp[")}]`, s: "active", size: 12 }]) };
+  s3.push({ say: `One series means one progression of starts: ${starts.join(", ")}. We need min(dp[${starts.join("], dp[")}]): still as many terms as the series is long.`, els: R.draw(st3) });
+  const pd = p - A.d, cs = {}; for (let i = pd; i < p; i++) cs[i] = "idle";
+  const shifted = A.lens.slice(0, -1).map((L0, k) => ({ id: "s" + (p - L0), a: p - L0, b: pd, row: k, s: "acc", down: "acc" }));
+  s3.push({ say: `Cut the last d = 3 letters off every bar. Same left ends, lengths ${A.lens.slice(0, -1).map(x => x - 3).join(", ")}, ending at p − d = ${pd}: exactly the series of link(u) = ${q1(R.pal(A.lk))} back then. Its minimum is already stored as sans = ${A.reuse[0]}.`,
+    els: R.draw({ p, cs, bars: shifted, dpSt: { [starts[0]]: "acc", [starts[1]]: "acc", [starts[2]]: "cur", [p]: "active" }, dpv: { [p]: "?" },
+      panel: basePanel.concat([{ id: "sr0", y: 160, label: `series of link(u) at ${pd}`, s: "acc" }, { id: "sv0", y: 182, label: `sans[link u] = ${A.reuse[0]}`, s: "acc", size: 12 }]) }) });
+  const fin = A.lens.map((L0, k) => ({ id: "s" + (p - L0), a: p - L0, b: p, row: k, s: p - L0 === A.j ? "cur" : "acc", down: p - L0 === A.j ? "cur" : "acc" }));
+  s3.push({ say: `So sans[u] = min(dp[${A.j}], sans[link u]) = min(${A.base[0]}, ${A.reuse[0]}) = ${A.sans[0]}: <b>one new term per series</b>. The only new start is j = p − (len(slink u) + d) = ${A.j}.`,
+    line: LN.reuse,
+    els: R.draw({ p, bars: fin, dpSt: { [starts[0]]: "acc", [starts[1]]: "acc", [A.j]: "cur", [p]: "active" }, dpv: { [p]: "?" },
+      panel: basePanel.concat([{ id: "sr0", x: 576, y: 160, label: "sans[u] = min(dp[j], sans[link u])", s: "cur", size: 12 }, { id: "sv0", y: 182, label: `= min(${A.base[0]}, ${A.reuse[0]}) = ${A.sans[0]}`, s: "cur", size: 12 }]),
+      more: [{ t: "badge", id: "bg", x: 680, y: 240, label: "O(1) per series", s: "done" }, { t: "badge", id: "bg2", x: 680, y: 275, label: "O(log n) series per p", s: "done" }] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = FRec(S, {}); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>A series is an exact progression.</b> A palindromic suffix y of palindrome u is a border, so |u| − |y| is a period. With d = |u| − |link u| the smallest period and |y| ≥ d, Fine–Wilf (d + |u| − |y| ≤ |u|) makes gcd a period, so d divides |u| − |y|. Hence the palindromic suffixes of u of length ≥ d are exactly |u|, |u| − d, |u| − 2d, …",
+    "<b>O(log n) series.</b> Diffs never grow along the link chain. If x ends a series (diff(link x) ≠ d) and y = link x, then |y| < 2d (else |y| − d ≥ d would be a palindromic suffix by claim 1, giving diff(y) = d), so |y| < (2/3)|x|. Lengths shrink by a factor 3/2 per series: at most log₁.₅ n + 1 series.",
+    "<b>Shift by d.</b> Every palindrome of u's series has period d, so dropping its last d letters leaves a palindrome with the same start. These end at p − d and form the series of link(u) there (link(u) is a prefix of u, the border). Its starts are u's starts minus the newest one, j = p − len(slink u) − d.",
+    "<b>sans[link u] is fresh.</b> It was written at p − d: link(u) was a series head there, otherwise a palindromic suffix of length |u| would end at p − d and glue with u into a period-d palindrome of length |u| + d ending at p, so u would not head its series. No occurrence of link(u) ends in (p − d, p): two copies closer than d inside u would give u a period < d.",
+    "<b>dp is exact.</b> Every palindromic suffix belongs to exactly one series, each series contributes its minimum, so dp[p] = 1 + min dp[j] over all palindromic suffixes s[j, p). <code>from</code> stores the argmin start, so following it rebuilds an optimal split."
+  ];
+  const W = "abaabaabaaba", R = FRec(W, { quiet: true }), p = 12, C = R.chains[p], A = C.series[0];
+  const bars1 = C.suf.map((u, k) => ({ id: "s" + (p - R.len[u]), a: p - R.len[u], b: p, row: k, s: R.len[u] >= A.d ? "active" : "idle" }));
+  s5.push({ say: "Claim 1: inside a series the lengths are exactly an arithmetic progression.", extra: H.claims(claims, 0),
+    els: R.draw({ p, bars: bars1, dpSt: { [p]: "active" }, dpv: { [p]: "?" }, panel: [{ id: "pt", y: 104, label: "u = whole prefix, d = 3", s: "cur", size: 14 }, { id: "sv0", y: 130, label: "lengths ≥ 3: 12, 9, 6, 3", s: "active" }, { id: "sv1", y: 152, label: "all ≡ 12 (mod 3)", s: "active" }] }) });
+  s5.push({ say: "Claim 2: a new series starts at less than 2/3 of the previous length.", extra: H.claims(claims, 1), els: s3[1].els.concat([{ t: "text", id: "rt", x: 590, y: 290, label: "6 → 3: 3 < (2/3)·6", s: "cur", size: 13, anchor: "start" }]) });
+  s5.push({ say: "Claim 3: shifting the series by d gives the series of link(u) one period earlier.", extra: H.claims(claims, 2), els: s3[3].els });
+  const bars4 = [{ id: "u", a: 0, b: 12, row: 0, s: "active" }, { id: "lp", a: 0, b: 9, row: 1, s: "acc" }, { id: "ls", a: 3, b: 12, row: 2, s: "idle" }, { id: "bad", a: 1, b: 10, row: 3, s: "bad" }];
+  s5.push({ say: "Claim 4: link(u) ends at p − d = 9 (prefix copy) and at p (suffix copy), never in between, so nothing overwrote sans[link u].", extra: H.claims(claims, 3),
+    els: R.draw({ p, bars: bars4, dpSt: { [p]: "active" }, dpv: { [p]: "?" }, panel: [{ id: "pt", y: 104, label: "u = 12, link(u) = 9", s: "cur", size: 14 }, { id: "sv0", y: 130, label: "red: impossible copy", s: "bad", size: 12 }, { id: "sv1", y: 152, label: "(gap < d ⇒ period < d)", s: "bad", size: 12 }] }) });
+  const F = FRec(S, {}); F.finale();
+  s5.push({ say: "Claim 5: series partition all palindromic suffixes, so the minimum is exact; <code>from</code> rebuilds the split.", extra: H.claims(claims, 4), els: F.frames[F.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const W = "aaaaaaaabaaaaaaaa", R = FRec(W, { quiet: true }), data = [];
+  let a = 0, b = 0;
+  for (let p = 1; p <= W.length; p++) { a += R.chains[p].suf.length; b += R.chains[p].series.length; data.push([R.chains[p].suf.length, R.chains[p].series.length, a, b]); }
+  const base = 405, u = 15;
+  const bars = kk => {
+    const els = [{ t: "text", id: "ttl", x: 400, y: 36, label: "s = " + W, s: "cur", size: 16, mono: true },
+      { t: "text", id: "lg1", x: 40, y: 70, label: "amber: palindromic suffixes (naive terms)", s: "active", size: 13, anchor: "start" },
+      { t: "text", id: "lg2", x: 430, y: 70, label: "green: series visited", s: "done", size: 13, anchor: "start" }];
+    for (let i = 0; i < W.length; i++) {
+      const [A1, B1] = i <= kk ? data[i] : [0, 0], x = 52 + i * 41;
+      els.push({ t: "cell", id: "ba" + i, x: x - 8, y: base - Math.max(2, A1 * u) / 2, w: 14, h: Math.max(2, A1 * u), label: "", s: "active" });
+      els.push({ t: "cell", id: "bb" + i, x: x + 8, y: base - Math.max(2, B1 * u) / 2, w: 14, h: Math.max(2, B1 * u), label: "", s: "done" });
+      els.push({ t: "text", id: "bx" + i, x, y: base + 16, label: W[i], s: "plain", size: 13, mono: true });
+    }
+    els.push({ t: "counter", id: "c1", x: 190, y: 118, size: 15, prefix: "naive terms: ", value: data[kk][2], s: "active" });
+    els.push({ t: "counter", id: "c2", x: 190, y: 144, size: 15, prefix: "series steps: ", value: data[kk][3], s: "done" });
+    return els;
+  };
+  [7, 12, W.length - 1].forEach((kk, q) => s6.push({ hold: 1400,
+    say: q === 0 ? "On a run of a's every suffix is a palindrome, but they all have diff 1: one series." : q === 1 ? "After the b, the suffixes split into two series: the a-run and the long palindromes around the b." : `n = ${W.length}: ${data[W.length - 1][2]} naive terms against ${data[W.length - 1][3]} series steps.`,
+    els: bars(kk) }));
+  s6.push({ say: "Per letter: eertree O(1) amortized, then one O(1) step per series, at most log₁.₅ n + 1 of them (claim 2). Memory: the eertree (n + 2 nodes × Σ child slots) plus diff, slink, sans and dp.",
+    els: bars(W.length - 1).concat([{ t: "badge", id: "d1", x: 560, y: 112, label: "time O(n log n)", s: "done" }, { t: "badge", id: "d2", x: 560, y: 147, label: "≤ log₁.₅ n + 1 series per p", s: "cur" }, { t: "badge", id: "d3", x: 560, y: 182, label: "memory O(nΣ), O(n) with maps", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{ const R = FRec("abaab", {}); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Roots and the loop end.</b> Give both roots diff 0 and stop the loop at <code>len[u] > 0</code>. A node whose link is the empty root gets diff = its length ≠ 0, so its series ends there and len[slink] = 0 makes j = p − len[u].",
+  "<b>Reuse only inside a series.</b> Take <code>sans[link u]</code> only when diff[u] == diff[link u]. Always overwrite sans[u] with dp[j] first: a value from an older position is valid only through claim 4.",
+  "<b>Prefix lengths, not indices.</b> dp, from and j are boundaries 0..n; letter i finishes prefix p = i + 1. Store the argmin start next to the value (a pair) to rebuild the split."
+];
+const trig = [
+  "Fewest palindromes to cover a string, or the palindromic length of every prefix online",
+  "Any dp whose transition ranges over all palindromic suffixes with an associative merge (min, sum of ways, as in CF 932G)",
+  "n up to 10⁶ where the O(n²) dp over a palindrome table (fine for n ≤ 5000) is too slow"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "bad" })) },
+  { say: "Use series links when you see… For small n the plain O(n²) dp with a palindrome table is simpler.", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 250, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type a lowercase string of up to 12 letters. Each letter shows its palindromic suffixes grouped into series and the dp step; the answer is checked against the O(n²) dp.",
+  value: "abacabaab",
+  tests: ["a", "aaaaaaaa", "abcde", "abacaba", "aabbabbabbb"],
+  run(text) {
+    const s = text.trim();
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only.");
+    if (s.length > 12) throw new Error("Use at most 12 letters so every palindromic suffix fits on screen.");
+    const R = FRec(s, {});
+    R.run();
+    const b = bruteMin(s), ok = b === R.dp[s.length];
+    R.snap((ok ? "Checked against the O(n²) dp: " : "The O(n²) dp disagrees, please report: ") + `minimum ${b} palindromes.`, LN.out,
+      { p: s.length + 1, pieces: R.pieces, panel: [{ id: "pt", y: 104, label: "answer: " + R.dp[s.length], s: ok ? "done" : "bad", size: 14 }] });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Palindrome Partitioning II (132)", url: "https://leetcode.com/problems/palindrome-partitioning-ii/", judge: "LeetCode", level: "easy", note: "min cuts, O(n²) dp is enough" },
+  { name: "Mnemonics and Palindromes (1635)", url: "https://acm.timus.ru/problem.aspx?space=1&num=1635", judge: "Timus", level: "easy", note: "min split and print it" },
+  { name: "Palindrome Partition (932G)", url: "https://codeforces.com/problemset/problem/932/G", judge: "Codeforces", level: "hard", note: "count even splits: series links with sums" },
+  { name: "Reverses (906E)", url: "https://codeforces.com/problemset/problem/906/E", judge: "Codeforces", level: "hard", note: "min reversals via series links on an interleaved string" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s5[4].els }];
+
+const TOPIC = {
+  title: "Palindromic factorisation (series links)",
+  subtitle: "dp[p] = 1 + min dp[j] over palindromic suffixes s[j, p). Group those suffixes into O(log n) series with equal length gaps; each series reuses the minimum stored for link(u) one period earlier and adds a single new start. O(n log n) total.",
+  code: CODE,
+  tryIt,
+  legend: [["active", "series being handled / dp[p]"], ["cur", "new start j / new letter"], ["acc", "starts covered by sans[link u]"], ["done", "finished / known dp"], ["bad", "too slow or wrong"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

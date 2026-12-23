@@ -1,0 +1,324 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LCP array (Kasai, h drops by at most 1) · CP Atlas</title>
+<meta name="description" content="Walk suffixes in text order: if suffix i shares h chars with its sorted predecessor, suffix i+1 shares at least h-1 with its own, so h only rises O(n) times in total.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;lcp array&quot;,&quot;kasai&quot;,&quot;suffix array&quot;,&quot;amortized&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title LCP array (Kasai, h drops by at most 1)
+// @blurb Walk suffixes in text order: if suffix i shares h chars with its sorted predecessor, suffix i+1 shares at least h-1 with its own, so h only rises O(n) times in total.
+// @tags lcp array, kasai, suffix array, amortized
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// sa[r] = start of the r-th smallest suffix of s (0-indexed)
+vector<int> suffix_array(const string& s) {
+    int n = s.size();
+    vector<int> sa(n), rk(n), tmp(n), cnt(max(n, 256) + 1);
+    iota(sa.begin(), sa.end(), 0);
+    sort(sa.begin(), sa.end(), [&](int a, int b) { return s[a] < s[b]; });
+    for (int i = 0; i < n; i++) rk[i] = (unsigned char)s[i];    // round 0: rank = first char
+    for (int k = 1; k < n; k <<= 1) {
+        // goal: sort by the pair (rk[i], rk[i + k]), where rk[i + k] = -1 past the end
+        int p = 0;
+        for (int i = n - k; i < n; i++) tmp[p++] = i;            // second key empty: smallest
+        for (int r = 0; r < n; r++)
+            if (sa[r] >= k) tmp[p++] = sa[r] - k;                // old sa already orders rk[i + k]
+        fill(cnt.begin(), cnt.end(), 0);                         // stable counting sort by rk[i]
+        for (int i = 0; i < n; i++) cnt[rk[i]]++;
+        for (int c = 1; c < (int)cnt.size(); c++) cnt[c] += cnt[c - 1];
+        for (int j = n - 1; j >= 0; j--) sa[--cnt[rk[tmp[j]]]] = tmp[j];
+        // re-rank: equal pairs get equal ranks
+        auto second = [&](int i) { return i + k < n ? rk[i + k] : -1; };
+        tmp[sa[0]] = 0;
+        for (int r = 1; r < n; r++) {
+            int a = sa[r - 1], b = sa[r];
+            bool same = rk[a] == rk[b] && second(a) == second(b);
+            tmp[b] = tmp[a] + (same ? 0 : 1);
+        }
+        rk.swap(tmp);
+        if (rk[sa[n - 1]] == n - 1) break;                       // all ranks distinct: done
+    }
+    return sa;
+}
+
+// lcp[r] = longest common prefix of suffixes sa[r - 1] and sa[r]; lcp[0] = 0
+vector<int> kasai(const string& s, const vector<int>& sa) {
+    int n = s.size();
+    vector<int> rank(n), lcp(n, 0);
+    for (int r = 0; r < n; r++) rank[sa[r]] = r;
+    int h = 0;                                       // carried over between suffixes
+    for (int i = 0; i < n; i++) {                    // suffixes in TEXT order, not sorted order
+        if (rank[i] == 0) { h = 0; continue; }       // smallest suffix has no predecessor
+        int j = sa[rank[i] - 1];                     // the suffix just before i in sorted order
+        while (i + h < n && j + h < n && s[i + h] == s[j + h]) h++;   // extend the match
+        lcp[rank[i]] = h;
+        if (h > 0) h--;                              // next suffix keeps at least h - 1
+    }
+    return lcp;
+}
+
+int main() {
+    string s;
+    cin >> s;
+    int n = s.size();
+    vector<int> sa = suffix_array(s), lcp = kasai(s, sa);
+    for (int r = 0; r < n; r++) cout << sa[r] << " \\n"[r + 1 == n];
+    for (int r = 0; r < n; r++) cout << lcp[r] << " \\n"[r + 1 == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  rank: L("rank[sa[r]] = r"), hinit: L("int h = 0;"), loop: L("// suffixes in TEXT order"), first: L("// smallest suffix has no"),
+  pred: L("int j = sa[rank[i] - 1]"), ext: L("// extend the match"), store: L("lcp[rank[i]] = h;"), dec: L("// next suffix keeps")
+};
+const sortSA = s => [...Array(s.length).keys()].sort((a, b) => s.slice(a) < s.slice(b) ? -1 : 1);
+
+/* ---------- geometry ---------- */
+function layout(n) {
+  const rowH = Math.min(40, 300 / n), cw = Math.min(30, 300 / n), tw = Math.min(34, 380 / n);
+  return { n, rowH, cw, tw, ch: Math.min(28, rowH - 5), y: r => 104 + r * rowH, cx: j => 92 + j * cw + cw / 2, tx: x => 92 + x * tw + tw / 2, lx: 92 + n * cw + 42, panel: 600 };
+}
+
+/* st: {s, sa, lcp:[..|null], charS(i,j), ixS:{i:state}, lcpS:{r:state}, topS:{x:state}, extra} */
+function draw(G, st) {
+  const els = [], n = st.s.length;
+  for (let x = 0; x < n; x++) els.push({ t: "cell", id: "t" + x, x: G.tx(x), y: 34, w: G.tw - 4, h: 26, label: st.s[x], s: (st.topS && st.topS[x]) || "idle", sub: String(x), subPos: "top", size: 14 });
+  els.push({ t: "text", id: "hR", x: 26, y: 76, label: "r", s: "plain", size: 13 });
+  els.push({ t: "text", id: "hI", x: 56, y: 76, label: "sa", s: "plain", size: 13 });
+  els.push({ t: "text", id: "hS", x: 92, y: 76, label: "suffixes in sorted order", s: "plain", size: 13, anchor: "start" });
+  els.push({ t: "text", id: "hL", x: G.lx, y: 76, label: "lcp", s: "plain", size: 13 });
+  st.sa.forEach((i, r) => {
+    const y = G.y(r);
+    els.push({ t: "text", id: "rr" + r, x: 26, y, label: String(r), s: "plain", size: 13, mono: true });
+    els.push({ t: "text", id: "ix" + i, x: 56, y, label: String(i), s: (st.ixS && st.ixS[i]) || "plain", size: 14, mono: true, bold: !!(st.ixS && st.ixS[i]) });
+    for (let j = 0; i + j < n; j++) els.push({ t: "cell", id: `c${i}_${j}`, x: G.cx(j), y, w: G.cw - 3, h: G.ch, label: st.s[i + j], s: st.charS ? st.charS(i, j) : "idle", size: Math.min(15, G.cw * 0.6) });
+    const v = st.lcp ? st.lcp[r] : null;
+    els.push({ t: "cell", id: "l" + r, x: G.lx, y, w: 42, h: G.ch, label: v == null ? "" : String(v), s: (st.lcpS && st.lcpS[r]) || (v == null ? "idle" : "done"), size: 14 });
+  });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs Kasai exactly like the C++ and snapshots every suffix */
+function Recorder(s, opt) {
+  opt = opt || {};
+  const n = s.length, G = layout(n), sa = sortSA(s), rank = [], lcp = Array(n).fill(null), frames = [];
+  sa.forEach((v, r) => rank[v] = r);
+  let compares = 0, h = 0;
+  const panel = () => [
+    { t: "counter", id: "hC", x: G.panel + 90, y: 120, size: 22, prefix: "h = ", value: h, s: "cur" },
+    { t: "counter", id: "cC", x: G.panel + 90, y: 160, size: 16, prefix: "loop steps: ", value: compares, s: "active" },
+    { t: "text", id: "cap", x: G.panel + 90, y: 186, size: 12, label: `bound 3n = ${3 * n}`, s: "plain" }];
+  const snap = (say, line, o, more) => frames.push({ say, line, els: draw(G, Object.assign({ s, sa, lcp: lcp.slice(), extra: panel().concat(more || []) }, o || {})) });
+  const rowDot = (a, b) => [{ t: "dot", id: "dot", path: [[78, G.y(rank[a])], [70, (G.y(rank[a]) + G.y(rank[b])) / 2], [78, G.y(rank[b])]] }];
+  return {
+    G, frames, snap, sa, rank, lcp,
+    run() {
+      snap(`Sorted suffixes on the left (from the suffix array), text on top. We fill <code>lcp[r]</code> = common prefix of rows r-1 and r, but we visit suffixes in <b>text order</b> i = 0, 1, 2, …`, LN.hinit);
+      for (let i = 0; i < n; i++) {
+        const topS = { [i]: "cur" };
+        if (rank[i] === 0) {
+          lcp[0] = 0; h = 0;
+          snap(`Suffix ${i} is the smallest (row 0): no predecessor. <code>lcp[0] = 0</code> and h resets to 0.`, LN.first, { topS, ixS: { [i]: "cur" }, lcpS: { 0: "cur" }, charS: (a, b) => a === i ? "cur" : "idle" });
+          continue;
+        }
+        const j = sa[rank[i] - 1], h0 = h;
+        if (opt.verbose !== false) snap(`i = ${i}: its predecessor in sorted order is suffix <b>${j}</b> (row ${rank[i] - 1}). ` + (h0 > 0 ? `We already know the first <b>${h0}</b> chars match (green), so start comparing at offset ${h0}.` : "h = 0, so compare from the first char."),
+          LN.pred, { topS, ixS: { [i]: "cur", [j]: "active" }, charS: (a, b) => (a === i || a === j) && b < h0 ? "done" : a === i ? "cur" : a === j ? "active" : "idle" }, rowDot(i, j));
+        let fail = false;
+        while (true) {
+          compares++;
+          if (i + h < n && j + h < n && s[i + h] === s[j + h]) h++; else { fail = i + h < n && j + h < n; break; }
+        }
+        lcp[rank[i]] = h;
+        const gained = h - h0;
+        const what = gained === 0 && !fail ? `Offset ${h} is already past the end of one suffix: nothing to compare.`
+          : `${gained} new match${gained === 1 ? "" : "es"} (amber)` + (fail ? ", then a mismatch (red)." : ", then a suffix ends.");
+        snap(what + ` <code>lcp[${rank[i]}] = ${h}</code>.` + (h > 0 ? ` Next suffix starts from h - 1 = ${h - 1}.` : ""),
+          [LN.ext, LN.store], { topS, ixS: { [i]: "cur", [j]: "active" }, lcpS: { [rank[i]]: "cur" },
+            charS: (a, b) => (a === i || a === j) ? (b < h0 ? "done" : b < h ? "active" : b === h && fail ? "bad" : a === i ? "cur" : "idle") : "idle" }, rowDot(i, j));
+        if (h > 0) h--;
+      }
+      snap(`Done: <code>lcp = [${lcp.join(", ")}]</code> in ${compares} loop steps (bound 3n = ${3 * n}).`, LN.dec, { lcpS: {} });
+      return lcp;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const S = "banana";
+const G0 = layout(S.length);
+const SA0 = sortSA(S);
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(S); R.run(); const lcp = R.lcp;
+  s1.push({ say: "Given the suffix array, compute <code>lcp[r]</code> = length of the longest common prefix of the suffixes in rows r-1 and r.",
+    els: draw(G0, { s: S, sa: SA0, lcp: Array(S.length).fill(null) }) });
+  s1.push({ say: "For <code>banana</code>: <code>[" + lcp.join(", ") + "]</code>. Green chars are the shared prefix with the row above. Do it in O(n).",
+    els: draw(G0, { s: S, sa: SA0, lcp, charS: (i, j) => { const r = SA0.indexOf(i); return j < lcp[r] ? "done" : "idle"; } }) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const A = "aaaaaaaa", G = layout(A.length), sa = sortSA(A), lcp = Array(A.length).fill(null);
+  let ops = 0;
+  s2.push({ say: "Naive: compare every adjacent pair of rows from scratch.", els: draw(G, { s: A, sa, lcp, extra: [{ t: "counter", id: "ops", x: 690, y: 200, size: 22, prefix: "compares: ", value: 0, s: "active" }] }) });
+  for (let r = 1; r < A.length; r++) {
+    lcp[r] = r; ops += r + 1;
+    if (r > 4 && r < 7) continue;
+    s2.push({ say: `Rows ${r - 1} and ${r}: walk ${r} equal char${r > 1 ? "s" : ""} before one ends.`, hold: 1000,
+      els: draw(G, { s: A, sa, lcp: lcp.slice(), lcpS: { [r]: "cur" }, charS: (i, j) => (i === sa[r] || i === sa[r - 1]) && j < r ? "cur" : "idle",
+        extra: [{ t: "counter", id: "ops", x: 690, y: 200, size: 22, prefix: "compares: ", value: ops, s: "active" }] }) });
+  }
+  s2.push({ say: "The work is the sum of all LCPs: Θ(n²) on <code>aaaa…</code>. Each pair starts from zero and forgets what the previous pair learned.",
+    els: draw(G, { s: A, sa, lcp, charS: () => "bad", extra: [{ t: "counter", id: "ops", x: 690, y: 200, size: 22, prefix: "≈ n²/2 = ", from: ops, value: 2e10, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 690, y: 250, label: "O(n²) for n = 2·10⁵", s: "bad" }] }) });
+}
+
+/* scene 3: key idea, on a string where the sandwich is visible */
+const s3 = [];
+{
+  const A = "aaabaaa", G = layout(A.length), sa = sortSA(A), rk = []; sa.forEach((v, r) => rk[v] = r);
+  const i = 0, j = sa[rk[0] - 1], h = 3, ip = 1, jp = j + 1, pp = sa[rk[ip] - 1];
+  const base = (charS, extra, ixS) => draw(G, { s: A, sa, lcp: Array(A.length).fill(null), charS, ixS, extra });
+  const dot = (a, b, id) => ({ t: "dot", id, path: [[78, G.y(rk[a])], [66, (G.y(rk[a]) + G.y(rk[b])) / 2], [78, G.y(rk[b])]] });
+  s3.push({ say: `Suffix ${i} and its sorted predecessor, suffix ${j}, share <b>h = ${h}</b> chars (<code>aaa</code>).`,
+    els: base((a, b) => (a === i || a === j) && b < h ? "done" : "idle", [dot(i, j, "d1")], { [i]: "cur", [j]: "active" }) });
+  s3.push({ say: `Chop the first char off both: suffix ${ip} and suffix ${jp}. Suffix ${jp} still sorts before suffix ${ip} (same first char was removed) and they still share <b>${h - 1}</b> chars.`,
+    els: base((a, b) => (a === i || a === j) && b === 0 ? "idle" : (a === i || a === j) && b < h ? "done" : (a === ip || a === jp) && b < h - 1 ? "acc" : "idle",
+      [{ t: "dot", id: "d1", path: [[G.cx(0), G.y(rk[i])], [G.cx(0) - 22, G.y(rk[ip])]] }, { t: "dot", id: "d2", path: [[G.cx(0), G.y(rk[j])], [G.cx(0) - 22, G.y(rk[jp])]] }], { [ip]: "cur", [jp]: "active" }) });
+  const lo = Math.min(rk[jp], rk[ip]), hi = Math.max(rk[jp], rk[ip]);
+  s3.push({ say: `Sorted order keeps common prefixes together: every row between them also starts with <code>${A.slice(ip, ip + h - 1)}</code>. In particular suffix ${ip}'s own predecessor, suffix <b>${pp}</b>, shares ≥ ${h - 1} chars with it.`,
+    els: base((a, b) => rk[a] >= lo && rk[a] <= hi && b < h - 1 ? "acc" : "idle", [{ t: "box", id: "sand", x: 84, y: G.y(lo) - G.rowH / 2 + 1, w: (h - 1) * G.cw + 12, h: (hi - lo + 1) * G.rowH - 2, s: "acc" }, dot(ip, pp, "d1")], { [ip]: "cur", [pp]: "active" }) });
+  s3.push({ say: `So for i+1 we can <b>skip the first h - 1 = ${h - 1} chars</b> and start comparing at offset ${h - 1}. Visiting suffixes in text order, h drops by at most 1 per step: the total work telescopes to O(n).`,
+    els: base((a, b) => (a === ip || a === pp) && b < h - 1 ? "done" : (a === ip || a === pp) && b === h - 1 ? "active" : "idle", [dot(ip, pp, "d1"), { t: "badge", id: "bk", x: 690, y: 200, label: "lcp(i+1) ≥ lcp(i) - 1", s: "cur" }], { [ip]: "cur", [pp]: "active" }) });
+}
+
+/* scene 4: run on banana */
+const s4 = [];
+{ const R = Recorder(S); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Dropping the first char keeps order.</b> If suffix j &lt; suffix i and they share h ≥ 1 chars, their first chars are equal, so suffix j+1 &lt; suffix i+1 and they share exactly h - 1.",
+    "<b>Sandwich.</b> In sorted order, the LCP of two rows is the minimum of the adjacent lcp values between them. So the row right above i+1 shares at least as much with i+1 as any earlier row, in particular ≥ h - 1 (from row j+1).",
+    "<b>Skipping is safe.</b> Hence the first h - 1 chars of i+1 and its predecessor match; the while loop only extends from there and stops at the true LCP.",
+    "<b>Linear time.</b> h ≤ n and falls by at most 1 per i (at the smallest suffix h is already 0: a positive h would put suffix j+1 before it). So h rises at most n + n = 2n times, plus one stopping check per i: at most 3n loop steps."
+  ];
+  const A = "aaabaaa", G = layout(A.length), R = Recorder(A); R.run(); const F = R.frames;
+  const pick = re => F.find(f => re.test(f.say)) || F[1];
+  s5.push({ say: "Claim 1: the removed char was equal, so the rest compares the same way.", extra: H.claims(claims, 0), els: s3[1].els });
+  s5.push({ say: "Claim 2: the purple band is the sandwich: all rows between share the prefix.", extra: H.claims(claims, 1), els: s3[2].els });
+  s5.push({ say: "Claim 3: in the real run, suffix 1 starts at offset 2 (green) and only compares from there.", extra: H.claims(claims, 2), els: pick(/i = 1:/).els });
+  s5.push({ say: "Claim 4: the loop-step counter stays under 3n.", extra: H.claims(claims, 3), els: F[F.length - 1].els });
+  s5.push({ say: "Every lcp value is exact, and the whole pass is linear.", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity, plot h over i */
+const s6 = [];
+{
+  const A = "abaababaabaab", n = A.length, sa = sortSA(A), rk = []; sa.forEach((v, r) => rk[v] = r);
+  let h = 0, inc = 0, dec = 0; const after = [];
+  for (let i = 0; i < n; i++) {
+    if (rk[i] === 0) { if (h) dec += h; h = 0; after.push(0); continue; }
+    const j = sa[rk[i] - 1];
+    while (i + h < n && j + h < n && A[i + h] === A[j + h]) { h++; inc++; }
+    after.push(h); if (h > 0) { h--; dec++; }
+  }
+  const X = i => 90 + i * (620 / (n - 1)), Y = v => 380 - v * (230 / Math.max(1, Math.max(...after)));
+  const axes = [{ t: "edge", id: "ax", x1: 80, y1: 380, x2: 730, y2: 380, s: "idle" }, { t: "edge", id: "ay", x1: 80, y1: 380, x2: 80, y2: 130, s: "idle" },
+    { t: "text", id: "axl", x: 730, y: 405, label: "i (text order)", anchor: "end", size: 13, s: "plain" }, { t: "text", id: "ayl", x: 80, y: 115, label: "h = lcp found at i", anchor: "start", size: 13, s: "plain" },
+    { t: "text", id: "str", x: 400, y: 40, label: "s = " + A, size: 18, mono: true, s: "cur" }];
+  const step = k => {
+    const pts = after.slice(0, k + 1).map((v, i) => [X(i), Y(v)]);
+    let incK = 0, decK = 0, hh = 0;
+    for (let i = 0; i <= k; i++) { const v = after[i]; if (rk[i] === 0) { decK += hh; hh = 0; continue; } incK += v - hh; hh = v; if (hh > 0) { hh--; decK++; } }
+    const els = axes.concat(pts.length > 1 ? [{ t: "poly", id: "pl", pts, closed: false, s: "cur" }] : []);
+    after.slice(0, k + 1).forEach((v, i) => els.push({ t: "node", id: "pt" + i, x: X(i), y: Y(v), r: 7, label: "", s: i === k ? "active" : "done" }));
+    els.push({ t: "counter", id: "ci", x: 600, y: 90, size: 15, prefix: "total increments: ", value: incK, s: "active" });
+    els.push({ t: "counter", id: "cd", x: 600, y: 112, size: 15, prefix: "total decrements: ", value: decK, s: "acc" });
+    return els;
+  };
+  const ks = [0, 3, 6, 9, n - 1];
+  ks.forEach((k, q) => s6.push({ say: q === 0 ? "Plot h after each suffix. Between consecutive points h can fall by only 1 before the next extension." : q === ks.length - 1 ? `Increments (${inc}) = final h + decrements (${dec}) ≤ n + n. Each rise is paid for by room that a fall of 1 created.` : (() => { let a = 0, d = 0, hh = 0; for (let i = 0; i <= k; i++) { const v = after[i]; if (rk[i] === 0) { d += hh; hh = 0; continue; } a += v - hh; hh = v; if (hh > 0) { hh--; d++; } } return `After i = ${k}: h = ${after[k]}. So far ${a} rises (new matches) against ${d} falls. Each suffix can lower h by at most 1, so the rises can never get more than n ahead of the falls.`; })(), hold: 1600, els: step(k) }));
+  s6.push({ say: "h ≤ n, it falls at most n times, so it rises at most 2n times. Plus one stopping check per suffix: O(n) total. Building the suffix array itself is the O(n log n) part.",
+    els: step(n - 1).concat([{ t: "badge", id: "b1", x: 600, y: 160, label: "Kasai: O(n) time", s: "done" }, { t: "badge", id: "b2", x: 600, y: 195, label: "memory: O(n)", s: "done" }, { t: "badge", id: "b3", x: 600, y: 230, label: "with SA: O(n log n)", s: "active" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{ const R = Recorder("abaab"); R.snap("<code>rank</code> is the inverse of <code>sa</code>: row of each suffix. Then h starts at 0.", LN.rank); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Loop over i in text order.</b> Looping over ranks r = 1..n-1 is the natural bug: then h has no reason to stay valid and the skip is wrong.",
+  "<b>Know your convention.</b> Here <code>lcp[r]</code> pairs rows r-1 and r (lcp[0] = 0). Some code stores row r with r+1. Off-by-one here breaks every application.",
+  "<b>Guard both ends.</b> Check <code>i + h &lt; n</code> and <code>j + h &lt; n</code>, and decrement only if h &gt; 0. With concatenated strings use a unique separator so matches never cross it."
+];
+const trig = [
+  "Count distinct substrings, longest repeat, longest common substring",
+  "LCP of any two suffixes: lcp array + sparse table range minimum",
+  "Sum over all substrings of something about occurrences (stack over the lcp array, like largest rectangle)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for the LCP array when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Type 1 to 10 lowercase letters. Kasai runs in text order; green chars are the ones it skips thanks to h - 1.",
+  value: "abaabaab",
+  tests: ["a", "aaaaaaaaaa", "mississipp", "abcd"],
+  run(text) {
+    const s = text.trim();
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use only lowercase letters a-z, no spaces.");
+    if (s.length > 10) throw new Error("Use at most 10 letters so every suffix fits on screen.");
+    const R = Recorder(s, { verbose: s.length <= 7 }); R.run();
+    const sa = R.sa, bad = sa.some((v, r) => { if (!r) return R.lcp[0] !== 0; let h = 0; while (s[v + h] && s[v + h] === s[sa[r - 1] + h]) h++; return h !== R.lcp[r]; });
+    R.snap(bad ? "Mismatch against brute force: please report this input." : "Checked against brute force (comparing each adjacent pair from scratch): identical.", LN.store, { lcpS: {} });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Number of Substrings", url: "https://judge.yosupo.jp/problem/number_of_substrings", judge: "Library Checker", level: "easy", note: "n(n+1)/2 - sum of lcp" },
+  { name: "Repeating Substring", url: "https://cses.fi/problemset/task/2106", judge: "CSES", level: "easy", note: "max of the lcp array" },
+  { name: "Match & Catch (427D)", url: "https://codeforces.com/problemset/problem/427/D", judge: "Codeforces", level: "medium", note: "shortest common substring unique in both" },
+  { name: "String (123D)", url: "https://codeforces.com/problemset/problem/123/D", judge: "Codeforces", level: "hard", note: "monotonic stack over lcp" }
+];
+const fin = Recorder(S); fin.run();
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: fin.frames[fin.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "LCP array with Kasai",
+  subtitle: "Visit suffixes in text order and carry h: if suffix i shares h chars with its sorted predecessor, suffix i+1 shares at least h-1 with its own. h falls at most n times, so O(n).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "known match (skipped)"], ["active", "new match / predecessor"], ["cur", "current suffix i"], ["bad", "mismatch"], ["acc", "shifted pair"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

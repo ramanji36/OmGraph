@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tarjan SCC (low-link and the stack) · CP Atlas</title>
+<meta name="description" content="Every SCC hangs in the DFS tree from its first-visited vertex; low[u] == tin[u] says u is such a head, and the vertices above it on the stack are its component.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;scc&quot;,&quot;tarjan&quot;,&quot;low-link&quot;,&quot;strongly connected components&quot;,&quot;dfs&quot;,&quot;condensation&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Tarjan SCC (low-link and the stack)
+// @blurb Every SCC hangs in the DFS tree from its first-visited vertex; low[u] == tin[u] says u is such a head, and the vertices above it on the stack are its component.
+// @tags scc, tarjan, low-link, strongly connected components, dfs, condensation
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, m, timer_ = 0, ncomp = 0;
+vector<vector<int>> adj;
+vector<int> tin, low, comp, stk;
+vector<bool> onStack;
+
+void dfs(int u) {
+    tin[u] = low[u] = timer_++;
+    stk.push_back(u); onStack[u] = true;
+    for (int v : adj[u]) {
+        if (tin[v] == -1) {                    // tree edge: recurse first
+            dfs(v);
+            low[u] = min(low[u], low[v]);      // v's subtree can climb to low[v]
+        } else if (onStack[v]) {               // v is in an unfinished SCC
+            low[u] = min(low[u], tin[v]);
+        }                                      // else v's SCC is closed: ignore
+    }
+    if (low[u] == tin[u]) {                    // u is the root of its SCC
+        while (true) {
+            int v = stk.back(); stk.pop_back();
+            onStack[v] = false; comp[v] = ncomp;
+            if (v == u) break;                 // pop everything above u, then u
+        }
+        ncomp++;                               // SCCs come out in reverse topological order
+    }
+}
+
+int main() {
+    cin >> n >> m;
+    adj.assign(n, {}); tin.assign(n, -1); low.assign(n, 0); comp.assign(n, -1); onStack.assign(n, false);
+    for (int i = 0; i < m; i++) { int u, v; cin >> u >> v; adj[u].push_back(v); }
+    for (int s = 0; s < n; s++)
+        if (tin[s] == -1) dfs(s);
+    cout << ncomp << "\\n";
+    for (int v = 0; v < n; v++) cout << comp[v] << " \\n"[v == n - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  enter: L("tin[u] = low[u] = timer_++;"), push: L("stk.push_back(u); onStack[u] = true;"), scan: L("for (int v : adj[u])"),
+  tree: L("dfs(v);"), pull: L("low[u] = min(low[u], low[v]);"), onst: L("} else if (onStack[v])"), back: L("low[u] = min(low[u], tin[v]);"),
+  closed: L("// else v's SCC is closed"), head: L("if (low[u] == tin[u])"), pop: L("int v = stk.back(); stk.pop_back();"), cnt: L("ncomp++;"),
+  root: L("if (tin[s] == -1) dfs(s);"), read: L("adj[u].push_back(v);")
+};
+
+/* DFS forest in the C++ order: used for auto layout */
+function forest(n, E) {
+  const adj = [...Array(n)].map(() => []); E.forEach(([u, v]) => adj[u].push(v));
+  const seen = Array(n).fill(false), par = Array(n).fill(-1), dep = Array(n).fill(0), tree = new Set();
+  const dfs = u => { seen[u] = true; adj[u].forEach(v => { if (!seen[v]) { par[v] = u; dep[v] = dep[u] + 1; dfs(v); } }); };
+  for (let s = 0; s < n; s++) if (!seen[s]) dfs(s);
+  E.forEach(([u, v], k) => { if (par[v] === u && !E.slice(0, k).some(([a, b]) => a === u && b === v)) tree.add(k); });
+  return { adj, par, dep, tree };
+}
+function layout(n, E, fixed) {
+  const F = forest(n, E); let pos;
+  if (fixed) pos = fixed;
+  else {                                   // vertices on an ellipse: straight chords never pass through a vertex
+    pos = [...Array(n).keys()].map(v => { const th = -Math.PI / 2 - Math.PI / n + 2 * Math.PI * v / n;
+      return n === 1 ? [290, 160] : [290 + 235 * Math.cos(th), 165 + 130 * Math.sin(th)]; });
+  }
+  const R = 19, bends = [];
+  E.forEach(([u, v], k) => {
+    const twin = E.findIndex(([a, b], q) => q < k && ((a === v && b === u) || (a === u && b === v)));
+    if (twin >= 0) { bends[k] = (E[twin][0] === u ? 1.8 : -1) * (bends[twin] || 22); if (!bends[twin]) bends[twin] = 22, bends[k] = E[twin][0] === u ? 40 : 22; return; }
+    if (F.tree.has(k) || !fixed) { bends[k] = 0; return; }
+    const [ax, ay] = pos[u], [bx, by] = pos[v], dx = bx - ax, dy2 = by - ay, Ln = Math.hypot(dx, dy2) || 1;
+    const clear = b => { let best = 1e9; const qx = (ax + bx) / 2 - dy2 / Ln * b * 2, qy = (ay + by) / 2 + dx / Ln * b * 2;
+      for (let s = 1; s < 10; s++) { const t = s / 10, x = (1 - t) * (1 - t) * ax + 2 * t * (1 - t) * qx + t * t * bx, y = (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * qy + t * t * by;
+        pos.forEach((p, w) => { if (w !== u && w !== v) best = Math.min(best, Math.hypot(p[0] - x, p[1] - y)); });
+        if (y > 312 || y < 15 || x < 15 || x > 560) best = 0; }
+      return best; };
+    bends[k] = [0, 28, -28, 50, -50, 75, -75].find(b => clear(b) > R + 10) ?? 28;
+  });
+  return { n, E, F, pos, R, bends };
+}
+const curve = (G, k, rev) => { const [u, v] = G.E[k]; const [ax, ay] = G.pos[u], [bx, by] = G.pos[v], b = G.bends[k];
+  const dx = bx - ax, dy = by - ay, Ln = Math.hypot(dx, dy) || 1, qx = (ax + bx) / 2 - dy / Ln * b * 2, qy = (ay + by) / 2 + dx / Ln * b * 2;
+  const p = [0, .25, .5, .75, 1].map(t => [(1 - t) * (1 - t) * ax + 2 * t * (1 - t) * qx + t * t * bx, (1 - t) * (1 - t) * ay + 2 * t * (1 - t) * qy + t * t * by]);
+  return rev ? p.reverse() : p; };
+
+function draw(G, st) {
+  const els = [];
+  (st.boxes || []).forEach(b => els.push(b));
+  G.E.forEach(([u, v], k) => els.push({ t: "edge", id: "e" + k, x1: G.pos[u][0], y1: G.pos[u][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.R, r2: G.R, dir: true, bend: G.bends[k], s: st.es[k] || "idle", w: G.F.tree.has(k) ? 2.8 : 2 }));
+  G.pos.forEach((p, v) => {
+    let s = "idle", sub = "";
+    if (st.comp[v] >= 0) { s = "done"; sub = "SCC " + st.comp[v]; }
+    else if (st.tin[v] >= 0) { s = st.on[v] ? "active" : "idle"; sub = st.tin[v] + " / " + st.low[v]; }
+    els.push({ t: "node", id: "n" + v, x: p[0], y: p[1], r: G.R, label: String(v), s: st.ns[v] || s, sub });
+  });
+  if (st.stack) {
+    els.push({ t: "text", id: "sth", x: 690, y: 326, size: 12, label: "stack (bottom → top ↑)", s: "idle" });
+    st.stack.forEach((v, i) => els.push({ t: "cell", id: "st" + v, x: 690, y: 296 - i * 30, w: 64, h: 25, label: v + "  (" + st.tin[v] + "/" + st.low[v] + ")", size: 12, s: (st.ss && st.ss[v]) || (i === st.stack.length - 1 ? "cur" : "active") }));
+  }
+  if (st.found) {
+    els.push({ t: "text", id: "fh", x: 30, y: 362, anchor: "start", size: 12, label: "components in the order they pop (reverse topological):", s: "idle" });
+    let x = 30;
+    st.found.forEach((S, k) => { const lab = "SCC " + k + ": {" + S.join(",") + "}"; const w = lab.length * 7.4 + 20;
+      els.push({ t: "badge", id: "sc" + k, x: x + w / 2, y: 392, label: lab, s: "done" }); x += w + 10; });
+  }
+  if (st.legendTxt) els.push({ t: "text", id: "tl", x: 790, y: 425, anchor: "end", size: 12, label: st.legendTxt, s: "idle" });
+  (st.extra || []).forEach(x => els.push(x));
+  return els;
+}
+function sccBox(G, S, k, s, others) {
+  const xs = S.map(v => G.pos[v][0]), ys = S.map(v => G.pos[v][1]);
+  const x0 = Math.min(...xs) - 30, x1 = Math.max(...xs) + 30, y0 = Math.min(...ys) - 28, y1 = Math.max(...ys) + 40;
+  const inside = G.pos.some((p, w) => !S.includes(w) && p[0] > x0 && p[0] < x1 && p[1] > y0 && p[1] < y1);
+  const hit = (others || []).some(b => b && x0 < b.x + b.w && b.x < x1 && y0 < b.y + b.h && b.y < y1);
+  return inside || hit ? null : { t: "box", id: "bx" + k, x: x0, y: y0, w: x1 - x0, h: y1 - y0, s: s || "done", dash: true, label: "SCC " + k };
+}
+
+function Recorder(n, E, fixed) {
+  const G = layout(n, E, fixed);
+  const adj = [...Array(n)].map(() => []); E.forEach(([u, v], k) => adj[u].push([v, k]));
+  const st = { tin: Array(n).fill(-1), low: Array(n).fill(0), on: Array(n).fill(false), comp: Array(n).fill(-1), stack: [], found: [], boxes: [], es: {}, ns: {}, extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, tin: st.tin.slice(), low: st.low.slice(), on: st.on.slice(), comp: st.comp.slice(), stack: st.stack.slice(), found: st.found.map(x => x.slice()), boxes: st.boxes.slice(), es: { ...st.es }, ns: { ...st.ns }, ss: st.ss ? { ...st.ss } : null, extra: (st.extra || []).concat(more || []) }) });
+  const treeE = {}; // persistent tree-edge colouring
+  const base = () => { st.es = { ...treeE }; };
+  let timer = 0, ncomp = 0;
+  const dfs = (u, viaK) => {
+    st.tin[u] = st.low[u] = timer++; st.stack.push(u); st.on[u] = true; base(); st.ns = { [u]: "cur" };
+    snap(`Enter <b>${u}</b>: tin = low = ${st.tin[u]}. Push it; it stays on the stack until its component is known.`, [LN.enter, LN.push], viaK != null ? [{ t: "dot", id: "dot", path: curve(G, viaK), s: "cur" }] : [], 1500);
+    for (const [v, k] of adj[u]) {
+      base(); st.ns = { [u]: "cur" };
+      if (st.tin[v] === -1) {
+        treeE[k] = "acc"; st.es[k] = "cur";
+        snap(`${u} → ${v}: ${v} is unvisited, a <b>tree edge</b>. Recurse first.`, LN.tree, [{ t: "dot", id: "dot", path: curve(G, k), s: "cur" }], 1100);
+        dfs(v, k);
+        base(); st.ns = { [u]: "cur", [v]: "acc" };
+        const old = st.low[u]; st.low[u] = Math.min(st.low[u], st.low[v]);
+        snap(`Back in ${u}: ${v}'s subtree can climb to tin ${st.low[v]}, so low[${u}] = min(${old}, ${st.low[v]}) = <b>${st.low[u]}</b>${st.low[u] < old ? "" : " (no change)"}.`, LN.pull, [{ t: "dot", id: "dot", path: curve(G, k, true), s: "acc" }], 1500);
+      } else if (st.on[v]) {
+        st.es[k] = "hi"; st.ns = { [u]: "cur", [v]: "hi" };
+        const old = st.low[u]; st.low[u] = Math.min(st.low[u], st.tin[v]);
+        snap(`${u} → ${v}: ${v} is <b>on the stack</b>, its component is still open, and it can reach ${u}. low[${u}] = min(${old}, tin[${v}] = ${st.tin[v]}) = <b>${st.low[u]}</b>.`, LN.back, [{ t: "dot", id: "dot", path: curve(G, k), s: "hi" }], 1800);
+      } else {
+        st.es[k] = "bad"; st.ns = { [u]: "cur", [v]: "bad" };
+        snap(`${u} → ${v}: ${v} already belongs to <b>SCC ${st.comp[v]}</b>, a finished component that cannot reach back. <b>Ignore</b> the edge.`, LN.closed, [{ t: "dot", id: "dot", path: curve(G, k), s: "bad" }], 1800);
+      }
+    }
+    base(); st.ns = { [u]: "cur" };
+    if (st.low[u] === st.tin[u]) {
+      const S = st.stack.slice(st.stack.indexOf(u));
+      st.ss = {}; S.forEach(w => st.ss[w] = "done");
+      snap(`low[${u}] = tin[${u}] = ${st.tin[u]}: nothing below can climb above ${u}. <b>${u} is the head</b> of an SCC: pop {${S.slice().reverse().join(", ")}}.`, LN.head, [], 1900);
+      st.ss = null;
+      while (true) { const w = st.stack.pop(); st.on[w] = false; st.comp[w] = ncomp; if (w === u) break; }
+      st.found.push(S.slice().sort((a, b) => a - b));
+      const b = sccBox(G, S, ncomp, "done", st.boxes); if (b) st.boxes.push(b);
+      ncomp++; st.ns = {};
+      snap(`Component ${ncomp - 1} = {${S.slice().sort((a, b) => a - b).join(", ")}} is closed. Its vertices leave the stack for good.`, [LN.pop, LN.cnt], [], 1500);
+    } else {
+      snap(`low[${u}] = ${st.low[u]} &lt; tin[${u}] = ${st.tin[u]}: ${u} can climb above itself, so it is <b>not a head</b>. Leave it on the stack.`, LN.head, [], 1500);
+    }
+  };
+  return {
+    G, st, frames, snap,
+    run() {
+      for (let s = 0; s < n; s++) if (st.tin[s] === -1) {
+        if (s > 0) { base(); st.ns = { [s]: "cur" }; snap(`Back in main: ${s} is unvisited, start another DFS from it.`, LN.root, [], 1200); }
+        dfs(s, null);
+      }
+      st.es = {}; st.ns = {};
+      snap(`Done: <b>${ncomp}</b> components. They popped sinks-first, so component ids are a <b>reverse topological order</b> of the condensation.`, LN.cnt, [], 2400);
+      return st.comp.slice();
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const N0 = 9;
+const E0 = [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 5], [5, 3], [4, 8], [1, 6], [6, 7], [7, 6], [7, 5]];
+const P0 = [[70, 75], [190, 50], [130, 155], [240, 282], [385, 292], [340, 222], [330, 50], [460, 82], [505, 262]];
+const G0 = layout(N0, E0, P0);
+const RF = Recorder(N0, E0, P0); RF.run();
+const FIN = RF.st;
+const finDraw = o => draw(G0, { ...FIN, stack: null, es: {}, ns: {}, ...o });
+const comps0 = FIN.found;
+
+/* scene 1 */
+const blank = { tin: Array(N0).fill(-1), low: Array(N0).fill(0), on: Array(N0).fill(false), comp: Array(N0).fill(-1), es: {}, ns: {} };
+const s1 = [
+  { say: "A directed graph. Two vertices are <b>strongly connected</b> if each reaches the other.", els: draw(G0, blank) },
+  { say: "Split the vertices into <b>strongly connected components</b>: maximal groups where everyone reaches everyone. Contracting them leaves a DAG.", els: finDraw({ found: null }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const reach = s => { const seen = Array(N0).fill(false), q = [s]; seen[s] = true; while (q.length) { const u = q.shift(); E0.forEach(([a, b]) => { if (a === u && !seen[b]) { seen[b] = true; q.push(b); } }); } return seen; };
+  [0, 3, 6].forEach((s, i) => {
+    const r = reach(s), ns = {}; r.forEach((x, v) => { if (x) ns[v] = "active"; }); ns[s] = "cur";
+    s2.push({ say: i === 0 ? "Naive: BFS from every vertex to get reachability, then u ~ v iff each is in the other's set. From 0 everything is reachable…" : `…from ${s}, only ${r.filter(Boolean).length} vertices. Repeat for all n sources.`, hold: 1200,
+      els: draw(G0, { ...blank, ns }).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "BFS runs: ", value: i + 1, s: "active" }]) });
+  });
+  s2.push({ say: "n searches of O(n + m) each: with n = m = 2·10<sup>5</sup> that is ~8·10<sup>10</sup> steps. Too slow; we want one DFS.",
+    els: draw(G0, blank).concat([{ t: "counter", id: "ops", x: 680, y: 120, size: 18, prefix: "steps ≈ ", from: 3, value: 80000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 680, y: 170, label: "O(n·(n + m))", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const heads = [8, 3, 6, 0];
+  const treeEs = {}; G0.F.tree.forEach(k => treeEs[k] = "acc");
+  const allBoxes = comps0.map((S, k) => sccBox(G0, S, k, "done")).filter(Boolean);
+  s3.push({ say: "Look at the DFS tree (purple edges). Every SCC is a <b>connected piece of the tree</b>, hanging from the first of its vertices that DFS entered: its <b>head</b> (0, 3, 6, 8).",
+    els: draw(G0, { ...FIN, stack: null, found: null, es: treeEs, ns: Object.fromEntries(heads.map(h => [h, "cur"])), boxes: allBoxes }) });
+  s3.push({ say: "Define <code>low[u]</code> = smallest tin reachable from u's subtree using one extra edge into a vertex that is still <b>open</b> (on the stack). Edge 5 → 3 gives low[5] = 3, and that reaches up only to 3 itself.",
+    els: draw(G0, { ...FIN, stack: null, found: null, boxes: [], es: { ...treeEs, 6: "hi" }, ns: { 5: "hi", 3: "cur", 4: "active" }, comp: Array(N0).fill(-1), low: [0, 0, 0, 3, 3, 3, 7, 7, 6], on: Array(N0).fill(true) }) });
+  s3.push({ say: "So 3's subtree cannot climb above 3: <code>low[3] = tin[3]</code>. That is the test for a head. Edge 2 → 0 instead lets 2 and 1 climb to 0, so they are not heads.",
+    els: draw(G0, { ...FIN, stack: null, found: null, boxes: [], es: { ...treeEs, 2: "hi", 6: "hi" }, ns: { 3: "done", 0: "done", 2: "hi", 1: "active" }, comp: Array(N0).fill(-1), low: [0, 0, 0, 3, 3, 3, 7, 7, 6], on: Array(N0).fill(true) }) });
+  const R = Recorder(N0, E0, P0); R.run(); const pf = R.frames.find(f => /head<\/b> of an SCC: pop \{5, 4, 3\}/.test(f.say));
+  s3.push({ say: "Keep entered vertices on a <b>stack</b>. When a head finishes, everything above it on the stack is exactly its component: pop it off. One DFS, no second pass.", els: pf.els });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(N0, E0, P0); R.snap("Each vertex shows <code>tin / low</code> once entered. Amber = on the stack. Pink edges reach into the stack, red edges hit a closed SCC.", LN.read); R.run(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Each SCC is a tree piece with a head.</b> When its first vertex h is entered, the rest of the SCC is unvisited and reachable from h, so (white-path theorem) all of it becomes h's descendants, and every tree vertex between them is in the SCC too.",
+    "<b>The stack above u = u's unclaimed descendants.</b> Vertices are pushed in tin order and only whole finished components are removed, so when u finishes the part above u is its subtree minus closed SCCs.",
+    "<b>u is a head ⇔ low[u] = tin[u].</b> If u is not a head, the path from u back to its head must leave u's subtree into an open vertex with smaller tin, so low[u] < tin[u]. Conversely an edge into an open w with tin[w] < tin[u] means w's head (an ancestor of u) reaches u and u reaches w: same SCC, so u is not the head.",
+    "<b>Ignoring closed vertices is safe.</b> A popped component was closed because it cannot reach any open vertex; it cannot reach u either, so it is not in u's SCC.",
+    "<b>Pop order is reverse topological.</b> A component closes only after everything it can reach has closed."
+  ];
+  const treeEs = {}; G0.F.tree.forEach(k => treeEs[k] = "acc");
+  const allBoxes = comps0.map((S, k) => sccBox(G0, S, k, "done")).filter(Boolean);
+  s5.push({ say: "Claim 1: each box is a connected chunk of the purple tree.", extra: H.claims(claims, 0), els: draw(G0, { ...FIN, stack: null, found: null, es: treeEs, boxes: allBoxes, ns: { 0: "cur", 3: "cur", 6: "cur", 8: "cur" } }) });
+  const R = Recorder(N0, E0, P0); R.run();
+  const f2 = R.frames.find(f => /head<\/b> of an SCC: pop \{5, 4, 3\}/.test(f.say));
+  s5.push({ say: "Claim 2: when 3 finishes, the stack above it is 3, 4, 5. Vertex 8 was a descendant too but already left as its own SCC.", extra: H.claims(claims, 1), els: f2.els });
+  const f3 = R.frames.find(f => /low\[1\] = 0 &lt; tin\[1\]/.test(f.say));
+  s5.push({ say: "Claim 3: 1 has low 0 < tin 1 because of 2 → 0, so it waits on the stack for its head 0.", extra: H.claims(claims, 2), els: f3.els });
+  const f4 = R.frames.find(f => /Ignore/.test(f.say));
+  s5.push({ say: "Claim 4: 7 → 5 points into the closed SCC {3, 4, 5}. Using tin[5] = 5 here would make low[7] = 5 < tin[6] and wrongly glue 6, 7 to 0's component.", extra: H.claims(claims, 3), els: f4.els });
+  s5.push({ say: "Claim 5: ids 0, 1, 2, 3 = {8}, {3,4,5}, {6,7}, {0,1,2}. Every edge between components goes from a larger id to a smaller one.", extra: H.claims(claims, 4), els: R.frames[R.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = RF.frames[RF.frames.length - 1].els;
+  s6.push({ say: "Each vertex is entered once, pushed once and popped once.", els: fin.concat([{ t: "counter", id: "cv", x: 690, y: 80, size: 16, prefix: "push + pop = ", from: 0, value: 2 * N0, s: "cur" }]) });
+  s6.push({ say: "Each edge is scanned exactly once with an O(1) update of low.", els: fin.concat([{ t: "counter", id: "cv", x: 690, y: 80, size: 16, prefix: "push + pop = ", value: 2 * N0, s: "done" }, { t: "counter", id: "cm", x: 690, y: 110, size: 16, prefix: "edge scans = ", from: 0, value: E0.length, s: "cur" }]) });
+  s6.push({ say: "Linear time and memory, in a single DFS.", els: fin.concat([{ t: "badge", id: "b1", x: 690, y: 80, label: "time O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 115, label: "memory O(n + m)", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{ const E7 = [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 3], [0, 4]];
+  const P7 = [[110, 90], [270, 70], [200, 220], [380, 230], [470, 100]];
+  const R = Recorder(5, E7, P7); R.snap("Five vertices: a 3-cycle, a 2-cycle below it, and a shortcut 0 → 4 that will hit a closed component.", LN.read); R.run(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Check onStack, not visited.</b> An edge into a closed SCC must be ignored. Using visited lets 7 → 5 drag 6, 7 into the wrong component.",
+  "<b>Order of ids.</b> Tarjan numbers components in <b>reverse</b> topological order. For DP on the condensation go from high id to low, and for 2-SAT x is true iff comp[x] &lt; comp[¬x].",
+  "<b>Recursion depth.</b> A long path recurses n deep. For n ≈ 10<sup>6</sup> write it iteratively or enlarge the stack."
+];
+const trig = [
+  "\"Every city reaches every other\", \"groups of mutually reachable\", cycles in a directed graph",
+  "DP or reachability over a directed graph with cycles: contract SCCs to a DAG first",
+  "2-SAT, \"minimum edges to make it strongly connected\" (max of #sources, #sinks; 0 if already one SCC), sink components"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for SCCs when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | u v, u v, …</code> for directed edges u → v (vertices 0..n−1, n ≤ 9, at most 16 edges, no self-loops). Adjacency keeps your order.",
+  value: "7 | 0 1, 1 2, 2 0, 1 3, 3 4, 4 5, 5 3, 5 6, 6 4, 2 5",
+  tests: ["1 |", "4 | 0 1, 1 2, 2 3", "4 | 0 1, 1 2, 2 3, 3 0", "6 | 5 4, 4 3, 3 5, 2 1, 1 0, 0 2, 0 3"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Use the form: n | u v, u v, …");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 9) throw new Error("n must be an integer from 1 to 9.");
+    const E = parts[1].split(",").map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (E.length > 16) throw new Error("Use at most 16 edges so the picture stays readable.");
+    for (const e of E) {
+      if (e.length !== 2 || e.some(v => !Number.isInteger(v) || v < 0 || v >= n)) throw new Error(`Each edge is two vertices between 0 and ${n - 1}.`);
+      if (e[0] === e[1]) throw new Error("Leave out self-loops: they never change a component.");
+    }
+    const R = Recorder(n, E); R.snap("Your graph. Purple edges will form the DFS forest.", LN.read); R.run();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Planets and Kingdoms", url: "https://cses.fi/problemset/task/1683", judge: "CSES", level: "easy", note: "label the SCCs" },
+  { name: "Checkposts (427C)", url: "https://codeforces.com/problemset/problem/427/C", judge: "Codeforces", level: "easy", note: "min cost per SCC, count ties" },
+  { name: "Coin Collector", url: "https://cses.fi/problemset/task/1686", judge: "CSES", level: "medium", note: "DP on the condensation DAG" },
+  { name: "Data Center Maintenance (949C)", url: "https://codeforces.com/problemset/problem/949/C", judge: "Codeforces", level: "medium", note: "smallest sink SCC" },
+  { name: "Giant Pizza", url: "https://cses.fi/problemset/task/1684", judge: "CSES", level: "hard", note: "2-SAT via SCC order" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: finDraw({ found: null }) }];
+
+const TOPIC = {
+  title: "Tarjan SCC: low-link and the stack",
+  subtitle: "One DFS. low[u] is the highest open vertex u's subtree can reach. When low[u] = tin[u], u heads a component, and the vertices above it on the stack are exactly that component.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "in a finished SCC"], ["active", "on the stack"], ["cur", "current"], ["acc", "tree edge"], ["hi", "edge into the stack (updates low)"], ["bad", "edge into a closed SCC (ignored)"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ballot theorem and the reflection principle · CP Atlas</title>
+<meta name="description" content="Flip the votes before the first tie: every A-first count that ties becomes a B-first count and back, so P(A always ahead) = a/n - b/n = (a - b)/(a + b).">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;ballot theorem&quot;,&quot;reflection principle&quot;,&quot;lattice paths&quot;,&quot;probability&quot;,&quot;combinatorics&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Ballot theorem and the reflection principle
+// @blurb Flip the votes before the first tie: every A-first count that ties becomes a B-first count and back, so P(A always ahead) = a/n - b/n = (a - b)/(a + b).
+// @tags ballot theorem, reflection principle, lattice paths, probability, combinatorics
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+const long long MOD = 1000000007;
+const int MAXN = 400005;
+long long f[MAXN], inv[MAXN];
+
+long long power(long long b, long long e) {
+    long long r = 1; b %= MOD;
+    while (e > 0) { if (e & 1) r = r * b % MOD; b = b * b % MOD; e >>= 1; }
+    return r;
+}
+long long C(int a, int b) {
+    if (b < 0 || a < 0 || b > a) return 0;
+    return f[a] * inv[b] % MOD * inv[a - b] % MOD;
+}
+// paths with u up-steps and d down-steps, starting at 0, never touching level -t (t >= 1)
+long long avoid(int u, int d, int t) {
+    if (u - d <= -t) return 0;                    // the end itself is at or below -t
+    long long all = C(u + d, u);
+    long long bad = C(u + d, d - t);              // reflect prefix up to first touch of -t
+    return ((all - bad) % MOD + MOD) % MOD;
+}
+// orders of a votes for A and b for B where A is strictly ahead after every vote
+long long ballot(int a, int b) {
+    if (a <= b) return 0;
+    return avoid(a - 1, b, 1);                    // first vote is A, then never drop back to 0
+}
+
+int main() {
+    f[0] = 1;
+    for (int i = 1; i < MAXN; i++) f[i] = f[i - 1] * i % MOD;
+    inv[MAXN - 1] = power(f[MAXN - 1], MOD - 2);
+    for (int i = MAXN - 1; i > 0; i--) inv[i - 1] = inv[i] * i % MOD;
+    int q; cin >> q;
+    while (q--) {
+        int type; cin >> type;
+        if (type == 1) { int a, b; cin >> a >> b; cout << ballot(a, b) << "\\n"; }
+        else { int u, d, t; cin >> u >> d >> t; cout << avoid(u, d, t) << "\\n"; }
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  fact: L("f[i] = f[i - 1] * i % MOD"), inv: L("inv[MAXN - 1] = power"), C: L("return f[a] * inv[b]"),
+  avHead: L("long long avoid(int u"), avEnd: L("// the end itself"), all: L("long long all = C(u + d, u)"), bad: L("long long bad = C(u + d, d - t)"), ret: L("return ((all - bad)"),
+  baHead: L("long long ballot(int a"), baLe: L("if (a <= b) return 0;"), baCall: L("return avoid(a - 1, b, 1)"),
+  q1: L("if (type == 1)"), q2: L("else { int u, d, t;")
+};
+
+/* ---------- exact helpers ---------- */
+function binom(a, b) { if (b < 0 || b > a) return 0; let r = 1; for (let i = 1; i <= b; i++) r = r * (a - b + i) / i; return Math.round(r); }
+const heights = str => { const h = [0]; for (const c of str) h.push(h[h.length - 1] + (c === "A" ? 1 : -1)); return h; };
+function firstTouch(h, lvl, from) { for (let i = from; i < h.length; i++) if (h[i] === lvl) return i; return -1; }
+/* reflection of the prefix h[0..T] in the line y = lvl */
+const reflectPrefix = (h, T, lvl) => h.map((v, i) => i <= T ? 2 * lvl - v : v);
+const flipPrefix = (str, T) => [...str].map((c, i) => i < T ? (c === "A" ? "B" : "A") : c).join("");
+function allOrders(a, b) { const out = []; (function rec(s, x, y) { if (x === a && y === b) { out.push(s); return; } if (x < a) rec(s + "A", x + 1, y); if (y < b) rec(s + "B", x, y + 1); })("", 0, 0); return out; }
+/* ballot status of one order: good, bad A-first (with first tie T), or B-first */
+function classify(str) { const h = heights(str); if (str[0] === "B") return { kind: "bfirst", h }; const T = firstTouch(h, 0, 1); return T < 0 ? { kind: "good", h } : { kind: "abad", h, T }; }
+
+/* ---------- geometry ---------- */
+function geom(N, lo, hi, box) {
+  const sx = (box.x1 - box.x0) / Math.max(1, N), sy = Math.min(46, (box.y1 - box.y0) / Math.max(1, hi - lo));
+  const ymid = (box.y0 + box.y1) / 2 + (hi + lo) / 2 * sy;
+  return { N, lo, hi, sx, sy, x0: box.x0, ymid, P: (i, v) => [box.x0 + i * sx, ymid - v * sy] };
+}
+const ptsOf = (G, h) => h.map((v, i) => G.P(i, v));
+function axes(G, lvl, lab) {
+  const xa = G.x0 - 8, xb = G.x0 + G.N * G.sx + 8, y = G.P(0, lvl)[1];
+  const out = [{ t: "poly", id: "axl", pts: [[xa, y], [xb, y]], closed: false, s: "bad", dash: true }, { t: "text", id: "axlt", x: xa - 6, y, label: lab || String(lvl), anchor: "end", size: 13, s: "bad" }];
+  if (lvl !== 0) out.push({ t: "poly", id: "ax0", pts: [[xa, G.P(0, 0)[1]], [xb, G.P(0, 0)[1]]], closed: false, s: "idle" }, { t: "text", id: "ax0t", x: xa - 6, y: G.P(0, 0)[1], label: "0", anchor: "end", size: 13, s: "idle" });
+  return out;
+}
+function chars(str, cx, y, st) {
+  const n = str.length, gap = Math.min(28, 520 / Math.max(1, n));
+  return [...str].map((c, i) => ({ t: "text", id: "ch" + i, x: cx + (i - (n - 1) / 2) * gap, y, size: 20, mono: true, bold: true, label: c, s: typeof st === "function" ? st(i) : st }));
+}
+function thumbs(list, N, lo, hi, box, pre) {
+  const K = list.length, cols = Math.min(K > 20 ? 6 : 5, K), rows = Math.ceil(K / cols);
+  const cw = (box.x1 - box.x0) / cols, ch = (box.y1 - box.y0) / rows;
+  const sx = (cw - 16) / N, sy = Math.min(sx, (ch - 18) / Math.max(1, hi - lo));
+  return list.map((it, i) => {
+    const cx = box.x0 + (i % cols) * cw + 8, cy = box.y0 + Math.floor(i / cols) * ch + ch / 2 + (hi + lo) / 2 * sy;
+    return { t: "poly", id: (pre || "th") + i, pts: it.h.map((v, j) => [cx + j * sx, cy - v * sy]), closed: false, s: it.s };
+  });
+}
+
+/* ---------- Recorder: every order of a A-votes and b B-votes, with the prefix flip on the bad A-first ones ---------- */
+function Recorder(a, b, opts = {}) {
+  const n = a + b, list = allOrders(a, b).map(str => ({ str, ...classify(str), s: "idle" }));
+  const lo = -b, hi = a;
+  const G = geom(n, lo, hi, { x0: 70, x1: 400, y0: 95, y1: 345 });
+  const TB = { x0: 432, x1: 792, y0: 60, y1: 360 };
+  const frames = []; let good = 0, abad = 0, bf = 0;
+  const tot = binom(n, a), A1 = binom(n - 1, a - 1), B1 = binom(n - 1, a);
+  const base = (pathEls, head) => axes(G, 0, "0 tie").concat(pathEls, thumbs(list, n, lo, hi, TB), [
+    { t: "counter", id: "cg", x: 130, y: 392, size: 17, prefix: "good = ", value: good, s: "done" },
+    { t: "counter", id: "ca", x: 330, y: 392, size: 17, prefix: "A-first, tie = ", value: abad, s: "bad" },
+    { t: "counter", id: "cb", x: 560, y: 392, size: 17, prefix: "B-first = ", value: bf, s: "acc" },
+    { t: "text", id: "tot", x: 720, y: 392, size: 15, label: `all = ${tot}`, s: "plain" }
+  ], head ? chars(head.str, 235, 50, head.st) : []);
+  const snap = (say, line, els, hold) => frames.push({ say, line, els, hold });
+  snap(`All <b>C(${n},${a}) = ${tot}</b> counting orders of ${a} A-votes and ${b} B-votes. A is strictly ahead iff the path stays above the tie line after the start.`, LN.all, base([]), 2200);
+  list.forEach(it => {
+    const P = ptsOf(G, it.h), st = { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 6, s: "done" };
+    if (it.kind === "good") {
+      good++; it.s = "done";
+      snap(`<code>${it.str}</code>: A leads after every vote. good = ${good}.`, LN.baCall,
+        base([{ t: "poly", id: "path", pts: P, closed: false, s: "done" }, st, { t: "dot", id: "dot", path: P, s: "done", dur: 900 }], { str: it.str, st: "done" }), opts.hold || 1100);
+    } else if (it.kind === "bfirst") {
+      bf++; it.s = "acc";
+      snap(`<code>${it.str}</code> starts with B: behind after one vote, bad. B-first orders = ${bf}.`, LN.bad,
+        base([{ t: "poly", id: "path", pts: P, closed: false, s: "acc" }, st], { str: it.str, st: i => i === 0 ? "acc" : "idle" }), opts.hold || 1000);
+    } else {
+      const T = it.T;
+      snap(`<code>${it.str}</code> starts with A but ties after vote ${T}.`, LN.all,
+        base([{ t: "poly", id: "path", pts: P, closed: false, s: "bad" }, st, { t: "node", id: "tie", x: P[T][0], y: P[T][1], r: 8, s: "cur" }, { t: "dot", id: "dot", path: P.slice(0, T + 1), s: "bad", dur: 700 }],
+          { str: it.str, st: i => i < T ? "bad" : "idle" }), opts.hold || 1000);
+      abad++; it.s = "bad";
+      const fl = flipPrefix(it.str, T), j = list.findIndex(o => o.str === fl), R = ptsOf(G, reflectPrefix(it.h, T, 0));
+      snap(`Swap A and B in votes 1..${T} (mirror the prefix in the tie line): it becomes <code>${fl}</code>, a B-first order. A-first ties = ${abad}.`, LN.bad,
+        base([{ t: "poly", id: "orig", pts: P.slice(0, T + 1), closed: false, s: "idle", dash: true }, { t: "poly", id: "path", pts: R, closed: false, s: "acc" }, st,
+          { t: "node", id: "tie", x: P[T][0], y: P[T][1], r: 8, s: "cur" }, { t: "text", id: "pair", x: 612, y: 30, size: 13, s: "acc", label: `pairs with B-first order #${j + 1}` }],
+          { str: fl, st: i => i < T ? "acc" : "idle" }), opts.hold || 1200);
+    }
+  });
+  snap(`A-first orders: C(${n - 1},${a - 1}) = ${A1}. Those that tie match the B-first orders one to one: C(${n - 1},${a}) = ${B1}. Good = ${A1} − ${B1} = <b>${A1 - B1}</b> = (${a}−${b})/(${a}+${b})·${tot}.`, LN.ret,
+    base([]).map(e => e.id === "tot" ? { ...e, label: `${A1} − ${B1} = ${A1 - B1}`, s: "done", size: 17 } : e), 2800);
+  return { frames, good, abad, bf };
+}
+
+/* one order: show the flip (scene 3, try-it with a string) */
+function single(str, frames, opts = {}) {
+  const cl = classify(str), h = cl.h, n = str.length, T = cl.T;
+  const R = cl.kind === "abad" ? reflectPrefix(h, T, 0) : h;
+  const lo = Math.min(-1, ...h, ...R), hi = Math.max(1, ...h, ...R);
+  const G = geom(n, lo, hi, { x0: 100, x1: 700, y0: 100, y1: 360 });
+  const P = ptsOf(G, h), Q = ptsOf(G, R), ax = axes(G, 0, "0 tie"), st = { t: "node", id: "st", x: P[0][0], y: P[0][1], r: 7, s: "done" };
+  if (cl.kind === "good") { frames.push({ say: `<code>${str}</code>: A is strictly ahead after every vote. Good.`, line: LN.baCall, els: ax.concat([{ t: "poly", id: "path", pts: P, closed: false, s: "done" }, st, { t: "dot", id: "dot", path: P, s: "done", dur: 1500 }], chars(str, 400, 50, "done")) }); return { G, P, Q }; }
+  if (cl.kind === "bfirst") {
+    const T2 = firstTouch(h, 0, 1);
+    frames.push({ say: `<code>${str}</code> starts with B, so it is bad at once.${T2 > 0 ? ` It first ties after vote ${T2}; flipping votes 1..${T2} gives the A-first tying order <code>${flipPrefix(str, T2)}</code>.` : " It never gets back to a tie, so it ends behind."}`, line: LN.bad,
+      els: ax.concat([{ t: "poly", id: "path", pts: P, closed: false, s: "acc" }, st].concat(T2 > 0 ? [{ t: "node", id: "tie", x: P[T2][0], y: P[T2][1], r: 9, s: "cur", sub: "first tie", subPos: "top" }, { t: "dot", id: "dot", path: P.slice(0, T2 + 1), s: "acc", dur: 1200 }] : []), chars(str, 400, 50, i => i === 0 ? "acc" : "idle")) });
+    if (T2 > 0) { const R2 = ptsOf(G, reflectPrefix(h, T2, 0)), f2 = flipPrefix(str, T2);
+      frames.push({ say: `Mirror votes 1..${T2}: <code>${f2}</code>, an A-first order that ties. The map works in both directions.`, line: LN.bad, hold: 2400,
+        els: ax.concat([{ t: "poly", id: "orig", pts: P.slice(0, T2 + 1), closed: false, s: "idle", dash: true }, { t: "poly", id: "path", pts: R2, closed: false, s: "bad" }, st, { t: "node", id: "tie", x: P[T2][0], y: P[T2][1], r: 9, s: "cur", sub: "first tie", subPos: "top" }], chars(f2, 400, 50, i => i < T2 ? "bad" : "idle")) }); }
+    return { G, P, Q };
+  }
+  frames.push({ say: `<code>${str}</code> starts with A, but it is not safe yet.`, line: LN.all, els: ax.concat([{ t: "poly", id: "path", pts: P, closed: false, s: "bad" }, st], chars(str, 400, 50, "idle")) });
+  frames.push({ say: `It comes back to a tie after vote ${T}: bad. Look at the first such tie.`, line: LN.all,
+    els: ax.concat([{ t: "poly", id: "path", pts: P, closed: false, s: "bad" }, st, { t: "dot", id: "dot", path: P.slice(0, T + 1), s: "bad", dur: 1200 }, { t: "node", id: "tie", x: P[T][0], y: P[T][1], r: 9, s: "cur", sub: "first tie", subPos: "top" }], chars(str, 400, 50, i => i < T ? "bad" : "idle")) });
+  const fl = flipPrefix(str, T);
+  frames.push({ say: `Mirror the part before the tie in the tie line: swap A and B in votes 1..${T}. The prefix had equal A and B, so the counts stay ${[...str].filter(c => c === "A").length} and ${[...str].filter(c => c === "B").length}, but now it starts with <b>B</b>: <code>${fl}</code>.`, line: LN.bad, hold: 2800,
+    els: ax.concat([{ t: "poly", id: "orig", pts: P.slice(0, T + 1), closed: false, s: "idle", dash: true }, { t: "poly", id: "path", pts: Q, closed: false, s: "acc" }, st, { t: "node", id: "tie", x: P[T][0], y: P[T][1], r: 9, s: "cur", sub: "first tie", subPos: "top" }], chars(fl, 400, 50, i => i < T ? "acc" : "idle")) });
+  return { G, P, Q, T };
+}
+
+/* ---------- scene 1 ---------- */
+const s1 = [];
+{
+  const str = "AABABAAB", h = heights(str);
+  const G = geom(8, -1, 4, { x0: 160, x1: 640, y0: 130, y1: 360 }), P = ptsOf(G, h);
+  const cells = [...str].map((c, i) => ({ t: "cell", id: "c" + i, x: 400 - 3.5 * 52 + i * 52, y: 60, w: 44, h: 40, label: c, s: c === "A" ? "done" : "acc", sub: "vote " + (i + 1) }));
+  s1.push({ say: "An election: A gets <b>a</b> votes, B gets <b>b < a</b>. Votes are counted in a uniformly random order. How many orders keep A <b>strictly ahead</b> after every vote?", els: cells });
+  s1.push({ say: "Walk +1 for A, −1 for B. A is strictly ahead iff the path never returns to the tie line after the start. Answer: <b>(a − b)/(a + b) · C(a+b, a)</b>.",
+    els: cells.concat(axes(G, 0, "0 tie"), [{ t: "poly", id: "path", pts: P, closed: false, s: "done" }, { t: "dot", id: "dot", path: P, s: "done", dur: 1800 }]) });
+}
+
+/* ---------- scene 2: naive ---------- */
+const s2 = [];
+{
+  const tries = ["ABAABA", "AABABA", "BAAABA", "AAABBA"];
+  const G = geom(6, -1, 4, { x0: 230, x1: 570, y0: 110, y1: 330 });
+  tries.forEach((s, i) => {
+    const ok = classify(s).kind === "good";
+    s2.push({ say: i === 0 ? "Brute force: list all C(a+b, a) orders and scan each." : `<code>${s}</code>: ${ok ? "A always ahead" : "a tie or worse, rejected"}.`, hold: 900,
+      els: axes(G, 0, "0 tie").concat([{ t: "poly", id: "path", pts: ptsOf(G, heights(s)), closed: false, s: ok ? "done" : "bad" },
+        { t: "counter", id: "ops", x: 400, y: 395, size: 24, prefix: "orders scanned: ", value: i + 1, s: "active" }], chars(s, 400, 60, ok ? "done" : "bad")) });
+  });
+  s2.push({ say: "With a = 30, b = 20 that is C(50, 20) ≈ 4.7·10<sup>13</sup> orders. A DP over (A used, B used) is O(a·b), still too slow for many queries with a, b up to 2·10<sup>5</sup>.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 190, size: 26, prefix: "orders for (30, 20): ", from: 4, value: 47129212243960, dur: 1500, s: "bad" },
+      { t: "badge", id: "b1", x: 400, y: 250, label: "brute force O(C(a+b, a) · (a+b))", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 290, label: "grid DP O(a · b) per query", s: "active" }, { t: "badge", id: "b3", x: 400, y: 330, label: "goal: O(1) per query", s: "cur" }] });
+}
+
+/* ---------- scene 3: key idea ---------- */
+const s3 = [];
+{
+  const fr = []; const d = single("AABBAABA", fr);
+  s3.push({ ...fr[0], say: "Every good order starts with A. Among A-first orders, the bad ones are those that come back to a tie." });
+  s3.push(fr[1]);
+  s3.push({ ...fr[2], say: fr[2].say + " This is the reflection." });
+  s3.push({ say: "Backwards: a B-first order ends at a − b > 0 but starts at −1, so it must cross the tie line. Mirror its prefix up to the first tie and you get the A-first tying order back.", line: LN.bad, hold: 3000,
+    els: fr[2].els.map(e => e.id === "orig" ? { ...e, s: "bad" } : e).concat([{ t: "dot", id: "dot2", path: d.Q.slice(0, d.T + 1), s: "acc", dur: 1300 }]) });
+  s3.push({ say: "So #(A-first, ties) = #(B-first). Good = #A-first − #B-first. In probabilities: <b>a/n − b/n = (a − b)/(a + b)</b>.", line: LN.ret, hold: 3200,
+    els: fr[0].els.map(e => e.id === "path" ? { ...e, s: "idle" } : e).concat([{ t: "badge", id: "bf", x: 400, y: 405, label: "P(A strictly ahead throughout) = a/n − b/n = (a − b)/(a + b)", s: "done" }]) });
+}
+
+/* ---------- scene 4: run a = 4, b = 2 ---------- */
+const s4 = Recorder(4, 2).frames;
+
+/* ---------- scene 5: correctness ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>B-first is always bad.</b> After vote 1 the score is −1. So every good order is A-first, and there are C(n−1, a−1) A-first orders.",
+    "<b>The flip stays inside the set.</b> An A-first order that ties has a first tie T. Votes 1..T contain equal A and B, so swapping them keeps a and b and makes vote 1 a B.",
+    "<b>The flip is invertible.</b> A B-first path starts at −1 and ends at a − b ≥ 1, so it crosses 0; its first tie is the same T because the part after T is unchanged. Flip again.",
+    "<b>Count.</b> Good = C(n−1, a−1) − C(n−1, a) = C(n, a)·(a/n − b/n) = (a − b)/(a + b) · C(a+b, a).",
+    "<b>General level.</b> Paths from 0 (u up, d down) that touch −t: mirror the prefix up to the first touch in y = −t. The start moves to −2t, so they match all paths from −2t: C(u+d, d − t). That is <code>avoid()</code>."
+  ];
+  const fr = []; const d = single("AABBAABA", fr);
+  const bf = []; single("BABAAAAB", bf);
+  s5.push({ say: "Claim 1: a B-first order is behind after one vote.", extra: H.claims(claims, 0), els: bf[0].els });
+  s5.push({ say: "Claim 2: the prefix before the first tie is balanced, so the swap keeps the vote counts.", extra: H.claims(claims, 1), els: fr[2].els });
+  s5.push({ say: "Claim 3: walk the B-first image to its first tie (same point) and flip back.", extra: H.claims(claims, 2), els: fr[2].els.concat([{ t: "dot", id: "dot2", path: d.Q.slice(0, d.T + 1), s: "acc", dur: 1200 }]) });
+  s5.push({ say: "Claim 4: subtract and simplify, using C(n−1, a−1) = C(n, a)·a/n.", extra: H.claims(claims, 3),
+    els: [{ t: "badge", id: "q1", x: 400, y: 150, label: "A-first = C(n−1, a−1) = (a/n)·C(n, a)", s: "done" }, { t: "badge", id: "q2", x: 400, y: 200, label: "A-first that tie = B-first = C(n−1, a) = (b/n)·C(n, a)", s: "bad" }, { t: "badge", id: "q3", x: 400, y: 250, label: "good = (a − b)/(a + b) · C(a+b, a)", s: "cur" }] });
+  /* general level picture: u = 4, d = 4, t = 2 */
+  const str = "BBABBAAA", h = heights(str), T = firstTouch(h, -2, 0), R = reflectPrefix(h, T, -2);
+  const G = geom(8, -4, 1, { x0: 120, x1: 680, y0: 110, y1: 370 }), P = ptsOf(G, h), Q = ptsOf(G, R);
+  s5.push({ say: "Claim 5: the same mirror works for any forbidden level −t. Here t = 2: the start jumps from 0 to −4.", extra: H.claims(claims, 4),
+    els: axes(G, -2, "−2").concat([{ t: "poly", id: "orig", pts: P.slice(0, T + 1), closed: false, s: "idle", dash: true }, { t: "poly", id: "path", pts: Q, closed: false, s: "acc" },
+      { t: "node", id: "st", x: Q[0][0], y: Q[0][1], r: 8, s: "acc", sub: "start −2t = −4" }, { t: "node", id: "st0", x: P[0][0], y: P[0][1], r: 6, s: "idle" }, { t: "node", id: "tie", x: P[T][0], y: P[T][1], r: 9, s: "cur", sub: "first touch of −2", subPos: "top" },
+      { t: "badge", id: "q", x: 400, y: 410, label: "touching −t  ⇔  paths from −2t:  C(u+d, d − t)", s: "acc" }]) });
+}
+
+/* ---------- scene 6: complexity ---------- */
+const s6 = [
+  { say: "Precompute factorials and inverse factorials up to the largest a + b once: O(MAXN) plus one Fermat power.", line: [LN.fact, LN.inv],
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "precompute steps ≈ ", from: 0, value: 800000, dur: 1300, s: "active" }] },
+  { say: "Then every query is two binomials: a constant number of multiplications, independent of a and b.", line: [LN.all, LN.bad],
+    els: [{ t: "counter", id: "c1", x: 400, y: 170, size: 26, prefix: "precompute steps ≈ ", value: 800000, s: "done" }, { t: "counter", id: "c2", x: 400, y: 220, size: 22, prefix: "per query: ", from: 0, value: 6, suffix: " multiplications", s: "cur" }] },
+  { say: "Final bounds.", els: [{ t: "badge", id: "b1", x: 400, y: 170, label: "precompute O(max(a+b))", s: "done" }, { t: "badge", id: "b2", x: 400, y: 210, label: "query O(1)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 250, label: "memory O(max(a+b))", s: "done" }, { t: "badge", id: "b4", x: 400, y: 290, label: "probability needs no mod: (a − b)/(a + b)", s: "cur" }] }
+];
+
+/* ---------- scene 7: code synced on two queries ---------- */
+const s7 = [];
+{
+  const TB = { x0: 120, x1: 680, y0: 130, y1: 370 };
+  function query(u, d, t, intro, introLine, extraSay) {
+    const list = allOrders(u, d).map(s => { const h = heights(s); return { h, s: "idle", touch: h.some(v => v <= -t) }; });
+    const lo = -d, hi = u, all = binom(u + d, u), bad = binom(u + d, d - t);
+    const head = lab => [{ t: "text", id: "hd", x: 400, y: 50, size: 18, mono: true, label: lab, s: "cur" }];
+    const lvlNote = [{ t: "text", id: "lv", x: 400, y: 90, size: 14, s: "bad", label: `red = touches −${t}` }];
+    if (intro) s7.push({ say: intro, line: introLine, els: head(`avoid(${u}, ${d}, ${t})`).concat(thumbs(list, u + d, lo, hi, TB, "q")) });
+    s7.push({ say: `<code>${u} − ${d} = ${u - d} > −${t}</code>: the end is above the forbidden level, continue.`, line: LN.avEnd, els: head(`avoid(${u}, ${d}, ${t})`).concat(thumbs(list, u + d, lo, hi, TB, "q")) });
+    list.forEach(o => o.s = "cur");
+    s7.push({ say: `<code>all = C(${u + d}, ${u}) = ${all}</code>: every arrangement of the steps.`, line: LN.all, els: head(`all = ${all}`).concat(thumbs(list, u + d, lo, hi, TB, "q")) });
+    list.forEach(o => o.s = o.touch ? "bad" : "cur");
+    s7.push({ say: `<code>bad = C(${u + d}, ${d} − ${t}) = ${bad}</code>: exactly the red ones, the paths that reach −${t}.${extraSay || ""}`, line: LN.bad, els: head(`bad = ${bad}`).concat(lvlNote, thumbs(list, u + d, lo, hi, TB, "q")) });
+    list.forEach(o => o.s = o.touch ? "idle" : "done");
+    s7.push({ say: `Return <code>${all} − ${bad} = ${all - bad}</code>, the green paths.`, line: LN.ret, els: head(`answer = ${all - bad}`).concat(thumbs(list, u + d, lo, hi, TB, "q")) });
+  }
+  s7.push({ say: "Query <code>1 4 2</code>: <code>ballot(4, 2)</code>. Since 4 > 2, the first vote must be A, so call <code>avoid(3, 2, 1)</code> for the remaining votes.", line: [LN.q1, LN.baLe, LN.baCall], els: [{ t: "text", id: "hd", x: 400, y: 50, size: 18, mono: true, label: "ballot(4, 2) → avoid(3, 2, 1)", s: "cur" }] });
+  query(3, 2, 1, null, null, " Count them: 5.");
+  query(3, 3, 2, "Query <code>2 3 3 2</code>: three ups, three downs, never touch −2 (like 26D Tickets with one note in the till).", LN.q2);
+}
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>Strict vs weak.</b> \"A never behind\" (ties allowed) is avoid(a, b, 1) = C(n, a) − C(n, a+1), probability (a+1−b)/(a+1). \"Strictly ahead\" forces vote 1 = A first.",
+  "<b>Shift the level by the start.</b> With k notes in the till (26D) the walk may go down to −k, so t = k + 1. Getting t off by one is the classic WA.",
+  "<b>End below the line.</b> If u − d ≤ −t every path touches, return 0; the binomial formula would subtract a wrong term otherwise."
+];
+const trig = [
+  "\"In every prefix, #X > #Y\" or \"never more Y than X + k\"",
+  "Probability that a random walk / queue / counter never drops below a level",
+  "Lattice paths that must not cross a line y = x + c: mirror in the line, count the image"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Use the reflection when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 100, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+/* ---------- scene 9: try it ---------- */
+const tryIt = {
+  hint: "Type a vote order like <code>AABBAABA</code> (up to 14 votes) to see the flip, or two numbers <code>a b</code> with a > b and at most 21 orders to enumerate them all.",
+  value: "AABBAABA",
+  tests: ["4 2", "3 1", "5 2", "2 1", "BABAAAAB", "AAAB", "ABAB"],
+  run(text) {
+    const t = text.trim();
+    if (/^\d+\s+\d+$/.test(t)) {
+      const [a, b] = t.split(/\s+/).map(Number);
+      if (!(a > b)) throw new Error("Need a > b (otherwise no order keeps A strictly ahead).");
+      if (binom(a + b, a) > 21) throw new Error("Too many orders to draw; keep C(a+b, a) at most 21, e.g. 4 2 or 5 2.");
+      return Recorder(a, b, { hold: 900 }).frames;
+    }
+    const s = t.replace(/\s+/g, "").toUpperCase();
+    if (!s.length || /[^AB]/.test(s)) throw new Error("Use only the letters A and B, or two numbers a b.");
+    if (s.length > 14) throw new Error("At most 14 votes so the path fits.");
+    const fr = []; single(s, fr);
+    const a = [...s].filter(c => c === "A").length, b = s.length - a, n = a + b;
+    if (a > b) {
+      const A1 = binom(n - 1, a - 1), B1 = binom(n - 1, a);
+      fr.push({ say: `For a = ${a}, b = ${b}: A-first ${A1}, B-first ${B1}, so good = <b>${A1 - B1}</b> of ${binom(n, a)}, probability (${a}−${b})/(${a}+${b}).`, line: LN.ret,
+        els: [{ t: "badge", id: "q1", x: 400, y: 150, label: `A-first = C(${n - 1}, ${a - 1}) = ${A1}`, s: "done" }, { t: "badge", id: "q2", x: 400, y: 200, label: `B-first = C(${n - 1}, ${a}) = ${B1}`, s: "acc" },
+          { t: "counter", id: "q3", x: 400, y: 260, size: 26, prefix: "good orders = ", from: A1, value: A1 - B1, s: "cur" }] });
+    } else fr.push({ say: `Here a = ${a} ≤ b = ${b}: A cannot stay strictly ahead, the ballot count is 0.`, line: LN.baLe, els: fr[fr.length - 1].els });
+    return fr;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Tickets (26D)", url: "https://codeforces.com/problemset/problem/26/D", judge: "Codeforces", level: "medium", note: "probability the till never runs dry: level −(k+1)" },
+  { name: "White and Black Balls (ABC205 E)", url: "https://atcoder.jp/contests/abc205/tasks/abc205_e", judge: "AtCoder", level: "medium", note: "#white ≤ #black + K in every prefix" },
+  { name: "Bracket Sequences II", url: "https://cses.fi/problemset/task/2187", judge: "CSES", level: "medium", note: "a given prefix shifts the start level" },
+  { name: "Natasha, Sasha and the Prefix Sums (1204E)", url: "https://codeforces.com/problemset/problem/1204/E", judge: "Codeforces", level: "hard", note: "count arrays whose max prefix sum ≥ k by reflection, then sum" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: s1[1].els }];
+
+const TOPIC = {
+  title: "Ballot theorem and the reflection principle",
+  subtitle: "Mirror a path's prefix up to its first touch of a forbidden line: touching paths turn into all paths from the mirrored start. For elections this gives P(A always ahead) = (a − b)/(a + b).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "A strictly ahead (good)"], ["bad", "A-first but ties / forbidden line"], ["acc", "B-first (mirror image)"], ["cur", "first tie / current"], ["idle", "not yet seen"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

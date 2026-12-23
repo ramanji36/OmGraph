@@ -1,0 +1,383 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>XOR basis (linear basis over GF(2)) · CP Atlas</title>
+<meta name="description" content="Keep one vector per top bit: each new number either cancels to 0 or opens a new pivot, so the span has exactly 2^rank values.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;xor basis&quot;,&quot;linear basis&quot;,&quot;gaussian elimination&quot;,&quot;gf(2)&quot;,&quot;bitmask&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title XOR basis (linear basis over GF(2))
+// @blurb Keep one vector per top bit: each new number either cancels to 0 or opens a new pivot, so the span has exactly 2^rank values.
+// @tags xor basis, linear basis, gaussian elimination, gf(2), bitmask
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const int B = 60;                                // values are < 2^60
+struct XorBasis {
+    long long b[B] = {};                         // b[i] = stored vector whose top bit is i, or 0
+    int rank = 0;
+    bool insert(long long x) {
+        for (int i = B - 1; i >= 0; i--) {
+            if (!(x >> i & 1)) continue;         // bit i is off: look lower
+            if (!b[i]) { b[i] = x; rank++; return true; }   // empty slot: new pivot
+            x ^= b[i];                           // cancel bit i with the pivot
+        }
+        return false;                            // reduced to 0: already in the span
+    }
+    bool contains(long long x) const {
+        for (int i = B - 1; i >= 0; i--)
+            if (x >> i & 1) {
+                if (!b[i]) return false;         // nobody can cancel bit i
+                x ^= b[i];                       // same reduction as insert
+            }
+        return true;                             // reached 0: x is in the span
+    }
+    long long maxXor() const {
+        long long r = 0;
+        for (int i = B - 1; i >= 0; i--)
+            if ((r ^ b[i]) > r) r ^= b[i];       // take b[i] iff it turns bit i on
+        return r;
+    }
+};
+
+int main() {
+    int n, q;
+    cin >> n >> q;
+    XorBasis xb;
+    for (int i = 0; i < n; i++) { long long a; cin >> a; xb.insert(a); }
+    // the span has exactly 2^rank distinct values
+    cout << xb.rank << " " << xb.maxXor() << "\\n";
+    while (q--) {
+        long long x; cin >> x;
+        cout << (xb.contains(x) ? "YES" : "NO") << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  insHead: L("bool insert("), skip: L("// bit i is off"), newPiv: L("// empty slot"), xorP: L("// cancel bit i"), inSpan: L("// reduced to 0"),
+  cHead: L("bool contains("), cNo: L("// nobody can cancel"), cX: L("// same reduction"), cYes: L("// reached 0: x is in"),
+  mHead: L("long long maxXor()"), mTake: L("// take b[i] iff"), mRet: L("return r;"), out: L("cout << xb.rank")
+};
+const bin = (v, W) => v.toString(2).padStart(W, "0");
+
+/* ---------- geometry ---------- */
+function geo(W) {
+  const colW = W <= 5 ? 46 : W <= 6 ? 42 : 36, GL = 150;
+  const CY = 130, SY0 = 196;
+  const RG = W > 1 ? Math.min(46, (424 - SY0) / (W - 1)) : 46;
+  return {
+    W, colW, GL, CY, SY0, RG, GR: GL + W * colW, cw: colW - 6, ch: Math.min(36, RG - 6),
+    colX: j => GL + (W - 1 - j) * colW + colW / 2,
+    slotY: i => SY0 + (W - 1 - i) * RG,
+    rowY: k => SY0 + k * RG
+  };
+}
+function bitRow(G, pref, v, y, stateOf) {
+  const out = [];
+  for (let j = G.W - 1; j >= 0; j--) { const bit = v >> j & 1; out.push({ t: "cell", id: pref + "_" + j, x: G.colX(j), y, w: G.cw, h: G.ch, label: String(bit), s: stateOf(j, bit) }); }
+  return out;
+}
+function inputEls(st) {
+  return [{ t: "text", id: "inl", x: 40, y: 17, anchor: "start", size: 13, label: "input numbers", s: "plain" }]
+    .concat(st.inputs.map((o, k) => ({ t: "cell", id: "in" + k, x: 63 + k * 56, y: 46, w: 46, h: 32, label: String(o.v), s: o.s || "idle" })));
+}
+function headerEls(G) {
+  const out = [{ t: "text", id: "hb", x: G.GL - 14, y: 94, anchor: "end", size: 12, label: "bit", s: "plain" }];
+  for (let j = 0; j < G.W; j++) out.push({ t: "text", id: "h" + j, x: G.colX(j), y: 94, size: 12, label: String(j), s: "plain" });
+  return out;
+}
+/* state -> element list */
+function draw(G, st) {
+  const els = inputEls(st).concat(headerEls(G));
+  if (st.scan != null) {
+    const i = st.scan;
+    els.push({ t: "box", id: "scan", x: G.colX(i) - G.colW / 2 + 1, y: G.CY - G.ch / 2 - 6, w: G.colW - 2, h: G.slotY(0) - G.CY + G.ch + 12, s: "cur", label: "" });
+  }
+  for (let i = G.W - 1; i >= 0; i--) {
+    const y = G.slotY(i);
+    els.push({ t: "text", id: "sl" + i, x: G.GL - 14, y, anchor: "end", size: 14, mono: true, label: "b[" + i + "]", s: "plain" });
+    if (st.b[i]) {
+      const hs = st.hl[i];
+      els.push(...bitRow(G, st.sid[i], st.b[i], y, (j, bit) => hs ? (bit ? hs : "idle") : (j === i ? "done" : "idle")));
+      els.push({ t: "text", id: "sv" + i, x: G.GR + 14, y, anchor: "start", size: 14, mono: true, label: "= " + st.b[i], s: hs ? "acc" : "plain" });
+    } else {
+      for (let j = G.W - 1; j >= 0; j--) els.push({ t: "cell", id: "g" + i + "_" + j, x: G.colX(j), y, w: G.cw, h: G.ch, label: "", s: "ghost" });
+    }
+  }
+  if (st.carry) {
+    const c = st.carry;
+    els.push({ t: "text", id: "cl", x: G.GL - 14, y: G.CY, anchor: "end", size: 16, mono: true, bold: true, label: c.name, s: "plain" });
+    els.push(...bitRow(G, c.pref, c.v, G.CY, (j, bit) => c.s ? c.s : (bit ? "active" : "idle")));
+    els.push({ t: "text", id: "cv", x: G.GR + 14, y: G.CY, anchor: "start", size: 16, mono: true, bold: true, label: "= " + c.v, s: c.s === "bad" ? "bad" : c.s === "done" ? "done" : "active" });
+  }
+  els.push({ t: "counter", id: "rk", x: 690, y: 210, size: 18, prefix: "rank = ", value: st.rank, s: "cur" });
+  els.push({ t: "counter", id: "sp", x: 690, y: 245, size: 15, prefix: "span size = 2^" + st.rank + " = ", value: Math.pow(2, st.rank), s: "done" });
+  return els;
+}
+
+/* records frames by actually running insert / maxXor / contains */
+function Recorder(nums, W) {
+  const G = geo(W);
+  const st = { inputs: nums.map(v => ({ v, s: "idle" })), b: Array(W).fill(0), sid: Array(W).fill(null), carry: null, scan: null, hl: {}, rank: 0 };
+  const frames = [];
+  const R = { G, st, frames, quiet: false };
+  const snap = (say, line, more) => { if (!R.quiet) frames.push({ say, line, els: draw(G, H.clone(st)).concat(more || []) }); };
+  const dotUp = i => [{ t: "dot", id: "dot", path: [[G.colX(i), G.slotY(i)], [G.colX(i), G.CY]] }];
+  R.snap = snap;
+  R.insert = k => {
+    let x = st.inputs[k].v; const x0 = x;
+    st.inputs[k].s = "cur"; st.carry = { pref: "x" + k, v: x, name: "x" }; st.scan = null;
+    snap(`Insert <code>a[${k}] = ${x}</code> = <code>${bin(x, W)}</code>. Scan its bits from the top; zero bits are skipped.`, LN.insHead);
+    for (let i = W - 1; i >= 0; i--) {
+      if (!(x >> i & 1)) continue;
+      st.scan = i;
+      if (!st.b[i]) {
+        st.b[i] = x; st.sid[i] = st.carry.pref; st.carry = null; st.rank++; st.inputs[k].s = "done";
+        snap(`Its top bit is <b>${i}</b> and slot <code>b[${i}]</code> is empty: store <code>${x}</code> there. A genuinely new direction, rank becomes ${st.rank}.`, LN.newPiv);
+        st.scan = null; return true;
+      }
+      const y = x ^ st.b[i]; st.hl = { [i]: "acc" }; st.carry.v = y;
+      snap(`Bit ${i} is on and <code>b[${i}] = ${st.b[i]}</code> owns that bit: <code>x ^= b[${i}]</code>, so <code>${x} ^ ${st.b[i]} = ${y}</code>. Bit ${i} is cleared and higher bits are untouched.`, LN.xorP, dotUp(i));
+      st.hl = {}; x = y;
+    }
+    st.scan = null; st.carry.s = "bad"; st.inputs[k].s = "bad";
+    snap(`<code>x</code> reached <b>0</b>: <code>${x0}</code> is already a xor of stored vectors. Nothing is stored and the rank stays ${st.rank}.`, LN.inSpan);
+    st.carry = null; return false;
+  };
+  R.maxXor = () => {
+    let r = 0; st.carry = { pref: "r", v: 0, name: "r" }; st.scan = null;
+    snap("Maximum xor: start from <code>r = 0</code> and decide the bits from the top, greedily.", LN.mHead);
+    for (let i = W - 1; i >= 0; i--) {
+      st.scan = i;
+      if (!st.b[i]) { snap(`<code>b[${i}]</code> is empty: no stored vector can change bit ${i}, so it stays ${r >> i & 1}.`, LN.mTake); continue; }
+      st.hl = { [i]: "acc" };
+      if ((r ^ st.b[i]) > r) {
+        const y = r ^ st.b[i]; st.carry.v = y;
+        snap(`Bit ${i} of r is 0 and only <code>b[${i}]</code> can still change it: take it. <code>r = ${r} ^ ${st.b[i]} = ${y}</code>.`, LN.mTake, dotUp(i)); r = y;
+      } else snap(`Bit ${i} of r is already 1. Xoring <code>b[${i}]</code> would clear it, and no lower bits can make up for that: skip.`, LN.mTake);
+      st.hl = {};
+    }
+    st.scan = null; st.carry.s = "done";
+    snap(`Maximum subset xor = <b>${r}</b> = <code>${bin(r, W)}</code>.`, LN.mRet);
+    st.carry = null; return r;
+  };
+  R.contains = (x, tag) => {
+    const x0 = x, used = []; st.carry = { pref: "q" + tag, v: x, name: "x" }; st.scan = null;
+    snap(`Is <code>${x}</code> = <code>${bin(x, W)}</code> reachable? Reduce it exactly like an insert, but store nothing.`, LN.cHead);
+    for (let i = W - 1; i >= 0; i--) {
+      if (!(x >> i & 1)) continue;
+      st.scan = i;
+      if (!st.b[i]) {
+        st.carry.s = "bad";
+        snap(`Bit ${i} is on but no pivot owns bit ${i}, and lower pivots cannot touch it. <b>NO</b>: ${x0} is not reachable.`, LN.cNo);
+        st.scan = null; st.carry = null; return false;
+      }
+      const y = x ^ st.b[i]; st.hl = { [i]: "acc" }; st.carry.v = y; used.push("b[" + i + "]");
+      snap(`<code>x ^= b[${i}]</code>: <code>${x} ^ ${st.b[i]} = ${y}</code>.`, LN.cX, dotUp(i));
+      st.hl = {}; x = y;
+    }
+    st.scan = null; st.carry.s = "done";
+    snap(`Reached 0, so <b>YES</b>: <code>${x0} = ${used.length ? used.join(" ^ ") : "empty xor"}</code>.`, LN.cYes);
+    st.carry = null; return true;
+  };
+  return R;
+}
+
+/* ---------- example ---------- */
+const A = [18, 27, 9, 12, 21], W0 = 5, G0 = geo(W0);
+function built(nums, W) { const R = Recorder(nums, W); R.quiet = true; nums.forEach((_, k) => R.insert(k)); R.quiet = false; return R; }
+const B0 = built(A, W0);
+
+/* scene 1 */
+const st1 = { inputs: A.map(v => ({ v, s: "idle" })) };
+const s1 = [
+  { say: "Given <b>n</b> numbers below 2<sup>60</sup>. Pick any subset and xor it together.", els: inputEls(st1) },
+  { say: "Questions: which values can a subset make, <b>how many</b> distinct ones, and what is the <b>maximum</b>? Asked online, with up to 10<sup>5</sup> numbers.",
+    els: inputEls({ inputs: A.map((v, k) => ({ v, s: k === 1 || k === 3 || k === 4 ? "cur" : "idle" })) }).concat([
+      { t: "text", id: "ex1", x: 400, y: 170, size: 20, mono: true, label: "27 ^ 12 ^ 21 = 2", s: "cur" },
+      { t: "text", id: "ex2", x: 400, y: 215, size: 20, mono: true, label: "18 ^ 27 = 9", s: "plain" },
+      { t: "text", id: "ex3", x: 400, y: 290, size: 18, label: "reachable?   how many?   maximum?", s: "active" }]) }
+];
+
+/* scene 2: naive subset enumeration */
+const s2 = [];
+{
+  const seen = new Set([0]);
+  const reach = () => [...seen].sort((a, b) => a - b).map((v, i) => ({ t: "cell", id: "rv" + v, x: 52 + i * 46, y: 330, w: 40, h: 32, label: String(v), s: "done" }));
+  for (let m = 1; m <= 7; m++) {
+    let x = 0; const ins = A.map((v, k) => { if (m >> k & 1) x ^= v; return { v, s: m >> k & 1 ? "cur" : "idle" }; });
+    seen.add(x);
+    s2.push({ say: m === 1 ? "Brute force: try every subset and collect the xors." : `Subset mask ${m}: xor = ${x}.`, hold: 850,
+      els: inputEls({ inputs: ins }).concat([{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "subsets tried: ", value: m, s: "active" },
+        { t: "text", id: "rl", x: 40, y: 292, anchor: "start", size: 13, label: "distinct values found", s: "plain" }], reach()) });
+  }
+  for (let m = 8; m < 32; m++) { let x = 0; A.forEach((v, k) => { if (m >> k & 1) x ^= v; }); seen.add(x); }
+  s2.push({ say: `All 32 subsets give only <b>${seen.size}</b> distinct values. Half the work was redundant, and we cannot see why yet.`,
+    els: inputEls(st1).concat([{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "subsets tried: ", from: 7, value: 32, s: "active" },
+      { t: "text", id: "rl", x: 40, y: 292, anchor: "start", size: 13, label: "distinct values found", s: "plain" }], reach()) });
+  s2.push({ say: "With n = 60 numbers that is 2<sup>60</sup> subsets, and the set of reachable values can be just as big.",
+    els: inputEls({ inputs: A.map(v => ({ v, s: "bad" })) }).concat([{ t: "counter", id: "c", x: 400, y: 170, size: 26, prefix: "subsets: ", from: 32, value: 1152921504606846976, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 230, label: "O(2^n) subsets, O(2^n) memory", s: "bad" }]) });
+}
+
+/* scene 3: key idea, the matrix row-reduces into a staircase */
+const s3 = [];
+{
+  const rows = [];
+  A.forEach((v, k) => {
+    const y = G0.rowY(k);
+    rows.push({ t: "text", id: "ml" + k, x: G0.GL - 14, y, anchor: "end", size: 14, mono: true, label: "a[" + k + "]", s: "plain" });
+    rows.push(...bitRow(G0, "x" + k, v, y, (j, bit) => bit ? "active" : "idle"));
+    rows.push({ t: "text", id: "mv" + k, x: G0.GR + 14, y, anchor: "start", size: 14, mono: true, label: "= " + v, s: "plain" });
+  });
+  s3.push({ say: "Read each number as a row of bits. Xor is addition of rows mod 2, so the reachable values are exactly the <b>span</b> of the rows over GF(2).",
+    els: headerEls(G0).concat(rows) });
+  const fin = draw(G0, { ...H.clone(B0.st), inputs: [] }).filter(e => !["rk", "sp"].includes(e.id));
+  s3.push({ say: "Row-reduce like Gaussian elimination, but keep <b>at most one row per top bit</b>. The rows slide into a staircase; <code>9 = 18 ^ 27</code> cancels to nothing and disappears.",
+    els: fin.concat([{ t: "text", id: "drop", x: 640, y: G0.rowY(2), size: 14, label: "a[2] = 9 cancelled to 0", s: "bad" }]) });
+  const piv = [4, 3, 2, 1].map(i => ({ t: "box", id: "pv" + i, x: G0.colX(i) - G0.colW / 2 + 1, y: G0.slotY(i) - G0.ch / 2 - 3, w: G0.colW - 2, h: G0.ch + 6, s: "cur", label: "" }));
+  s3.push({ say: "<b>Invariant:</b> the stored rows span everything inserted, and their top bits are all different. Distinct top bits make them independent, so the span has exactly <b>2<sup>rank</sup> = 16</b> values. A new number is cancelled bit by bit from the top: it either hits <b>0</b> (already reachable) or an <b>empty slot</b> (a new pivot).",
+    els: fin.concat(piv, [{ t: "badge", id: "bdg", x: 650, y: 200, label: "rank 4  →  2^4 = 16 values", s: "done" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A, W0);
+  R.snap("Empty basis: five slots, one per bit, all unused.", LN.insHead);
+  A.forEach((_, k) => R.insert(k));
+  R.maxXor();
+  R.contains(23, "a");
+  R.contains(1, "b");
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Span never changes.</b> <code>x ^= b[i]</code> is invertible, so span(basis ∪ {x}) is the same before and after; storing x or dropping a 0 keeps span(basis) = span(all inserted).",
+    "<b>Stored vectors are independent.</b> In any nonempty subset of them, the highest top bit belongs to exactly one vector, so that bit survives the xor: never 0.",
+    "<b>So 2<sup>rank</sup> values, and insert detects membership.</b> Independence makes each span element a unique xor of pivots. Insert ends at 0 exactly when x is a xor of the pivots it used.",
+    "<b>Greedy max is optimal.</b> When deciding bit i, higher bits are fixed and lower pivots have top bit < i, so only b[i] can change bit i. Bit i outweighs all lower bits together: take b[i] iff bit i of r is 0."
+  ];
+  const R = Recorder(A, W0); R.quiet = true; [0, 1, 2, 3].forEach(k => R.insert(k)); R.quiet = false; R.insert(4);
+  const xorFrame = R.frames[1].els;
+  const fin = draw(G0, H.clone(B0.st));
+  const piv = [4, 3, 2, 1].map(i => ({ t: "box", id: "pv" + i, x: G0.colX(i) - G0.colW / 2 + 1, y: G0.slotY(i) - G0.ch / 2 - 3, w: G0.colW - 2, h: G0.ch + 6, s: "cur", label: "" }));
+  const R2 = Recorder(A, W0); R2.quiet = true; [0, 1].forEach(k => R2.insert(k)); R2.quiet = false; R2.insert(2);
+  const rej = R2.frames[R2.frames.length - 1].els;
+  const R3 = built(A, W0); R3.maxXor(); const mx = R3.frames[R3.frames.length - 1].els;
+  s5.push({ say: "Claim 1: each reduction step trades x for x ^ b[i]; the pair spans the same space.", extra: H.claims(claims, 0), els: xorFrame });
+  s5.push({ say: "Claim 2: the pivots sit on a staircase, one per bit, so no subset can cancel.", extra: H.claims(claims, 1), els: fin.concat(piv) });
+  s5.push({ say: "Claim 3: 9 reduced to 0 because 9 = 18 ^ 27; a vector that reaches 0 was already reachable.", extra: H.claims(claims, 2), els: rej.concat([{ t: "badge", id: "bdg", x: 650, y: 300, label: "9 = 18 ^ 27", s: "bad" }]) });
+  s5.push({ say: "Claim 4: top-down greedy gives 30 = 11110; bit 0 has no pivot so 31 is out of reach.", extra: H.claims(claims, 3), els: mx });
+  s5.push({ say: "Together: the basis is a compact, exact description of all 2<sup>rank</sup> subset xors.", extra: H.claims(claims, 4), els: fin });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = draw(G0, H.clone(B0.st)).filter(e => !["rk", "sp"].includes(e.id));
+  s6.push({ say: "Each insert, membership test or max walks the bits once from the top: at most B steps. Five inserts of 5-bit numbers cost at most 25 bit checks.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 680, y: 220, size: 20, prefix: "bit checks ≤ ", from: 0, value: 25, s: "cur" }]) });
+  s6.push({ say: "For n = 10<sup>5</sup> numbers of B = 60 bits: 6·10<sup>6</sup> steps, against 2<sup>100000</sup> subsets.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 680, y: 220, size: 20, prefix: "bit checks ≤ ", from: 25, value: 6000000, s: "done" }, { t: "badge", id: "b0", x: 680, y: 260, label: "naive: 2^n subsets", s: "bad" }]) });
+  s6.push({ say: "Memory is B words, independent of n. The rank is at most B, so at most B inserts ever succeed.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 680, y: 210, label: "insert O(B)", s: "done" }, { t: "badge", id: "b2", x: 680, y: 245, label: "contains / max O(B)", s: "done" },
+      { t: "badge", id: "b3", x: 680, y: 280, label: "all n inserts O(nB)", s: "done" }, { t: "badge", id: "b4", x: 680, y: 315, label: "memory B words", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(A, W0); R.quiet = true; [0, 1, 2, 3].forEach(k => R.insert(k)); R.quiet = false;
+  R.snap("Four numbers are in. Watch the highlighted lines while <code>insert(21)</code> runs.", LN.insHead);
+  R.insert(4); R.contains(1, "c"); R.maxXor();
+  R.snap(`<code>main</code> prints rank ${R.st.rank} and the maximum; the span size is 2<sup>${R.st.rank}</sup>.`, LN.out);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>64-bit shifts.</b> Values up to 2<sup>60</sup> need <code>long long</code> and <code>x >> i & 1</code> or <code>1LL << i</code>. <code>1 << 40</code> is undefined behaviour.",
+  "<b>Counting subsets is 2<sup>n − rank</sup>.</b> If x is in the span, exactly 2<sup>n − rank</sup> subsets give x: every rejected number can be toggled freely.",
+  "<b>Pivots are not inputs.</b> b[i] is a combination. To know which inputs build a value, carry an index bitmask along. No deletions: go offline or use a segment tree over time."
+];
+const trig = [
+  "Maximum, k-th or count of distinct subset xors; \"is there a subset with xor x (or 0)?\"",
+  "Max xor path in a graph with cycles: any path xor plus a combination of cycle xors (cycle basis)",
+  "Independence of bitmask vectors over GF(2): odd-count conditions, square products via prime parity masks"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for an xor basis when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>numbers | queries</code>. Up to 10 numbers and 3 membership queries, all between 0 and 255.",
+  value: "6 10 12 7 3 | 9 13",
+  tests: ["0 | 0", "255 128 127 1 | 254", "18 27 9 12 21 | 23 1", "5 5 5"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const toNums = s => (s || "").split(/[\s,]+/).filter(Boolean).map(Number);
+    const a = toNums(parts[0]), qs = toNums(parts[1]);
+    const bad = v => !Number.isInteger(v) || v < 0 || v > 255;
+    if (!a.length || a.some(bad) || qs.some(bad)) throw new Error("Use integers between 0 and 255.");
+    if (a.length > 10) throw new Error("Use at most 10 numbers so everything fits.");
+    if (qs.length > 3) throw new Error("Use at most 3 queries.");
+    const mx = Math.max(...a, ...qs, 1);
+    const W = Math.max(3, mx.toString(2).length);
+    const R = Recorder(a, W);
+    R.snap(`Your numbers, as ${W}-bit rows. Inserting them one by one.`, LN.insHead);
+    a.forEach((_, k) => R.insert(k));
+    R.maxXor();
+    qs.forEach((x, i) => R.contains(x, "t" + i));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Luogu P3812 linear basis template", url: "https://www.luogu.com.cn/problem/P3812", judge: "Luogu", level: "easy", note: "max subset xor, exactly this code" },
+  { name: "Xor Sum 3 (ABC141 F)", url: "https://atcoder.jp/contests/abc141/tasks/abc141_f", judge: "AtCoder", level: "medium", note: "split into two groups; bits set an odd number of times are free" },
+  { name: "Mahmoud and Ehab and yet another xor task (959F)", url: "https://codeforces.com/problemset/problem/959/F", judge: "Codeforces", level: "medium", note: "answer is 2^(l − rank) offline" },
+  { name: "(Zero XOR Subset)-less (1101G)", url: "https://codeforces.com/problemset/problem/1101/G", judge: "Codeforces", level: "medium", note: "rank of the prefix xors" },
+  { name: "Shortest Path Problem? (845G)", url: "https://codeforces.com/problemset/problem/845/G", judge: "Codeforces", level: "hard", note: "path xor reduced by the cycle basis" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last one hides the basis inside a graph.", extra: H.practice(practice), els: draw(G0, H.clone(B0.st)) }];
+
+const TOPIC = {
+  title: "XOR basis: insert by highest bit",
+  subtitle: "Store at most one vector per top bit. A new number is cancelled from the top until it is 0 (already reachable) or lands in an empty slot, so the span has exactly 2^rank values and greedy gives the maximum.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

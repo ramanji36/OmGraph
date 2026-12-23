@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>De Bruijn sequences (an Euler circuit of overlapping words) · CP Atlas</title>
+<meta name="description" content="Make every (n−1)-digit word a vertex and every n-digit word an edge from its prefix to its suffix: each vertex has k edges in and k out, so one Euler circuit uses every word exactly once and spells a shortest string of length k^n + n − 1.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;de bruijn&quot;,&quot;euler circuit&quot;,&quot;hierholzer&quot;,&quot;cyclic sequences&quot;,&quot;lyndon words&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title De Bruijn sequences (an Euler circuit of overlapping words)
+// @blurb Make every (n−1)-digit word a vertex and every n-digit word an edge from its prefix to its suffix: each vertex has k edges in and k out, so one Euler circuit uses every word exactly once and spells a shortest string of length k^n + n − 1.
+// @tags de bruijn, euler circuit, hierholzer, cyclic sequences, lyndon words
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// De Bruijn sequence B(k, n): every length-n word over digits 0..k-1
+// appears exactly once as a window. Vertices = (n-1)-digit words,
+// edges = n-digit words (v --d--> last n-1 digits of v·d).
+int main() {
+    int n, k;
+    cin >> n >> k;                                // 1 <= n, 2 <= k <= 10
+    int M = 1;
+    for (int i = 0; i < n - 1; i++) M *= k;       // number of vertices k^(n-1)
+    vector<int> ptr(M, 0);                        // next unused out-edge digit
+    vector<int> path;                             // edge digits, in reverse
+    vector<pair<int, int>> st = {{0, -1}};        // (vertex, digit used to enter)
+    while (!st.empty()) {
+        auto [v, d] = st.back();
+        if (ptr[v] < k) {                         // unused edge: walk it
+            int e = ptr[v]++;
+            st.push_back({(v * k + e) % M, e});   // shift left, append digit e
+        } else {                                  // stuck: v is finished
+            if (d >= 0) path.push_back(d);        // emit the edge that entered v
+            st.pop_back();
+        }
+    }
+    reverse(path.begin(), path.end());            // Euler circuit from vertex 0
+    string out(n - 1, '0');                       // start vertex 00..0
+    for (int d : path) out += char('0' + d);      // one digit per edge
+    cout << out << "\\n";                          // length k^n + n - 1
+}`;
+const L_ = s => H.lineOf(CODE, s);
+const LN = {
+  M: L_("M *= k;"), init: L_("vector<pair<int, int>> st = {{0, -1}};"), top: L_("auto [v, d] = st.back();"),
+  has: L_("if (ptr[v] < k)"), walk: L_("st.push_back({(v * k + e) % M, e});"), emit: L_("if (d >= 0) path.push_back(d);"), pop: L_("st.pop_back();"),
+  rev: L_("reverse(path.begin(), path.end());"), start: L_("string out(n - 1, '0');"), app: L_("for (int d : path) out += char"), out: L_("cout << out <<")
+};
+
+/* ---------- the real algorithm (mirrors sol.cpp), with a step log ---------- */
+function deBruijn(n, k) {
+  let M = 1; for (let i = 0; i < n - 1; i++) M *= k;
+  const ptr = new Array(M).fill(0), path = [], st = [[0, -1]], log = [];
+  while (st.length) {
+    const [v, d] = st[st.length - 1];
+    if (ptr[v] < k) { const e = ptr[v]++, u = (v * k + e) % M; st.push([u, e]); log.push({ op: "push", v, e, u, st: st.map(x => x.slice()), path: path.slice() }); }
+    else { if (d >= 0) path.push(d); st.pop(); const from = st.length ? st[st.length - 1][0] : null; log.push({ op: "pop", v, d, from, more: from != null && ptr[from] < k, st: st.map(x => x.slice()), path: path.slice() }); }
+  }
+  const circ = path.slice().reverse();
+  const seq = "0".repeat(n - 1) + circ.join("");
+  return { M, log, circ, seq };
+}
+const word = (v, n, k) => { let s = ""; for (let i = 0; i < n - 1; i++) { s = String(v % k) + s; v = Math.floor(v / k); } return s; };
+
+/* ---------- drawing ---------- */
+const GC = [210, 225];
+function geo(n, k) {
+  let M = 1; for (let i = 0; i < n - 1; i++) M *= k;
+  const pos = {};
+  if (M === 4 && k === 2) { pos[0] = [90, 225]; pos[1] = [210, 115]; pos[2] = [210, 335]; pos[3] = [330, 225]; }
+  else if (M === 1) pos[0] = [210, 260];
+  else { const R = M <= 3 ? 100 : 128; for (let v = 0; v < M; v++) { const a = Math.PI + Math.PI / M + v * 2 * Math.PI / M; pos[v] = [GC[0] + R * Math.cos(a), GC[1] + R * Math.sin(a)]; } }
+  return { n, k, M, pos, r: 22 };
+}
+function loopPts(G, v, d) {    // a small circle outside node v
+  const [x, y] = G.pos[v]; let ox = x - GC[0], oy = y - GC[1];
+  const one = G.M === 1;
+  if (one) { const a = -Math.PI / 2 + (d - (G.k - 1) / 2) * 1.0; ox = Math.cos(a); oy = Math.sin(a); }
+  const L = Math.hypot(ox, oy) || 1; ox /= L; oy /= L;
+  const cx = x + ox * (G.r + (one ? 20 : 13)), cy = y + oy * (G.r + (one ? 20 : 13)), R = one ? 13 : 15, pts = [];
+  const a0 = Math.atan2(-oy, -ox);
+  for (let q = 0; q <= 16; q++) { const a = a0 + 0.5 + q * (2 * Math.PI - 1) / 16; pts.push([cx + R * Math.cos(a), cy + R * Math.sin(a)]); }
+  return { pts, lx: x + ox * (G.r + (one ? 48 : 42)), ly: y + oy * (G.r + (one ? 48 : 42)) };
+}
+function edgePts(G, v, u) {     // sample the bent edge v->u like the engine does (bend 20)
+  const [x1, y1] = G.pos[v], [x2, y2] = G.pos[u], dx = x2 - x1, dy = y2 - y1, L = Math.hypot(dx, dy) || 1, ux = dx / L, uy = dy / L;
+  const ax = x1 + ux * G.r, ay = y1 + uy * G.r, bx = x2 - ux * G.r, by = y2 - uy * G.r, mx = (ax + bx) / 2 - uy * 20, my = (ay + by) / 2 + ux * 20;
+  const cx = 2 * mx - (ax + bx) / 2, cy = 2 * my - (ay + by) / 2, pts = [];
+  for (let q = 0; q <= 10; q++) { const t = q / 10; pts.push([(1 - t) * (1 - t) * ax + 2 * (1 - t) * t * cx + t * t * bx, (1 - t) * (1 - t) * ay + 2 * (1 - t) * t * cy + t * t * by]); }
+  return pts;
+};
+const walkPts = (G, v, e) => { const u = (v * G.k + e) % G.M; return u === v ? loopPts(G, v, e).pts : edgePts(G, v, u); };
+/* st: { es: {"v_d": state}, ns: {v: state}, stack, path, seq, win, seen, words, extra, dot, panel } */
+function drawDB(G, st) {
+  const els = [], { n, k, M } = G;
+  if (!st.noGraph) for (let v = 0; v < M; v++) for (let d = 0; d < k; d++) {
+    const u = (v * k + d) % M, id = "e" + v + "_" + d, s = (st.es && st.es[v + "_" + d]) || "idle", lab = st.words === false || M >= 8 ? String(d) : word(v, n, k) + d;
+    if (u === v) {
+      const L = loopPts(G, v, d);
+      els.push({ t: "poly", id, pts: L.pts, closed: false, s });
+      els.push({ t: "text", id: "l" + id, x: L.lx, y: L.ly, label: lab, size: 12, s: s === "idle" ? "plain" : s, mono: true });
+    } else els.push({ t: "edge", id, x1: G.pos[v][0], y1: G.pos[v][1], x2: G.pos[u][0], y2: G.pos[u][1], r1: G.r, r2: G.r, bend: 20, dir: true, label: lab, s });
+  }
+  if (!st.noGraph) for (let v = 0; v < M; v++) els.push({ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label: M === 1 ? "ε" : word(v, n, k), s: (st.ns && st.ns[v]) || "idle" });
+  if (st.stack) {
+    const S = st.stack, show = S.slice(-8), off = S.length - show.length;
+    els.push({ t: "text", id: "hst", x: 455, y: 62, anchor: "start", size: 13, label: "stack (bottom → top)", s: "plain" });
+    show.forEach((x, i) => els.push({ t: "cell", id: "st" + (i + off), x: 476 + i * 40, y: 95, w: 36, h: 34, label: off && i === 0 ? "…" : (M === 1 ? "ε" : word(x[0], n, k)), s: i === show.length - 1 ? "cur" : "idle" }));
+  }
+  if (st.path) {
+    const P = st.path, w = Math.min(36, 330 / Math.max(1, k ** n));
+    els.push({ t: "text", id: "hpa", x: 455, y: 150, anchor: "start", size: 13, label: "emitted edge digits (circuit reversed)", s: "plain" });
+    P.forEach((d, i) => els.push({ t: "cell", id: "pa" + i, x: 458 + w / 2 + i * w, y: 182, w: w - 4, h: 32, label: String(d), s: i === P.length - 1 && st.fresh ? "cur" : "done" }));
+  }
+  if (st.seq) {
+    const S = st.seq, w = Math.min(40, 740 / S.length), x0 = 400 - w * S.length / 2;
+    if (st.win != null) els.push({ t: "box", id: "win", x: x0 + st.win * w + 1, y: 386, w: n * w - 2, h: 48, s: "cur", label: "window = " + S.slice(st.win, st.win + n) });
+    for (let i = 0; i < S.length; i++) els.push({ t: "cell", id: "q" + i, x: x0 + i * w + w / 2, y: 410, w: w - 4, h: 36, label: S[i], s: st.win != null && i >= st.win && i < st.win + n ? "cur" : i < n - 1 ? "acc" : "idle" });
+  }
+  if (st.dot) els.push({ t: "dot", id: "dot", path: st.dot, dur: 900 });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+function Recorder(n, k) {
+  const G = geo(n, k), R = deBruijn(n, k), frames = [], es = {}, total = k ** n;
+  const push = (say, line, st) => frames.push({ say, line, els: drawDB(G, st) });
+  return {
+    G, R, frames, push,
+    hierholzer(verbose = true) {
+      push(`Hierholzer starts at vertex <code>${G.M === 1 ? "ε" : word(0, n, k)}</code> with the stack <code>[${G.M === 1 ? "ε" : word(0, n, k)}]</code>. Gray edges are unused.`, LN.init, { es: { ...es }, ns: { 0: "cur" }, stack: [[0, -1]], path: [] });
+      R.log.forEach((L, idx) => {
+        if (L.op === "push") {
+          es[L.v + "_" + L.e] = "active";
+          if (verbose) push(`Top <code>${word(L.v, n, k) || "ε"}</code> still has edge digit <b>${L.e}</b> unused: walk it to <code>${word(L.u, n, k) || "ε"}</code> and push. (Drop the first digit, append ${L.e}.)`, LN.walk,
+            { es: { ...es }, ns: { [L.u]: "cur" }, stack: L.st, path: L.path, dot: walkPts(G, L.v, L.e) });
+        } else {
+          const top = L.from;
+          if (L.d >= 0) {
+            const pv = top; es[pv + "_" + L.d] = "done";
+            if (verbose) push(`<code>${word(L.v, n, k) || "ε"}</code> has no unused out-edge left: pop it and <b>emit</b> the edge that entered it (digit ${L.d}). ${L.more ? "The vertex below still has unused edges: the walk resumes there, and the loop it finds is spliced into the circuit." : ""}`, [LN.emit, LN.pop],
+              { es: { ...es }, ns: { [L.v]: "bad", ...(top != null ? { [top]: "cur" } : {}) }, stack: L.st, path: L.path, fresh: true });
+          } else if (verbose) push(`Pop the start vertex: the stack is empty and all ${total} edges were emitted.`, LN.pop, { es: { ...es }, stack: L.st, path: L.path });
+        }
+      });
+    },
+    spell(verbose = true) {
+      const seq = R.seq;
+      push(`Reverse the emitted digits to get the circuit, then write the start word <code>${"0".repeat(n - 1) || "(empty)"}</code> and append one digit per edge: <code>${seq}</code>, length ${total} + ${n - 1} = ${seq.length}.`, [LN.rev, LN.start, LN.app], { es: { ...es }, seq, path: R.circ });
+      const ses = {};
+      for (let i = 0; i + n <= seq.length; i++) {
+        const w = seq.slice(i, i + n), v = parseInt(w.slice(0, n - 1) || "0", k), d = +w[n - 1];
+        Object.keys(ses).forEach(x => ses[x] = "done"); ses[v + "_" + d] = "cur";
+        if (verbose || i === seq.length - n) push(i === 0 ? `Slide a window of length ${n}. Window 0 is <code>${w}</code>, the first edge of the circuit; each later window is the next edge, so it is a different word every time.` : i === seq.length - n ? `Window ${i}: <code>${w}</code>, the last edge. All ${total} words seen, each exactly once.` : `Window ${i}: <code>${w}</code>, the next edge of the circuit.`, LN.out,
+          { es: { ...ses }, ns: { [v]: "cur" }, seq, win: i, dot: walkPts(G, v, d), extra: [{ t: "counter", id: "seen", x: 620, y: 300, size: 18, prefix: "distinct words seen: ", value: i + 1, suffix: " / " + total, s: i + 1 === total ? "done" : "active" }] });
+      }
+      return seq;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const N0 = 3, K0 = 2, G0 = geo(N0, K0), R0 = deBruijn(N0, K0), SEQ = R0.seq;
+const allEs = s => { const o = {}; for (let v = 0; v < G0.M; v++) for (let d = 0; d < K0; d++) o[v + "_" + d] = s; return o; };
+
+const s1 = [
+  { say: "Find a shortest string over digits 0..k−1 that contains <b>every</b> length-n word as a substring. For n = 3, k = 2 there are 8 words.",
+    els: ["000", "001", "010", "011", "100", "101", "110", "111"].map((w, i) => ({ t: "cell", id: "w" + i, x: 120 + i * 80, y: 160, w: 64, h: 40, label: w, s: "idle" })) },
+  { say: "The answer for n = 3, k = 2 is <code>" + SEQ + "</code>: 10 characters, each of its 8 windows a different word. Such a string is a <b>de Bruijn sequence</b>.",
+    els: ["000", "001", "010", "011", "100", "101", "110", "111"].map((w, i) => ({ t: "cell", id: "w" + i, x: 120 + i * 80, y: 160, w: 64, h: 40, label: w, s: "done" })).concat(drawDB(G0, { seq: SEQ }).filter(e => e.t === "cell")) }
+];
+
+const s2 = [];
+{
+  const words = ["000", "001", "010", "011", "100", "101", "110", "111"], cat = words.join("");
+  s2.push({ say: "Gluing all words together works but wastes a lot: n · k<sup>n</sup> characters.", els: drawDB(G0, { seq: cat, noGraph: true }).concat([{ t: "counter", id: "len", x: 400, y: 250, size: 26, prefix: "length = ", value: cat.length, s: "bad" }]) });
+  s2.push({ say: "A string of length L has only L − n + 1 windows, and we need k<sup>n</sup> different ones, so <b>L ≥ k<sup>n</sup> + n − 1</b>. Reaching that bound means consecutive words must overlap in n − 1 digits.", els: drawDB(G0, { seq: SEQ, win: 0, noGraph: true }).concat([{ t: "counter", id: "len", x: 400, y: 250, size: 26, prefix: "lower bound = ", from: cat.length, value: SEQ.length, s: "active" }]) });
+  s2.push({ say: "Searching strings blindly is hopeless: k<sup>L</sup> candidates, 2<sup>1048595</sup> for n = 20. We need a construction that is linear in the output.",
+    els: drawDB(G0, { seq: SEQ, noGraph: true }).concat([{ t: "counter", id: "len", x: 400, y: 250, size: 26, prefix: "candidates for n = 3: ", from: 0, value: 1024, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 300, label: "brute force: k^(k^n) strings", s: "bad" }, { t: "badge", id: "b2", x: 400, y: 335, label: "goal: O(k^n), the output size", s: "cur" }]) });
+}
+
+const s3 = [
+  { say: "Make every <b>(n−1)-digit word a vertex</b>. Every n-digit word <code>xyz</code> is an <b>edge</b> from its prefix <code>xy</code> to its suffix <code>yz</code>: 4 vertices, 8 edges.", els: drawDB(G0, {}) },
+  { say: "Two words overlap in n − 1 digits exactly when one edge ends where the next starts. A string whose windows are words is a <b>walk</b>; using each word once is an <b>Euler circuit</b>.", els: drawDB(G0, { es: { "0_1": "cur", "1_1": "cur" }, ns: { 1: "cur" }, dot: edgePts(G0, 0, 1).concat(edgePts(G0, 1, 3)) }) },
+  { say: "Each vertex has <b>k edges out</b> (append any digit) and <b>k in</b> (prepend any digit), and any word reaches any other by shifting in its digits. Balanced + connected = an Euler circuit exists.", els: drawDB(G0, { ns: { 0: "acc", 1: "acc", 2: "acc", 3: "acc" }, es: allEs("acc") }) },
+  { say: "Walk it and write one digit per edge after the start word: k<sup>n</sup> + n − 1 characters, matching the lower bound. Every window is a different edge, so every word appears exactly once.", els: drawDB(G0, { es: allEs("done"), seq: SEQ, win: 3, ns: { 1: "cur" } }) }
+];
+
+const s4 = [];
+{ const R = Recorder(N0, K0); R.hierholzer(); R.spell(); R.frames.forEach(f => s4.push(f)); }
+
+const s5 = [];
+{
+  const claims = [
+    "<b>Lower bound.</b> Length L gives L − n + 1 windows and all k<sup>n</sup> words must appear, so L ≥ k<sup>n</sup> + n − 1, with equality only if each word appears exactly once.",
+    "<b>Words are edges.</b> Windows i and i + 1 share n − 1 digits, so the edge of window i ends at the vertex where the edge of window i + 1 starts. Each word once = each edge once.",
+    "<b>An Euler circuit exists.</b> in(v) = out(v) = k for every vertex, and the graph is strongly connected: from x₁…x_{n−1} append y₁…y_{n−1} to reach y₁…y_{n−1}. Euler's theorem applies.",
+    "<b>Hierholzer outputs one.</b> A vertex is popped only when all its out-edges are used, so pops list edges in reverse order of an Euler circuit: every stuck point closes a loop that is spliced into the outer walk."
+  ];
+  s5.push({ say: "Claim 1: 10 characters, 8 windows, 8 words.", extra: H.claims(claims, 0), els: drawDB(G0, { seq: SEQ, win: 7 }) });
+  s5.push({ say: "Claim 2: windows 2 and 3 (<code>010</code>, <code>101</code>) are consecutive edges through vertex <code>10</code>.", extra: H.claims(claims, 1), els: drawDB(G0, { es: { "1_0": "cur", "2_1": "cur" }, ns: { 2: "cur" }, seq: SEQ, win: 2 }) });
+  s5.push({ say: "Claim 3: two in, two out at every vertex.", extra: H.claims(claims, 2), els: drawDB(G0, { es: { "1_0": "acc", "3_0": "acc", "2_0": "hi", "2_1": "hi" }, ns: { 2: "cur" } }) });
+  const R = Recorder(N0, K0); R.hierholzer(); const split = R.frames.find(f => /spliced/.test(f.say));
+  s5.push({ say: "Claim 4: the walk got stuck at <code>00</code> with edges still unused; the stack resumes below and later loops are spliced in.", extra: H.claims(claims, 3), els: split ? split.els : drawDB(G0, {}) });
+  s5.push({ say: "All four hold: the output is a shortest possible string, and it exists for every n and k.", extra: H.claims(claims, 4), els: drawDB(G0, { es: allEs("done"), seq: SEQ }) });
+}
+
+const s6 = [];
+{
+  const steps = R0.log.length;
+  s6.push({ say: "Every edge is pushed once and popped once, so the loop runs 2 · k<sup>n</sup> + 1 times with O(1) work each.", els: drawDB(G0, { es: allEs("done"), seq: SEQ, extra: [{ t: "counter", id: "ops", x: 620, y: 230, size: 20, prefix: "loop steps = ", from: 0, value: steps, s: "active" }] }) });
+  s6.push({ say: "For n = 20, k = 2 that is about 2·10<sup>6</sup> steps and a 10<sup>6</sup>-character answer: the work is proportional to the output, which is optimal.", els: drawDB(G0, { es: allEs("done"), seq: SEQ, extra: [{ t: "counter", id: "ops", x: 620, y: 230, size: 20, prefix: "loop steps = ", from: steps, value: 2 * 1048576 + 1, s: "done" }] }) });
+  s6.push({ say: "Memory: ptr for k<sup>n−1</sup> vertices plus a stack and path of k<sup>n</sup> entries. No adjacency lists: the edge v → (v·k + d) mod M is computed.", els: drawDB(G0, { es: allEs("done"), seq: SEQ, extra: [{ t: "badge", id: "b1", x: 620, y: 200, label: "time O(k^n)", s: "done" }, { t: "badge", id: "b2", x: 620, y: 235, label: "memory O(k^n)", s: "done" }, { t: "badge", id: "b3", x: 620, y: 270, label: "no recursion", s: "cur" }] }) });
+}
+
+const s7 = [];
+{
+  const R = Recorder(2, 2);
+  R.push("<code>M = k<sup>n−1</sup></code> vertices; vertex v is a number in base k, so the edge with digit e goes to <code>(v·k + e) mod M</code>.", LN.M, { es: {}, stack: [], path: [] });
+  R.hierholzer(); R.spell(false);
+  R.frames.forEach(f => s7.push(f));
+}
+
+const pit = [
+  "<b>Recursion depth.</b> A recursive DFS goes k<sup>n</sup> deep (10<sup>6</sup> frames) and crashes. Keep an explicit stack, as in the code.",
+  "<b>Emit on pop, then reverse.</b> Pushing order is not a circuit: it can get stuck early. Only the reversed pop order is an Euler circuit.",
+  "<b>Linear vs cyclic.</b> The cyclic sequence has length k<sup>n</sup>; the linear answer prepends n − 1 start digits. Store edge digits, not vertices: for n = 1 the single vertex carries no digit."
+];
+const trig = [
+  "Shortest string containing every k-ary code of length n (\"crack the safe\", every n-bit pattern)",
+  "Rebuild a string from all its length-n substrings: the same prefix → suffix graph, then an Euler path",
+  "Sibling: FKM (concatenate Lyndon words whose length divides n, in order) gives the lexicographically smallest de Bruijn sequence with O(n) extra memory"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 220, html: p, s: "bad" })) },
+  { say: "Reach for it when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 220, html: p, s: "done" })) }
+];
+
+const G_M8 = R => R.G.M >= 8;
+const tryIt = {
+  hint: "Format: <code>n k</code> with k ≥ 2 and k<sup>n</sup> ≤ 16 so the graph fits, e.g. <code>2 3</code>, <code>4 2</code>, <code>2 4</code>, <code>1 5</code>.",
+  value: "2 3",
+  tests: ["1 2", "4 2", "2 4", "3 2", "1 5"],
+  run(text) {
+    const a = text.trim().split(/[\s,]+/).map(Number);
+    if (a.length !== 2 || a.some(x => !Number.isInteger(x))) throw new Error("Give two integers: n k.");
+    const [n, k] = a;
+    if (n < 1 || k < 2) throw new Error("Need n ≥ 1 and k ≥ 2.");
+    if (k ** n > 16) throw new Error("Keep k^n ≤ 16 so the graph stays readable.");
+    const R = Recorder(n, k); R.hierholzer(k ** n <= 9); if (k ** n > 9) R.push(`Circuit found (${R.R.log.length} stack steps, details skipped for larger graphs${G_M8(R) ? "; edge labels show only the appended digit" : ""}).`, LN.rev, { es: {}, path: R.R.circ });
+    R.spell(k ** n <= 9);
+    return R.frames;
+  }
+};
+
+const practice = [
+  { name: "De Bruijn Sequence", url: "https://cses.fi/problemset/task/1692", judge: "CSES", level: "easy", note: "binary, exactly this algorithm" },
+  { name: "Cracking the Safe (753)", url: "https://leetcode.com/problems/cracking-the-safe/", judge: "LeetCode", level: "medium", note: "k digits, length n codes" },
+  { name: "Teleporters Path", url: "https://cses.fi/problemset/task/1693", judge: "CSES", level: "medium", note: "directed Euler path with Hierholzer" },
+  { name: "Tanya and Password (508D)", url: "https://codeforces.com/problemset/problem/508/D", judge: "Codeforces", level: "hard", note: "string from its 3-substrings: Euler path on 2-char vertices" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: drawDB(G0, { es: allEs("done"), seq: SEQ }) }];
+
+const TOPIC = {
+  title: "De Bruijn sequences",
+  subtitle: "Vertices are (n−1)-digit words, edges are n-digit words from prefix to suffix. Every vertex has k edges in and out, so an Euler circuit (Hierholzer) visits each word once and spells a string of the optimal length k^n + n − 1.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current vertex / window"], ["active", "walked, not yet emitted"], ["done", "emitted into the circuit"], ["bad", "finished vertex (popped)"], ["acc", "start word / degrees"], ["idle", "unused edge"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

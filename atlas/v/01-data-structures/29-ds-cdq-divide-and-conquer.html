@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CDQ divide and conquer (3D dominance offline) · CP Atlas</title>
+<meta name="description" content="Sort by the first coordinate and split in half: every pair is inside a half (recurse) or crosses the split, and for crossing pairs the first coordinate is already satisfied, so one dimension disappears.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;cdq&quot;,&quot;divide and conquer&quot;,&quot;offline&quot;,&quot;3d partial order&quot;,&quot;fenwick&quot;,&quot;merge sort&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title CDQ divide and conquer (3D dominance offline)
+// @blurb Sort by the first coordinate and split in half: every pair is inside a half (recurse) or crosses the split, and for crossing pairs the first coordinate is already satisfied, so one dimension disappears.
+// @tags cdq, divide and conquer, offline, 3d partial order, fenwick, merge sort
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct P { int a, b, c, cnt; long long res; };   // a distinct triple, cnt copies of it
+int K;                                           // c values lie in 1..K
+vector<long long> bit;
+void add(int i, long long v) { for (; i <= K; i += i & -i) bit[i] += v; }
+long long sum(int i) { long long s = 0; for (; i > 0; i -= i & -i) s += bit[i]; return s; }
+
+vector<P> p, tmp;
+void cdq(int l, int r) {                         // p[l..r] arrives sorted by (a, b, c)
+    if (l == r) return;
+    int m = (l + r) / 2;
+    cdq(l, m);                                   // pairs inside the left half
+    cdq(m + 1, r);                               // pairs inside the right half
+    // now both halves are sorted by b; every left a <= every right a
+    int j = l;
+    for (int i = m + 1; i <= r; i++) {           // right half asks
+        while (j <= m && p[j].b <= p[i].b) {     // left half gives
+            add(p[j].c, p[j].cnt); j++;
+        }
+        p[i].res += sum(p[i].c);                 // left points with b, c <= mine
+    }
+    for (int k = l; k < j; k++) add(p[k].c, -p[k].cnt);   // undo: clear only what we added
+    int x = l, y = m + 1, t = l;                 // merge the halves by b
+    while (x <= m || y <= r)
+        tmp[t++] = (y > r || (x <= m && p[x].b <= p[y].b)) ? p[x++] : p[y++];
+    for (int k = l; k <= r; k++) p[k] = tmp[k];
+}
+
+int main() {
+    int n; cin >> n >> K;
+    vector<array<int, 3>> q(n);
+    for (auto& [a, b, c] : q) cin >> a >> b >> c;
+    sort(q.begin(), q.end());
+    for (int i = 0; i < n; i++) {                // merge equal triples into one
+        if (i && q[i] == q[i - 1]) p.back().cnt++;
+        else p.push_back({q[i][0], q[i][1], q[i][2], 1, 0});
+    }
+    bit.assign(K + 1, 0); tmp.resize(p.size());
+    cdq(0, (int)p.size() - 1);
+    vector<long long> level(n, 0);               // level[d] = #points dominating exactly d others
+    for (auto& e : p) level[e.res + e.cnt - 1] += e.cnt;   // equal copies dominate each other
+    for (int d = 0; d < n; d++) cout << level[d] << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void cdq(int l, int r)"), recL: L("cdq(l, m);"), recR: L("cdq(m + 1, r);"), note: L("// now both halves are sorted by b"),
+  ask: L("// right half asks"), give: L("// left half gives"), add: L("add(p[j].c, p[j].cnt); j++;"), query: L("p[i].res += sum(p[i].c);"),
+  undo: L("// undo: clear only"), merge: L("// merge the halves by b"), sort: L("sort(q.begin(), q.end());"), dedupe: L("// merge equal triples"),
+  level: L("level[e.res + e.cnt - 1]"), call: L("cdq(0, (int)p.size() - 1);"), leaf: L("if (l == r) return;")
+};
+
+/* ---------- geometry ---------- */
+const ARR_Y = 108, BIT_Y = 292;
+function geo(n, K) {
+  const w = Math.min(82, Math.floor(720 / n) - 8), gap = 8, x0 = 400 - (n * (w + gap) - gap) / 2;
+  const bw = 46, bg = 10, bx0 = 400 - (K * (bw + bg) - bg) / 2;
+  return { n, K, w, gap, x0, cx: k => x0 + k * (w + gap) + w / 2, bw, bx: c => bx0 + (c - 1) * (bw + bg) + bw / 2, bx0, bg };
+}
+const lab = p => `${p.a},${p.b},${p.c}`;
+const cmp3 = (u, v) => u[0] - v[0] || u[1] - v[1] || u[2] - v[2];
+
+/* state -> elements */
+function draw(G, P, st) {
+  const els = [];
+  const sp = (l, r) => ({ x: G.x0 + l * (G.w + G.gap) - 6, w: (r - l + 1) * (G.w + G.gap) - G.gap + 12 });
+  if (st.title) els.push({ t: "text", id: "title", x: 400, y: 24, size: 15, label: st.title, s: "cur", mono: true });
+  if (st.range) {
+    const [l, r, m] = st.range;
+    if (st.halves) {
+      const A = sp(l, m), B = sp(m + 1, r);
+      els.push({ t: "box", id: "hl", x: A.x, y: ARR_Y - 34, w: A.w, h: 82, s: "acc", label: "left: gives" });
+      els.push({ t: "box", id: "hr", x: B.x, y: ARR_Y - 34, w: B.w, h: 82, s: "cur", label: "right: asks" });
+    } else {
+      const A = sp(l, r);
+      els.push({ t: "box", id: "hl", x: A.x, y: ARR_Y - 34, w: A.w, h: 82, s: st.rangeS || "active", label: "" });
+      if (l < r) els.push({ t: "edge", id: "split", x1: G.x0 + (m + 1) * (G.w + G.gap) - G.gap / 2, y1: ARR_Y - 30, x2: G.x0 + (m + 1) * (G.w + G.gap) - G.gap / 2, y2: ARR_Y + 44, s: "active" });
+    }
+  }
+  st.order.forEach((id, k) => {
+    const p = P[id];
+    els.push({ t: "cell", id: "pt" + id, x: G.cx(k), y: ARR_Y, w: G.w, h: 40, size: G.w >= 60 ? 14 : 12, label: lab(p), s: (st.cs && st.cs[id]) || "idle", sub: "res " + st.res[id] + (p.cnt > 1 ? " ·  x" + p.cnt : "") });
+  });
+  if (st.pj != null) els.push({ t: "text", id: "pj", x: st.pj.x, y: ARR_Y + 52, size: 14, bold: true, label: "▲ j", s: "acc" });
+  if (st.pi != null) els.push({ t: "text", id: "pi", x: st.pi.x, y: ARR_Y + 52, size: 14, bold: true, label: "▲ i", s: "cur" });
+  if (st.bit) {
+    els.push({ t: "text", id: "bitt", x: 400, y: BIT_Y - 70, size: 13, label: "Fenwick tree over c, drawn as: how many givers sit at each c", s: "idle" });
+    if (st.qc) els.push({ t: "box", id: "qbox", x: G.bx0 - 6, y: BIT_Y - 30, w: st.qc * (G.bw + G.bg) - G.bg + 12, h: 74, s: "cur", label: `sum(c ≤ ${st.qc}) = ${st.qv}` });
+    for (let c = 1; c <= G.K; c++) els.push({ t: "cell", id: "bk" + c, x: G.bx(c), y: BIT_Y, w: G.bw, h: 40, label: String(st.bit[c]), s: (st.bs && st.bs[c]) || (st.bit[c] ? "done" : "idle"), sub: "c=" + c });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (same steps as the C++) and records frames */
+function Recorder(raw, opt = {}) {
+  const q = raw.map(t => t.slice()).sort(cmp3);
+  const P = [];
+  q.forEach((t, i) => { if (i && cmp3(t, q[i - 1]) === 0) P[P.length - 1].cnt++; else P.push({ id: P.length, a: t[0], b: t[1], c: t[2], cnt: 1 }); });
+  const n = P.length, K = Math.max(...P.map(p => p.c));
+  const G = geo(n, K);
+  const st = { order: P.map(p => p.id), res: P.map(() => 0), cs: {}, bit: Array(K + 1).fill(0), bs: {}, range: null, extra: [] };
+  const frames = [];
+  const verbose = opt.verbose !== false, perAdd = opt.perAdd !== false;
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, P, { ...st, cs: { ...st.cs }, bs: { ...st.bs }, bit: st.bit && st.bit.slice(), res: st.res.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const posOf = id => st.order.indexOf(id);
+  function cdq(l, r) {
+    if (l === r) return;
+    const m = (l + r) >> 1;
+    st.title = `cdq(${l}, ${r})`; st.range = [l, r, m]; st.halves = false; st.cs = {}; st.pi = st.pj = null; st.qc = 0;
+    for (let k = l; k <= r; k++) st.cs[st.order[k]] = "active";
+    if (verbose) snap(`<code>cdq(${l}, ${r})</code>: split at <code>m = ${m}</code>. First solve the pairs inside <code>[${l}, ${m}]</code>, then inside <code>[${m + 1}, ${r}]</code>; the crossing pairs come after.`, [LN.recL, LN.recR]);
+    cdq(l, m); cdq(m + 1, r);
+    st.title = `cdq(${l}, ${r}): crossing pairs`; st.range = [l, r, m]; st.halves = true; st.cs = {}; st.qc = 0;
+    for (let k = l; k <= m; k++) st.cs[st.order[k]] = "acc";
+    for (let k = m + 1; k <= r; k++) st.cs[st.order[k]] = "idle";
+    st.pj = { x: G.cx(l) }; st.pi = { x: G.cx(m + 1) };
+    snap(`Back in <code>cdq(${l}, ${r})</code>: both halves are now sorted by <b>b</b>. Every left point has <b>a ≤</b> every right point, so for a crossing pair only <b>b</b> and <b>c</b> still need checking.`, LN.note);
+    let j = l;
+    for (let i = m + 1; i <= r; i++) {
+      const pi = P[st.order[i]];
+      st.pi = { x: G.cx(i) }; st.cs[pi.id] = "cur"; st.bs = {};
+      let lastAdd = null;
+      while (j <= m && P[st.order[j]].b <= pi.b) {
+        const pj = P[st.order[j]];
+        st.bit[pj.c] += pj.cnt; st.cs[pj.id] = "done"; st.bs[pj.c] = "active"; st.qc = 0;
+        st.pj = { x: G.cx(Math.min(j + 1, m)) + (j + 1 > m ? G.w / 2 + 4 : 0) };
+        lastAdd = [G.cx(j), ARR_Y + 22, G.bx(pj.c), BIT_Y - 22];
+        if (perAdd) snap(`<code>(${lab(pj)})</code> has <code>b = ${pj.b} ≤ ${pi.b}</code>, the b of the asker: put it in the tree at <code>c = ${pj.c}</code>. It stays there for every later asker, since they have even larger b.`, LN.add, [{ t: "dot", id: "dot", path: [[lastAdd[0], lastAdd[1]], [lastAdd[2], lastAdd[3]]] }]);
+        j++;
+      }
+      let s = 0; for (let c = 1; c <= pi.c; c++) s += st.bit[c];
+      st.res[pi.id] += s; st.qc = pi.c; st.qv = s; st.bs = {};
+      for (let c = 1; c <= pi.c; c++) if (st.bit[c]) st.bs[c] = "cur";
+      const dotIn = !perAdd && lastAdd ? [{ t: "dot", id: "dot", path: [[lastAdd[0], lastAdd[1]], [lastAdd[2], lastAdd[3]]] }] : [{ t: "dot", id: "dot", path: [[G.bx(Math.max(1, Math.ceil(pi.c / 2))), BIT_Y - 30], [G.cx(i), ARR_Y + 18]] }];
+      snap(`<code>(${lab(pi)})</code> asks: the tree holds exactly the left points with <code>b ≤ ${pi.b}</code>; of those, <b>${s}</b> have <code>c ≤ ${pi.c}</code>. So <code>res += ${s}</code>.`, LN.query, dotIn);
+      st.cs[pi.id] = "done";
+    }
+    st.qc = 0; st.bs = {}; st.pi = st.pj = null;
+    for (let k = l; k < j; k++) { const pk = P[st.order[k]]; st.bit[pk.c] -= pk.cnt; }
+    const seg = st.order.slice(l, r + 1), Lh = seg.slice(0, m - l + 1), Rh = seg.slice(m - l + 1);
+    const merged = []; let x = 0, y = 0;
+    while (x < Lh.length || y < Rh.length) merged.push((y >= Rh.length || (x < Lh.length && P[Lh[x]].b <= P[Rh[y]].b)) ? Lh[x++] : Rh[y++]);
+    for (let k = l; k <= r; k++) st.order[k] = merged[k - l];
+    st.halves = false; st.cs = {}; for (let k = l; k <= r; k++) st.cs[st.order[k]] = "done";
+    st.rangeS = "done";
+    snap(`Undo the ${j - l} add${j - l === 1 ? "" : "s"} (the tree is all zeros again) and merge the two halves by <b>b</b>, because the caller needs <code>[${l}, ${r}]</code> sorted by b.`, [LN.undo, LN.merge]);
+    st.rangeS = null;
+  }
+  return {
+    G, P, st, frames, snap, K,
+    input() {
+      const Gr = geo(raw.length, K), seen = {};
+      const sorted = q.map(t => t.join(","));
+      const els = raw.map((t, k) => {
+        const key = t.join(","), id = P.findIndex(p => lab(p) === key);
+        const first = !seen[key]; seen[key] = true;
+        return { t: "cell", id: first ? "pt" + id : "dup" + k, x: Gr.cx(k), y: ARR_Y, w: Gr.w, h: 40, size: Gr.w >= 60 ? 14 : 12, label: key, s: "idle", sub: "input " + k };
+      });
+      frames.push({ say: `Input: ${raw.length} points <code>(a, b, c)</code>. For each one we want <b>how many other points are ≤ it in all three coordinates</b>.`, line: L("for (auto& [a, b, c] : q) cin >> a >> b >> c;"), els });
+      const dup = raw.length !== P.length;
+      st.title = "sorted by (a, b, c)";
+      snap(`Sort by <code>(a, b, c)</code>${dup ? " and <b>merge equal triples</b> into one point with a count" : ""}. Now a point can only be dominated by points to its <b>left</b>.`, dup ? [LN.sort, LN.dedupe] : LN.sort);
+    },
+    run() { cdq(0, n - 1); },
+    finish() {
+      st.title = "answers"; st.range = null; st.cs = {}; st.bit = null; st.pi = st.pj = null;
+      const f = P.map(p => st.res[p.id] + p.cnt - 1), level = Array(raw.length).fill(0);
+      P.forEach(p => level[f[p.id]] += p.cnt);
+      P.forEach(p => st.cs[p.id] = "done");
+      const show = Math.min(raw.length, 12), lw = Math.min(50, Math.floor(700 / show) - 6);
+      const lx = d => 400 - (show * (lw + 6) - 6) / 2 + d * (lw + 6) + lw / 2;
+      const ext = [{ t: "text", id: "lvt", x: 400, y: 236, size: 13, label: "level[d] = number of points that dominate exactly d others", s: "idle" }];
+      for (let d = 0; d < show; d++) ext.push({ t: "cell", id: "lv" + d, x: lx(d), y: 290, w: lw, h: 40, label: String(level[d]), s: level[d] ? "done" : "idle", sub: "d=" + d });
+      const hasDup = P.some(p => p.cnt > 1);
+      snap(`Each point dominates <code>res</code> others${hasDup ? ", plus its <code>cnt − 1</code> equal copies" : ""}: <code>f = res + cnt − 1</code>. Bucket the f values into <code>level[d]</code> and print.`, LN.level, ext);
+      return { f, level };
+    }
+  };
+}
+
+/* ---------- the example ---------- */
+const RAW = [[5, 5, 4], [2, 2, 5], [8, 2, 3], [1, 4, 2], [7, 7, 6], [4, 1, 1], [6, 3, 2], [3, 6, 3]];
+const SORTED = RAW.map(t => t.slice()).sort(cmp3);
+const G8 = geo(8, 6);
+const dom = (u, v) => u[0] <= v[0] && u[1] <= v[1] && u[2] <= v[2];
+const PAIRS = []; for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) if (i !== j && dom(SORTED[j], SORTED[i])) PAIRS.push([j, i]);
+function rowEls(y, states, subs, w) {
+  return SORTED.map((t, k) => ({ t: "cell", id: "pt" + k, x: G8.cx(k), y, w: w || G8.w, h: 40, size: 14, label: t.join(","), s: (states && states[k]) || "idle", sub: subs ? subs[k] : "" }));
+}
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(RAW); R.input();
+  s1.push({ say: "We get <b>n</b> points with three coordinates <code>(a, b, c)</code>, n up to 10<sup>5</sup>.", els: R.frames[0].els });
+  const fv = SORTED.map(t => SORTED.filter(u => u !== t && dom(u, t)).length);
+  const target = 6, tpt = SORTED[target];
+  const st = SORTED.map((t, k) => k === target ? "cur" : dom(t, tpt) && k !== target ? "done" : "idle");
+  s1.push({ say: `For each point count the others that are <b>≤ in a, b and c</b>. Example: <code>(${tpt.join(",")})</code> dominates the ${fv[target]} green points. (Luogu P3810 then asks how many points have each count d.)`,
+    els: rowEls(ARR_Y + 60, st, SORTED.map((t, k) => "f = " + fv[k])).concat([{ t: "text", id: "q", x: 400, y: 300, size: 18, label: "f(i) = #{ j ≠ i : aj ≤ ai, bj ≤ bi, cj ≤ ci }", s: "cur", mono: true }]) });
+}
+
+/* scene 2 */
+const s2 = [];
+{
+  let ops = 0; const target = 6;
+  for (let j = 0; j < 8; j++) {
+    if (j === target) continue;
+    ops++;
+    const st = {}; st[target] = "cur";
+    for (let k = 0; k < j; k++) if (k !== target) st[k] = dom(SORTED[k], SORTED[target]) ? "done" : "bad";
+    st[j] = "active";
+    s2.push({ say: ops === 1 ? "The direct way compares each point with every other one." : `Compare with <code>(${SORTED[j].join(",")})</code>: ${dom(SORTED[j], SORTED[target]) ? "dominated, count it" : "fails one coordinate"}.`, hold: 800,
+      els: rowEls(ARR_Y + 40, st).concat([{ t: "counter", id: "ops", x: 400, y: 280, size: 28, prefix: "comparisons: ", value: ops, s: "active" }, { t: "dot", id: "dot", path: [[G8.cx(target), ARR_Y + 18], [G8.cx(j), ARR_Y + 18]] }]) });
+  }
+  s2.push({ say: "All points: n(n − 1) comparisons. At n = 10<sup>5</sup> that is 10<sup>10</sup>: far too slow.",
+    els: rowEls(ARR_Y + 40, SORTED.map(() => "bad")).concat([{ t: "counter", id: "ops", x: 400, y: 280, size: 28, prefix: "comparisons ≈ ", from: 7, value: 10000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 330, label: "O(n²)", s: "bad" }]) });
+  s2.push({ say: "With <b>two</b> coordinates it is easy: sort by b, sweep, Fenwick tree on c, O(n log n). The third coordinate is the problem. A 2D tree (BIT of BITs) works but costs O(n log² n) memory or heavy code.",
+    els: rowEls(ARR_Y + 40).concat([{ t: "badge", id: "b1", x: 400, y: 290, label: "2D dominance: sort + Fenwick, O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 330, label: "3D: kill one dimension with divide and conquer", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const Y = 250, mid = G8.x0 + 4 * (G8.w + G8.gap) - G8.gap / 2;
+  const type = ([j, i]) => (j < 4 && i < 4) ? "L" : (j >= 4 && i >= 4) ? "R" : "X";
+  const arcs = (hiX, fadeIn) => PAIRS.map(([j, i]) => {
+    const t = type([j, i]);
+    return { t: "edge", id: `arc${j}-${i}`, x1: G8.cx(j), y1: Y - 22, x2: G8.cx(i), y2: Y - 22, bend: -(18 + 13 * (i - j)), dir: true, s: t === "X" ? (hiX ? "active" : "idle") : (fadeIn ? "acc" : "idle") };
+  });
+  const splitLine = { t: "edge", id: "split", x1: mid, y1: Y - 140, x2: mid, y2: Y + 36, s: "active" };
+  const nX = PAIRS.filter(p => type(p) === "X").length;
+  s3.push({ say: `Sort by <b>a</b>, then draw every dominance pair as an arrow <code>j → i</code> (j is ≤ i). All ${PAIRS.length} arrows point right: a point can only be dominated by points earlier in the a-order.`,
+    els: arcs(false, false).concat(rowEls(Y)) });
+  s3.push({ say: `Cut the array in half. Every arrow is <b>inside the left half</b>, <b>inside the right half</b>, or <b>crosses the cut</b> (amber, ${nX} of them). Inner arrows are the same problem on half the points: recurse.`,
+    els: arcs(true, true).concat([splitLine], rowEls(Y, SORTED.map((t, k) => k < 4 ? "acc" : "cur")),
+      [{ t: "text", id: "lh", x: G8.cx(1.5), y: Y + 60, size: 14, label: "left half: recursion", s: "acc" }, { t: "text", id: "rh", x: G8.cx(5.5), y: Y + 60, size: 14, label: "right half: recursion", s: "cur" }]) });
+  s3.push({ say: "The crossing arrows are special: the tail is in the left half, the head in the right half, so <code>a<sub>j</sub> ≤ a<sub>i</sub></code> is <b>already true</b>. Only <b>b and c</b> are left: a 2D problem between two sets.",
+    els: arcs(true, false).map(e => e.s === "idle" ? { ...e, s: "idle" } : e).filter(e => e.s === "active").concat([splitLine], rowEls(Y, SORTED.map((t, k) => k < 4 ? "acc" : "cur")),
+      [{ t: "badge", id: "ba", x: 400, y: Y + 70, label: "crossing pair: a is free, check b and c only", s: "active" }]) });
+  /* b-c plane */
+  const PX = b => 150 + b * 62, PY = c => 425 - c * 34;
+  const plane = [];
+  plane.push({ t: "edge", id: "axb", x1: 170, y1: 412, x2: 700, y2: 412, s: "idle", dir: true });
+  plane.push({ t: "edge", id: "axc", x1: 170, y1: 412, x2: 170, y2: 190, s: "idle", dir: true });
+  plane.push({ t: "text", id: "lb", x: 712, y: 416, size: 14, label: "b", s: "idle", anchor: "start" });
+  plane.push({ t: "text", id: "lc", x: 170, y: 180, size: 14, label: "c", s: "idle" });
+  const ask = 4, A = SORTED[ask];
+  const pts = SORTED.map((t, k) => ({ t: "node", id: "q" + k, x: PX(t[1]), y: PY(t[2]), r: 11, label: "", s: k < 4 ? (k < 4 && t[1] <= A[1] && t[2] <= A[2] ? "done" : "acc") : (k === ask ? "cur" : "idle"), sub: t.join(","), subPos: "top" }));
+  const small = SORTED.map((t, k) => ({ t: "cell", id: "pt" + k, x: G8.cx(k), y: 70, w: G8.w, h: 34, size: 13, label: t.join(","), s: k < 4 ? "acc" : (k === ask ? "cur" : "idle") }));
+  s3.push({ say: `Plot the crossing step in the <b>(b, c)</b> plane: purple = left half (givers), cyan = the asker <code>(${A.join(",")})</code>, gray = the other askers. Its answer from the left half is the number of left points (green) inside the rectangle <code>b ≤ ${A[1]}, c ≤ ${A[2]}</code>.`,
+    els: [{ t: "box", id: "rect", x: 170, y: PY(A[2]) - 4, w: PX(A[1]) - 170 + 4, h: 412 - PY(A[2]) + 4, s: "cur", label: "" }].concat(plane, small, pts) });
+  s3.push({ say: "Sweep b left to right with two pointers: a giver enters a Fenwick tree on c when the sweep passes it, an asker queries prefix c. That is O(len log K) for the whole crossing step, and the recursion gives <b>O(n log n log K)</b>.",
+    els: [{ t: "box", id: "rect", x: 170, y: 196, w: PX(A[1]) - 170 + 4, h: 216, s: "active", label: "sweep b →" }].concat(plane, small, pts, [{ t: "dot", id: "dot", path: [[180, 404], [PX(A[1]), 404]] }]) });
+}
+
+/* scene 4: real run */
+const s4 = [];
+{ const R = Recorder(RAW); R.input(); R.run(); R.finish(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Pairs point right.</b> Sort by (a, b, c) with equal triples merged. If j ≤ i in all three and j ≠ i, then j is lexicographically smaller, so j sits left of i.",
+    "<b>Each pair is counted at exactly one call.</b> Positions j < i are in the same half until the unique call whose midpoint separates them (their lowest common call). Only that call's crossing step sees them, as giver j and asker i.",
+    "<b>The crossing step counts exactly the right pairs.</b> The left half holds the smaller a-ranks even after the children re-sorted it by b, so a<sub>j</sub> ≤ a<sub>i</sub>. With both halves sorted by b, the two pointers have inserted exactly the givers with b<sub>j</sub> ≤ b<sub>i</sub>; the prefix sum then adds those with c<sub>j</sub> ≤ c<sub>i</sub>.",
+    "<b>Invariants for the caller.</b> After the undo the Fenwick tree is all zeros, and after the merge [l, r] is sorted by b. That is exactly what the parent's crossing step assumed.",
+    "<b>Equal copies.</b> A triple with cnt copies is one point of weight cnt. Each copy also dominates the other cnt − 1 copies, so f = res + cnt − 1."
+  ];
+  const R = Recorder(RAW); R.input(); R.run();
+  const Y = 250, mid = G8.x0 + 4 * (G8.w + G8.gap) - G8.gap / 2;
+  const allArcs = PAIRS.map(([j, i]) => ({ t: "edge", id: `arc${j}-${i}`, x1: G8.cx(j), y1: Y - 22, x2: G8.cx(i), y2: Y - 22, bend: -(18 + 13 * (i - j)), dir: true, s: "done" }));
+  s5.push({ say: "Claim 1: sorted lexicographically, every dominance arrow points to the right.", extra: H.claims(claims, 0), els: allArcs.concat(rowEls(Y, null, SORTED.map(t => ""))) });
+  const pj = 1, pi = 6;
+  const lvl = [{ t: "box", id: "lv0", x: G8.x0 - 6, y: Y + 34, w: 8 * (G8.w + G8.gap) - G8.gap + 12, h: 22, s: "idle", label: "" },
+    { t: "box", id: "lv1", x: G8.x0 - 6, y: Y + 64, w: 4 * (G8.w + G8.gap) - G8.gap + 12, h: 22, s: "acc", label: "" },
+    { t: "box", id: "lv2", x: G8.x0 + 4 * (G8.w + G8.gap) - 6, y: Y + 64, w: 4 * (G8.w + G8.gap) - G8.gap + 12, h: 22, s: "cur", label: "" }];
+  s5.push({ say: `Claim 2: <code>(${SORTED[pj].join(",")}) → (${SORTED[pi].join(",")})</code> stays together in no half below the root: the root's cut separates them, so only <code>cdq(0, 7)</code> counts this pair.`, extra: H.claims(claims, 1),
+    els: allArcs.map(e => e.id === `arc${pj}-${pi}` ? { ...e, s: "cur", w: 3.5 } : { ...e, s: "idle" }).concat([{ t: "edge", id: "split", x1: mid, y1: Y - 130, x2: mid, y2: Y + 30, s: "active" }], rowEls(Y, SORTED.map((t, k) => k === pj || k === pi ? "cur" : "idle")), lvl,
+      [{ t: "text", id: "lvl", x: 400, y: Y + 112, size: 13, label: "cdq(0,7) separates them; cdq(0,3) and cdq(4,7) never see both", s: "idle" }]) });
+  const lastAsk = R.frames.filter(f => /asks/.test(f.say)).pop();
+  s5.push({ say: "Claim 3: at the root, purple givers enter the tree in b order; the asker reads only givers with smaller b, and the prefix sum filters c.", extra: H.claims(claims, 2), els: lastAsk.els });
+  const fin = R.frames[R.frames.length - 1];
+  s5.push({ say: "Claim 4: after the root's undo and merge the tree is empty and the whole array is sorted by b, so any caller (in a bigger instance) could continue.", extra: H.claims(claims, 3), els: fin.els });
+  const D = Recorder([[2, 3, 2], [1, 1, 1], [2, 3, 2], [3, 2, 3]]); D.input(); D.run(); D.finish();
+  s5.push({ say: "Claim 5, on a small input with a repeated point (1,1,1), (2,3,2), (2,3,2), (3,2,3): the two copies of <code>(2,3,2)</code> became one point with weight 2; each copy gets <code>res + 1</code> because it is ≤ its twin.", extra: H.claims(claims, 4), els: D.frames[D.frames.length - 1].els });
+  s5.push({ say: "All five hold, so every f is exact.", extra: H.claims(claims, 5), els: D.frames[D.frames.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const N = 8, W = 600 / N, X0 = 30;
+  const rows = d => { const out = []; const len = N >> d; for (let k = 0; k < (1 << d); k++) out.push([k * len, k * len + len - 1]); return out; };
+  const bars = (upto, hot) => {
+    const els = [];
+    for (let d = 0; d <= 3; d++) rows(d).forEach(([l, r], k) => els.push({ t: "box", id: `rb${d}-${k}`, x: X0 + l * W + 3, y: 70 + d * 62, w: (r - l + 1) * W - 6, h: 40, s: d > upto ? "idle" : d === hot ? "cur" : "done", label: d === 0 && k === 0 ? "cdq(0, n−1)" : "" }));
+    for (let d = 0; d <= 3; d++) els.push({ t: "text", id: "rl" + d, x: 785, y: 95 + d * 62, size: 13, anchor: "end", label: d < 3 ? "≤ n adds + n asks" : "leaves: O(1)", s: d <= upto ? "plain" : "idle" });
+    return els;
+  };
+  let work = 0;
+  for (let d = 0; d <= 2; d++) {
+    work += 2 * N;
+    s6.push({ say: d === 0 ? "Each level of the recursion splits the points into disjoint ranges. In one level every point is added at most once and asks once." : `Level ${d}: again every point appears in exactly one range, so again ≤ 2n Fenwick operations.`,
+      els: bars(d, d).concat([{ t: "dot", id: "dot", path: [[X0 + 10, 90 + d * 62], [X0 + 590, 90 + d * 62]] }, { t: "counter", id: "c1", x: 400, y: 345, size: 22, prefix: "Fenwick ops so far (n = 8): ", value: work, from: work - 2 * N, s: "cur" }]) });
+  }
+  s6.push({ say: "log₂ n levels × 2n operations × O(log K) each. The merge and undo are linear per level. For n = K = 10<sup>5</sup>: about 5.5·10<sup>7</sup> Fenwick steps, well under a second.",
+    els: bars(3, -1).concat([{ t: "counter", id: "c1", x: 400, y: 345, size: 22, prefix: "2 n log₂n log₂K ≈ ", from: work, value: 55000000, dur: 1400, s: "done" }]) });
+  s6.push({ say: "Final bounds. Memory stays linear: one Fenwick tree that is reused and wiped by undo, plus a merge buffer.",
+    els: bars(3, -1).concat([{ t: "badge", id: "b1", x: 230, y: 345, label: "time O(n log n log K)", s: "done" }, { t: "badge", id: "b2", x: 470, y: 345, label: "memory O(n + K)", s: "done" }, { t: "badge", id: "b3", x: 400, y: 390, label: "vs BIT of BITs: O(n log² n) memory", s: "acc" }]) });
+}
+
+/* scene 7: code synced on a tiny input with a duplicate */
+const s7 = [];
+{
+  const R = Recorder([[2, 3, 2], [1, 1, 1], [2, 3, 2], [3, 2, 3]]);
+  R.input(); R.frames.push({ say: "<code>cdq(0, p.size() − 1)</code> starts on the three distinct points.", line: LN.call, els: R.frames[R.frames.length - 1].els });
+  R.run(); R.finish(); R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Duplicates.</b> Equal triples dominate each other both ways, but the recursion only counts left → right. Merge them into one point with a count, add with weight cnt, answer res + cnt − 1.",
+  "<b>Wiping the tree.</b> A memset of size K at every call is O(nK). Undo exactly the additions you made (or use a timestamped Fenwick).",
+  "<b>Order for DP.</b> If answers of the left half feed the right half (3D LIS, dp[i] from dp[j]), do left, then the crossing step, then right, and sort a copy instead of relying on the post-order merge. Also match ≤ vs < in the two-pointer to the problem."
+];
+const trig = [
+  "Count or sum pairs j, i with <b>three</b> comparisons (a, b, c), offline",
+  "Updates and queries where a query sees earlier updates in a 2D range: <b>time is the first coordinate</b>",
+  "You would need a 2D Fenwick or a persistent tree, but the queries are offline: CDQ does it in linear memory. Forced online? Use the 2D structure. Only 2 coordinates? Plain sort + Fenwick."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "bad" })) },
+  { say: "Reach for CDQ when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Points as <code>a b c</code> separated by commas, 1 to 10 points, coordinates 1 to 9. Equal points are allowed.",
+  value: "3 1 4, 1 5 2, 2 2 2, 4 4 4, 2 2 2, 5 3 1, 1 1 9",
+  tests: ["1 1 1", "1 1 1, 1 1 1, 1 1 1", "9 9 9, 8 8 8, 7 7 7, 6 6 6, 5 5 5, 4 4 4, 3 3 3, 2 2 2, 1 1 1, 1 2 3", "1 9 1, 9 1 9"],
+  run(text) {
+    const pts = text.split(/[,;]/).map(s => s.trim()).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!pts.length) throw new Error("Give at least one point a b c.");
+    if (pts.length > 10) throw new Error("Use at most 10 points so they fit on screen.");
+    if (pts.some(t => t.length !== 3 || t.some(x => !Number.isInteger(x) || x < 1 || x > 9))) throw new Error("Each point is three integers from 1 to 9, e.g. 3 1 4.");
+    const R = Recorder(pts, { perAdd: pts.length <= 8 });
+    R.input(); R.run(); R.finish();
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "P3810 Three-dimensional partial order (template)", url: "https://www.luogu.com.cn/problem/P3810", judge: "Luogu", level: "easy", note: "exactly this code" },
+  { name: "Little Artem and Time Machine (641E)", url: "https://codeforces.com/problemset/problem/641/E", judge: "Codeforces", level: "medium", note: "time, value: CDQ over time" },
+  { name: "Radio stations (762E)", url: "https://codeforces.com/problemset/problem/762/E", judge: "Codeforces", level: "medium", note: "small frequency range, mutual reach" },
+  { name: "P3157 Dynamic inversions (CQOI2011)", url: "https://www.luogu.com.cn/problem/P3157", judge: "Luogu", level: "hard", note: "deletion time is the third coordinate" },
+  { name: "Goodbye Souvenir (848C)", url: "https://codeforces.com/problemset/problem/848/C", judge: "Codeforces", level: "hard", note: "prev-occurrence trick, then CDQ" }
+];
+const s10 = [{ say: "Practice, easy to hard. Every one is three conditions, one of them often being time.", extra: H.practice(practice), els: rowEls(ARR_Y + 60, SORTED.map((t, k) => k < 4 ? "acc" : "cur")) }];
+
+const TOPIC = {
+  title: "CDQ divide and conquer",
+  subtitle: "Sort by a, split in half, recurse on both halves, then count the pairs that cross the split. For those a is already in order, so a sweep on b with a Fenwick tree on c finishes them.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "left half: giver"], ["cur", "asker / current"], ["done", "in the tree / finished"], ["active", "current call"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

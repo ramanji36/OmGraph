@@ -1,0 +1,464 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Convex hull trick (monotone slopes and queries) · CP Atlas</title>
+<meta name="description" content="Each earlier state j is a line, dp[i] asks for the lowest line at x = h[i]; with sorted slopes the useful lines form a lower envelope kept in a deque, and with sorted queries the best line only walks forward.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;convex hull trick&quot;,&quot;cht&quot;,&quot;dp optimisation&quot;,&quot;lower envelope&quot;,&quot;deque&quot;,&quot;lines&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Convex hull trick (monotone slopes and queries)
+// @blurb Each earlier state j is a line, dp[i] asks for the lowest line at x = h[i]; with sorted slopes the useful lines form a lower envelope kept in a deque, and with sorted queries the best line only walks forward.
+// @tags convex hull trick, cht, dp optimisation, lower envelope, deque, lines
+// @level advanced
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// Lines y = m*x + b. Slopes arrive in non-increasing order; we want the
+// minimum at x. query() needs x non-decreasing; queryAny() takes any x.
+struct MonotoneCHT {
+    struct Line {
+        ll m, b;
+        ll at(ll x) const { return m * x + b; }
+    };
+    deque<Line> hull;                          // lower envelope, left to right
+    // l2 is useless if l3 takes over from l1 no later than l2 does:
+    // x(l1,l3) <= x(l1,l2)  <=>  (b3-b1)(m1-m2) <= (b2-b1)(m1-m3)
+    static bool bad(const Line& l1, const Line& l2, const Line& l3) {
+        return (__int128)(l3.b - l1.b) * (l1.m - l2.m)
+            <= (__int128)(l2.b - l1.b) * (l1.m - l3.m);
+    }
+    void add(ll m, ll b) {
+        if (!hull.empty() && hull.back().m == m) {   // parallel: keep the lower
+            if (hull.back().b <= b) return;
+            hull.pop_back();
+        }
+        Line nw{m, b};
+        while (hull.size() >= 2 && bad(hull[hull.size() - 2], hull.back(), nw))
+            hull.pop_back();                   // back line never wins again
+        hull.push_back(nw);
+    }
+    ll query(ll x) {                           // x never decreases between calls
+        while (hull.size() >= 2 && hull[1].at(x) <= hull[0].at(x))
+            hull.pop_front();                  // front line is beaten for good
+        return hull[0].at(x);
+    }
+    ll queryAny(ll x) const {                  // arbitrary x: binary search
+        int lo = 0, hi = (int)hull.size() - 1;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (hull[mid + 1].at(x) <= hull[mid].at(x)) lo = mid + 1;
+            else hi = mid;
+        }
+        return hull[lo].at(x);
+    }
+};
+
+// Frog 3: stones with strictly increasing heights h; a jump i -> j (i < j)
+// costs (h[j] - h[i])^2 + C. Minimum total cost from stone 0 to stone n-1.
+int main() {
+    int n; ll C;
+    cin >> n >> C;
+    vector<ll> h(n);
+    for (auto& x : h) cin >> x;
+    vector<ll> dp(n);
+    MonotoneCHT cht;
+    dp[0] = 0;
+    cht.add(-2 * h[0], dp[0] + h[0] * h[0]);         // stone 0 as a line
+    for (int i = 1; i < n; i++) {
+        // dp[i] = min_j (dp[j] + h[j]^2 - 2 h[j] h[i]) + h[i]^2 + C
+        dp[i] = cht.query(h[i]) + h[i] * h[i] + C;
+        cht.add(-2 * h[i], dp[i] + h[i] * h[i]);     // stone i joins as a line
+    }
+    cout << dp[n - 1] << "\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bad: L("static bool bad("), badExpr: L("return (__int128)(l3.b - l1.b)"), add: L("void add(ll m, ll b)"), par: L("if (!hull.empty() && hull.back().m == m)"),
+  badLoop: L("while (hull.size() >= 2 && bad("), popb: L("hull.pop_back();                   // back line"), pushb: L("hull.push_back(nw);"),
+  qHead: L("ll query(ll x)"), qLoop: L("while (hull.size() >= 2 && hull[1].at(x)"), popf: L("hull.pop_front();"), qRet: L("return hull[0].at(x);"),
+  anyHead: L("ll queryAny(ll x) const"), anyLoop: L("while (lo < hi)"), anyCmp: L("if (hull[mid + 1].at(x) <= hull[mid].at(x)) lo = mid + 1;"), anyHi: L("else hi = mid;"), anyRet: L("return hull[lo].at(x);"),
+  init: L("cht.add(-2 * h[0]"), calc: L("dp[i] = cht.query(h[i])"), addI: L("cht.add(-2 * h[i]"), out: L("cout << dp[n - 1]")
+};
+
+/* ---------- the real algorithm in JS (also used to size the plot) ---------- */
+function solveFrog(h, C) {
+  const n = h.length, dp = [0], hull = [], all = [];
+  const at = (l, x) => l.m * x + l.b, bad = (a, b, c) => (c.b - a.b) * (a.m - b.m) <= (b.b - a.b) * (a.m - c.m);
+  const add = j => { const nw = { j, m: -2 * h[j], b: dp[j] + h[j] * h[j] }; all.push(nw);
+    if (hull.length && hull[hull.length - 1].m === nw.m) { if (hull[hull.length - 1].b <= nw.b) return; hull.pop(); }
+    while (hull.length >= 2 && bad(hull[hull.length - 2], hull[hull.length - 1], nw)) hull.pop(); hull.push(nw); };
+  add(0);
+  for (let i = 1; i < n; i++) { const x = h[i]; while (hull.length >= 2 && at(hull[1], x) <= at(hull[0], x)) hull.shift(); dp[i] = at(hull[0], x) + x * x + C; add(i); }
+  return { dp, all };
+}
+const fmtNum = v => (v < 0 ? "−" + (-v) : String(v));
+function fmtLine(m, b) {
+  const mp = m === 0 ? "" : (m === -1 ? "−x" : m === 1 ? "x" : fmtNum(m) + "x");
+  if (!mp) return fmtNum(b);
+  return b === 0 ? mp : mp + (b < 0 ? " − " + (-b) : " + " + b);
+}
+const r1 = v => Math.round(v * 10) / 10;
+
+/* ---------- geometry ---------- */
+const PX0 = 60, PX1 = 560, PY0 = 26, PY1 = 316, HY = 376, DY = 416;
+function geo(h, C) {
+  const n = h.length, { dp, all } = solveFrog(h, C);
+  const xa = h[0], xb = h[n - 1] > h[0] ? h[n - 1] : h[0] + 1;
+  const env = x => Math.min(...all.map(l => l.m * x + l.b));
+  let lo = Infinity, hi = -Infinity;
+  for (let s = 0; s <= 60; s++) { const x = xa + (xb - xa) * s / 60, v = env(x); lo = Math.min(lo, v); hi = Math.max(hi, v); }
+  const span = Math.max(4, hi - lo); const ylo = lo - span * 0.08, yhi = hi + span * 0.55;
+  const X = x => PX0 + 14 + (x - xa) / (xb - xa) * (PX1 - PX0 - 28);
+  const Y = y => PY1 - (y - ylo) / (yhi - ylo) * (PY1 - PY0);
+  const clip = (l, x0, x1) => {
+    const f = x => l.m * x + l.b; let a = x0, b = x1;
+    if (l.m === 0) { if (l.b < ylo || l.b > yhi) return null; }
+    else { const u = (ylo - l.b) / l.m, v = (yhi - l.b) / l.m; a = Math.max(a, Math.min(u, v)); b = Math.min(b, Math.max(u, v)); if (a > b) return null; }
+    return [[X(a), Y(f(a))], [X(b), Y(f(b))]];
+  };
+  const P = Math.min(56, 470 / n);
+  return { n, h, C, dp, all, xa, xb, X, Y, clip, ylo, yhi, cx: i => PX0 + 10 + i * P + P / 2, P };
+}
+
+/* state -> elements */
+function draw(G, st) {
+  const els = [];
+  els.push({ t: "edge", id: "axx", x1: PX0, y1: PY1, x2: PX1, y2: PY1, s: "idle", w: 1.2 });
+  els.push({ t: "edge", id: "axy", x1: PX0, y1: PY0, x2: PX0, y2: PY1, s: "idle", w: 1.2 });
+  els.push({ t: "text", id: "axl", x: PX1, y: PY1 + 30, anchor: "end", label: "x = h", s: "idle", size: 12 });
+  els.push({ t: "text", id: "ayl", x: PX0 + 6, y: PY0 + 4, anchor: "start", label: "line value", s: "idle", size: 12 });
+  G.h.forEach((v, i) => els.push({ t: "text", id: "tk" + i, x: G.X(v), y: PY1 + 14, label: String(v), s: st.q && st.q.i === i ? "cur" : "idle", size: 12 }));
+  // envelope of the current deque, from the last query point onward
+  if (st.hull.length && st.showEnv !== false) {
+    const hl = st.hull.map(j => G.all[j]); const from = st.envFrom != null ? st.envFrom : G.xa;
+    let x0 = from;
+    hl.forEach((l, p) => {
+      let x1 = G.xb;
+      if (p + 1 < hl.length) { const nx = hl[p + 1]; x1 = Math.min(G.xb, (nx.b - l.b) / (l.m - nx.m)); }
+      const seg = x1 > x0 ? G.clip(l, x0, x1) : null;
+      if (seg) els.push({ t: "edge", id: "env" + l.j, x1: seg[0][0], y1: seg[0][1], x2: seg[1][0], y2: seg[1][1], s: "acc", w: 6 });
+      x0 = Math.max(x0, x1);
+    });
+  }
+  st.lines.forEach(j => {
+    const l = G.all[j], seg = G.clip(l, G.xa, G.xb); if (!seg) return;
+    const s = (st.ls && st.ls[j]) || (st.hull.includes(j) ? "done" : "idle");
+    els.push({ t: "edge", id: "ln" + j, x1: seg[0][0], y1: seg[0][1], x2: seg[1][0], y2: seg[1][1], s, w: s === "idle" ? 1.3 : 2.2 });
+    const lx = seg[0][0] + (seg[0][1] <= PY0 + 2 ? 0 : -2), ly = seg[0][1] <= PY0 + 2 ? PY0 - 8 : seg[0][1] - 8;
+    els.push({ t: "text", id: "lt" + j, x: Math.max(PX0 + 8, lx + 8), y: Math.max(14, ly), label: "L" + j, s: s === "idle" ? "idle" : s, size: 12 });
+  });
+  (st.marks || []).forEach(mk => {
+    const rx = G.X(mk.x), ry = G.Y(mk.y), px = Math.max(PX0 + 4, Math.min(PX1 - 4, rx)), py = Math.max(PY0 + 4, Math.min(PY1 - 4, ry)), off = px !== rx || py !== ry;
+    els.push({ t: "node", id: mk.id, x: px, y: py, r: 5, s: mk.s, label: "" });
+    const ty = Math.max(PY0 + 10, Math.min(PY1 - 6, py + (mk.dy || -14)));
+    if (mk.ax) els.push({ t: "text", id: mk.id + "t", x: px + (mk.dx || 0), y: ty, label: mk.label, anchor: mk.ax, s: mk.s, size: 12 });
+    else els.push({ t: "text", id: mk.id + "t", x: Math.max(PX0 + 30, Math.min(PX1 - 30, px + (mk.dx || 0))), y: ty, label: mk.label + (off ? " (off plot)" : ""), anchor: px > PX1 - 60 ? "end" : px < PX0 + 60 ? "start" : "middle", s: mk.s, size: 12 });
+  });
+  if (st.q) {
+    const qx = G.X(st.q.x), qy = G.Y(st.q.val);
+    els.push({ t: "edge", id: "qv", x1: qx, y1: PY1, x2: qx, y2: Math.max(PY0, Math.min(PY1, qy)), s: "active", w: 1.5 });
+    if (st.q.shown) {
+      els.push({ t: "node", id: "qp", x: qx, y: qy, r: 6, s: "cur", label: "" });
+      els.push({ t: "text", id: "qt", x: qx + (qx > 470 ? -10 : 10), y: qy + 18 > PY1 - 6 ? qy - 12 : qy + 18, anchor: qx > 470 ? "end" : "start", label: "min = " + fmtNum(st.q.val), s: "cur", size: 13 });
+    }
+  }
+  // deque panel
+  els.push({ t: "text", id: "dqT", x: 690, y: 22, label: "deque: front on top", s: "plain", size: 13 });
+  const pitch = Math.min(38, 250 / Math.max(1, st.hull.length));
+  st.hull.forEach((j, p) => {
+    const l = G.all[j];
+    els.push({ t: "cell", id: "dq" + j, x: 690, y: 52 + p * pitch, w: 186, h: Math.min(30, pitch - 6), label: "L" + j + ":  " + fmtLine(l.m, l.b), s: (st.ds && st.ds[j]) || (p === 0 ? "cur" : "done"), size: 12.5 });
+  });
+  // arrays
+  els.push({ t: "text", id: "hL", x: PX0 + 4, y: HY + 5, anchor: "end", label: "h", s: "plain", size: 13 });
+  els.push({ t: "text", id: "dL", x: PX0 + 4, y: DY + 5, anchor: "end", label: "dp", s: "plain", size: 13 });
+  G.h.forEach((v, i) => {
+    els.push({ t: "cell", id: "h" + i, x: G.cx(i), y: HY, w: G.P - 6, h: 28, label: String(v), s: (st.hs && st.hs[i]) || "idle", sub: String(i), subPos: "top" });
+    const d = st.dp[i];
+    els.push({ t: "cell", id: "d" + i, x: G.cx(i), y: DY, w: G.P - 6, h: 28, label: d == null ? "" : String(d), s: (st.dps && st.dps[i]) || (d == null ? "ghost" : "done") });
+  });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real monotone CHT on Frog 3 and records frames */
+function Recorder(h, C) {
+  const G = geo(h, C), n = h.length;
+  const st = { lines: [], hull: [], dp: new Array(n).fill(null), ls: {}, ds: {}, hs: {}, dps: {}, marks: [], q: null, envFrom: null, extra: [] };
+  const frames = [], cnt = { push: 0, popb: 0, popf: 0 };
+  const at = (j, x) => G.all[j].m * x + G.all[j].b;
+  const snap = (say, line, more) => frames.push({ say, line, els: draw(G, { ...st, lines: st.lines.slice(), hull: st.hull.slice(), dp: st.dp.slice(), ls: { ...st.ls }, ds: { ...st.ds }, hs: { ...st.hs }, dps: { ...st.dps }, marks: st.marks.slice(), q: st.q && { ...st.q }, extra: (st.extra || []).concat(more || []) }) });
+  const xi = (a, b) => (G.all[b].b - G.all[a].b) / (G.all[a].m - G.all[b].m);
+  function add(j, show) {
+    const l = G.all[j]; st.lines.push(j); st.ls = { [j]: "cur" };
+    const hb = st.hull.length ? st.hull[st.hull.length - 1] : null;
+    if (hb != null && G.all[hb].m === l.m) {
+      if (G.all[hb].b <= l.b) { st.ls = { [j]: "bad" }; if (show) snap(`L${j} is parallel to L${hb} and not lower: it can never win. Skip it.`, LN.par); st.ls = {}; return; }
+      st.ls = { [hb]: "bad", [j]: "cur" }; if (show) snap(`L${j} is parallel to L${hb} and lower: L${hb} is dead.`, LN.par); st.hull.pop(); cnt.popb++;
+    }
+    while (st.hull.length >= 2) {
+      const a = st.hull[st.hull.length - 2], b = st.hull[st.hull.length - 1];
+      const x12 = xi(a, b), x13 = xi(a, j), kill = (l.b - G.all[a].b) * (G.all[a].m - G.all[b].m) <= (G.all[b].b - G.all[a].b) * (G.all[a].m - l.m);
+      st.marks = [{ id: "m12", x: x12, y: at(a, x12), label: `L${a}∩L${b}`, s: kill ? "bad" : "done", dy: -14 }, { id: "m13", x: x13, y: at(a, x13), label: `L${a}∩L${j}`, s: "cur", dy: 20 }];
+      if (kill) {
+        st.ls = { [b]: "bad", [j]: "cur", [a]: "active" }; st.ds = { [b]: "bad" };
+        if (show) snap(`Test L${a}, L${b}, new L${j}: L${j} drops below L${a} at x = ${r1(x13)}, no later than L${b} does (x = ${r1(x12)}). So L${b} is never the lowest: <b>pop back</b>.`, LN.badExpr);
+        st.hull.pop(); cnt.popb++; st.ds = {}; st.ls = { [j]: "cur" };
+      } else {
+        st.ls = { [b]: "done", [j]: "cur", [a]: "active" };
+        if (show) snap(`Test L${a}, L${b}, new L${j}: L${b} takes over from L${a} at x = ${r1(x12)}, before L${j} does (x = ${r1(x13)}). L${b} owns the stretch between: it stays. <b>Push L${j}</b> at the back.`, LN.pushb);
+        break;
+      }
+    }
+    const tested = st.marks.length > 0;
+    st.marks = []; st.hull.push(j); cnt.push++; st.ds = { [j]: "active" };
+    if (show && !tested) snap(st.hull.length === 1 ? `The deque is empty: <b>push L${j}</b> = ${fmtLine(l.m, l.b)}.` : `The deque holds a single line, nothing to test: <b>push L${j}</b> = ${fmtLine(l.m, l.b)}. It has the smallest slope, so it is the rightmost piece of the envelope.`, LN.pushb);
+    else if (show && tested && frames.length && frames[frames.length - 1].line !== LN.pushb) snap(`Nothing else to remove: <b>push L${j}</b> = ${fmtLine(l.m, l.b)} at the back.`, LN.pushb);
+    st.ds = {}; st.ls = {};
+  }
+  return {
+    G, st, frames, snap, cnt,
+    run(verbose = true) {
+      st.dp[0] = 0; st.dps = { 0: "cur" }; st.hs = { 0: "cur" };
+      if (verbose) snap(`<code>dp[0] = 0</code>. Stone 0 becomes the line <code>y = −2·h[0]·x + dp[0] + h[0]²</code> = ${fmtLine(G.all[0].m, G.all[0].b)}.`, LN.init);
+      add(0, verbose); st.dps = {}; st.hs = {};
+      for (let i = 1; i < n; i++) {
+        const x = h[i]; st.hs = { [i]: "cur" }; st.dps = { [i]: "cur" };
+        st.q = { i, x, val: at(st.hull[0], x), shown: false };
+        while (st.hull.length >= 2 && at(st.hull[1], x) <= at(st.hull[0], x)) {
+          const f = st.hull[0], s = st.hull[1];
+          st.ls = { [f]: "bad", [s]: "cur" }; st.ds = { [f]: "bad" };
+          const yf = G.Y(at(f, x)), ys = G.Y(at(s, x)), sep = Math.abs(yf - ys) < 15 ? (yf < ys ? -8 : 8) : 0;
+          st.marks = [{ id: "mf", x, y: at(f, x), label: "L" + f + ": " + fmtNum(at(f, x)), s: "bad", dx: -10, dy: 4 + sep, ax: "end" }, { id: "ms", x, y: at(s, x), label: "L" + s + ": " + fmtNum(at(s, x)), s: "cur", dx: -10, dy: 4 - sep, ax: "end" }];
+          if (verbose) snap(`Query x = h[${i}] = ${x}. The second line L${s} gives ${fmtNum(at(s, x))} ≤ ${fmtNum(at(f, x))} from the front L${f}. Its slope is smaller, so for every later (larger) x it stays below: <b>pop front</b>.`, LN.popf);
+          st.hull.shift(); cnt.popf++; st.ls = {}; st.ds = {}; st.marks = [];
+        }
+        const f = st.hull[0], v = at(f, x); st.dp[i] = v + x * x + C; st.envFrom = x;
+        st.q = { i, x, val: v, shown: true }; st.ls = { [f]: "cur" };
+        if (verbose) snap(`The front L${f} is lowest at x = ${x}: min = ${fmtNum(v)}. So <code>dp[${i}] = ${fmtNum(v)} + ${x}² + ${C} = ${st.dp[i]}</code> (best jump from stone ${f}).`, LN.calc,
+          [{ t: "dot", id: "dot", path: [[G.X(x), PY1], [G.X(x), G.Y(v)]], s: "cur" }]);
+        st.ls = {}; st.q = null;
+        add(i, verbose);
+        st.hs = {}; st.dps = {};
+      }
+      if (verbose) snap(`Answer <code>dp[${n - 1}] = ${st.dp[n - 1]}</code>. Pushes ${cnt.push}, back pops ${cnt.popb}, front pops ${cnt.popf}: every line enters once and leaves at most once.`, LN.out);
+      return st.dp;
+    },
+    bsearch(x) {
+      const hl = []; const bd = (a, b, c) => (c.b - a.b) * (a.m - b.m) <= (b.b - a.b) * (a.m - c.m);
+      G.all.forEach(l => { if (hl.length && G.all[hl[hl.length - 1]].m === l.m) { if (G.all[hl[hl.length - 1]].b <= l.b) return; hl.pop(); }
+        while (hl.length >= 2 && bd(G.all[hl[hl.length - 2]], G.all[hl[hl.length - 1]], l)) hl.pop(); hl.push(l.j); });
+      st.hull = hl.slice(); st.lines = G.all.map(l => l.j); let lo = 0, hi = hl.length - 1;
+      st.q = { i: -1, x, val: at(hl[0], x), shown: false }; st.envFrom = null;
+      const range = () => { st.ds = {}; hl.forEach((j, p) => { st.ds[j] = p >= lo && p <= hi ? "active" : "idle"; }); };
+      range(); snap(`<code>queryAny(${x})</code> on the full hull: the breakpoints increase left to right, so "is the next line lower at x?" is true then false. Binary search it.`, LN.anyHead);
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1, a = hl[mid], b = hl[mid + 1]; range(); st.ds[a] = "cur"; st.ds[b] = "cur";
+        const bp = xi(a, b), go = at(b, x) <= at(a, x);
+        st.marks = [{ id: "mb", x: bp, y: at(a, bp), label: `break ${r1(bp)}`, s: go ? "done" : "bad", dy: -14 }];
+        snap(`mid = ${mid}: L${b} vs L${a} at x = ${x}: ${fmtNum(at(b, x))} ${go ? "≤" : ">"} ${fmtNum(at(a, x))}. Their breakpoint ${r1(bp)} is ${go ? "left of" : "right of"} x, so the answer is ${go ? "further right: lo = mid + 1" : "here or left: hi = mid"}.`, go ? LN.anyCmp : LN.anyHi);
+        if (go) lo = mid + 1; else hi = mid;
+      }
+      st.marks = []; range(); st.ds[hl[lo]] = "cur"; st.q = { i: -1, x, val: at(hl[lo], x), shown: true }; st.ls = { [hl[lo]]: "cur" };
+      snap(`lo = hi = ${lo}: L${hl[lo]} is lowest at x = ${x}, value ${fmtNum(at(hl[lo], x))}. O(log n) per query, nothing popped.`, LN.anyRet);
+      st.ls = {}; st.ds = {}; st.q = null;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const HS = [1, 2, 3, 5, 9, 10, 11], CC = 10;
+const G0 = geo(HS, CC), DP = G0.dp;
+const ALLJ = HS.map((_, j) => j);
+const finalHull = (() => { const R = Recorder(HS, CC); R.run(false); return R.st.hull.slice(); })();
+// true lower envelope of every line, as hull indices
+const ENVJ = (() => { const hull = []; const bad = (a, b, c) => (c.b - a.b) * (a.m - b.m) <= (b.b - a.b) * (a.m - c.m);
+  G0.all.forEach(l => { while (hull.length >= 2 && bad(G0.all[hull[hull.length - 2]], G0.all[hull[hull.length - 1]], l)) hull.pop(); hull.push(l.j); }); return hull; })();
+const base = (o) => draw(G0, Object.assign({ lines: [], hull: [], dp: DP.map(() => null), marks: [], q: null }, o));
+const noDq = els => els.filter(e => !/^dq/.test(e.id));
+
+/* scene 1 */
+const s1 = [];
+{
+  const arcs = [[0, 2], [2, 4], [4, 6]].map(([a, b], k) => ({ t: "edge", id: "arc" + k, x1: G0.cx(a), y1: HY - 18, x2: G0.cx(b), y2: HY - 18, bend: -34, dir: true, s: "cur", label: `(${HS[b]}−${HS[a]})²+C` }));
+  s1.push({ say: `Stones with strictly increasing heights <code>h</code>. A frog on stone 0 may jump forward any distance; jumping i → j costs <b>(h[j] − h[i])² + C</b> (here C = ${CC}). Reach stone ${HS.length - 1} as cheaply as possible.`,
+    els: base({}).filter(e => /^(h\d|hL)/.test(e.id)).concat(arcs) });
+  s1.push({ say: "The obvious dp: <code>dp[i] = min over j &lt; i of dp[j] + (h[i] − h[j])² + C</code>. The same shape appears whenever a transition cost multiplies something of j by something of i.",
+    els: base({ dp: DP }).filter(e => /^(h\d|d\d|hL|dL)/.test(e.id)).concat([{ t: "para", id: "f1", x: 120, y: 90, w: 560, h: 110, s: "acc", html: "<b>dp[i] = min<sub>j&lt;i</sub> ( dp[j] + (h[i] − h[j])² ) + C</b><br>O(n) candidates per state, n up to 2·10<sup>5</sup>." }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  let reads = 0; const i = 6;
+  for (let j = 0; j < i; j++) {
+    reads++; const dps = {}; for (let k = 0; k < j; k++) dps[k] = "done"; dps[j] = "active"; dps[i] = "cur";
+    s2.push({ say: j === 0 ? `Computing <code>dp[${i}]</code> directly tries every earlier stone j.` : `j = ${j}: <code>dp[${j}] + (${HS[i]} − ${HS[j]})² + ${CC} = ${DP[j] + (HS[i] - HS[j]) ** 2 + CC}</code>.`, hold: 900,
+      els: base({ dp: DP.map((v, k) => k < i ? v : null), dps, hs: { [i]: "cur", [j]: "active" } }).filter(e => /^(h\d|d\d|hL|dL)/.test(e.id)).concat([
+        { t: "dot", id: "dot", path: [[G0.cx(j), DY - 20], [G0.cx(i), DY - 20]], s: "active" },
+        { t: "counter", id: "c", x: 400, y: 200, size: 24, prefix: "candidates tried: ", value: reads, s: "active" }]) });
+  }
+  s2.push({ say: "Every state scans all earlier states: n(n − 1)/2 transitions. For n = 2·10<sup>5</sup> that is 2·10<sup>10</sup>.",
+    els: base({ dp: DP }).filter(e => /^(h\d|d\d|hL|dL)/.test(e.id)).concat([{ t: "counter", id: "c", x: 400, y: 180, size: 24, prefix: "transitions ≈ ", from: reads, value: 2e10, dur: 1400, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 230, label: "O(n²)", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const allLs = Object.fromEntries(ALLJ.map(j => [j, "done"]));
+  s3.push({ say: "Expand the square: <code>dp[j] + h[j]² − 2·h[j]·h[i] + h[i]²</code>. The only term mixing i and j is a <b>product</b>. So each stone j is a <b>line</b> <code>y = m·x + b</code> with <code>m = −2h[j]</code>, <code>b = dp[j] + h[j]²</code>, and stone i asks for the value at <code>x = h[i]</code>.",
+    els: noDq(base({ lines: ALLJ, hull: [], ls: allLs, dp: DP })) });
+  const qx = 6, qj = ENVJ.reduce((b, j) => (G0.all[j].m * qx + G0.all[j].b < G0.all[b].m * qx + G0.all[b].b ? j : b), ENVJ[0]);
+  s3.push({ say: "<code>dp[i] = h[i]² + C + (lowest line at x = h[i])</code>. Over all x, the lowest lines form the <b>lower envelope</b> (purple): a concave chain whose pieces appear in <b>decreasing slope</b> order.",
+    els: noDq(base({ lines: ALLJ, hull: ENVJ, dp: DP, q: { i: -1, x: qx, val: G0.all[qj].m * qx + G0.all[qj].b, shown: true } })) });
+  const dead = Object.fromEntries(ALLJ.filter(j => !ENVJ.includes(j)).map(j => [j, "bad"]));
+  s3.push({ say: `Lines ${ALLJ.filter(j => !ENVJ.includes(j)).map(j => "L" + j).join(", ")} are never the lowest anywhere: <b>delete them</b>. Slopes arrive decreasing (h grows), so each new line is the envelope's rightmost piece and can only kill lines at the <b>back</b>.`,
+    els: noDq(base({ lines: ALLJ, hull: ENVJ, ls: dead, dp: DP })) });
+  const path = []; ENVJ.forEach((j, p) => { const l = G0.all[j], nx = G0.all[ENVJ[p + 1]]; const xe = nx ? (nx.b - l.b) / (l.m - nx.m) : G0.xb; path.push([G0.X(Math.min(G0.xb, Math.max(G0.xa, xe))), G0.Y(l.m * Math.min(G0.xb, Math.max(G0.xa, xe)) + l.b)]); });
+  path.unshift([G0.X(G0.xa), G0.Y(G0.all[ENVJ[0]].m * G0.xa + G0.all[ENVJ[0]].b)]);
+  s3.push({ say: "Queries <code>x = h[i]</code> also increase. The best line moves right along the envelope and never comes back, so lines left behind are popped from the <b>front</b>. A deque holds the envelope; one pointer walks it forward.",
+    els: noDq(base({ lines: ALLJ, hull: ENVJ, dp: DP })).concat([{ t: "dot", id: "dot", path, s: "cur", dur: 1800 }]) });
+  // dual view: line (m, b) -> point (-m, b)
+  const ux = l => -l.m, um = Math.max(...G0.all.map(ux)), u0 = Math.min(...G0.all.map(ux)), bm = Math.max(...G0.all.map(l => l.b)), b0 = Math.min(...G0.all.map(l => l.b));
+  const DX = u => 110 + (u - u0) / Math.max(1, um - u0) * 560, DYp = b => 380 - (b - b0) / Math.max(1, bm - b0) * 320;
+  const pts = (hl, extraS) => G0.all.map(l => ({ t: "node", id: "pt" + l.j, x: DX(ux(l)), y: DYp(l.b), r: 9, label: "", s: (extraS && extraS[l.j]) || (hl.includes(l.j) ? "done" : "bad"), sub: "L" + l.j, subPos: "top" }));
+  const hullPoly = { t: "poly", id: "hp", pts: ENVJ.map(j => [DX(ux(G0.all[j])), DYp(G0.all[j].b)]), closed: false, s: "acc" };
+  const axes = [{ t: "edge", id: "dax", x1: 90, y1: 400, x2: 700, y2: 400, s: "idle", w: 1.2 }, { t: "edge", id: "day", x1: 90, y1: 40, x2: 90, y2: 400, s: "idle", w: 1.2 },
+    { t: "text", id: "daxl", x: 700, y: 422, anchor: "end", label: "−m (= 2·h[j])", s: "idle", size: 12 }, { t: "text", id: "dayl", x: 96, y: 34, anchor: "start", label: "b", s: "idle", size: 12 }];
+  s3.push({ say: "Why \"convex hull\"? Map line j to the point <code>(−m, b)</code>. Minimising <code>b + m·x = b − (−m)·x</code> means pushing a line of slope x up from below until it touches a point: it always touches the <b>lower convex hull</b>. The deleted lines are exactly the points above the hull.",
+    els: axes.concat([hullPoly]).concat(pts(ENVJ)) });
+  const qj2 = qj, u = ux(G0.all[qj2]), bq = G0.all[qj2].b, c0 = bq - qx * u;
+  const sup = { t: "edge", id: "sup", x1: DX(u0 - 0.5), y1: DYp(qx * (u0 - 0.5) + c0), x2: DX(um + 0.5), y2: DYp(qx * (um + 0.5) + c0), s: "cur", w: 2 };
+  s3.push({ say: `For x = ${qx} the slope-${qx} line first touches L${qj2}'s point: the same answer as the envelope. New points arrive on the right (−m grows), so the deque is Andrew's monotone chain, and <code>bad()</code> is its cross-product turn test.`,
+    els: axes.concat([hullPoly, sup]).concat(pts(ENVJ, { [qj2]: "cur" })) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(HS, CC); R.run(true); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Envelope order.</b> On the lower envelope the pieces go left to right by decreasing slope (a smaller slope wins for large x). A new line has the smallest slope, so it is the last piece.",
+    "<b>Back pops are safe.</b> Call the lines A, B (back) and N (new). If N meets A no later than B does (x<sub>AN</sub> ≤ x<sub>AB</sub>), then also x<sub>BN</sub> ≤ x<sub>AB</sub>. Left of x<sub>AB</sub>, A ≤ B; right of it, N ≤ B. B is never the unique minimum, and later lines only lower the envelope.",
+    "<b>Front pops are safe.</b> If the second line is ≤ the front at x, its smaller slope keeps it ≤ for all x' ≥ x, and every later query is ≥ x.",
+    "<b>The front answers the query.</b> After the front loop, x ≤ breakpoint(front, second) ≤ every later breakpoint, so the front is ≤ each later deque line at x; popped lines never beat it (claims 2 and 3)."
+  ];
+  const R = Recorder(HS, CC); R.run(true); const fr = R.frames;
+  const pick = re => (fr.find(f => re.test(f.say)) || fr[fr.length - 1]).els;
+  s5.push({ say: "Claim 1: the purple pieces are shallow on the left and steep on the right: slopes decrease, and the newest line is the last piece.", extra: H.claims(claims, 0), els: fr[fr.length - 1].els });
+  s5.push({ say: "Claim 2: the marks show where the anchor A (amber) meets the back line B (red) and the new line N (cyan). N gets under A first, so B is squeezed out everywhere.", extra: H.claims(claims, 1), els: pick(/pop back/) });
+  s5.push({ say: "Claim 3: the second line is already lower at this x, and lines with smaller slope only pull further ahead to the right.", extra: H.claims(claims, 2), els: pick(/pop front/) });
+  s5.push({ say: "Claim 4: when the front loop stops, the front line is the lowest at the query point.", extra: H.claims(claims, 3), els: pick(/is lowest at x/) });
+  s5.push({ say: "So every dp[i] reads the true minimum over all earlier stones.", extra: H.claims(claims, 4), els: fr[fr.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(HS, CC); R.run(false); const c = R.cnt, tot = c.push + c.popb + c.popf;
+  const fin = draw(G0, { lines: ALLJ, hull: R.st.hull, dp: DP, marks: [], q: null, envFrom: HS[HS.length - 1] - 0.001 });
+  s6.push({ say: "One query can pop many lines, one insertion can pop many lines. But a line is pushed once and can leave only once, from one end. Count every deque operation over the whole run.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 690, y: 300, size: 17, prefix: "push + pops = ", from: 0, value: tot, s: "cur" }]) });
+  s6.push({ say: `Here ${c.push} pushes + ${c.popb} back pops + ${c.popf} front pops = ${tot} ≤ 2n = ${2 * HS.length}. Each <code>bad()</code> test either pops or ends the loop: O(1) amortised per stone.`,
+    els: fin.concat([{ t: "counter", id: "c1", x: 690, y: 300, size: 17, prefix: "push + pops = ", from: tot, value: tot, s: "done" },
+      { t: "badge", id: "b1", x: 690, y: 330, label: "sorted queries: O(n)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 358, label: "any queries: O(n log n)", s: "cur" }, { t: "badge", id: "b3", x: 690, y: 386, label: "naive: O(n²)", s: "bad" }]) });
+}
+
+/* scene 7: code synced */
+const QX7 = 7;
+const s7 = [];
+{
+  const R = Recorder([2, 3, 5, 6, 8], 10); R.run(true);
+  R.snap("The front pops above destroyed the left part of the hull. When queries are not sorted we keep the whole hull and binary search instead:", LN.anyHead);
+  const R2 = Recorder([2, 3, 5, 6, 8], 10); R2.run(false); R2.bsearch(QX7);
+  R.frames.concat(R2.frames).forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Overflow in the test.</b> (b3 − b1)(m1 − m2) multiplies an intercept gap (~10<sup>12</sup> or more) by a slope gap: use <code>__int128</code>. Doubles break on near-ties.",
+  "<b>Equal slopes.</b> Parallel lines never intersect, so <code>bad()</code> is meaningless for them. Keep only the lower one before testing.",
+  "<b>Check both orders.</b> The front walk needs non-decreasing x; for any x use <code>queryAny</code>. Unsorted slopes break the deque entirely: use a <a href=\"14-dp-cht-with-li-chao-tree.html\">Li Chao tree</a>. For max, negate m and b."
+];
+const trig = [
+  "<b>dp[i] = min over j of (A[j]·B[i] + C[j]) + D[i]</b>: one product term mixes i and j",
+  "Costs like (x[i] − x[j])², sum[i]·sum[j], width × height after sorting",
+  "Cut into k groups with a squared cost: one CHT pass per layer (or add the Aliens / lambda trick)"
+];
+const variants = [
+  "<b>Slopes sorted, queries sorted</b><br>Deque with a front pointer (this page). O(n) total.",
+  "<b>Slopes sorted, queries any order</b><br>Keep the full hull, binary search the breakpoints: <code>queryAny</code>, O(log n).",
+  "<b>Slopes in any order</b><br>Li Chao tree O(log X), or a multiset line container (KACTL style) O(log n). Offline: sort lines, or CDQ divide and conquer."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 240, html: p, s: "bad" })) },
+  { say: "Which version of the trick? Decide by what is sorted.", extra: "<ul>" + variants.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: variants.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 240, html: p, s: i === 0 ? "cur" : "acc" })) },
+  { say: "Reach for the convex hull trick when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 240, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>C | h[0] h[1] …</code>: 2 to 8 strictly increasing heights between 0 and 99, C between 0 and 999.",
+  value: "3 | 1 2 3 5 8 9",
+  tests: ["0 | 4 9", "10 | 1 2 4 5 7 8 10", "999 | 0 1 2 3 4 5 6 7", "0 | 0 10 20 30 40 50 60 99"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (parts.length !== 2) throw new Error("Write C, a bar, then the heights.");
+    const C = Number(parts[0]);
+    if (!Number.isInteger(C) || C < 0 || C > 999) throw new Error("C must be an integer from 0 to 999.");
+    const h = parts[1].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (h.length < 2 || h.length > 8) throw new Error("Give between 2 and 8 heights.");
+    if (h.some(x => !Number.isInteger(x) || x < 0 || x > 99)) throw new Error("Heights must be integers from 0 to 99.");
+    for (let i = 1; i < h.length; i++) if (h[i] <= h[i - 1]) throw new Error("Heights must be strictly increasing.");
+    const R = Recorder(h, C); R.run(true); return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Frog 3 (DP contest Z)", url: "https://atcoder.jp/contests/dp/tasks/dp_z", judge: "AtCoder", level: "easy", note: "exactly this page" },
+  { name: "Kalila and Dimna in the Logging Industry (319C)", url: "https://codeforces.com/problemset/problem/319/C", judge: "Codeforces", level: "medium", note: "dp[j] + b[j]·a[i], both sorted" },
+  { name: "Monster Game I", url: "https://cses.fi/problemset/task/2084", judge: "CSES", level: "medium", note: "sorted slopes; check which way queries move" },
+  { name: "The Fair Nut and Rectangles (1083E)", url: "https://codeforces.com/problemset/problem/1083/E", judge: "Codeforces", level: "medium", note: "sort, then a max-CHT" },
+  { name: "Split the sequence (APIO 2014)", url: "https://oj.uz/problem/view/APIO14_sequence", judge: "oj.uz", level: "hard", note: "k layers of CHT plus reconstruction" }
+];
+const s10 = [{ say: "Practice, easy to hard. Rewrite each recurrence as min over lines first; the code above then fits unchanged.", extra: H.practice(practice), els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: "Convex hull trick (monotone)",
+  subtitle: "Turn every earlier state into a line and every query into an x. Sorted slopes let a deque keep the lower envelope; sorted queries let the best line only walk forward: O(n) after the O(n²) dp.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "line in the deque"], ["acc", "lower envelope"], ["cur", "new line / answer"], ["active", "query / anchor line"], ["bad", "popped"], ["idle", "dead line"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

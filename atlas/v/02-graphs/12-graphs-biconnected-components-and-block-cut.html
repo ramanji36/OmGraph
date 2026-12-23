@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Biconnected components and the block-cut tree · CP Atlas</title>
+<meta name="description" content="Pop the DFS vertex stack whenever low[v] >= tin[u]: each pop (plus u) is a block, blocks meet only at cut vertices, and linking blocks to their cut vertices gives a tree.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;biconnected components&quot;,&quot;blocks&quot;,&quot;block-cut tree&quot;,&quot;articulation points&quot;,&quot;vertex stack&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Biconnected components and the block-cut tree
+// @blurb Pop the DFS vertex stack whenever low[v] >= tin[u]: each pop (plus u) is a block, blocks meet only at cut vertices, and linking blocks to their cut vertices gives a tree.
+// @tags biconnected components, blocks, block-cut tree, articulation points, vertex stack
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, m, timer_ = 0;
+vector<vector<int>> g;
+vector<int> tin, low, stk;
+vector<vector<int>> blocks;                    // vertex sets of the biconnected components
+
+void dfs(int u, int p) {
+    tin[u] = low[u] = ++timer_;
+    stk.push_back(u);
+    for (int v : g[u]) {
+        if (v == p) continue;
+        if (tin[v]) {
+            low[u] = min(low[u], tin[v]);      // back edge
+        } else {
+            dfs(v, u);
+            low[u] = min(low[u], low[v]);
+            if (low[v] >= tin[u]) {            // u separates v's subtree: close a block
+                blocks.push_back({u});         // u is shared, so it stays on the stack
+                int w;
+                do { w = stk.back(); stk.pop_back(); blocks.back().push_back(w); } while (w != v);
+            }
+        }
+    }
+}
+
+int main() {
+    cin >> n >> m;
+    g.assign(n, {});
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b; --a; --b;
+        if (a == b) continue;                  // self-loops never matter
+        g[a].push_back(b); g[b].push_back(a);
+    }
+    tin.assign(n, 0); low.assign(n, 0);
+    for (int v = 0; v < n; v++) if (!tin[v]) {
+        dfs(v, -1); stk.pop_back();            // the root is left alone on the stack
+        if (g[v].empty()) blocks.push_back({v}); // isolated vertex: its own block
+    }
+    for (auto& b : blocks) sort(b.begin(), b.end());
+    sort(blocks.begin(), blocks.end());
+
+    // block-cut tree: node i = block i, node K + j = j-th cut vertex
+    int K = blocks.size();
+    vector<int> cnt(n, 0), cutId(n, -1), cuts;
+    for (auto& b : blocks) for (int v : b) cnt[v]++;
+    for (int v = 0; v < n; v++) if (cnt[v] >= 2) { cutId[v] = K + cuts.size(); cuts.push_back(v); }
+    vector<pair<int, int>> tree;               // edge: block -- cut vertex inside it
+    for (int i = 0; i < K; i++) for (int v : blocks[i]) if (cutId[v] >= 0) tree.push_back({i, cutId[v]});
+
+    cout << K << "\\n";
+    for (auto& b : blocks) { for (int v : b) cout << v + 1 << " "; cout << "\\n"; }
+    cout << cuts.size() << "\\n";
+    for (int v : cuts) cout << v + 1 << " ";
+    cout << "\\n" << tree.size() << "\\n";
+    for (auto [b, c] : tree) cout << "B" << b << " " << cuts[c - K] + 1 << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("void dfs(int u, int p)"), visit: L("tin[u] = low[u] = ++timer_"), push: L("stk.push_back(u);"),
+  back: L("low[u] = min(low[u], tin[v]);"), tree: L("dfs(v, u);"), up: L("low[u] = min(low[u], low[v]);"),
+  test: L("if (low[v] >= tin[u])"), open: L("blocks.push_back({u});"), pop: L("do { w = stk.back()"),
+  rootPop: L("dfs(v, -1); stk.pop_back();"), iso: L("if (g[v].empty()) blocks.push_back({v})"),
+  cnt: L("for (auto& b : blocks) for (int v : b) cnt[v]++;"), cut: L("if (cnt[v] >= 2)"), tedge: L("tree.push_back({i, cutId[v]})")
+};
+const GX0 = 60, GX1 = 360, TX = 425;
+const BCOL = ["done", "acc", "hi"];
+
+/* ---------- DFS-tree layout (runs the same DFS order as the C++) ---------- */
+function buildAdj(n, edges) {
+  const adj = [...Array(n)].map(() => []);
+  edges.forEach(([a, b], i) => { adj[a].push([b, i]); adj[b].push([a, i]); });
+  return adj;
+}
+function dfsLayout(n, edges) {
+  const adj = buildAdj(n, edges), par = Array(n).fill(-2), depth = Array(n).fill(0), ch = [...Array(n)].map(() => []), roots = [];
+  const rec = (u, pe) => { for (const [v, id] of adj[u]) { if (id === pe || par[v] !== -2) continue; par[v] = u; depth[v] = depth[u] + 1; ch[u].push(v); rec(v, id); } };
+  for (let v = 0; v < n; v++) if (par[v] === -2) { par[v] = -1; roots.push(v); rec(v, -1); }
+  const X = Array(n).fill(0); let slot = 0;
+  const place = u => { if (!ch[u].length) { X[u] = slot++; return; } ch[u].forEach(place); X[u] = (X[ch[u][0]] + X[ch[u][ch[u].length - 1]]) / 2; };
+  roots.forEach((r, i) => { if (i) slot += 0.6; place(r); });
+  const maxD = Math.max(...depth), span = Math.max(1, slot - 1);
+  const dy = Math.min(54, 370 / Math.max(1, maxD));
+  const pos = X.map((x, v) => [slot <= 1 ? (GX0 + GX1) / 2 : GX0 + (GX1 - GX0) * x / span, 44 + depth[v] * dy]);
+  return { pos, par, depth, ch, roots, cx: (GX0 + GX1) / 2 };
+}
+
+/* points along a quadratic edge (same geometry as the engine), so dots follow curved back edges */
+function arcPts(A, B, bend) {
+  const dx = B[0] - A[0], dy = B[1] - A[1], Ln = Math.hypot(dx, dy) || 1, ux = dx / Ln, uy = dy / Ln;
+  const mx = (A[0] + B[0]) / 2 - uy * bend, my = (A[1] + B[1]) / 2 + ux * bend, cx = 2 * mx - (A[0] + B[0]) / 2, cy = 2 * my - (A[1] + B[1]) / 2;
+  const out = []; for (let k = 0; k <= 8; k++) { const t = k / 8; out.push([+((1 - t) * (1 - t) * A[0] + 2 * (1 - t) * t * cx + t * t * B[0]).toFixed(1), +((1 - t) * (1 - t) * A[1] + 2 * (1 - t) * t * cy + t * t * B[1]).toFixed(1)]); }
+  return out;
+}
+
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  if (p.length < 3) return p;
+  const cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], up = [];
+  for (const q of p) { while (lo.length >= 2 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.slice().reverse()) { while (up.length >= 2 && cr(up[up.length - 2], up[up.length - 1], q) <= 0) up.pop(); up.push(q); }
+  return lo.slice(0, -1).concat(up.slice(0, -1));
+}
+function blob(points, pad) {
+  const ring = [];
+  points.forEach(([x, y]) => { for (let k = 0; k < 10; k++) { const a = k * Math.PI / 5; ring.push([+(x + pad * Math.cos(a)).toFixed(1), +(y + pad * Math.sin(a)).toFixed(1)]); } });
+  return hull(ring);
+}
+
+const fmtBlock = vs => { const s = vs.slice().sort((a, b) => a - b).map(v => v + 1); return "{" + (s.length <= 4 ? s.join(",") : s.slice(0, 3).join(",") + ",+" + (s.length - 3)) + "}"; };
+const keyOf = vs => vs.slice().sort((a, b) => a - b).join("_");
+
+/* ---------- recorder: runs the real vertex-stack DFS, then builds the block-cut tree ---------- */
+function Recorder(G, opt) {
+  opt = opt || {};
+  const n = G.n, E = G.edges, lay = dfsLayout(n, E), pos = G.pos || lay.pos, adj = buildAdj(n, E);
+  const R = n > 10 ? 16 : 18;
+  const tin = Array(n).fill(0), low = Array(n).fill(0), done = Array(n).fill(false), onStk = Array(n).fill(false), stk = [];
+  const seenBack = {}, edgeBlock = {};
+  const treeId = Array(n).fill(-1);
+  (function () { const vis = Array(n).fill(false); const rec = (u, pe) => { vis[u] = true; for (const [v, id] of adj[u]) { if (id === pe) continue; if (!vis[v]) { treeId[v] = id; rec(v, id); } } }; for (let v = 0; v < n; v++) if (!vis[v]) rec(v, -1); })();
+  const treeSet = {}; treeId.forEach(id => { if (id >= 0) treeSet[id] = true; });
+  const bendOf = {}, pairCount = {};
+  E.forEach(([a, b], i) => {
+    if (a === b || treeSet[i]) return;
+    const [d, an] = lay.depth[a] >= lay.depth[b] ? [a, b] : [b, a];
+    const k = Math.min(a, b) + "_" + Math.max(a, b); pairCount[k] = (pairCount[k] || 0) + 1;
+    const pairTree = treeId[a] === -1 && treeId[b] === -1 ? false : E.some(([x, y], j) => treeSet[j] && Math.min(x, y) + "_" + Math.max(x, y) === k);
+    const gap = Math.abs(lay.depth[d] - lay.depth[an]);
+    const mag = G.pos ? 22 * (pairCount[k] - 1 + (pairTree ? 1 : 0)) : gap <= 1 ? 22 * pairCount[k] : 26 + 7 * gap;
+    let side = 1, bestScore = -1;
+    for (const sg of [1, -1]) {
+      const P = arcPts(pos[d], pos[an], sg * mag)[4];
+      let sc = Math.min(...pos.map(q => Math.hypot(q[0] - P[0], q[1] - P[1])));
+      if (P[0] < 12 || P[0] > 400) sc -= 1000;
+      if (sc > bestScore) { bestScore = sc; side = sg; }
+    }
+    bendOf[i] = { from: d, to: an, bend: side * mag };
+  });
+  let timer = 0;
+  const blocks = [];                       // emission order: {vs, col}
+  const st = { phase: "dfs", ns: {}, es: {}, test: null, hiBlock: -1, showTree: null, path: null, cutKnown: false };
+  const frames = [];
+  const inBlocks = v => blocks.filter(b => b.vs.includes(v)).length;
+  function centroid(vs) { let x = 0, y = 0; vs.forEach(v => { x += pos[v][0]; y += pos[v][1]; }); return [x / vs.length, y / vs.length]; }
+
+  /* block-cut tree (built from the blocks in sorted order, like the C++) */
+  let T = null;
+  function buildTree() {
+    const sorted = blocks.map(b => b.vs.slice().sort((a, c) => a - c)).sort((a, b) => { for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) return a[i] - b[i]; return a.length - b.length; });
+    const cnt = Array(n).fill(0); sorted.forEach(b => b.forEach(v => cnt[v]++));
+    const cuts = []; for (let v = 0; v < n; v++) if (cnt[v] >= 2) cuts.push(v);
+    const nodes = sorted.map((b, i) => ({ key: "B" + keyOf(b), kind: "b", vs: b, i })).concat(cuts.map(v => ({ key: "C" + v, kind: "c", v })));
+    const idx = {}; nodes.forEach((nd, i) => idx[nd.key] = i);
+    const adjT = nodes.map(() => []), tedges = [];
+    sorted.forEach((b, i) => b.forEach(v => { if (cnt[v] >= 2) { const a = i, c = idx["C" + v]; adjT[a].push(c); adjT[c].push(a); tedges.push([a, c]); } }));
+    // tidy layout of the forest
+    const par = Array(nodes.length).fill(-2), depth = Array(nodes.length).fill(0), ch = nodes.map(() => []), roots = [];
+    const order = [];
+    const starts = [Math.max(0, sorted.findIndex(b => b.includes(0)))].concat([...Array(nodes.length).keys()]);
+    for (const start of starts) if (par[start] === -2) {
+      par[start] = -1; roots.push(start); const q = [start];
+      while (q.length) { const x = q.shift(); order.push(x); for (const y of adjT[x]) if (par[y] === -2) { par[y] = x; depth[y] = depth[x] + 1; ch[x].push(y); q.push(y); } }
+    }
+    const X = Array(nodes.length).fill(0); let slot = 0;
+    const place = u => { if (!ch[u].length) { X[u] = slot++; return; } ch[u].forEach(place); X[u] = (X[ch[u][0]] + X[ch[u][ch[u].length - 1]]) / 2; };
+    roots.forEach((r, i) => { if (i) slot += 0.4; place(r); });
+    const maxD = Math.max(0, ...depth), span = Math.max(1, slot - 1), x0 = 480, x1 = 735;
+    const dy = Math.min(64, 340 / Math.max(1, maxD));
+    const gapX = (x1 - x0) / span, tpos = X.map((x, i) => [slot <= 1 ? (x0 + x1) / 2 : x0 + (x1 - x0) * x / span, 70 + depth[i] * dy]);
+    if (gapX < 66) tpos.forEach((p, i) => { if (!ch[i].length && Math.round(X[i]) % 2) p[1] += 32; });   // stagger crowded leaves
+    T = { sorted, cnt, cuts, nodes, idx, adjT, tedges, tpos };
+    return T;
+  }
+  function treePath(a, b) {               // tree path between the nodes representing vertices a and b
+    const nodeOf = v => T.cnt[v] >= 2 ? T.idx["C" + v] : T.sorted.findIndex(bl => bl.includes(v));
+    const s = nodeOf(a), t = nodeOf(b), prev = Array(T.nodes.length).fill(-2); prev[s] = -1; const q = [s];
+    while (q.length) { const x = q.shift(); for (const y of T.adjT[x]) if (prev[y] === -2) { prev[y] = x; q.push(y); } }
+    if (prev[t] === -2) return null;
+    const path = []; for (let x = t; x !== -1; x = prev[x]) path.push(x); return path.reverse();
+  }
+
+  function draw(more) {
+    const els = [];
+    blocks.forEach((b, k) => els.push({ t: "poly", id: "h" + keyOf(b.vs), pts: blob(b.vs.map(v => pos[v]), b.vs.length === 1 ? 26 : 24), s: st.hiBlock === k ? "cur" : b.col, dash: true }));
+    E.forEach(([a, b], i) => {
+      if (a === b) return;
+      const blk = edgeBlock[i];
+      if (treeSet[i]) {
+        const c = lay.par[b] === a && treeId[b] === i ? b : a, p = lay.par[c];
+        let s = "idle"; if (blk != null) s = blocks[blk].col; else if (tin[c]) s = "active";
+        if (st.es[i]) s = st.es[i];
+        els.push({ t: "edge", id: "e" + i, x1: pos[p][0], y1: pos[p][1], x2: pos[c][0], y2: pos[c][1], r1: R, r2: R, s });
+      } else {
+        const B = bendOf[i]; let s = blk != null ? blocks[blk].col : seenBack[i] ? "active" : "idle"; if (st.es[i]) s = st.es[i];
+        els.push({ t: "edge", id: "e" + i, x1: pos[B.from][0], y1: pos[B.from][1], x2: pos[B.to][0], y2: pos[B.to][1], r1: R, r2: R, bend: B.bend, s, dir: !!seenBack[i] && blk == null });
+      }
+    });
+    for (let v = 0; v < n; v++) {
+      let s = "idle"; if (onStk[v]) s = "active"; else if (done[v]) s = "done";
+      if (inBlocks(v) >= 2) s = "bad";
+      if (st.ns[v]) s = st.ns[v];
+      els.push({ t: "node", id: "n" + v, x: pos[v][0], y: pos[v][1], r: R, label: String(v + 1), s });
+    }
+    if (st.phase === "dfs" && opt.panel !== false) {
+      els.push({ t: "text", id: "sh", x: 480, y: 28, label: "stack (v: tin/low)", size: 12, s: "plain" });
+      stk.forEach((v, i) => els.push({ t: "cell", id: "s" + v, x: 480, y: 420 - i * 32, w: 96, h: 27, label: (v + 1) + ": " + tin[v] + "/" + low[v], s: st.ns[v] === "cur" ? "cur" : "active" }));
+      els.push({ t: "text", id: "bh", x: 560, y: 28, label: "blocks, in order found", size: 12, s: "plain", anchor: "start" });
+      blocks.forEach((b, k) => els.push({ t: "text", id: "bl" + keyOf(b.vs), x: 560, y: 58 + k * 26, label: fmtBlock(b.vs), size: 14, s: st.hiBlock === k ? "cur" : b.col, anchor: "start", mono: true }));
+      if (st.test) els.push({ t: "text", id: "test", x: 690, y: 405, label: st.test[0], s: st.test[1], size: 14, bold: true });
+    }
+    if (st.showTree && T) {
+      const mode = st.showTree;                  // "src": sitting on the graph, "dst": in the tree
+      const onPath = new Set(st.path || []);
+      const pe = new Set(); if (st.path) for (let i = 0; i + 1 < st.path.length; i++) { pe.add(st.path[i] + "_" + st.path[i + 1]); pe.add(st.path[i + 1] + "_" + st.path[i]); }
+      if (mode === "dst") T.tedges.forEach(([a, c]) => els.push({ t: "edge", id: "te" + T.nodes[a].key + T.nodes[c].key, x1: T.tpos[a][0], y1: T.tpos[a][1], x2: T.tpos[c][0], y2: T.tpos[c][1], r1: 16, r2: 15, s: pe.has(a + "_" + c) ? "cur" : "idle" }));
+      T.nodes.forEach((nd, i) => {
+        const p = mode === "dst" ? T.tpos[i] : nd.kind === "b" ? centroid(nd.vs) : pos[nd.v];
+        const blk = nd.kind === "b" ? blocks.find(b => keyOf(b.vs) === keyOf(nd.vs)) : null;
+        const s = onPath.has(i) ? "cur" : nd.kind === "b" ? blk.col : "bad";
+        if (nd.kind === "b") { const lab = fmtBlock(nd.vs); els.push({ t: "cell", id: "tb" + nd.key, x: p[0], y: p[1], w: Math.max(48, 8 * lab.length + 10), h: 28, label: lab, s }); }
+        else els.push({ t: "node", id: "tc" + nd.key, x: p[0], y: p[1], r: 15, label: String(nd.v + 1), s });
+      });
+      if (mode === "dst") els.push({ t: "text", id: "th", x: 620, y: 28, label: "block-cut tree", size: 13, s: "plain" });
+    }
+    return els.concat(more || []);
+  }
+  const snap = (say, line, more, hold) => { const f = { say, line, els: draw(more) }; if (hold) f.hold = hold; frames.push(f); };
+  const reset = () => { st.es = {}; st.test = null; st.hiBlock = -1; };
+  function emit(vs) {
+    const k = blocks.length; blocks.push({ vs, col: BCOL[k % 3] });
+    const set = new Set(vs);
+    E.forEach(([a, b], i) => { if (a !== b && edgeBlock[i] == null && set.has(a) && set.has(b)) edgeBlock[i] = k; });
+    return k;
+  }
+  function run(verbose) {
+    let rootNote = false;
+    const dfs = (u, p, from) => {
+      tin[u] = low[u] = ++timer; stk.push(u); onStk[u] = true;
+      reset(); st.ns = { [u]: "cur" };
+      if (verbose) snap(from == null ? `Start at <b>${u + 1}</b>: <code>tin = low = ${tin[u]}</code>, push it.` : `Tree edge to <b>${u + 1}</b>: <code>tin = low = ${tin[u]}</code>, push it.`, [LN.visit, LN.push], from == null ? [] : [{ t: "dot", id: "dot", path: [pos[from], pos[u]] }]);
+      for (const [v, id] of adj[u]) {
+        if (v === p || v === u) continue;
+        if (tin[v]) {
+          if (tin[v] > tin[u]) continue;
+          const old = low[u]; low[u] = Math.min(low[u], tin[v]); seenBack[id] = true;
+          reset(); st.ns = { [u]: "cur", [v]: "hi" }; st.es = { [id]: "hi" };
+          if (verbose) snap(`Back edge <b>${u + 1}–${v + 1}</b>: <code>low[${u + 1}] = ${low[u]}</code>${low[u] === old ? " (unchanged)" : ""}.`, LN.back, [{ t: "dot", id: "dot", path: arcPts(pos[u], pos[v], bendOf[id].from === u ? bendOf[id].bend : -bendOf[id].bend), s: "acc" }]);
+        } else {
+          dfs(v, u, u);
+          low[u] = Math.min(low[u], low[v]); done[v] = true;
+          reset(); st.ns = { [u]: "cur" };
+          if (low[v] >= tin[u]) {
+            const vs = [u]; let w;
+            do { w = stk.pop(); onStk[w] = false; vs.push(w); } while (w !== v);
+            const k = emit(vs); st.hiBlock = k;
+            st.test = [`low[${v + 1}] = ${low[v]} ≥ tin[${u + 1}] = ${tin[u]}`, "bad"];
+            const rootTxt = p === -1 && !rootNote ? " At the root this always fires; no special case is needed." : "";
+            if (p === -1) rootNote = true;
+            if (verbose) snap(`Back at <b>${u + 1}</b>: <code>low[${v + 1}] ≥ tin[${u + 1}]</code>, so ${u + 1} seals off what is above ${v + 1} on the stack. Pop down to ${v + 1}, add ${u + 1}: block <b>${fmtBlock(vs)}</b>. ${u + 1} itself stays on the stack.${rootTxt}`, [LN.test, LN.open, LN.pop], [], 2500);
+          } else {
+            st.test = [`low[${v + 1}] = ${low[v]} < tin[${u + 1}] = ${tin[u]}`, "done"];
+            if (verbose) snap(`Back at <b>${u + 1}</b>: ${v + 1}'s part still climbs above ${u + 1}, so its block is not finished. Leave it on the stack.`, [LN.up, LN.test]);
+          }
+        }
+      }
+    };
+    for (let v = 0; v < n; v++) if (!tin[v]) {
+      dfs(v, -1, null);
+      stk.pop(); onStk[v] = false; done[v] = true;
+      const iso = !adj[v].some(([w]) => w !== v);
+      if (iso) emit([v]);
+      reset(); st.ns = {};
+      if (iso) st.hiBlock = blocks.length - 1;
+      if (verbose) snap(iso ? `<b>${v + 1}</b> has no neighbours: pop it and record it as a block on its own.` : `DFS from <b>${v + 1}</b> is over. Only the root is left on the stack: pop it (it is already in its blocks).`, iso ? [LN.rootPop, LN.iso] : LN.rootPop);
+    }
+    reset(); st.ns = {};
+  }
+  function tree(verbose) {
+    buildTree(); st.phase = "tree";
+    st.cutKnown = true;
+    if (verbose) snap(`Count blocks per vertex: the ones in 2 or more blocks are the cut vertices${T.cuts.length ? " (<b>" + T.cuts.map(v => v + 1).join(", ") + "</b>)" : ""}. Every other vertex lives in exactly one block.`, [LN.cnt, LN.cut]);
+    st.showTree = "src";
+    if (verbose) snap("Lift each block off the graph as one node, and copy each cut vertex.", LN.cut, [], 1500);
+    st.showTree = "dst";
+    if (verbose) snap(`Join every block to the cut vertices it contains: ${T.nodes.length} nodes, ${T.tedges.length} edges. That is the <b>block-cut tree</b>.`, LN.tedge, [], 2400);
+  }
+  function showPath(a, b, verbose) {
+    const P = treePath(a, b); if (!P) return null;
+    st.path = P;
+    const cutsOn = P.map(i => T.nodes[i]).filter(nd => nd.kind === "c" && nd.v !== a && nd.v !== b).map(nd => nd.v + 1);
+    const pts = P.map(i => T.tpos[i]);
+    if (verbose) snap(`Which vertices lie on <b>every</b> path from ${a + 1} to ${b + 1}? Walk the tree between them: the cut vertices on that path, <b>${cutsOn.length ? cutsOn.join(", ") : "none"}</b>.`, LN.tedge, pts.length >= 2 ? [{ t: "dot", id: "dot", path: pts, s: "cur", dur: 1800 }] : [], 2600);
+    return cutsOn;
+  }
+  return { st, frames, snap, draw, run, tree, showPath, pos, lay, blocks, buildTree, get T() { return T; } };
+}
+
+/* ---------- the example ---------- */
+const EX = { n: 9, edges: [[0, 1], [1, 2], [2, 0], [0, 3], [3, 4], [4, 0], [2, 5], [5, 6], [6, 2], [6, 7], [7, 8]],
+  pos: [[170, 60], [70, 150], [190, 190], [300, 60], [330, 160], [90, 300], [220, 330], [330, 270], [380, 390]] };
+const fin = (tree, opt) => { const R = Recorder(EX, opt); R.run(false); if (tree) R.tree(false); return R; };
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(EX, { panel: false });
+  s1.push({ say: "An undirected graph: 9 vertices, 11 edges.", els: R.draw() });
+  const F = fin(false, { panel: false });
+  s1.push({ say: "Split the <b>edges</b> into <b>biconnected components</b> (blocks): maximal pieces that no single vertex deletion can disconnect. Then link them into a tree.", els: F.draw(), hold: 2400 });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const F = fin(false, { panel: false }); const base = Recorder(EX, { panel: false }).draw();
+  const m = EX.edges.length, n = EX.n;
+  s2.push({ say: "Definition-driven: two edges share a block iff no single vertex separates them.", els: base.map(e => e.id === "e0" || e.id === "e9" ? { ...e, s: "cur", w: 3 } : e) });
+  s2.push({ say: "Edges 1–2 and 7–8: deleting 3 separates them, so they are in different blocks. Now repeat for every pair of edges and every vertex…", hold: 1200, els: base.map(e => e.id === "e0" || e.id === "e9" ? { ...e, s: "cur", w: 3 } : e.id === "n2" ? { ...e, s: "bad" } : e).concat([{ t: "counter", id: "c1", x: 600, y: 200, size: 20, prefix: "pairs × deletions: ", from: 0, value: m * m * n, s: "active" }]) });
+  s2.push({ say: "That is <b>m² · n · (n + m)</b>, absurd beyond toy sizes. We want all blocks from the same single DFS as cut vertices.",
+    els: base.concat([{ t: "counter", id: "c1", x: 600, y: 200, size: 20, prefix: "work: ", from: m * m * n, value: m * m * n * (n + m), s: "bad" }, { t: "badge", id: "b1", x: 600, y: 250, label: "O(m² · n · (n + m))", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const F = fin(false, { panel: false });
+  const g = F.draw();
+  s3.push({ say: "Each edge is in exactly one block. Two blocks share <b>at most one vertex</b>, and every shared vertex is a cut vertex (red). A bridge is a block of size 2.", els: g, hold: 2600 });
+  s3.push({ say: "How to find them in one DFS: when the test <code>low[v] ≥ tin[u]</code> fires, the vertices pushed since v, plus u, are exactly one block. Push on entry, pop on that test.", els: g.concat([{ t: "text", id: "test", x: 600, y: 215, label: "low[v] ≥ tin[u]  →  pop block", s: "cur", size: 16, bold: true }]), hold: 2600 });
+  const T = fin(true, { panel: false });
+  T.st.showTree = "src";
+  s3.push({ say: "Now shrink each block to one node and copy each cut vertex…", els: T.draw(), hold: 1500 });
+  T.st.showTree = "dst";
+  s3.push({ say: "…and join a block to every cut vertex inside it. The result is a <b>tree</b>: a cycle in it would put several blocks on one cycle of G, and they would be a single block.", els: T.draw(), hold: 2800 });
+  T.showPath(1, 8, true); T.frames.forEach(f => s3.push({ ...f, line: undefined }));
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(EX);
+  R.snap("Run it. The stack on the right holds vertices whose block is not finished yet.", LN.head);
+  R.run(true); R.tree(true); R.showPath(1, 8, true);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Blocks partition the edges.</b> \"e = f, or e and f lie on a common simple cycle\" is an equivalence relation; its classes are the blocks. Two blocks sharing two vertices would merge, so they share at most one, and that vertex is a cut vertex.",
+    "<b>Stack invariant.</b> When dfs(v) returns to u, the stack above u holds exactly the vertices of T(v) whose block toward u is not closed yet, contiguously. A vertex that closed a block below stays, because it also belongs to the block above it.",
+    "<b>The pop is one block.</b> If low[v] ≥ tin[u], u separates that stack segment from the rest. Inside it no vertex separates anything: every deeper separator already popped its own block. So segment + u is a maximal 2-connected piece.",
+    "<b>The block-cut tree is a forest.</b> It is connected on each component of G, and a cycle B₁–c₁–B₂–…–B₁ would give a simple cycle in G through c₁, c₂, …, contradicting claim 1."
+  ];
+  const F = fin(false, { panel: false }); const g = F.draw();
+  s5.push({ say: "Claim 1: each edge carries exactly one block colour; blocks touch only at red vertices.", extra: H.claims(claims, 0), els: g });
+  // claim 2/3 shown on the real frame where {3,6,7} closes
+  const R = Recorder(EX); R.run(true);
+  const fr = R.frames.find(f => /block <b>\{3,6,7\}/.test(f.say)) || R.frames[R.frames.length - 1];
+  const before = R.frames[R.frames.indexOf(fr) - 1];
+  s5.push({ say: "Claim 2: just before the test at 3, the stack holds 1, 2, 3, 6, 7. Vertices 8 and 9 already left inside {8,9} and {7,8}; 7 stayed, because its block upward was not finished.", extra: H.claims(claims, 1), els: before.els });
+  s5.push({ say: "Claim 3: low[6] = tin[3], so 3 seals the segment 6, 7 off. Popping it and adding 3 gives {3, 6, 7}.", extra: H.claims(claims, 2), els: fr.els });
+  const T = fin(true, { panel: false }); T.st.showTree = "dst";
+  s5.push({ say: "Claim 4: 9 nodes, 8 edges, connected: a tree.", extra: H.claims(claims, 3), els: T.draw() });
+  s5.push({ say: "So the DFS emits exactly the blocks, and the block-cut tree really is a tree.", extra: H.claims(claims, 4), els: T.draw() });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const T = fin(true, { panel: false }); T.st.showTree = "dst"; const g = T.draw();
+  const n = EX.n, m = EX.edges.length, tot = T.blocks.reduce((s, b) => s + b.vs.length, 0);
+  s6.push({ say: "The DFS is the same linear pass as for cut vertices.", els: g.concat([{ t: "counter", id: "k1", x: 600, y: 400, size: 18, prefix: "adjacency reads: ", from: 0, value: 2 * m, s: "active" }]) });
+  s6.push({ say: `Each vertex is pushed once and popped once. Block sizes add up to <code>n + #blocks − #components</code> ≤ 2n: here ${tot}.`, els: g.concat([{ t: "counter", id: "k1", x: 600, y: 400, size: 18, prefix: "total block size: ", from: 0, value: tot, s: "active" }]) });
+  s6.push({ say: "So blocks, cut vertices and the tree all come out in linear time and space.", els: g.concat([{ t: "badge", id: "b1", x: 520, y: 405, label: "time O(n + m)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 405, label: "tree size ≤ 2n", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const G7 = { n: 6, edges: [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 5], [5, 3]], pos: [[80, 110], [80, 310], [190, 210], [290, 210], [390, 110], [390, 310]] };
+  const R = Recorder(G7);
+  R.snap("Two triangles joined by edge 3–4. Expect three blocks: two triangles and the bridge.", LN.head);
+  R.run(true); R.tree(true);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Do not pop u.</b> u closes the block but may belong to more blocks above. Push it into the block, leave it on the stack; pop the root only when its DFS ends.",
+  "<b>Isolated vertices.</b> They have no DFS child, so no test fires: add them as one-vertex blocks yourself. Ignore self-loops.",
+  "<b>Blocks ≠ 2-edge-connected components.</b> Two triangles sharing a vertex: one 2-edge-connected component (no bridges), but two blocks."
+];
+const trig = [
+  "\"Is c on every path from a to b?\": c is a cut vertex on their block-cut tree path",
+  "Queries over all simple paths (min weight on any simple a–b path): block-cut tree + HLD",
+  "Counting triples or paths through vertices, or edges lying on exactly one simple cycle (block with |E| = |V|)"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "bad" })) },
+  { say: "Build the block-cut tree when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>n | edges</code>. Up to 10 vertices; edges are <code>a b</code> pairs (1-indexed, undirected) separated by commas, up to 18.",
+  value: "8 | 1 2, 2 3, 3 1, 3 4, 4 5, 5 6, 6 4, 4 7, 7 8",
+  tests: ["1 |", "2 | 1 2", "3 | 1 2, 2 3, 3 1", "10 | 1 2, 1 3, 1 4, 1 5, 1 6, 1 7, 1 8, 1 9, 1 10", "7 | 1 2, 2 3, 3 1, 3 4, 4 5, 5 3, 6 6"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Write the vertex count, then |, then the edges.");
+    const n = Number(parts[0].trim());
+    if (!Number.isInteger(n) || n < 1 || n > 10) throw new Error("n must be an integer from 1 to 10.");
+    const edges = [];
+    for (const e of parts[1].split(",").map(s => s.trim()).filter(Boolean)) {
+      const ab = e.split(/\s+/).map(Number);
+      if (ab.length !== 2 || ab.some(x => !Number.isInteger(x) || x < 1 || x > n)) throw new Error(`Each edge is "a b" with 1 <= a, b <= ${n}; got "${e}".`);
+      edges.push([ab[0] - 1, ab[1] - 1]);
+    }
+    if (edges.length > 18) throw new Error("Use at most 18 edges.");
+    const R = Recorder({ n, edges });
+    R.snap("Your graph, laid out as its DFS forest.", LN.head);
+    R.run(true); R.tree(true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Biconnected Components", url: "https://judge.yosupo.jp/problem/biconnected_components", judge: "Library Checker", level: "easy", note: "print the blocks" },
+  { name: "Simple Cycles Edges (962F)", url: "https://codeforces.com/problemset/problem/962/F", judge: "Codeforces", level: "medium", note: "blocks with as many edges as vertices" },
+  { name: "Duathlon (APIO 2018)", url: "https://oj.uz/problem/view/APIO18_duathlon", judge: "oj.uz", level: "hard", note: "count on the block-cut tree" },
+  { name: "Tourists (487E)", url: "https://codeforces.com/problemset/problem/487/E", judge: "Codeforces", level: "hard", note: "block-cut tree + HLD with updates" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two are the block-cut tree doing all the work.", extra: H.practice(practice), els: (function () { const T = fin(true, { panel: false }); T.st.showTree = "dst"; return T.draw(); })() }];
+
+const TOPIC = {
+  title: "Biconnected components and the block-cut tree",
+  subtitle: "Push vertices as the DFS enters them; whenever low[v] ≥ tin[u], pop down to v and add u: that is one block. Blocks meet only at cut vertices, and joining each block to its cut vertices turns any graph into a tree.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "block (colour 1)"], ["acc", "block (colour 2)"], ["hi", "block (colour 3)"], ["bad", "cut vertex"], ["active", "on the stack"], ["cur", "current / block just found"], ["idle", "unvisited"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Small-to-large merging (subtree colour counts) · CP Atlas</title>
+<meta name="description" content="Keep the biggest child's map and pour only the smaller maps into it: an entry moves only into a set at least as large as its own, so it moves O(log n) times.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;small to large&quot;,&quot;dsu on tree&quot;,&quot;sack&quot;,&quot;map merging&quot;,&quot;subtree queries&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Small-to-large merging (subtree colour counts)
+// @blurb Keep the biggest child's map and pour only the smaller maps into it: an entry moves only into a set at least as large as its own, so it moves O(log n) times.
+// @tags small to large, dsu on tree, sack, map merging, subtree queries
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n; cin >> n;
+    vector<int> col(n + 1);
+    for (int v = 1; v <= n; v++) cin >> col[v];
+    vector<vector<int>> adj(n + 1);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    vector<int> order = {1}, par(n + 1, 0);    // BFS order: parents before children
+    for (int i = 0; i < (int)order.size(); i++)
+        for (int u : adj[order[i]])
+            if (u != par[order[i]]) { par[u] = order[i]; order.push_back(u); }
+
+    vector<map<int, int>> cnt(n + 1);          // cnt[v][c] = occurrences of colour c in v's subtree
+    vector<int> best(n + 1, 0);                // largest count in cnt[v]
+    vector<long long> sum(n + 1, 0), ans(n + 1);   // sum of colours that reach best
+    auto put = [&](int v, int c, int k) {      // add k copies of colour c to v's map
+        int x = (cnt[v][c] += k);              // counts only grow, so best only grows
+        if (x > best[v]) { best[v] = x; sum[v] = c; }
+        else if (x == best[v]) sum[v] += c;
+    };
+    for (int i = n - 1; i >= 0; i--) {         // children are finished before their parent
+        int v = order[i], big = 0;
+        for (int u : adj[v])                   // the child with the largest map
+            if (u != par[v] && (big == 0 || cnt[u].size() > cnt[big].size())) big = u;
+        if (big) {                             // keep it: O(1) swap, no copying
+            swap(cnt[v], cnt[big]);
+            best[v] = best[big]; sum[v] = sum[big];
+        }
+        put(v, col[v], 1);
+        for (int u : adj[v])
+            if (u != par[v] && u != big) {
+                for (auto [c, k] : cnt[u]) put(v, c, k);   // small into large
+                map<int, int>().swap(cnt[u]);  // free the small map
+            }
+        ans[v] = sum[v];                       // record before the parent steals cnt[v]
+    }
+    for (int v = 1; v <= n; v++) cout << ans[v] << " \\n"[v == n];
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  loop: L("// children are finished before their parent"), pick: L("// the child with the largest map"), swap: L("swap(cnt[v], cnt[big]);"),
+  own: L("put(v, col[v], 1);"), merge: L("// small into large"), put: L("int x = (cnt[v][c] += k);"), best: L("if (x > best[v])"), eq: L("else if (x == best[v])"),
+  ans: L("// record before the parent steals"), free: L("// free the small map"), bfs: L("// BFS order: parents before children"), out: L("cout << ans[v]")
+};
+
+/* ---------- geometry ---------- */
+const PX0 = 500, PCW = 58, MAIN_Y = 104, IN_Y = 286;
+const cellXY = (k, y0) => [PX0 + (k % 5) * PCW + PCW / 2, y0 + Math.floor(k / 5) * 56];
+
+function Tree(col, edges) {          /* col[1..n], edges [[a,b]...] -> adjacency in input order, BFS order, parents */
+  const n = col.length - 1, adj = Array.from({ length: n + 1 }, () => []);
+  edges.forEach(([a, b]) => { adj[a].push(b); adj[b].push(a); });
+  const order = [1], par = Array(n + 1).fill(0);
+  for (let i = 0; i < order.length; i++) for (const u of adj[order[i]]) if (u !== par[order[i]]) { par[u] = order[i]; order.push(u); }
+  const ch = Array.from({ length: n + 1 }, () => []);
+  for (let v = 2; v <= n; v++) ch[par[v]].push(v);
+  const P = []; for (let v = 1; v <= n; v++) P.push(v === 1 ? -1 : par[v] - 1);
+  const D = depth(ch, 1), dy = Math.min(80, 300 / Math.max(1, D)), leaves = ch.slice(1).filter(c => !c.length).length;
+  const lay = H.tree(P, { x: 40, x1: 440, y: 60, dy });
+  const pos = {}; for (let v = 1; v <= n; v++) pos[v] = { x: lay.pos[v - 1][0], y: lay.pos[v - 1][1] };
+  return { n, adj, order, par, ch, pos, col, r: Math.min(17, dy * 0.4), compact: dy < 60 || leaves > 5 };
+}
+function depth(ch, v) { let d = 0; for (const u of ch[v]) d = Math.max(d, 1 + depth(ch, u)); return d; }
+
+function drawTree(T, st) {
+  const els = [];
+  for (let v = 2; v <= T.n; v++) {
+    const p = T.par[v];
+    els.push({ t: "edge", id: "te" + v, x1: T.pos[p].x, y1: T.pos[p].y, x2: T.pos[v].x, y2: T.pos[v].y, r1: T.r, r2: T.r, s: (st.es && st.es[v]) || (st.heavy && st.heavy[v] ? "done" : "idle"), w: st.heavy && st.heavy[v] ? 3.5 : 2.2 });
+  }
+  for (let v = 1; v <= T.n; v++) {
+    const s = (st.ns && st.ns[v]) || (st.ans[v] != null ? "done" : "idle");
+    if (!T.compact) els.push({ t: "node", id: "tv" + v, x: T.pos[v].x, y: T.pos[v].y, r: T.r, label: String(v), s, sub: "col " + T.col[v] + (st.ans[v] != null ? " | ans " + st.ans[v] : "") });
+    else {
+      els.push({ t: "node", id: "tv" + v, x: T.pos[v].x, y: T.pos[v].y, r: T.r, label: String(v), s });
+      els.push({ t: "text", id: "tl" + v, x: T.pos[v].x + T.r + 3, y: T.pos[v].y, size: 12, anchor: "start", label: "c" + T.col[v] + (st.ans[v] != null ? " a" + st.ans[v] : ""), s: st.ans[v] != null ? "done" : "idle" });
+    }
+  }
+  return els;
+}
+
+/* the real algorithm, recorded */
+function Recorder(col, edges, opt = {}) {
+  const T = Tree(col, edges), n = T.n;
+  const cnt = Array.from({ length: n + 1 }, () => new Map()), mid = Array(n + 1).fill(0);   // mid = which map object
+  const best = Array(n + 1).fill(0), sum = Array(n + 1).fill(0);
+  const st = { ans: Array(n + 1).fill(null), ns: {}, es: {}, heavy: {}, moved: 0, naive: 0, view: null, inc: null, msg: "" };
+  const frames = [];
+  const mapEls = () => {
+    const els = [];
+    if (st.view) {
+      const v = st.view, M = [...cnt[v].entries()].sort((a, b) => a[0] - b[0]);
+      els.push({ t: "text", id: "mt", x: PX0, y: MAIN_Y - 46, size: 14, anchor: "start", label: `cnt[${v}] · born at leaf ${mid[v]} · ${M.length} entr${M.length === 1 ? "y" : "ies"}`, s: "cur" });
+      M.forEach(([c, k], i) => { const [x, y] = cellXY(i, MAIN_Y); els.push({ t: "cell", id: `m${mid[v]}_${c}`, x, y, w: PCW - 8, h: 36, label: `${c}:${k}`, s: st.hot && st.hot[c] ? "active" : (k === best[v] ? "done" : "idle"), sub: k === best[v] ? "best" : "" }); });
+      els.push({ t: "text", id: "bs", x: PX0, y: MAIN_Y + 114, size: 14, anchor: "start", label: `best = ${best[v]},  sum of colours at best = ${sum[v]}`, s: "done" });
+    }
+    if (st.inc) {
+      const u = st.inc, M = [...cnt[u].entries()].sort((a, b) => a[0] - b[0]);
+      els.push({ t: "text", id: "it", x: PX0, y: IN_Y - 46, size: 14, anchor: "start", label: `small map of child ${u}: ${M.length} entr${M.length === 1 ? "y" : "ies"}`, s: "acc" });
+      M.forEach(([c, k], i) => { const [x, y] = cellXY(i, IN_Y); els.push({ t: "cell", id: `s${mid[u]}_${c}`, x, y, w: PCW - 8, h: 36, label: `${c}:${k}`, s: "acc" }); });
+    }
+    els.push({ t: "counter", id: "mv", x: 795, y: 412, size: 14, anchor: "end", prefix: "entries moved: ", value: st.moved, s: "cur" });
+    els.push({ t: "counter", id: "nv", x: 795, y: 436, size: 13, anchor: "end", prefix: "naive copying would move: ", value: st.naive, s: "idle" });
+    return els;
+  };
+  const snap = (say, line, more) => frames.push({ say, line, els: drawTree(T, { ...st, ns: { ...st.ns }, es: { ...st.es }, heavy: { ...st.heavy }, ans: st.ans.slice() }).concat(mapEls(), more || []) });
+  const put = (v, c, k) => {
+    const x = (cnt[v].get(c) || 0) + k; cnt[v].set(c, x);
+    if (x > best[v]) { best[v] = x; sum[v] = c; } else if (x === best[v]) sum[v] += c;
+  };
+  const toPanel = (v, y) => [{ t: "dot", id: "dot", path: [[T.pos[v].x, T.pos[v].y], [PX0 - 16, y]] }];
+  function process(v) {
+    st.ns = {}; st.es = {}; st.ns[v] = "cur"; st.inc = null; st.hot = {};
+    let big = 0;
+    for (const u of T.adj[v]) if (u !== T.par[v] && (big === 0 || cnt[u].size > cnt[big].size)) big = u;
+    const kids = T.ch[v];
+    if (big) {
+      [cnt[v], cnt[big]] = [cnt[big], cnt[v]]; mid[v] = mid[big]; best[v] = best[big]; sum[v] = sum[big];
+      st.view = v; st.ns[big] = "active"; st.heavy[big] = true; st.es[big] = "active";
+      st.naive += cnt[v].size;
+      snap(`Vertex ${v}: its largest child map is child <b>${big}</b>'s (${cnt[v].size} entr${cnt[v].size === 1 ? "y" : "ies"}). <b>Swap</b> it in: O(1), nothing is copied. A naive merge would copy all ${cnt[v].size} here.`, [LN.pick, LN.swap], toPanel(big, MAIN_Y));
+      st.ns[big] = "done"; st.es[big] = null;
+    } else {
+      mid[v] = v; st.view = v;
+    }
+    put(v, T.col[v], 1); st.hot = {}; st.hot[T.col[v]] = true;
+    if (!big) { st.ans[v] = sum[v]; snap(`Vertex ${v} is a leaf: a fresh map <code>{${T.col[v]}: 1}</code>, so <code>ans[${v}] = ${sum[v]}</code>.`, [LN.own, LN.ans], toPanel(v, MAIN_Y)); return; }
+    snap(`Add vertex ${v}'s own colour <b>${T.col[v]}</b>: count becomes ${cnt[v].get(T.col[v])}. Now best = ${best[v]}, sum = ${sum[v]}.`, LN.own, toPanel(v, MAIN_Y));
+    for (const u of T.adj[v]) {
+      if (u === T.par[v] || u === big) continue;
+      st.inc = u; st.ns[u] = "acc"; st.es[u] = "acc"; st.hot = {};
+      snap(`Child <b>${u}</b> has a smaller map (${cnt[u].size} ≤ ${cnt[v].size}). Pour its ${cnt[u].size} entr${cnt[u].size === 1 ? "y" : "ies"} into the big map one by one.`, LN.merge, toPanel(u, IN_Y));
+      const moved = [...cnt[u].entries()];
+      st.hot = {}; moved.forEach(([c, k]) => { put(v, c, k); st.hot[c] = true; });
+      st.moved += moved.length; st.naive += moved.length;
+      const dots = [{ t: "dot", id: "dot", path: [[PX0 - 16, IN_Y], [PX0 - 16, MAIN_Y]] }];
+      cnt[u] = new Map(); st.inc = null; st.ns[u] = "done"; st.es[u] = null;
+      snap(`Inserted: ${moved.map(([c, k]) => `<code>${c}+${k}</code>`).join(", ")}. Each insert compares with best: now best = ${best[v]}, sum = ${sum[v]}. Child ${u}'s map is freed.`, [LN.put, LN.best, LN.eq, LN.free], dots);
+    }
+    st.hot = {}; st.ans[v] = sum[v];
+    snap(`Record <code>ans[${v}] = ${sum[v]}</code> now: the parent will steal or empty this map next.`, LN.ans);
+  }
+  return {
+    T, frames, snap, st,
+    start() { st.view = null; snap(`Process vertices in reverse BFS order, so every child is finished before its parent. Each vertex owns a map <code>colour → count</code> of its subtree.`, [LN.bfs, LN.loop]); },
+    run() { for (let i = n - 1; i >= 0; i--) process(T.order[i]); },
+    finish() {
+      st.ns = {}; st.es = {}; st.inc = null; st.hot = {};
+      snap(`Done: <code>ans = ${st.ans.slice(1).join(" ")}</code>. Small-to-large moved ${st.moved} entries; copying every child map would have moved ${st.naive}.`, LN.out);
+      return st.ans.slice(1);
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const COL = [0, 2, 1, 3, 1, 2, 1, 3, 2, 2, 3];
+const EDG = [[1, 2], [1, 3], [2, 4], [2, 5], [2, 6], [3, 7], [4, 8], [4, 9], [7, 10]];
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(COL, EDG); R.start();
+  const tree = R.frames[0].els.filter(e => /^t[evl]/.test(e.id));
+  s1.push({ say: "A rooted tree (root 1), every vertex has a colour (the <code>col</code> sub-label). n up to 10<sup>5</sup>.", els: tree });
+  const sub2 = [2, 4, 5, 6, 8, 9];
+  s1.push({ say: "For every vertex v: among the colours in v's subtree, take those that occur the most often and output their <b>sum</b>. Subtree of 2: colours 1 and 2 both occur 3 times, so the answer is 1 + 2 = 3. (Codeforces 600E, Lomsat gelral.)",
+    els: tree.map(e => e.t === "node" && sub2.includes(+e.id.slice(2)) ? { ...e, s: +e.id.slice(2) === 2 ? "cur" : "active" } : e).concat([
+      { t: "text", id: "q1", x: 630, y: 150, size: 15, label: "subtree(2): 1 x3, 2 x3", s: "active" }, { t: "text", id: "q2", x: 630, y: 185, size: 15, label: "answer = 1 + 2 = 3", s: "cur" }]) });
+}
+
+/* scene 2: naive copying on a path */
+const s2 = [];
+{
+  const N = 8, X = i => 70 + i * 94, Y = 200;
+  let copies = 0;
+  const path = (hot, sizes) => {
+    const els = [];
+    for (let i = 1; i < N; i++) els.push({ t: "edge", id: "pe" + i, x1: X(i - 1), y1: Y, x2: X(i), y2: Y, r1: 18, r2: 18, s: hot === i - 1 ? "bad" : "idle" });
+    for (let i = 0; i < N; i++) els.push({ t: "node", id: "pn" + i, x: X(i), y: Y, r: 18, label: String(i + 1), s: i === hot ? "cur" : sizes[i] ? "done" : "idle", sub: sizes[i] ? `map size ${sizes[i]}` : `col ${i + 1}` });
+    return els;
+  };
+  const sizes = Array(N).fill(0); sizes[N - 1] = 1;
+  s2.push({ say: "Worst case for copying: a path whose colours are all different. The leaf 8 has a map of size 1.", els: path(-1, sizes).concat([{ t: "counter", id: "cp", x: 400, y: 330, size: 24, prefix: "entries copied: ", value: 0, s: "active" }]) });
+  for (let i = N - 2; i >= 0; i--) {
+    copies += sizes[i + 1]; sizes[i] = sizes[i + 1] + 1;
+    s2.push({ say: `Vertex ${i + 1} builds its map by copying its child's ${sizes[i + 1]} entries, then adds its own colour.`, hold: 900,
+      els: path(i, sizes).concat([{ t: "dot", id: "dot", path: [[X(i + 1), Y], [X(i), Y]] }, { t: "counter", id: "cp", x: 400, y: 330, size: 24, prefix: "entries copied: ", value: copies, s: "active" }]) });
+  }
+  s2.push({ say: "1 + 2 + … + (n − 1) copies: about n²/2 = 5·10<sup>9</sup> map inserts for n = 10<sup>5</sup>. Each inner vertex threw away a perfectly good map just to copy it.",
+    els: path(-1, sizes).concat([{ t: "counter", id: "cp", x: 400, y: 330, size: 24, prefix: "entries copied ≈ ", from: copies, value: 5000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 400, y: 380, label: "O(n²) inserts", s: "bad" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const big = [[1, 4], [2, 1], [4, 2], [5, 3], [7, 1], [8, 2]], small = [[2, 2], [6, 1]];
+  const row = (arr, y, pre, s) => arr.map(([c, k], i) => ({ t: "cell", id: pre + c, x: 150 + i * 62, y, w: 54, h: 36, label: `${c}:${k}`, s }));
+  s3.push({ say: "Two maps meet at a parent: one with 6 entries, one with 2. Copying both into a new map costs 8.",
+    els: [{ t: "box", id: "bb", x: 112, y: 92, w: 384, h: 56, s: "done", label: "big map (child u)" }, { t: "box", id: "sb", x: 112, y: 232, w: 136, h: 56, s: "acc", label: "small map (child w)" }].concat(row(big, 120, "B", "done"), row(small, 260, "S", "acc"),
+      [{ t: "counter", id: "cost", x: 650, y: 200, size: 22, prefix: "cost: ", value: 8, s: "bad" }]) });
+  const merged = big.map(([c, k]) => [c, k + (small.find(s => s[0] === c) || [0, 0])[1]]).concat(small.filter(([c]) => !big.some(b => b[0] === c)));
+  merged.sort((a, b) => a[0] - b[0]);
+  s3.push({ say: "Instead the parent <b>keeps the big map itself</b> (a swap) and inserts only the small map's entries. Cost = size of the <b>smaller</b> map: 2.",
+    els: [{ t: "box", id: "bb", x: 112, y: 92, w: 446, h: 56, s: "done", label: "big map, now owned by the parent" }].concat(merged.map(([c, k], i) => ({ t: "cell", id: "B" + c, x: 150 + i * 62, y: 120, w: 54, h: 36, label: `${c}:${k}`, s: small.some(s => s[0] === c) ? "active" : "done" })),
+      [{ t: "dot", id: "dot", path: [[180, 240], [212, 86]] }, { t: "counter", id: "cost", x: 650, y: 200, size: 22, prefix: "cost: ", from: 8, value: 2, s: "done" }]) });
+  /* doubling journey of one entry */
+  const sizes = [1, 2, 4, 8, 16];
+  for (let j = 0; j < sizes.length; j++) {
+    const w = 40 + sizes[j] * 26;
+    s3.push({ say: j === 0 ? "Follow one entry (cyan). Whenever it moves, it was in the smaller side, so it lands in a set at least <b>twice</b> as big as the one it left." : j < 4 ? `Move ${j}: its set now holds at least ${sizes[j]} vertices of the tree.` : `After k moves its set holds at least 2<sup>k</sup> of the n vertices, so k ≤ log₂ n. Every entry moves O(log n) times: <b>O(n log n)</b> inserts in total.`,
+      els: [{ t: "box", id: "home", x: 400 - w / 2, y: 330, w, h: 60, s: j === 4 ? "done" : "active", label: `set size ≥ ${sizes[j]}` },
+        { t: "cell", id: "tok", x: 400, y: 360, w: 44, h: 34, label: "e", s: "cur" },
+        { t: "counter", id: "mvs", x: 400, y: 425, size: 16, prefix: "moves of this entry: ", value: j, s: "cur" }] });
+  }
+}
+
+/* scene 4: run */
+const s4 = [];
+{ const R = Recorder(COL, EDG); R.start(); R.run(); R.finish(); R.frames.forEach(f => s4.push(f)); }
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>The map is the subtree.</b> Induction from the leaves: cnt[v] = (largest child map, taken by swap) + every other child map + col[v]. The stolen child map is never read again, because ans[child] was recorded first.",
+    "<b>best and sum stay exact.</b> Counts only grow. When an insert lifts colour c above best, c is the only colour at the new best; when it lifts c exactly to best, c joins the sum. A colour reaches each value once, so it is never added twice.",
+    "<b>A merge costs at most the smaller side.</b> Inserting child w costs |cnt[w]| ≤ |cnt[big]| ≤ |cnt[v]|, and a map never has more entries than its subtree has vertices, so the cost is ≤ min(vertices on either side).",
+    "<b>Each vertex pays O(log n) times.</b> Charge each insert to a vertex of the side with fewer vertices. A charged vertex ends up in a vertex set at least twice as large, so it is charged ≤ log₂ n times: O(n log n) inserts, O(n log² n) with std::map."
+  ];
+  const R = Recorder(COL, EDG); R.start(); R.run(); R.finish();
+  const F = R.frames;
+  const stealV1 = F.find(f => /Vertex 1: its largest/.test(f.say)), merged5 = F.find(f => /Inserted: .*Child 5/.test(f.say)), inc5 = F.find(f => /Child <b>5<\/b>/.test(f.say));
+  s5.push({ say: "Claim 1: vertex 1 takes over child 2's map, which already counts the whole subtree of 2.", extra: H.claims(claims, 0), els: stealV1.els });
+  s5.push({ say: "Claim 2: after inserting child 5's entry, colour 2 jumps above the old best: it alone is the new best.", extra: H.claims(claims, 1), els: merged5.els });
+  s5.push({ say: "Claim 3: child 5's map (1 entry) goes into a map with 2 entries; we pay 1, the smaller side.", extra: H.claims(claims, 2), els: inc5.els });
+  s5.push({ say: "Claim 4: an entry that moves lands in a set at least twice as big, so it moves at most log₂ n times.", extra: H.claims(claims, 3), els: s3[s3.length - 1].els });
+  s5.push({ say: "All four hold: every answer is exact and the total work is O(n log² n).", extra: H.claims(claims, 4), els: F[F.length - 1].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const ns = [16, 256, 4096, 65536];
+  const bar = (id, y, v, s, lab) => [{ t: "box", id, x: 200, y, w: Math.max(6, 560 * Math.log10(v) / 10), h: 30, s, label: "" }, { t: "text", id: id + "t", x: 190, y: y + 15, size: 13, anchor: "end", label: lab, s }];
+  ns.forEach((n, z) => {
+    const naive = n * (n - 1) / 2, stl = n / 2 * Math.log2(n);
+    s6.push({ say: z === 0 ? "Bars on a log scale. Naive copying on a path: n(n − 1)/2 inserts. Small-to-large on its worst tree (a complete binary tree, all colours distinct): (n/2)·log₂ n." : `n = ${n.toLocaleString("en-US")}: the gap grows like n / log n.`,
+      els: [{ t: "text", id: "nn", x: 400, y: 80, size: 18, label: `n = ${n.toLocaleString("en-US")}`, s: "cur" }].concat(bar("bn", 140, naive, "bad", "naive copying"), bar("bs", 220, stl, "done", "small-to-large"),
+        [{ t: "counter", id: "cn", x: 760, y: 120, size: 14, anchor: "end", value: naive, s: "bad" }, { t: "counter", id: "cs", x: 760, y: 200, size: 14, anchor: "end", value: stl, s: "done" }]) });
+  });
+  s6.push({ say: "With std::map each insert is O(log n), so O(n log² n) time; with a global array instead of maps (the sack / DSU-on-tree variant) it drops to O(n log n). Memory O(n): maps are moved, never duplicated.",
+    els: [{ t: "badge", id: "b1", x: 400, y: 180, label: "inserts O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 220, label: "time O(n log² n) with std::map", s: "done" }, { t: "badge", id: "b3", x: 400, y: 260, label: "memory O(n)", s: "done" }, { t: "badge", id: "b4", x: 400, y: 300, label: "naive copying O(n²)", s: "bad" }] });
+}
+
+/* scene 7: code synced on a 5-vertex tree */
+const s7 = [];
+{ const R = Recorder([0, 1, 2, 2, 1, 3], [[1, 2], [1, 3], [2, 4], [2, 5]]); R.start(); R.run(); R.finish(); R.frames.forEach(f => s7.push(f)); }
+
+/* scene 8 */
+const pit = [
+  "<b>Copy instead of move.</b> <code>cnt[v] = cnt[big]</code> copies the whole map and brings back O(n²) on a path. Use swap, std::move or a pointer to the map.",
+  "<b>Answer too late.</b> Record ans[v] (and answer every offline query on v) before the parent steals or empties the map. Afterwards that map no longer describes v.",
+  "<b>Pick the big child by size.</b> Taking the first child breaks the bound. Also a path of 10<sup>5</sup> vertices overflows a recursive DFS on some judges: use a BFS order as here."
+];
+const trig = [
+  "\"For every subtree, some statistic of its multiset\": distinct count, the mode, how many values ≥ k, nodes per depth",
+  "Merging sets, maps, heaps or lists repeatedly where any order of merges is allowed: always pour the smaller into the larger",
+  "Siblings: Sack (DSU on tree, global array, O(n log n)) when values are small; Euler tour + Fenwick for distinct counts; segment tree merging for order statistics"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "bad" })) },
+  { say: "Reach for small-to-large when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 80, w: 240, h: 290, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Format: <code>colours | edges</code>. Colours of vertices 1..n (n ≤ 12, values 1 to 9), then n − 1 edges as <code>a-b</code>. Root is 1.",
+  value: "2 1 3 1 2 1 3 2 2 3 | 1-2 1-3 2-4 2-5 2-6 3-7 4-8 4-9 7-10",
+  tests: ["5 |", "1 1 | 1-2", "1 2 3 4 5 6 7 | 1-2 2-3 3-4 4-5 5-6 6-7", "1 2 1 2 3 3 1 2 3 1 2 3 | 1-2 1-3 1-4 2-5 2-6 3-7 3-8 4-9 4-10 5-11 6-12"],
+  run(text) {
+    const parts = text.split("|");
+    if (parts.length !== 2) throw new Error("Write the colours, then |, then the edges.");
+    const c = parts[0].trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    const n = c.length;
+    if (n < 1 || n > 12) throw new Error("Use 1 to 12 vertices.");
+    if (c.some(x => !Number.isInteger(x) || x < 1 || x > 9)) throw new Error("Colours must be integers from 1 to 9.");
+    const ed = parts[1].trim().split(/[\s,;]+/).filter(Boolean).map(s => s.split("-").map(Number));
+    if (ed.length !== n - 1) throw new Error(`A tree on ${n} vertices needs exactly ${n - 1} edges like 1-2.`);
+    if (ed.some(e => e.length !== 2 || e.some(x => !Number.isInteger(x) || x < 1 || x > n) || e[0] === e[1])) throw new Error(`Each edge is a-b with 1 ≤ a, b ≤ ${n} and a ≠ b.`);
+    const T = Tree([0].concat(c), ed);
+    if (T.order.length !== n) throw new Error("The edges do not form one tree (some vertex is not connected to 1, or there is a cycle).");
+    const R = Recorder([0].concat(c), ed); R.start(); R.run(); R.finish();
+    return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Distinct Colors", url: "https://cses.fi/problemset/task/1139", judge: "CSES", level: "easy", note: "merge sets, answer = size" },
+  { name: "Lomsat gelral (600E)", url: "https://codeforces.com/problemset/problem/600/E", judge: "Codeforces", level: "medium", note: "exactly this code" },
+  { name: "Dominant Indices (1009F)", url: "https://codeforces.com/problemset/problem/1009/F", judge: "Codeforces", level: "medium", note: "maps keyed by depth" },
+  { name: "Tree and Queries (375D)", url: "https://codeforces.com/problemset/problem/375/D", judge: "Codeforces", level: "hard", note: "offline queries answered at their vertex" },
+  { name: "Arpa's letter-marked tree (741D)", url: "https://codeforces.com/problemset/problem/741/D", judge: "Codeforces", level: "hard", note: "xor masks, sack variant" }
+];
+const fin = Recorder(COL, EDG); fin.start(); fin.run(); fin.finish();
+const s10 = [{ say: "Practice, easy to hard. Each is: what map does a subtree need, and what must be answered before it is stolen?", extra: H.practice(practice), els: fin.frames[fin.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Small-to-large merging",
+  subtitle: "Every vertex inherits its biggest child's map for free and inserts only the smaller maps. An entry only ever moves into a set at least twice as big, so it moves O(log n) times.",
+  code: CODE,
+  tryIt,
+  legend: [["cur", "current vertex"], ["active", "big child / just changed"], ["acc", "small map being poured"], ["done", "finished / best count"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

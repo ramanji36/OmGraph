@@ -1,0 +1,357 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Subset sum with bitset (dp |= dp &lt;&lt; a) · CP Atlas</title>
+<meta name="description" content="Adding item a moves every reachable sum s to s + a at once, so the whole DP row is one shift and one OR on 64-bit words.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;subset sum&quot;,&quot;bitset&quot;,&quot;knapsack&quot;,&quot;word parallelism&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Subset sum with bitset (dp |= dp << a)
+// @blurb Adding item a moves every reachable sum s to s + a at once, so the whole DP row is one shift and one OR on 64-bit words.
+// @tags subset sum, bitset, knapsack, word parallelism
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+
+const int MAXS = 100000;                        // max total sum
+
+int main() {
+    int n; cin >> n;
+    vector<int> cnt(MAXS + 1, 0);
+    int S = 0;
+    for (int i = 0; i < n; i++) { int x; cin >> x; cnt[x]++; S += x; }
+    // k copies of x: keep 1 or 2 of them, pair the rest into copies of 2x
+    for (int x = 1; x <= S; x++)
+        if (cnt[x] > 2) {
+            int pairs = (cnt[x] - 1) / 2;       // leaves 1 (k odd) or 2 (k even)
+            cnt[x] -= 2 * pairs;
+            cnt[2 * x] += pairs;                // 3x <= S, so 2x is in range
+        }
+    bitset<MAXS + 1> dp;                        // dp[s] = 1 iff sum s is reachable
+    dp[0] = 1;                                  // the empty subset
+    for (int x = 1; x <= S; x++)
+        for (int c = 0; c < cnt[x]; c++)
+            dp |= dp << x;                      // every old sum s also gives s + x
+    vector<int> sums;
+    for (int s = 1; s <= S; s++) if (dp[s]) sums.push_back(s);
+    cout << sums.size() << "\n";
+    for (int s : sums) cout << s << " ";
+    cout << "\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  read: L("cnt[x]++; S += x;"), red: L("if (cnt[x] > 2)"), pairs: L("int pairs ="), push2: L("cnt[2 * x] += pairs"),
+  bs: L("bitset<MAXS + 1> dp;"), init: L("dp[0] = 1;"), loop: L("for (int c = 0; c < cnt[x]; c++)"), shift: L("dp |= dp << x;"),
+  out: L("if (dp[s]) sums.push_back(s);"), print: L("cout << sums.size()")
+};
+const WORD = 8;                 // bits per drawn "word" (the real machine word has 64)
+const DPY = 190, SHY = 292, ITY = 64;
+
+/* ---------- geometry ---------- */
+function geo(B) {
+  const P = Math.min(52, 744 / B), X0 = 400 - B * P / 2;
+  return { B, P, X0, cx: i => X0 + i * P + P / 2, w: Math.max(14, P - 5) };
+}
+function itemCells(items, itS, y) {
+  const m = items.length, P = Math.min(54, 700 / Math.max(1, m)), x0 = 400 - m * P / 2;
+  return items.map((v, i) => ({ t: "cell", id: "it" + i, x: x0 + i * P + P / 2, y: y || ITY, w: P - 8, h: 36, label: String(v), s: (itS && itS[i]) || "idle" }));
+}
+/* reduction that the C++ does: k copies of x -> 1 or 2 copies of x + pairs of 2x */
+function reduce(items) {
+  const S = items.reduce((p, q) => p + q, 0), cnt = new Array(2 * S + 2).fill(0);
+  items.forEach(x => cnt[x]++);
+  const log = [];
+  for (let x = 1; x <= S; x++) if (cnt[x] > 2) { const p = (cnt[x] - 1) >> 1; log.push({ x, k: cnt[x], p }); cnt[x] -= 2 * p; cnt[2 * x] += p; }
+  const out = []; for (let x = 1; x <= S; x++) for (let c = 0; c < cnt[x]; c++) out.push(x);
+  return { out, log, S };
+}
+const bitsStr = b => b.map(v => v ? 1 : 0).join("");
+
+/* state -> elements */
+function draw(G, st) {
+  const els = [];
+  if (st.items) { els.push({ t: "text", id: "itl", x: 400, y: ITY - 34, label: st.itemsLabel || "items (processed in order)", s: "plain", size: 13 }); itemCells(st.items, st.itS).forEach(e => els.push(e)); }
+  if (st.words && st.bits) for (let w = 0; w * WORD < G.B; w++) {
+    const a = w * WORD, b = Math.min(G.B, a + WORD) - 1;
+    els.push({ t: "box", id: "wd" + w, x: G.cx(a) - G.P / 2 + 1, y: DPY - 27, w: (b - a + 1) * G.P - 2, h: 66, s: st.wordS && st.wordS[w] || "acc", dash: true, label: "word " + w });
+  }
+  if (st.bits) {
+    if (st.dpLabel !== "") els.push({ t: "text", id: "dpl", x: G.X0, y: DPY - (st.words ? 52 : 36), anchor: "start", label: st.dpLabel || "dp: bit s = 1 iff sum s is reachable", s: "plain", size: 13 });
+    st.bits.forEach((v, i) => els.push({ t: "cell", id: "b" + i, x: G.cx(i), y: DPY, w: G.w, h: 40, label: v ? "1" : "0", s: (st.bs && st.bs[i]) || (v ? "done" : "idle"), sub: String(i) }));
+  }
+  if (st.sh) {
+    const { k, x, old, slid } = st.sh;
+    els.push({ t: "text", id: "shl" + k, x: G.X0, y: SHY - 36, anchor: "start", label: slid ? `dp << ${x}: bit s moved to s + ${x}` : `copy of dp, about to shift by ${x}`, s: "acc", size: 13 });
+    old.forEach((v, i) => {
+      const j = slid ? i + x : i; if (j >= G.B) return;
+      els.push({ t: "cell", id: "s" + k + "_" + i, x: G.cx(j), y: SHY, w: G.w, h: 40, label: v ? "1" : "0", s: v ? (st.sh.dim ? "acc" : "acc") : "idle" });
+    });
+    if (slid) for (let j = 0; j < Math.min(x, G.B); j++) els.push({ t: "cell", id: "z" + k + "_" + j, x: G.cx(j), y: SHY, w: G.w, h: 40, label: "0", s: "ghost" });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* runs the real algorithm (reduction + shifts) and records frames */
+function Recorder(items, opt = {}) {
+  const red = reduce(items), S = red.S, G = geo(S + 1);
+  const st = { items: items.slice(), itS: {}, bits: null, bs: {}, sh: null, words: !!opt.words, extra: [] };
+  const frames = [];
+  let ops = 0;
+  const wordsPer = Math.ceil((S + 1) / WORD);
+  const info = () => {
+    if (!st.bits) return [];
+    const reach = st.bits ? st.bits.filter(Boolean).length : 0;
+    return [{ t: "counter", id: "ops", x: 150, y: 405, size: 18, prefix: "word ops: ", value: ops, s: "active" },
+            { t: "counter", id: "rch", x: 610, y: 405, size: 18, prefix: "reachable sums: ", value: reach, s: "done" }];
+  };
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, itS: { ...st.itS }, bs: { ...st.bs }, extra: (st.extra || []).concat(info(), more || []) }) });
+  return {
+    G, st, frames, snap, red,
+    reduceStep(verbose) {
+      if (!red.log.length) { if (verbose) snap(`No value appears 3 or more times, so the pairing step changes nothing: ${red.out.length} shifts to do.`, LN.red); }
+      else {
+        red.log.forEach(r => { if (verbose) snap(`Value <b>${r.x}</b> appears ${r.k} times. Keep ${r.k - 2 * r.p}, turn the other ${2 * r.p} into ${r.p} copies of <b>${2 * r.x}</b>: same reachable multiples of ${r.x}, fewer shifts.`, LN.pairs); });
+      }
+      st.items = red.out.slice(); st.itS = {}; st.itemsLabel = red.log.length ? "items after pairing, in the loop's order" : "items in the loop's order (by value)";
+      if (verbose && red.log.length) snap(`The multiset to shift is now <code>{${red.out.join(", ")}}</code>.`, LN.push2);
+    },
+    init(verbose) {
+      st.bits = new Array(S + 1).fill(0); st.bits[0] = 1; st.bs = { 0: "cur" };
+      if (verbose) snap(`<code>dp[0] = 1</code>: only the empty subset so far. The row has S + 1 = ${S + 1} bits.`, LN.init);
+      st.bs = {};
+    },
+    step(idx, verbose = true) {
+      const x = st.items[idx], old = st.bits.slice(), k = idx;
+      st.itS[idx] = "active"; st.bs = {};
+      st.sh = { k, x, old, slid: false };
+      if (verbose) snap(`Item <b>${x}</b>: take a copy of the current row <code>${bitsStr(old)}</code>.`, LN.shift);
+      st.sh.slid = true;
+      const top = old.lastIndexOf(1);
+      if (verbose) snap(`Shift the copy right by ${x}: every reachable sum s becomes a candidate s + ${x}, all at the same moment.`, LN.shift,
+        [{ t: "dot", id: "dot", path: [[G.cx(top), DPY + 20], [G.cx(top), SHY - 20], [G.cx(top + x), SHY - 20]] }]);
+      const fresh = [];
+      for (let s = 0; s <= S; s++) if (!old[s] && s - x >= 0 && old[s - x]) { st.bits[s] = 1; st.bs[s] = "cur"; fresh.push(s); }
+      ops += wordsPer;
+      if (st.words) for (let w = 0; w < wordsPer; w++) {} // words drawn statically
+      if (verbose) snap(fresh.length ? `OR it in: <b>${fresh.join(", ")}</b> ${fresh.length === 1 ? "is" : "are"} new. That cost ${wordsPer} word operation${wordsPer > 1 ? "s" : ""} (one per ${WORD}-bit word), not ${S + 1} bit updates.` : `OR it in: nothing new this time, but the cost is still ${wordsPer} word ops.`, LN.shift);
+      st.itS[idx] = "done"; st.sh = null; st.bs = {};
+      return fresh;
+    },
+    all(verbose = true) { for (let i = 0; i < st.items.length; i++) this.step(i, verbose); },
+    finish(verbose = true) {
+      const sums = []; for (let s = 1; s <= S; s++) if (st.bits[s]) sums.push(s);
+      st.bs = {}; for (let s = 0; s <= S; s++) st.bs[s] = st.bits[s] ? "done" : "bad";
+      if (verbose) snap(`Done. Reachable nonzero sums: <code>${sums.join(" ")}</code> (${sums.length} of them). Red bits can never be made.`, LN.out);
+      return sums;
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const A = [3, 5, 2, 3];
+const G0 = geo(14);
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(A); R.init(false); R.all(false);
+  const fin = R.st.bits.slice();
+  s1.push({ say: "Given <b>n</b> positive weights, which totals <b>s</b> can a subset of them make?", els: draw(G0, { items: A, itS: {} }) });
+  s1.push({ say: "Answer as a row of bits: <code>dp[s] = 1</code> iff some subset sums to s. Here 1, 4, 9 and 12 are impossible.",
+    els: draw(G0, { items: A, itS: {}, bits: fin, bs: { 4: "bad", 9: "bad", 12: "bad", 1: "bad" } }).concat([{ t: "text", id: "ex", x: 400, y: 300, label: "11 = 3 + 5 + 3      10 = 5 + 2 + 3      13 = all four", s: "cur", mono: true, size: 16 }]) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const R = Recorder(A); R.init(false); R.step(0, false);
+  const bits = R.st.bits.slice(), x = 5; let ops = 0; const nb = bits.slice();
+  for (let s = 13; s >= x; s--) {
+    ops++; const bs = {}; if (bits[s - x]) { nb[s] = 1; }
+    bs[s] = "cur"; bs[s - x] = "active";
+    s2.push({ say: s === 13 ? "The textbook loop: for each item, for s from S down to x, <code>dp[s] |= dp[s − x]</code>. One bit per step." : `s = ${s}: read bit ${s - x}, write bit ${s}.`, hold: 800,
+      els: draw(G0, { items: A, itS: { 1: "active", 0: "done" }, bits: nb.slice(), bs, dpLabel: "" }).concat([
+        { t: "edge", id: "ar", x1: G0.cx(s - x), y1: DPY - 20, x2: G0.cx(s), y2: DPY - 20, bend: -40, dir: true, s: "active" },
+        { t: "counter", id: "ops", x: 400, y: 320, size: 26, prefix: "bit steps: ", value: ops, s: "active" }]) });
+  }
+  s2.push({ say: "That is <b>n · S</b> single-bit steps. With n = 10<sup>4</sup> items and S = 10<sup>6</sup>: <b>10<sup>10</sup></b>. Too slow, though each step is trivial.",
+    els: draw(G0, { items: A, itS: {}, bits: nb }).concat([
+      { t: "counter", id: "ops", x: 400, y: 320, size: 26, prefix: "bit steps ≈ ", from: ops, value: 1e10, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 375, label: "O(n · S) bit operations", s: "bad" }]) });
+  s2.push({ say: "But notice: for a fixed item the loop does the <b>same thing to every s</b>, and no step depends on another step of the same pass. That begs for parallelism.",
+    els: draw(G0, { items: A, itS: {}, bits: nb }).concat([{ t: "badge", id: "bo", x: 400, y: 375, label: "same rule for all s: data parallel", s: "cur" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(A); R.init(false); R.step(0, false);
+  R.frames.length = 0;
+  R.step(1, true);
+  const f = R.frames;
+  s3.push({ ...f[0], say: "After item 3 the row is {0, 3}. For item <b>5</b>, sum s turns on exactly when s − 5 was on: that is the whole row, <b>shifted</b>." });
+  s3.push({ ...f[1], say: "Slide the copy right by 5. Every old sum moves together: 0 → 5 and 3 → 8, in one shift." });
+  s3.push({ ...f[2], say: "OR the copy into the row: <code>dp |= dp << 5</code>. The new sums 5 and 8 appear; old sums stay (skip the item)." });
+  const W = Recorder(A, { words: true }); W.init(false); W.step(0, false); W.frames.length = 0; W.step(1, true);
+  s3.push({ ...W.frames[2], say: "A bitset stores the row in 64-bit machine words (drawn here as 8). Shift and OR work a <b>word at a time</b>: S/64 instructions per item instead of S.",
+    els: W.frames[2].els.concat([{ t: "badge", id: "bw", x: 400, y: 362, label: "one item = ⌈(S+1)/64⌉ word shifts + ORs", s: "cur" }]) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(A, { words: true });
+  R.snap("Weights 3, 5, 2, 3 (total 13). The C++ first pairs values that occur 3 or more times (none here), then shifts by value in increasing order: 2, 3, 3, 5. Order does not matter for the final row.", LN.red);
+  R.reduceStep(false);
+  R.init(true); R.all(true); R.finish(true);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Invariant.</b> After the first i items, bit s is 1 iff some subset of those i items sums to s. Before any item only s = 0 (empty subset).",
+    "<b>Step.</b> A subset of the first i + 1 items either skips item x (sum s was already on) or uses it (s − x was on). So new = old | (old << x).",
+    "<b>Each item used at most once.</b> The right-hand side is computed from the old row before assigning. An in-place ascending scalar loop would chain 3 → 6 → 9 from a single 3.",
+    "<b>Pairing is safe.</b> k copies of x make every multiple 0..k·x. So do r copies of x plus (k − r)/2 copies of 2x, for r = 1 (k odd) or 2 (k even): 2i·x + j·x covers 0..k."
+  ];
+  const R = Recorder(A); R.init(false); R.all(false); const fin = R.st.bits.slice();
+  s5.push({ say: "Claim 1: the row is exactly the set of subset sums so far.", extra: H.claims(claims, 0),
+    els: draw(G0, { items: A, itS: { 0: "done", 1: "done", 2: "done", 3: "done" }, bits: fin, bs: { 11: "cur" } }).concat([{ t: "text", id: "ex", x: 400, y: 300, label: "bit 11 is on because 3 + 5 + 3 = 11", s: "cur", size: 16 }]) });
+  const Q = Recorder(A); Q.init(false); Q.step(0, false); Q.step(1, false); Q.frames.length = 0; Q.step(2, true);
+  const fr = Q.frames[2];
+  s5.push({ say: "Claim 2: each new bit (cyan) comes from the copy (purple): 7 = 5 + 2 and 10 = 8 + 2. Bits already on stay on.", extra: H.claims(claims, 1),
+    els: [{ t: "box", id: "hl", x: G0.cx(7) - G0.P / 2, y: DPY - 26, w: G0.P, h: SHY - DPY + 52, s: "cur" }].concat(fr.els) });
+  const bad = new Array(14).fill(0); bad[0] = 1; const bs = { 0: "done" };
+  for (let s = 3; s < 14; s++) if (bad[s - 3]) { bad[s] = 1; bs[s] = "bad"; }
+  s5.push({ say: "Claim 3: why the shift must read the old row. Updating in place from small s to large reuses the single 3 again and again (red).", extra: H.claims(claims, 2),
+    els: draw(G0, { items: [3], itS: { 0: "active" }, itemsLabel: "one item: 3", bits: bad, bs, dpLabel: "wrong: in-place, ascending s" }).concat([
+      { t: "edge", id: "c1", x1: G0.cx(0), y1: DPY + 20, x2: G0.cx(3), y2: DPY + 20, bend: 30, dir: true, s: "bad" },
+      { t: "edge", id: "c2", x1: G0.cx(3), y1: DPY + 20, x2: G0.cx(6), y2: DPY + 20, bend: 30, dir: true, s: "bad" },
+      { t: "edge", id: "c3", x1: G0.cx(6), y1: DPY + 20, x2: G0.cx(9), y2: DPY + 20, bend: 30, dir: true, s: "bad" },
+      { t: "text", id: "ex", x: 400, y: 320, label: "dp << 3 computes a fresh copy first, so it gives only {0, 3}", s: "done", size: 15 }]) });
+  const P1 = [2, 2, 2, 2, 2], P2 = [2, 4, 4];
+  s5.push({ say: "Claim 4: five 2s and the multiset {2, 4, 4} reach exactly the same sums, with 3 shifts instead of 5.", extra: H.claims(claims, 3),
+    els: [
+      { t: "text", id: "pa", x: 160, y: 120, label: "5 copies of 2", s: "plain", size: 14 },
+      ...H.arr("pa", P1, { x: 60, y: 160, w: 40, gap: 6, s: "acc" }),
+      { t: "text", id: "pb", x: 580, y: 120, label: "after pairing", s: "plain", size: 14 },
+      ...H.arr("pb", P2, { x: 510, y: 160, w: 40, gap: 6, s: "done" }),
+      { t: "edge", id: "pe", x1: 300, y1: 160, x2: 490, y2: 160, dir: true, s: "active", label: "keep one, pair the rest" },
+      { t: "text", id: "sa", x: 400, y: 260, label: "sums of both:  0  2  4  6  8  10", s: "cur", size: 18, mono: true }] });
+  s5.push({ say: "So the final row lists exactly the achievable sums, and the pairing never changes it.", extra: H.claims(claims, 4),
+    els: draw(G0, { items: A, itS: { 0: "done", 1: "done", 2: "done", 3: "done" }, bits: fin }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const R = Recorder(A, { words: true }); R.init(false); R.all(false);
+  const base = draw(G0, { items: A, itS: { 0: "done", 1: "done", 2: "done", 3: "done" }, bits: R.st.bits, words: true });
+  s6.push({ say: "Each item costs one shift and one OR over ⌈(S+1)/w⌉ words, whatever the bits are. Here 4 items × 2 words = 8 word ops.",
+    els: base.concat([{ t: "counter", id: "c1", x: 400, y: 330, size: 24, prefix: "word ops = ", from: 0, value: 8, s: "cur" }]) });
+  s6.push({ say: "With w = 64, n = 10<sup>4</sup>, S = 10<sup>6</sup>: about 1.6·10<sup>8</sup> very cheap word ops instead of 10<sup>10</sup> bit steps.",
+    els: base.concat([{ t: "counter", id: "c1", x: 400, y: 330, size: 24, prefix: "word ops ≈ ", from: 8, value: 156250000, dur: 1400, s: "done" },
+      { t: "badge", id: "bg1", x: 400, y: 375, label: "O(n · S / 64)", s: "done" }]) });
+  const items = [1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3];
+  const red = reduce(items).out;
+  s6.push({ say: "Many equal small weights? Pairing leaves at most 2 copies of each value, and distinct values summing to ≤ S number at most √(2S). So only O(√S) shifts remain.",
+    els: [{ t: "text", id: "r1", x: 400, y: 70, label: items.length + " weights, total " + items.reduce((p, q) => p + q, 0), s: "plain", size: 14 },
+      ...itemCells(items, {}, 110),
+      { t: "text", id: "r2", x: 400, y: 190, label: "after pairing: " + red.length + " weights, same total", s: "plain", size: 14 },
+      ...itemCells(red, Object.fromEntries(red.map((_, i) => [i, "done"])), 230).map(e => ({ ...e, id: "rd" + e.id })),
+      { t: "badge", id: "bg1", x: 400, y: 320, label: "O(n · S / 64)", s: "idle" },
+      { t: "badge", id: "bg2", x: 400, y: 360, label: "with pairing: O(S·√S / 64)", s: "done" },
+      { t: "badge", id: "bg3", x: 400, y: 400, label: "memory: S/8 bytes", s: "cur" }] });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const ex = [2, 2, 2, 3];
+  const R = Recorder(ex);
+  R.snap("Read weights 2, 2, 2, 3 into a count array; S = 9.", LN.read);
+  R.reduceStep(true); R.init(true); R.all(true); R.finish(true);
+  R.snap("Print the count, then the sums in increasing order.", LN.print);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Size is a compile-time constant.</b> <code>bitset&lt;N&gt;</code> needs N fixed: use the max total sum, not n. Shifted-out bits beyond N are silently lost.",
+  "<b>Cost ignores sparsity.</b> Every item pays S/64 even if few bits are on. With 10<sup>5</sup> equal weights you must pair duplicates first.",
+  "<b>0/1 vs unbounded.</b> <code>dp |= dp << x</code> uses x once. Unlimited copies need repeated doubling or the scalar ascending loop, not this line."
+];
+const trig = [
+  "\"Which totals are possible?\" with total sum up to about 10<sup>6</sup>",
+  "Split into two groups / pick sizes: component sizes, cycle lengths, subtree sizes (sum = n, so √n distinct)",
+  "A yes/no knapsack where n·S is 10<sup>9</sup>–10<sup>10</sup>: divide by 64 and it fits"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Use a bitset subset sum when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Positive integer weights separated by spaces, at most 12 of them, total at most 23 (so the row fits). Repeats are paired like in the C++.",
+  value: "2 2 2 2 2 5",
+  tests: ["7", "1 2 4 8", "3 5 2 3", "1 1 1 1 1 1 1 1 1 1 1 1"],
+  run(text) {
+    const a = text.split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || x < 1)) throw new Error("Weights must be positive integers.");
+    if (a.length > 12) throw new Error("Use at most 12 weights.");
+    const S = a.reduce((p, q) => p + q, 0);
+    if (S > 23) throw new Error("Keep the total at most 23 so every bit fits on screen (yours is " + S + ").");
+    const R = Recorder(a, { words: true });
+    R.snap(`Your weights, total S = ${S}.`, LN.read);
+    R.reduceStep(true); R.init(true); R.all(true); R.finish(true);
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Money Sums", url: "https://cses.fi/problemset/task/1745", judge: "CSES", level: "easy", note: "exactly this program" },
+  { name: "PolandBall and Gifts (755F)", url: "https://codeforces.com/problemset/problem/755/F", judge: "Codeforces", level: "medium", note: "cycle lengths, pair duplicates" },
+  { name: "Addition on Segments (981E)", url: "https://codeforces.com/problemset/problem/981/E", judge: "Codeforces", level: "hard", note: "bitset inside a segment-tree divide and conquer" },
+  { name: "PermuTree, hard version (1856E2)", url: "https://codeforces.com/problemset/problem/1856/E2", judge: "Codeforces", level: "hard", note: "subtree sizes, S·√S/64" }
+];
+const RP = Recorder(A); RP.init(false); RP.all(false);
+const s10 = [{ say: "Practice, easy to hard. From the second one on, the bitset is the inner step of a bigger idea.", extra: H.practice(practice), els: draw(G0, { items: A, itS: {}, bits: RP.st.bits }) }];
+
+const TOPIC = {
+  title: "Subset sum with bitset",
+  subtitle: "Adding one item shifts every reachable sum by the same amount, so the DP row update is <code>dp |= dp &lt;&lt; a</code>: a shift and an OR on 64-bit words, S/64 work per item.",
+  code: CODE,
+  tryIt,
+  legend: [["done", "reachable sum"], ["cur", "just became reachable"], ["acc", "shifted copy / word"], ["active", "current item"], ["idle", "not reachable (yet)"], ["bad", "impossible / wrong"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

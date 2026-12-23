@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Harmonic lemma (floor blocks) · CP Atlas</title>
+<meta name="description" content="floor(n/i) takes at most 2·sqrt(n) values, each on one block [l, n/(n/l)], so a sum with floor(n/i) costs O(sqrt n) blocks instead of n terms.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;harmonic lemma&quot;,&quot;floor division&quot;,&quot;sqrt decomposition&quot;,&quot;divisor sums&quot;,&quot;number theory&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Harmonic lemma (floor blocks)
+// @blurb floor(n/i) takes at most 2·sqrt(n) values, each on one block [l, n/(n/l)], so a sum with floor(n/i) costs O(sqrt n) blocks instead of n terms.
+// @tags harmonic lemma, floor division, sqrt decomposition, divisor sums, number theory
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+const long long MOD = 1'000'000'007, INV2 = (MOD + 1) / 2;
+
+// 1 + 2 + ... + x  (mod MOD), x up to 1e12: reduce before multiplying
+long long tri(long long x) { x %= MOD; return x * ((x + 1) % MOD) % MOD * INV2 % MOD; }
+
+int main() {
+    long long n, m; cin >> n >> m;
+
+    // 1D: sum over i of floor(n/i) * i  ( = sigma(1) + ... + sigma(n) )
+    long long blocks = 0, s1 = 0;
+    for (long long l = 1, r; l <= n; l = r + 1) {
+        long long q = n / l;                 // value shared by the block
+        r = n / q;                           // last i with n / i == q
+        s1 = (s1 + q % MOD * ((tri(r) - tri(l - 1) + MOD) % MOD)) % MOD;
+        blocks++;
+    }
+
+    // 2D: sum over i of floor(n/i) * floor(m/i): a block ends at the
+    // first place where EITHER quotient changes
+    long long s2 = 0;
+    for (long long l = 1, r; l <= min(n, m); l = r + 1) {
+        long long qn = n / l, qm = m / l;
+        r = min(n / qn, m / qm);
+        s2 = (s2 + (qn % MOD) * (qm % MOD) % MOD * ((r - l + 1) % MOD)) % MOD;
+    }
+
+    cout << blocks << "\\n" << s1 << "\\n" << s2 << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  tri: L("long long tri(long long x)"), loop1: L("for (long long l = 1, r; l <= n; l = r + 1) {"), q: L("long long q = n / l;"), r: L("r = n / q;"),
+  add1: L("s1 = (s1 + q % MOD"), cnt: L("blocks++;"), loop2: L("for (long long l = 1, r; l <= min(n, m); l = r + 1) {"),
+  q2: L("long long qn = n / l, qm = m / l;"), r2: L("r = min(n / qn, m / qm);"), add2: L("s2 = (s2 + (qn % MOD)"), out: L("cout << blocks")
+};
+
+/* ---------- staircase drawing ---------- */
+/* panels: [{v, base, Hh}], K bars, st[i] state, boxes [{id,l,r,s,label}], blk: block start indices (value labels) */
+function stairs(cfg) {
+  const K = cfg.K, W = 720 / K, X = i => 50 + (i - 0.5) * W, els = [];
+  const P = cfg.panels, top = (p, i) => p.base - Math.max(3, p.Hh * Math.floor(p.v / i) / p.v);
+  (cfg.boxes || []).forEach(b => {
+    const y0 = P.length > 1 ? P[0].base - P[0].Hh - 22 : top(P[0], b.l) - 24, y1 = P[P.length - 1].base + 3;
+    els.push({ t: "box", id: b.id, x: 50 + (b.l - 1) * W + 1, y: y0, w: (b.r - b.l + 1) * W - 2, h: y1 - y0, s: b.s, dash: b.dash !== false, label: b.label || "" });
+  });
+  P.forEach((p, pi) => {
+    if (cfg.curve) { const pts = []; for (let t = 1; t <= K; t += 0.25) pts.push([X(t), p.base - p.Hh / t]); els.push({ t: "poly", id: "cv" + pi, pts, closed: false, dash: true, s: "acc" }); }
+    for (let i = 1; i <= K; i++) {
+      const tp = top(p, i), h = p.base - tp;
+      els.push({ t: "cell", id: `p${pi}b${i}`, x: X(i), y: tp + h / 2, w: Math.max(3, W - 3), h, label: "", s: (cfg.st && cfg.st[i]) || "idle" });
+      const q = Math.floor(p.v / i);
+      if (i === 1 || Math.floor(p.v / (i - 1)) !== q) els.push({ t: "text", id: `p${pi}v${i}`, x: X(i), y: tp - 7, size: 12, label: String(q), s: (cfg.st && cfg.st[i]) === "cur" ? "cur" : "plain" });
+    }
+  });
+  const pb = P[P.length - 1].base;
+  const step = W >= 22 ? 1 : W >= 11 ? 2 : W >= 7 ? 4 : 8;
+  for (let i = 1; i <= K; i++) if (i === 1 || i % step === 0) els.push({ t: "text", id: "ix" + i, x: X(i), y: pb + 15, size: 12, label: String(i), s: "idle" });
+  (cfg.more || []).forEach(e => els.push(e));
+  return els;
+}
+const XI = (K, i) => 50 + (i - 0.5) * 720 / K;
+
+/* 1D recorder: S = sum floor(n/i) * f(i), f(i) = i or 1 */
+function Rec1(n, fk = "i") {
+  const P = [{ v: n, base: 392, Hh: 290 }], frames = [], st = {};
+  const F = (l, r) => fk === "i" ? (l + r) * (r - l + 1) / 2 : r - l + 1;
+  let S = 0, blocks = 0;
+  const info = () => [{ t: "text", id: "inf", x: 790, y: 32, anchor: "end", size: 15, label: `blocks = ${blocks}   ·   S = ${S}`, s: "cur" },
+                      { t: "text", id: "inf2", x: 790, y: 56, anchor: "end", size: 13, label: `S = Σ ⌊${n}/i⌋ · ${fk === "i" ? "i" : "1"}, i = 1..${n}`, s: "plain" }];
+  const snap = (say, line, boxes, more) => frames.push({ say, line, els: stairs({ K: n, panels: P, st: { ...st }, boxes, curve: false, more: info().concat(more || []) }) });
+  return { frames, snap, run() {
+    snap(`Walk the blocks from <code>l = 1</code>. Each step jumps over a whole run of equal heights.`, LN.loop1);
+    for (let l = 1, r; l <= n; l = r + 1) {
+      const q = Math.floor(n / l); r = Math.floor(n / q);
+      for (let i = l; i <= r; i++) st[i] = "cur";
+      const add = q * F(l, r); S += add; blocks++;
+      const path = [[XI(n, l), 430], [XI(n, Math.min(n + 0.6, r + 1)), 430]];
+      snap(`<code>l = ${l}</code>: q = ⌊${n}/${l}⌋ = <b>${q}</b>. The last i with that quotient is r = ⌊${n}/${q}⌋ = <b>${r}</b>. Add ${q} · ${fk === "i" ? (l === r ? l : `(${l}+…+${r})`) : `(${r - l + 1} terms)`} = ${add}.`,
+        [LN.q, LN.r, LN.add1], [{ id: "blk", l, r, s: "cur", label: l === r ? "" : `[${l}, ${r}]` }], [{ t: "dot", id: "jmp", path, dur: 900 }]);
+      for (let i = l; i <= r; i++) st[i] = "done";
+    }
+    snap(`Done: <b>${blocks}</b> blocks instead of ${n} terms, S = <b>${S}</b>.${fk === "i" ? ` This is σ(1) + … + σ(${n}): i is counted once for every multiple of i up to n.` : ` This is d(1) + … + d(${n}), the number of divisor pairs.`}`, LN.cnt);
+    return { S, blocks };
+  } };
+}
+/* 2D recorder: sum floor(n/i) * floor(m/i) */
+function Rec2(n, m) {
+  const K = Math.min(n, m), P = [{ v: n, base: 205, Hh: 135 }, { v: m, base: 392, Hh: 135 }], frames = [], st = {};
+  let S = 0, blocks = 0;
+  const info = () => [{ t: "text", id: "inf", x: 790, y: 20, anchor: "end", size: 15, label: `blocks = ${blocks}   ·   S = ${S}`, s: "cur" },
+    { t: "text", id: "tg0", x: 790, y: 90, anchor: "end", size: 13, label: `⌊${n}/i⌋`, s: "plain" }, { t: "text", id: "tg1", x: 790, y: 277, anchor: "end", size: 13, label: `⌊${m}/i⌋`, s: "plain" }];
+  const snap = (say, line, boxes, more) => frames.push({ say, line, els: stairs({ K, panels: P, st: { ...st }, boxes, more: info().concat(more || []) }) });
+  return { frames, snap, run() {
+    snap(`Two staircases, <code>⌊${n}/i⌋</code> on top and <code>⌊${m}/i⌋</code> below, for i up to min(n, m) = ${K}. A block must keep both heights fixed.`, LN.loop2);
+    for (let l = 1, r; l <= K; l = r + 1) {
+      const qn = Math.floor(n / l), qm = Math.floor(m / l), rn = Math.floor(n / qn), rm = Math.floor(m / qm); r = Math.min(rn, rm);
+      for (let i = l; i <= r; i++) st[i] = "cur";
+      const add = qn * qm * (r - l + 1); S += add; blocks++;
+      snap(`<code>l = ${l}</code>: ⌊${n}/${l}⌋ = ${qn} lasts to ${rn}, ⌊${m}/${l}⌋ = ${qm} lasts to ${rm}. Stop at the first change: <b>r = ${r}</b>. Add ${qn}·${qm}·${r - l + 1} = ${add}.`,
+        [LN.q2, LN.r2, LN.add2], [{ id: "blk", l, r, s: "cur", label: `[${l}, ${r}]` }], [{ t: "dot", id: "jmp", path: [[XI(K, l), 432], [XI(K, Math.min(K + 0.6, r + 1)), 432]], dur: 900 }]);
+      for (let i = l; i <= r; i++) st[i] = "done";
+    }
+    snap(`Done: ${blocks} blocks, S = <b>${S}</b>. The breakpoints are the union of both staircases' breakpoints, so there are at most 2√n + 2√m of them.`, LN.out);
+    return { S, blocks };
+  } };
+}
+
+/* ---------- scene 1 ---------- */
+const N0 = 30, P0 = [{ v: N0, base: 392, Hh: 290 }];
+const s1 = [
+  { say: "We want sums like <b>S = Σ<sub>i=1..n</sub> ⌊n/i⌋ · f(i)</b> with n up to 10<sup>12</sup>, where prefix sums of f are cheap. Here are the heights ⌊30/i⌋.", els: stairs({ K: N0, panels: P0, curve: true }) },
+  { say: "They appear everywhere: σ(1)+…+σ(n) = Σ i·⌊n/i⌋, Σ (n mod i) = n² − Σ i·⌊n/i⌋, and Möbius sums Σ μ(d)·⌊n/d⌋·⌊m/d⌋.",
+    els: stairs({ K: N0, panels: P0, curve: true, more: [{ t: "para", id: "ex", x: 470, y: 40, w: 310, h: 120, s: "cur", html: "Σ σ(k), k ≤ n = Σ i·⌊n/i⌋<br>Σ (n mod i) = n² − Σ i·⌊n/i⌋<br>#coprime pairs = Σ μ(d)·⌊n/d⌋·⌊m/d⌋" }] }) }
+];
+
+/* ---------- scene 2 ---------- */
+const s2 = [];
+{
+  const path = []; for (let i = 1; i <= N0; i++) path.push([XI(N0, i), 430]);
+  s2.push({ say: "The direct loop visits every i, one division each.", hold: 2600, els: stairs({ K: N0, panels: P0, more: [{ t: "dot", id: "wd", path, dur: 2300 }, { t: "counter", id: "ops", x: 600, y: 60, size: 24, prefix: "divisions: ", from: 0, value: 30, dur: 2300, s: "active" }] }) });
+  s2.push({ say: "For n = 10<sup>12</sup> that is 10<sup>12</sup> iterations: minutes, not milliseconds. And Möbius problems ask this for 10<sup>5</sup> different n.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 170, size: 28, prefix: "divisions: ", from: 30, value: 1000000000000, dur: 1500, s: "bad" }, { t: "badge", id: "bo", x: 400, y: 230, label: "direct loop: O(n)", s: "bad" }] });
+  s2.push({ say: "But most of those divisions return a value we just saw. The fix: group equal values.",
+    els: [{ t: "counter", id: "ops", x: 400, y: 170, size: 28, prefix: "distinct values: ", from: 1000000000000, value: 1999999, dur: 1500, s: "done" }, { t: "badge", id: "bo", x: 400, y: 230, label: "n = 10^12  →  1 999 999 blocks", s: "done" }] });
+}
+
+/* ---------- scene 3 ---------- */
+const s3 = [];
+{
+  const all = []; for (let l = 1, r, k = 0; l <= N0; l = r + 1, k++) { r = Math.floor(N0 / Math.floor(N0 / l)); all.push({ id: "bk" + l, l, r, s: k % 2 ? "acc" : "done", label: r - l >= 2 ? `q = ${Math.floor(N0 / l)}` : "" }); }
+  const stAll = {}; all.forEach((b, k) => { for (let i = b.l; i <= b.r; i++) stAll[i] = k % 2 ? "acc" : "done"; });
+  s3.push({ say: "The heights follow the hyperbola n/i (dashed) rounded down. On the right it is flat and slow, so long runs of bars share one height.", els: stairs({ K: N0, panels: P0, curve: true }) });
+  const k = Math.floor(Math.sqrt(N0)), yk = 392 - 290 * k / N0, st = {};
+  for (let i = 1; i <= N0; i++) st[i] = i <= k ? "acc" : "done";
+  s3.push({ say: `Split at √30 ≈ 5.5. Left: only ${k} values of i, so at most ${k} heights. Right: i &gt; √n forces ⌊n/i⌋ &lt; √n, so at most ${k} heights. <b>At most 2√n values in total.</b>`,
+    els: stairs({ K: N0, panels: P0, st, curve: true, boxes: [{ id: "lft", l: 1, r: k, s: "acc", label: `i ≤ √n: ${k} bars` }], more: [{ t: "edge", id: "hl", x1: 50, y1: yk, x2: 770, y2: yk, s: "cur", label: "height √n" }] }) });
+  s3.push({ say: "So the bars fall into 10 blocks of equal height. Sum each block in one step: <code>q · (F(r) − F(l − 1))</code> with F the prefix sum of f.", els: stairs({ K: N0, panels: P0, st: stAll, boxes: all }) });
+  const st8 = {}; for (let i = 8; i <= 10; i++) st8[i] = "cur"; st8[11] = "bad";
+  s3.push({ say: "Where does a block end? Start at l = 8, q = ⌊30/8⌋ = 3. The last i with ⌊30/i⌋ ≥ 3 is the last i with 3i ≤ 30, i.e. <b>r = ⌊30/3⌋ = 10</b>. At i = 11 the height drops.", hold: 2600,
+    els: stairs({ K: N0, panels: P0, st: st8, boxes: [{ id: "bk8", l: 8, r: 10, s: "cur", label: "r = ⌊n/q⌋" }], more: [{ t: "dot", id: "jmp", path: [[XI(N0, 8), 430], [XI(N0, 11), 430]], dur: 1200 }] }) });
+}
+
+/* ---------- scene 4 ---------- */
+const R4 = Rec1(N0, "i"); R4.run();
+const s4 = R4.frames.slice();
+
+/* ---------- scene 5 ---------- */
+const s5 = [];
+{
+  const claims = [
+    "<b>The block end is exact.</b> ⌊n/i⌋ ≥ q ⟺ i·q ≤ n ⟺ i ≤ ⌊n/q⌋. The quotient never increases, so the i with quotient exactly q form one interval ending at ⌊n/q⌋.",
+    "<b>Small i.</b> There are only ⌊√n⌋ indices i ≤ √n, so at most √n values come from them.",
+    "<b>Large i.</b> For i &gt; √n, ⌊n/i⌋ &lt; n/√n = √n, so they take at most ⌊√n⌋ values. Together: at most 2√n blocks.",
+    "<b>Nested floors.</b> ⌊⌊n/a⌋/b⌋ = ⌊n/(ab)⌋. So the set {⌊n/i⌋} is closed under further floor division, which is what recursive sums (Möbius, Du's sieve) rely on.",
+    "<b>Two staircases.</b> (⌊n/i⌋, ⌊m/i⌋) stays constant exactly while both do, so the block ends at min of the two ends, and the breakpoints are the union: at most 2√n + 2√m."
+  ];
+  const st8 = {}; for (let i = 8; i <= 10; i++) st8[i] = "cur"; st8[11] = "bad";
+  s5.push({ say: "Claim 1: for q = 3, the condition 3i ≤ 30 holds up to i = 10 and fails at 11.", extra: H.claims(claims, 0), els: stairs({ K: N0, panels: P0, st: st8, boxes: [{ id: "bk8", l: 8, r: 10, s: "cur", label: "3i ≤ 30" }] }) });
+  const k = 5, yk = 392 - 290 * k / N0, stL = {}, stR = {};
+  for (let i = 1; i <= N0; i++) { stL[i] = i <= k ? "acc" : "idle"; stR[i] = i > k ? "done" : "idle"; }
+  s5.push({ say: "Claim 2: the five bars left of √30 can give at most five different heights.", extra: H.claims(claims, 1), els: stairs({ K: N0, panels: P0, st: stL, boxes: [{ id: "lft", l: 1, r: k, s: "acc", label: "≤ √n bars" }], more: [{ t: "edge", id: "hl", x1: 50, y1: yk, x2: 770, y2: yk, s: "cur", label: "height √n" }] }) });
+  s5.push({ say: "Claim 3: every bar right of √30 is below the line at height √30, so it takes one of at most five heights.", extra: H.claims(claims, 2), els: stairs({ K: N0, panels: P0, st: stR, boxes: [{ id: "rgt", l: k + 1, r: N0, s: "done", label: "all heights < √n" }], more: [{ t: "edge", id: "hl", x1: 50, y1: yk, x2: 770, y2: yk, s: "cur", label: "height √n" }] }) });
+  const vals = [30, 15, 10, 7, 6, 5, 4, 3, 2, 1], VX = i => 85 + i * 70;
+  const nest = vals.map((v, i) => ({ t: "cell", id: "nv" + i, x: VX(i), y: 230, w: 52, label: String(v), s: "done", sub: "", subPos: "top" }));
+  const arcs = [[1, 3, "÷2"], [2, 7, "÷3"], [3, 7, "÷2"]].map(([a, b, lab], j) => ({ t: "edge", id: "na" + j, x1: VX(a), y1: 252, x2: VX(b), y2: 252, dir: true, bend: 40 + j * 20, s: "active", label: lab }));
+  s5.push({ say: "Claim 4: write n = a·q₁ + r₁ and q₁ = b·q₂ + r₂. Then n = ab·q₂ + (a·r₂ + r₁) with a·r₂ + r₁ ≤ ab − 1, so q₂ = ⌊n/(ab)⌋. E.g. ⌊15/2⌋ = 7 = ⌊30/4⌋.", extra: H.claims(claims, 3),
+    els: arcs.concat(nest, [{ t: "text", id: "nt", x: 400, y: 150, size: 15, label: "the 10 values ⌊30/i⌋: dividing any of them again stays in the list", s: "plain" },
+      { t: "text", id: "nf", x: 400, y: 400, size: 17, mono: true, label: "⌊⌊n/a⌋/b⌋ = ⌊n/(ab)⌋", s: "done" }]) });
+  const R2 = Rec2(12, 8); R2.run();
+  s5.push({ say: "Claim 5: on 12 and 8 the blocks are [1], [2], [3], [4], [5, 6], [7, 8]: every break of either staircase ends a block.", extra: H.claims(claims, 4), els: R2.frames[R2.frames.length - 1].els.filter(e => e.id !== "jmp") });
+  s5.push({ say: "All five hold, so every floor sum costs O(√n) blocks, each O(1) given prefix sums of f.", extra: H.claims(claims, 5), els: R4.frames[R4.frames.length - 1].els });
+}
+
+/* ---------- scene 6 ---------- */
+const s6 = [
+  { say: "Count the blocks for n = 10<sup>12</sup>: 2·10<sup>6</sup> − 1, against 10<sup>12</sup> terms.",
+    els: [{ t: "counter", id: "c1", x: 400, y: 140, size: 24, prefix: "terms: ", from: 0, value: 1000000000000, s: "bad" }, { t: "counter", id: "c2", x: 400, y: 190, size: 24, prefix: "blocks: ", from: 0, value: 1999999, s: "done" }] },
+  { say: "Each block costs two divisions and O(1) prefix work, so one sum is O(√n). The 2D version is O(√n + √m).",
+    els: [{ t: "counter", id: "c2", x: 400, y: 140, size: 24, prefix: "blocks: ", from: 1999999, value: 1999999, s: "done" }, { t: "badge", id: "g1", x: 400, y: 200, label: "1D sum: O(√n)", s: "done" }, { t: "badge", id: "g2", x: 400, y: 240, label: "2D sum: O(√n + √m)", s: "done" }] },
+  { say: "In Möbius problems you precompute prefix sums of μ up to max n once (O(N)), then each query is O(√n). Recursions over all values ⌊n/d⌋ cost Σ √(n/d) = O(n<sup>3/4</sup>), and O(n<sup>2/3</sup>) if small values are sieved first (Du's sieve).",
+    els: [{ t: "badge", id: "g1", x: 400, y: 160, label: "1D sum: O(√n)", s: "done" }, { t: "badge", id: "g2", x: 400, y: 200, label: "2D sum: O(√n + √m)", s: "done" }, { t: "badge", id: "g3", x: 400, y: 240, label: "q queries after an O(N) sieve: O(N + q·√N)", s: "cur" }, { t: "badge", id: "g4", x: 400, y: 280, label: "recursion over all ⌊n/d⌋: O(n^(3/4)), sieved: O(n^(2/3))", s: "acc" }] }
+];
+
+/* ---------- scene 7 ---------- */
+const s7 = [];
+{ const a = Rec1(12, "i"); a.snap("<code>n = 12</code>: the first loop computes Σ i·⌊12/i⌋ block by block.", LN.loop1); a.run(); a.frames.forEach(f => s7.push(f));
+  const b = Rec2(12, 8); b.run(); b.frames.forEach(f => s7.push(f)); }
+
+/* ---------- scene 8 ---------- */
+const pit = [
+  "<b>Overflow.</b> r = n/q can exceed int, and q·Σi reaches 10<sup>36</sup>. Keep l, r in long long and reduce mod before every product (as <code>tri</code> does).",
+  "<b>Two staircases, one end.</b> Using only n's end breaks the 2D sum. Take r = min of both ends and loop only to min(n, m), or m/l becomes 0 and m/0 crashes.",
+  "<b>Ceilings and long ranges.</b> ⌈n/i⌉ = ⌊(n − 1)/i⌋ + 1, so run the blocks on n − 1. For Σ (n mod i) up to m &gt; n, stop blocks at n (q = 0 would divide by zero) and add (m − n)·n."
+];
+const trig = [
+  "Σ f(i)·⌊n/i⌋ or Σ (n mod i) with n up to 10<sup>12</sup>",
+  "Σ σ(k), Σ d(k), or counting pairs with x·y ≤ n",
+  "Möbius / gcd counting with many queries: Σ μ(d)·⌊n/d⌋·⌊m/d⌋"
+];
+const sib = [
+  "<b>√ split instead of jumps:</b> do i ≤ √n directly, then for each q ≤ √n count the i with ⌊n/i⌋ = q as ⌊n/q⌋ − ⌊n/(q+1)⌋. Same O(√n).",
+  "<b>n ≤ 10<sup>7</sup>, one query:</b> the plain O(n) loop is simpler and fast enough.",
+  "<b>Σ<sub>ab ≤ n</sub> f(a)g(b):</b> Dirichlet hyperbola: Σ<sub>a ≤ √n</sub> + Σ<sub>b ≤ √n</sub> − overlap, using the same blocks."
+];
+const card = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 110, w: 230, h: 200, html: p, s }));
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(pit, "bad") },
+  { say: "Reach for floor blocks when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(trig, "done") },
+  { say: "Other ways to organise the same sum.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: card(sib, "acc") }
+];
+
+/* ---------- scene 9 ---------- */
+const tryIt = {
+  hint: "Format: <code>n</code> (1 to 64) for Σ i·⌊n/i⌋, <code>n | 1</code> for Σ ⌊n/i⌋, or <code>n m</code> for the two-staircase sum Σ ⌊n/i⌋·⌊m/i⌋.",
+  value: "48",
+  tests: ["1", "64 | 1", "30 20", "7 64", "2"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    const nums = parts[0].split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!nums.length || nums.length > 2 || nums.some(x => !Number.isInteger(x) || x < 1 || x > 64)) throw new Error("Give n (or n m) as integers from 1 to 64.");
+    if (parts.length > 1 && !(parts[1] === "1" || parts[1] === "i")) throw new Error("After | write 1 (for f = 1) or i (for f = i).");
+    if (nums.length === 2) { const R = Rec2(nums[0], nums[1]); R.run(); return R.frames; }
+    const R = Rec1(nums[0], parts[1] === "1" ? "1" : "i"); R.run(); return R.frames;
+  }
+};
+
+/* ---------- scene 10 ---------- */
+const practice = [
+  { name: "Fraction Floor Sum (ABC230 E)", url: "https://atcoder.jp/contests/abc230/tasks/abc230_e", judge: "AtCoder", level: "easy", note: "Σ ⌊n/i⌋ for n ≤ 10^12" },
+  { name: "Sum of Divisors", url: "https://cses.fi/problemset/task/1082", judge: "CSES", level: "medium", note: "Σ i·⌊n/i⌋ mod p" },
+  { name: "Sum of Remainders (616E)", url: "https://codeforces.com/problemset/problem/616/E", judge: "Codeforces", level: "medium", note: "n mod i = n − i⌊n/i⌋, mind i > n" },
+  { name: "Floor and Mod (1485C)", url: "https://codeforces.com/problemset/problem/1485/C", judge: "Codeforces", level: "medium", note: "count pairs with blocks of ⌊x/(b+1)⌋" },
+  { name: "Counting Coprime Pairs", url: "https://cses.fi/problemset/task/2417", judge: "CSES", level: "hard", note: "pairs with Möbius; see the next topic" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: R4.frames[R4.frames.length - 1].els }];
+
+const TOPIC = {
+  title: "Harmonic lemma: floor blocks",
+  subtitle: "⌊n/i⌋ takes at most 2√n values and each value lives on one block [l, ⌊n/⌊n/l⌋⌋]. Sum over blocks instead of over i.",
+  code: CODE, tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 }, { title: SCENE_NAMES[1], frames: s2 }, { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 }, { title: SCENE_NAMES[4], frames: s5 }, { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 }, { title: SCENE_NAMES[7], frames: s8 }, { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lyndon words and Duval's algorithm · CP Atlas</title>
+<meta name="description" content="Keep the scanned part as w^m w' with w Lyndon; the next char either continues the period, fuses everything into one Lyndon word, or proves the m copies of w are final factors, so one O(n) pass factorises s.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;lyndon&quot;,&quot;duval&quot;,&quot;factorisation&quot;,&quot;minimal rotation&quot;,&quot;smallest suffix&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Lyndon words and Duval's algorithm
+// @blurb Keep the scanned part as w^m w' with w Lyndon; the next char either continues the period, fuses everything into one Lyndon word, or proves the m copies of w are final factors, so one O(n) pass factorises s.
+// @tags lyndon, duval, factorisation, minimal rotation, smallest suffix
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// Lyndon factorisation: s = w1 w2 ... wm, each wi Lyndon, w1 >= w2 >= ... >= wm.
+vector<string> duval(const string& s) {
+    int n = s.size(), i = 0;
+    vector<string> f;
+    while (i < n) {                       // s[0..i) is already factorised
+        int j = i + 1, k = i;             // s[i..j) = w^m w', period p = j - k
+        while (j < n && s[k] <= s[j]) {
+            if (s[k] < s[j]) k = i;       // bigger char: s[i..j] is one Lyndon word
+            else k++;                     // equal char: the period continues
+            j++;
+        }
+        while (i <= k) {                  // s[j] < s[k]: emit every full copy of w
+            f.push_back(s.substr(i, j - k));
+            i += j - k;
+        }
+    }
+    return f;
+}
+
+int main() {
+    string s;
+    cin >> s;
+    vector<string> f = duval(s);
+    for (size_t t = 0; t < f.size(); t++)
+        cout << f[t] << (t + 1 == f.size() ? "\\n" : " ");
+}
+`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("vector<string> duval(const string& s)"), outer: L("while (i < n) {"), init: L("int j = i + 1, k = i;"), inner: L("while (j < n && s[k] <= s[j])"),
+  less: L("if (s[k] < s[j]) k = i;"), eq: L("else k++;"), jpp: L("j++;"), emitLoop: L("while (i <= k) {"), push: L("f.push_back(s.substr(i, j - k));"), adv: L("i += j - k;"), ret: L("return f;")
+};
+
+/* ---------- geometry ---------- */
+const SY = 178, OUTY = 352;
+function geo(n) { const W = Math.min(48, 700 / n), X0 = 400 - W * n / 2; return { n, W, X0, cx: t => X0 + t * W + W / 2, ex: t => X0 + t * W }; }
+const lt = (a, b) => a < b, relOf = (a, b) => a < b ? "<" : a > b ? ">" : "=";
+const relH = r => r === "<" ? "&lt;" : r === ">" ? "&gt;" : "=";
+
+/* o: {fac:[[start,len]...], i, j, k, cmp:[rel], showPeriod, cellS:{}, extra, wordBox:[a,b,s,label]} */
+function draw(G, s, o) {
+  const els = [], n = G.n, fac = o.fac || [];
+  // emitted factor frames in the string row
+  fac.forEach(([a, len], q) => els.push({ t: "box", id: "fb" + q, x: G.ex(a) + 2, y: SY - 26, w: len * G.W - 4, h: 52, s: "done" }));
+  // current period structure s[i..j) = w^m w'
+  if (o.showPeriod !== false && o.i != null && o.j != null && o.i < n) {
+    const p = o.j - o.k; let c = o.i, q = 0;
+    for (; c + p <= o.j; c += p, q++) els.push({ t: "box", id: "w" + q, x: G.ex(c) + 2, y: SY - 26, w: p * G.W - 4, h: 52, s: "acc", label: q === 0 && p === o.j - o.i && p > 1 ? "w (one Lyndon word)" : "w" });
+    if (c < o.j) els.push({ t: "box", id: "wp", x: G.ex(c) + 2, y: SY - 26, w: (o.j - c) * G.W - 4, h: 52, s: "acc", dash: true, label: "w'" });
+  }
+  if (o.wordBox) { const [a, b, st, lab] = o.wordBox; els.push({ t: "box", id: "wb", x: G.ex(a) + 2, y: SY - 30, w: (b - a) * G.W - 4, h: 60, s: st, label: lab || "" }); }
+  const done = new Set(); fac.forEach(([a, len]) => { for (let t = a; t < a + len; t++) done.add(t); });
+  for (let t = 0; t < n; t++) {
+    let st = done.has(t) ? "done" : "idle";
+    if (o.i != null && t >= o.i && o.j != null && t < o.j) st = "active";
+    if (o.k != null && t === o.k && o.j != null && o.j < n) st = "acc";
+    if (o.j != null && t === o.j) st = "cur";
+    if (o.cellS && o.cellS[t]) st = o.cellS[t];
+    els.push({ t: "cell", id: "s" + t, x: G.cx(t), y: SY, w: G.W - 6, h: 40, label: s[t], s: st, sub: String(t) });
+  }
+  // compare arc between s[k] and s[j]
+  if (o.cmp && o.j < n) {
+    const r = o.cmp, span = o.j - o.k;
+    els.push({ t: "edge", id: "cmpE", x1: G.cx(o.k), y1: SY - 22, x2: G.cx(o.j), y2: SY - 22, s: r === ">" ? "bad" : "done", bend: -Math.min(70, 18 + span * 7), label: r === "<" ? "s[k] < s[j]" : r === ">" ? "s[k] > s[j]" : "s[k] = s[j]" });
+  }
+  const ptr = (id, v, lab, st, y) => { if (v == null) return; const x = v >= n ? G.ex(n) + 14 : G.cx(v); els.push({ t: "node", id, x, y, r: 13, label: lab, s: st }); };
+  ptr("pI", o.i, "i", "cur", 248); ptr("pK", o.k, "k", "acc", 282); ptr("pJ", o.j, "j", "active", 92);
+  // output row
+  let x = 60;
+  els.push({ t: "text", id: "outL", x: 20, y: OUTY + 5, label: "out:", s: "idle", size: 14, anchor: "start" });
+  fac.forEach(([a, len], q) => {
+    const w = Math.max(30, len * 11 + 18);
+    if (q) { els.push({ t: "text", id: "ge" + q, x: x + 9, y: OUTY + 6, label: s.substr(fac[q - 1][0], fac[q - 1][1]) === s.substr(a, len) ? "=" : ">", s: "idle", size: 17 }); x += 18; }
+    els.push({ t: "cell", id: "f" + q, x: x + w / 2, y: OUTY, w, h: 34, label: s.substr(a, len), s: q === fac.length - 1 && o.fresh ? "cur" : "done" });
+    x += w + 2;
+  });
+  (o.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const stat = (txt, st, txt2) => [{ t: "text", id: "st1", x: 400, y: 410, label: txt || "", s: st || "idle", size: 15, mono: true },
+  { t: "text", id: "st2", x: 400, y: 436, label: txt2 || "", s: "idle", size: 13 }];
+
+/* records frames by actually running Duval */
+function Recorder(s) {
+  const n = s.length, G = geo(n), frames = [], fac = [];
+  let i = 0, cmp = 0;
+  const snap = (say, line, o, msg, ms) => frames.push({ say, line, els: draw(G, s, { fac: fac.slice(), ...o, extra: stat(msg, ms, `comparisons so far: ${cmp}`).concat(o.extra || []) }) });
+  return {
+    G, frames, fac,
+    run(verbose = true) {
+      while (i < n) {
+        let j = i + 1, k = i;
+        if (verbose) snap(`New round at <code>i = ${i}</code>. Start with the one-letter Lyndon word <code>w = ${s[i]}</code>: <code>j = ${i + 1}</code>, <code>k = ${i}</code>, period <code>p = j − k = 1</code>.`, [LN.outer, LN.init], { i, j, k }, `s[i..j) = ${s.slice(i, j)}   p = 1`, "plain");
+        while (j < n && s[k] <= s[j]) {
+          cmp++;
+          const r = relOf(s[k], s[j]), p = j - k;
+          if (r === "<") {
+            if (verbose) snap(`<code>s[${k}] = ${s[k]} &lt; s[${j}] = ${s[j]}</code>: a bigger character after <code>w^m w'</code> makes <b>all of <code>${s.slice(i, j + 1)}</code> one Lyndon word</b>. Set <code>k = i</code>: the period becomes the whole length ${j + 1 - i}.`, LN.less,
+              { i, j, k, cmp: r }, `'${s[k]}' < '${s[j]}'  ->  k = i = ${i},  p = ${j + 1 - i}`, "done");
+            k = i;
+          } else {
+            if (verbose) snap(`<code>s[${k}] = s[${j}] = ${s[j]}</code>: the character one period back matches, so <code>${s.slice(i, j + 1)}</code> still has period ${p}. Shift <code>k</code> along.`, LN.eq,
+              { i, j, k, cmp: r }, `'${s[k]}' = '${s[j]}'  ->  k = ${k + 1},  p stays ${p}`, "done");
+            k++;
+          }
+          j++;
+        }
+        const p = j - k, m = Math.floor((j - i) / p), wl = (j - i) % p;
+        if (j < n) {
+          cmp++;
+          if (verbose) snap(`<code>s[${k}] = ${s[k]} &gt; s[${j}] = ${s[j]}</code>: the current block is <code>${m > 1 ? "(" + s.slice(i, i + p) + ")^" + m : s.slice(i, i + p)}${wl ? " " + s.slice(j - wl, j) : ""}</code>. No Lyndon word starting here can pass j, so the ${m} full cop${m > 1 ? "ies" : "y"} of <code>w = ${s.slice(i, i + p)}</code> are final factors.`, LN.inner,
+            { i, j, k, cmp: ">" }, `'${s[k]}' > '${s[j]}'  ->  stop, emit ${m} x ${s.slice(i, i + p)}`, "bad");
+        } else if (verbose) snap(`End of string: the block is <code>${m > 1 ? "(" + s.slice(i, i + p) + ")^" + m : s.slice(i, i + p)}${wl ? " " + s.slice(j - wl, j) : ""}</code>. The end acts like a character smaller than everything, so emit the ${m} full cop${m > 1 ? "ies" : "y"} of <code>w</code>.`, LN.inner,
+          { i, j, k }, `j = n  ->  emit ${m} x ${s.slice(i, i + p)}`, "bad");
+        while (i <= k) {
+          fac.push([i, j - k]); i += j - k;
+          if (verbose) snap(`Emit <code>${s.substr(i - p, p)}</code> (positions ${i - p}..${i - 1}). It is the longest Lyndon prefix of what is left, so it is the next factor${fac.length > 1 ? " (and automatically ≤ the previous one)" : ""}.`, [LN.push, LN.adv],
+            { i: i <= k ? i : null, j: i <= k ? j : null, k: i <= k ? k : null, fresh: true, showPeriod: i <= k, cellS: Object.fromEntries(Array.from({ length: p }, (_, q) => [i - p + q, "done"])) }, `i = ${i}`, "done");
+        }
+        if (verbose && i < j && i < n) snap(`The leftover <code>w' = ${s.slice(i, j)}</code> is not a factor yet: it goes back into the next round, starting at <code>i = ${i}</code>. Re-reading it is cheap, since |w'| < |w|.`, LN.outer,
+          { i, cellS: Object.fromEntries(Array.from({ length: j - i }, (_, q) => [i + q, "hi"])), wordBox: [i, j, "hi", "w' is re-scanned"] }, `rescan ${j - i} char${j - i > 1 ? "s" : ""}`, "hi");
+      }
+      if (verbose) snap(`Done: <code>${fac.map(([a, l]) => s.substr(a, l)).join(" ≥ ")}</code>. Every factor is Lyndon and they never increase. ${cmp} comparisons for n = ${n}.`, LN.ret, {}, `${fac.length} factors`, "done");
+      return fac.map(([a, l]) => s.substr(a, l));
+    }
+  };
+}
+
+/* ---------- scenes ---------- */
+const S = "abbabbaab";
+const G0 = geo(S.length);
+const F0 = (() => { const R = Recorder(S); R.run(false); return R.fac.slice(); })();
+
+/* scene 1 */
+const s1 = [];
+{
+  const ex = [["aab", true, "aab < ab < b"], ["abb", true, "abb < bb < b"], ["aba", false, "suffix a < aba"], ["abab", false, "suffix ab < abab (a border)"], ["ba", false, "suffix a < ba"]];
+  const exEls = (upto) => ex.slice(0, upto).map(([w, ok, why], q) => [
+    { t: "text", id: "ew" + q, x: 260, y: 100 + q * 52, label: w, s: ok ? "done" : "bad", size: 20, mono: true, anchor: "end" },
+    { t: "text", id: "ey" + q, x: 285, y: 100 + q * 52, label: (ok ? "Lyndon:  " : "not:  ") + why, s: ok ? "done" : "bad", size: 15, anchor: "start" }]).flat();
+  s1.push({ say: "A <b>Lyndon word</b> is a non-empty string that is <b>strictly smaller than every one of its proper suffixes</b> (equivalently, than all its proper rotations).", els: exEls(2) });
+  s1.push({ say: "So a Lyndon word has no border and is not a power: <code>aba</code> loses to its suffix <code>a</code>, <code>abab</code> to its suffix <code>ab</code>.", els: exEls(5) });
+  s1.push({ say: `Theorem (Chen, Fox, Lyndon): every string splits <b>uniquely</b> as <code>w1 ≥ w2 ≥ … ≥ wm</code> with every wi Lyndon. For <code>${S}</code> that is <code>${F0.map(([a, l]) => S.substr(a, l)).join(" ≥ ")}</code>. Find it in O(n), O(1) extra memory.`,
+    els: draw(G0, S, { fac: F0, showPeriod: false }) });
+}
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const isLyn = w => { for (let t = 1; t < w.length; t++) if (!(w < w.slice(t))) return false; return true; };
+  let ops = 0;
+  for (let len = 1; len <= S.length; len++) {
+    const w = S.slice(0, len), ok = isLyn(w); ops += len * (len - 1) / 2 + 1;
+    s2.push({ say: len === 1 ? "The direct way: the first factor is the <b>longest Lyndon prefix</b>, so test every prefix by comparing it with all its suffixes." : `Prefix <code>${w}</code>: ${ok ? "Lyndon" : "not Lyndon"}.`, hold: 800,
+      els: draw(G0, S, { showPeriod: false, cellS: Object.fromEntries(Array.from({ length: len }, (_, q) => [q, ok ? "done" : "bad"])) }).concat([
+        { t: "counter", id: "ops", x: 400, y: 410, size: 22, prefix: "char comparisons: ", value: ops, s: "active" }]) });
+    if (len >= 5 && !ok && len < S.length) { len = S.length - 1; }
+  }
+  s2.push({ say: "Each prefix test is O(n²), there are n prefixes, and we restart after every factor: up to <b>O(n³)</b>. Merging adjacent pieces <code>u &lt; v</code> into <code>uv</code> until none are left is still O(n²).",
+    els: draw(G0, S, { showPeriod: false }).concat([
+      { t: "counter", id: "ops", x: 400, y: 380, size: 22, prefix: "for n = 10^5: ", from: ops, value: 1000000000000000, dur: 1500, s: "bad" },
+      { t: "badge", id: "bo", x: 400, y: 420, label: "naive O(n^3), merging O(n^2), goal O(n)", s: "bad" }]) });
+}
+
+/* scene 3: key idea: what the next character does to w^m w' */
+const s3 = [];
+{
+  const base = "abbabba", G = geo(9);
+  s3.push({ say: "Mid-scan we hold <code>s[i..j) = w^m w'</code>: here <code>abb abb a</code>, with <code>w = abb</code> Lyndon, m = 2 copies and <code>w' = a</code> a proper prefix of w. <code>k = j − |w|</code> points at the character one period back.",
+    els: draw(G, base + "??", { i: 0, j: 7, k: 4, cellS: { 8: "ghost" } }).concat(stat("s[i..j) = abb abb a,  p = j - k = 3", "plain")) });
+  const cases = [
+    ["b", "=", "Next char <b>equals</b> <code>s[k] = b</code>: the string still repeats with period 3, w' grows to <code>ab</code>. Nothing to decide yet.", "same period, keep scanning"],
+    ["c", "<", "Next char is <b>bigger</b> than <code>s[k]</code>: then <code>abbabbac</code> is itself a Lyndon word. Every proper suffix either already beats it inside a copy of w, or ties up to the c and wins there. The block fuses into one new w, period 8.", "fuse: k = i, p = j + 1 - i"],
+    ["a", ">", "Next char is <b>smaller</b>, as in our string: the suffix <code>aa…</code> beats anything starting <code>ab…</code>, so no Lyndon word starting at i can reach past j. The copies <code>abb</code>, <code>abb</code> are final factors; <code>w' = a</code> is re-scanned.", "emit both copies of w, restart at w'"]];
+  cases.forEach(([c, r, say, msg]) => {
+    const t = base + c + "?";
+    s3.push({ say, els: draw(G, t, { i: 0, j: 7, k: 4, cmp: r, cellS: { 8: "ghost" } }).concat(stat(`s[k] = b  ${r}  s[j] = ${c}   ->  ${msg}`, r === ">" ? "bad" : "done")) });
+    if (r === "=") s3.push({ say: "After it: <code>abb abb ab</code>, still <code>w^m w'</code>. The invariant survives an equal character.", els: draw(G, t, { i: 0, j: 8, k: 5 }).concat(stat("s[i..j) = abb abb ab,  p = 3", "plain")) });
+    if (r === "<") s3.push({ say: "After it: one Lyndon word <code>abbabbac</code> = the new w, m = 1, w' empty. The invariant survives a bigger character.", els: draw(G, t, { i: 0, j: 8, k: 0 }).concat(stat("s[i..j) = abbabbac,  p = 8", "done")) });
+  });
+  s3.push({ say: "<b>Three outcomes, each O(1): continue, fuse, or emit.</b> Emitting is safe because of the smaller character, and only w' (shorter than one copy) is ever read twice.",
+    els: draw(G, base + "a?", { fac: [[0, 3], [3, 3]], i: 6, wordBox: [6, 7, "hi", "w' re-scanned"], cellS: { 6: "hi", 8: "ghost" } }).concat(stat("abb ≥ abb ≥ … (next round starts at 6)", "done")) });
+}
+
+/* scene 4: run */
+const R4 = Recorder(S); R4.run(true);
+const s4 = R4.frames;
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Merge lemma.</b> If u, v are Lyndon and u &lt; v then uv is Lyndon. So a factorisation exists: start from single letters and merge any adjacent u &lt; v until the sequence is non-increasing.",
+    "<b>The first factor is the longest Lyndon prefix</b>, hence unique. If a longer Lyndon prefix P = w1…wt x (x a non-empty prefix of w(t+1)) existed, then P &lt; x ≤ w(t+1) ≤ w1 ≤ P, a contradiction. Induct on the rest.",
+    "<b>Invariant.</b> s[i..j) = w^m w' with w Lyndon, w' a proper prefix of w, k = j − |w|. Equal char: w' grows (or completes a copy). Bigger char c &gt; s[k]: a proper suffix of w^m w'c either already beats the block inside a copy of w (w is Lyndon, so its suffixes are bigger and never prefixes), or matches the block up to c, where the block has a char ≤ s[k] &lt; c. So w^m w'c is Lyndon.",
+    "<b>Emit on a smaller char c &lt; s[k] (or the end).</b> A prefix of s[i..] longer than w and inside the block is w^a x with x a prefix of w: it has a border, not Lyndon. A longer prefix has the proper suffix w'c…, smaller than its own start w'·s[k]. So the longest Lyndon prefix is w; remove it and the same holds with m − 1 copies: all m copies are factors.",
+    "<b>Together.</b> Duval keeps emitting the longest Lyndon prefix of what is left. By claims 1 and 2 that is exactly the unique non-increasing factorisation, so the order comes for free."
+  ];
+  s5.push({ say: "Claim 1: two Lyndon words in increasing order fuse into one. This is what the bigger-character case does.", extra: H.claims(claims, 0),
+    els: draw(geo(6), "abbabc", { showPeriod: false, wordBox: [0, 6, "done", "u = abb, v = abc, uv = abbabc"], cellS: { 0: "acc", 1: "acc", 2: "acc", 3: "cur", 4: "cur", 5: "cur" } }).concat(stat("u = abb < v = abc  =>  uv = abbabc is Lyndon", "done")) });
+  s5.push({ say: "Claim 2: a Lyndon prefix that crossed a factor boundary would be smaller than one of its own suffixes.", extra: H.claims(claims, 1), els: draw(G0, S, { fac: F0, showPeriod: false }).concat(stat("w1 = abb is the longest Lyndon prefix of abbabbaab", "done")) });
+  s5.push({ say: "Claim 3: the scanned block always looks like <code>w^m w'</code>.", extra: H.claims(claims, 2), els: s3[1].els });
+  s5.push({ say: "Claim 4: a smaller character certifies the copies of w as factors.", extra: H.claims(claims, 3), els: s3[s3.length - 1].els });
+  s5.push({ say: "Claim 5: factors come out in non-increasing order, so this is the unique factorisation.", extra: H.claims(claims, 4), els: R4.frames[R4.frames.length - 1].els });
+}
+
+/* scene 6: complexity: scanned vs emitted per round */
+const s6 = [];
+{
+  const T = "ababaababaabaa", n = T.length, G = geo(n);
+  const rounds = []; let i = 0, cmpTot = 0;
+  while (i < n) { let j = i + 1, k = i; while (j < n && T[k] <= T[j]) { k = T[k] < T[j] ? i : k + 1; j++; cmpTot++; } if (j < n) cmpTot++; const st = i; while (i <= k) i += j - k; rounds.push([st, i, j]); }
+  const Y = q => 120 + q * 34;
+  const bars = (upto, fin) => {
+    const out = [];
+    for (let q = 0; q < upto; q++) {
+      const [a, e, j] = rounds[q];
+      out.push({ t: "box", id: "rg" + q, x: G.ex(a) + 1, y: Y(q) - 11, w: (e - a) * G.W - 2, h: 22, s: "done", label: q === 0 ? "emitted" : "" });
+      out.push({ t: "text", id: "rl" + q, x: G.ex(0) - 8, y: Y(q) + 5, label: "#" + (q + 1), s: "idle", size: 12, anchor: "end" });
+      if (j > e) out.push({ t: "box", id: "rr" + q, x: G.ex(e) + 1, y: Y(q) - 11, w: (j - e) * G.W - 2, h: 22, s: "bad", label: q === 0 ? "re-scanned" : "" });
+    }
+    return out;
+  };
+  const strRow = T.split("").map((c, t) => ({ t: "cell", id: "s" + t, x: G.cx(t), y: 64, w: G.W - 4, h: 30, label: c, s: "idle" }));
+  let scanned = 0, emitted = 0; const cum = [];
+  rounds.forEach(([a, e, j]) => { scanned += j - a; emitted += e - a; cum.push([scanned, emitted]); });
+  s6.push({ say: "One bar per round: green is what the round emits, red is the leftover w' it read but hands back. A red part is always shorter than one copy of w, so shorter than the green part.",
+    els: strRow.concat(bars(2)).concat([{ t: "counter", id: "c1", x: 400, y: 400, size: 18, prefix: "chars scanned: ", value: cum[1][0], from: 0, s: "active" }]) });
+  s6.push({ say: `All rounds: scanned length = emitted (n) + red (&lt; n). Each round costs j − i comparisons &lt; 2·(emitted), so the total is <b>&lt; 2n</b>. Here ${cmpTot} comparisons for n = ${n}.`, hold: 2600,
+    els: strRow.concat(bars(rounds.length)).concat([{ t: "counter", id: "c1", x: 400, y: 400, size: 18, prefix: "chars scanned: ", value: cum[cum.length - 1][0], from: cum[1][0], s: "active" },
+      { t: "dot", id: "dot", path: rounds.flatMap(([a, , j], q) => [[G.ex(a), Y(q)], [G.ex(j), Y(q)]]), dur: 2600 },
+      { t: "counter", id: "c2", x: 250, y: 360, size: 16, prefix: "emitted: ", value: n, suffix: " = n", s: "done" },
+      { t: "counter", id: "c3", x: 550, y: 360, size: 16, prefix: "re-scanned: ", value: cum[cum.length - 1][0] - n, suffix: " < n", s: "bad" }]) });
+  s6.push({ say: "Linear time, constant extra memory beyond the output (store (start, length) pairs instead of substrings if memory is tight).",
+    els: strRow.concat(bars(rounds.length)).concat([
+      { t: "badge", id: "b1", x: 400, y: 380, label: `time O(n): ${cmpTot} < 2n = ${2 * n} comparisons`, s: "done" },
+      { t: "badge", id: "b2", x: 400, y: 415, label: "memory O(1) + output", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder("ababcabab"); R.run(true);
+  s7.push({ say: "Same code on <code>ababcabab</code>: a fuse at <code>c</code>, then the end of the string with a long w' to re-scan.", line: LN.head, els: R.frames[0].els });
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8 */
+const pit = [
+  "<b>Emitting w' too.</b> Only full copies come out (<code>while (i &lt;= k)</code>); the tail w' must be re-scanned, or you print a piece that is not the right factor.",
+  "<b>k = i, not k = 0 or k = j,</b> on a bigger character. The new period is the whole block j + 1 − i measured from the round start.",
+  "<b>Minimal rotation via s + s:</b> the answer is where the last <i>round</i> that starts before n begins, not the last factor start (for s = abab, factor starts 0, 2 tie)."
+];
+const trig = [
+  "\"Lyndon\", \"smallest suffix\", \"split into non-increasing pieces\", standard bracketing of words",
+  "Smallest cyclic shift or necklace canonical form (run Duval on s + s)",
+  "Lexicographic greedy over cuts and reversals (CF 594E), or the smallest suffix of every prefix"
+];
+const sib = [
+  "<b>Merging (Chen–Fox–Lyndon).</b> Start with letters, merge adjacent u &lt; v with a stack. Easy to reason about, O(n²) compares in the worst case.",
+  "<b>Suffix array route.</b> Factor starts are where the suffix rank hits a new minimum scanning left to right from the end (next smaller suffix). O(n log n), useful if you already have the SA.",
+  "<b>Lyndon array / runs.</b> The longest Lyndon word starting at every i (via next smaller suffix) gives the Lyndon roots of all runs, the basis of the runs theorem."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for Duval when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 210, html: p, s: "done" })) },
+  { say: "Other ways to get the factorisation, and when they fit better. Duval is the one to write in a contest.", extra: "<ul>" + sib.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: sib.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 210, html: p, s: "acc" })) }
+];
+
+/* scene 9 */
+const tryIt = {
+  hint: "Type a string of lowercase letters (up to 14). Duval runs on it: every compare, fuse, emit and re-scan.",
+  value: "abaabaabaab",
+  tests: ["a", "zzzz", "abcd", "dcba", "abababababab", "aabaaabaaaab"],
+  run(text) {
+    const s = text.trim();
+    if (!s.length) throw new Error("Type at least one letter.");
+    if (!/^[a-z]+$/.test(s)) throw new Error("Use lowercase letters a-z only, no spaces.");
+    if (s.length > 14) throw new Error("Use at most 14 letters so it fits.");
+    const R = Recorder(s); R.run(true); return R.frames;
+  }
+};
+
+/* scene 10 */
+const practice = [
+  { name: "Lyndon Factorization", url: "https://judge.yosupo.jp/problem/lyndon_factorization", judge: "Library Checker", level: "easy", note: "print the factor boundaries" },
+  { name: "Minimal Rotation", url: "https://cses.fi/problemset/task/1110", judge: "CSES", level: "easy", note: "Duval on s + s" },
+  { name: "Minimum Index (6761)", url: "http://acm.hdu.edu.cn/showproblem.php?pid=6761", judge: "HDU", level: "medium", note: "smallest suffix of every prefix" },
+  { name: "Cutting the Line (594E)", url: "https://codeforces.com/problemset/problem/594/E", judge: "Codeforces", level: "hard", note: "greedy on the Lyndon factorisation of the reversed string" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: draw(G0, S, { fac: F0, showPeriod: false }) }];
+
+const TOPIC = {
+  title: "Lyndon words and Duval's algorithm",
+  subtitle: "A Lyndon word is strictly smaller than all its proper suffixes. Every string factors uniquely into non-increasing Lyndon words, and Duval finds them in one pass by keeping the scanned block in the form w^m w'.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "copy of w / s[k]"], ["cur", "s[j], next char"], ["active", "scanned block"], ["done", "emitted factor"], ["hi", "w' to re-scan"], ["bad", "smaller char: emit"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

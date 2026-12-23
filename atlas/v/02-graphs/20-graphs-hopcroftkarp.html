@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hopcroft–Karp (layered BFS + disjoint shortest augmenting paths) · CP Atlas</title>
+<meta name="description" content="One BFS from all free left vertices layers the graph; one DFS sweep then flips a maximal set of vertex-disjoint shortest augmenting paths, and only O(√V) such phases are needed.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;bipartite matching&quot;,&quot;hopcroft karp&quot;,&quot;augmenting path&quot;,&quot;bfs layers&quot;,&quot;sqrt phases&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Hopcroft–Karp (layered BFS + disjoint shortest augmenting paths)
+// @blurb One BFS from all free left vertices layers the graph; one DFS sweep then flips a maximal set of vertex-disjoint shortest augmenting paths, and only O(√V) such phases are needed.
+// @tags bipartite matching, hopcroft karp, augmenting path, bfs layers, sqrt phases
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n1, n2, lim;                         // lim = layer of the shortest augmenting paths
+vector<vector<int>> adj;                 // adj[u] = right neighbours of left u
+vector<int> mL, mR, dist;                // partners (-1 = free), BFS layer of left vertices
+
+bool bfs() {
+    queue<int> q;
+    for (int u = 0; u < n1; u++) {
+        if (mL[u] == -1) { dist[u] = 0; q.push(u); }   // every free left vertex is layer 0
+        else dist[u] = -1;
+    }
+    lim = INT_MAX;
+    while (!q.empty()) {
+        int u = q.front(); q.pop();
+        if (dist[u] >= lim) continue;    // deeper than the shortest paths: useless
+        for (int v : adj[u]) {
+            int w = mR[v];
+            if (w == -1) lim = min(lim, dist[u]);      // free right vertex: a shortest path ends here
+            else if (dist[w] == -1) { dist[w] = dist[u] + 1; q.push(w); }   // next layer
+        }
+    }
+    return lim != INT_MAX;
+}
+
+bool dfs(int u) {
+    int d = dist[u];
+    dist[u] = -1;                        // enter each left vertex once per phase
+    for (int v : adj[u]) {
+        int w = mR[v];
+        if (w == -1 ? d == lim : (dist[w] == d + 1 && dfs(w))) {   // layer by layer
+            mL[u] = v; mR[v] = u;        // flip edge (u, v) into the matching
+            return true;
+        }
+    }
+    return false;
+}
+
+int main() {
+    int k;
+    cin >> n1 >> n2 >> k;
+    adj.assign(n1, {});
+    for (int i = 0; i < k; i++) {
+        int a, b; cin >> a >> b;
+        adj[a - 1].push_back(b - 1);
+    }
+    mL.assign(n1, -1); mR.assign(n2, -1); dist.assign(n1, -1);
+    int res = 0;
+    while (bfs())                        // one phase per BFS
+        for (int u = 0; u < n1; u++)
+            if (mL[u] == -1 && dfs(u)) res++;   // vertex-disjoint shortest paths
+    cout << res << "\\n";
+    for (int u = 0; u < n1; u++)
+        if (mL[u] != -1) cout << u + 1 << " " << mL[u] + 1 << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  bfsHead: L("bool bfs()"), src: L("// every free left vertex is layer 0"), skipDeep: L("// deeper than the shortest paths"), lim: L("// free right vertex: a shortest path ends here"),
+  next: L("// next layer"), bfsRet: L("return lim != INT_MAX;"), dfsHead: L("bool dfs(int u)"), once: L("// enter each left vertex once per phase"),
+  layer: L("// layer by layer"), flip: L("// flip edge (u, v) into the matching"), fail: L("return false;"), phase: L("// one phase per BFS"),
+  sweep: L("// vertex-disjoint shortest paths"), main: L("int main()")
+};
+
+/* ---------- layout ---------- */
+function mkG(n1, n2, adj) {
+  const rows = Math.max(n1, n2), gap = rows > 1 ? Math.min(62, 300 / (rows - 1)) : 0;
+  const y = (i, n) => 215 + (i - (n - 1) / 2) * gap;
+  return { n1, n2, adj, BL: Array.from({ length: n1 }, (_, i) => [220, y(i, n1)]), BR: Array.from({ length: n2 }, (_, i) => [580, y(i, n2)]) };
+}
+
+/* ---------- recorder: the real Hopcroft-Karp ---------- */
+function Recorder(G, opt = {}) {
+  const { n1, n2, adj } = G;
+  const st = { mL: Array(n1).fill(-1), mR: Array(n2).fill(-1), dist: Array(n1).fill(-1), lim: Infinity, layL: null, layR: null,
+    PL: G.BL.map(p => p.slice()), PR: G.BR.map(p => p.slice()), layered: false, phase: 0, res: 0, stack: [], path: [], used: new Set(), dead: new Set(),
+    target: -1, flash: new Set(), parkedL: new Set(), parkedR: new Set(), src: false };
+  const frames = [], marks = {}, max = opt.max || 360;
+  const Ln = u => "L" + (u + 1), Rn = v => "R" + (v + 1);
+  /* layered layout from the BFS layers */
+  function layout() {
+    const lim = st.lim, layL = st.layL, layR = Array(n2).fill(-1), parL = Array(n2).fill(-1);
+    for (let u = 0; u < n1; u++) if (layL[u] >= 0 && layL[u] <= lim) for (const v of adj[u]) if (layR[v] < 0 || layL[u] < layR[v]) { layR[v] = layL[u]; }
+    for (let v = 0; v < n2; v++) if (layR[v] >= 0 && st.mR[v] >= 0 && layR[v] >= lim) layR[v] = -1;
+    st.layR = layR;
+    const C = 2 * lim + 2, cols = Array.from({ length: C }, () => []);
+    const PL = [], PR = [];
+    st.parkedL = new Set(); st.parkedR = new Set();
+    for (let u = 0; u < n1; u++) if (layL[u] >= 0 && layL[u] <= lim) cols[2 * layL[u]].push(["L", u]); else st.parkedL.add(u);
+    for (let v = 0; v < n2; v++) if (layR[v] >= 0) cols[2 * layR[v] + 1].push(["R", v]); else st.parkedR.add(v);
+    const rank = {};
+    cols.forEach((col, c) => {
+      col.forEach(it => {
+        let key = it[1];
+        if (c > 0) {
+          if (it[0] === "R") { let best = 1e9; for (let u = 0; u < n1; u++) if (layL[u] === layR[it[1]] && adj[u].includes(it[1]) && rank["L" + u] !== undefined) best = Math.min(best, rank["L" + u]); key = best * 100 + it[1]; }
+          else { const v = st.mL[it[1]]; key = (rank["R" + v] ?? 99) * 100 + it[1]; }
+        }
+        it.push(key);
+      });
+      col.sort((a, b) => a[2] - b[2]);
+      col.forEach((it, j) => rank[it[0] + it[1]] = j);
+      const x = C > 1 ? 90 + c * 620 / (C - 1) : 400, gap = col.length > 1 ? Math.min(70, 290 / (col.length - 1)) : 0;
+      col.forEach((it, j) => { const p = [x, 225 + (j - (col.length - 1) / 2) * gap]; if (it[0] === "L") PL[it[1]] = p; else PR[it[1]] = p; });
+    });
+    const park = [...[...st.parkedL].map(u => ["L", u]), ...[...st.parkedR].map(v => ["R", v])];
+    park.forEach((it, j) => { const p = [260 + j * Math.min(60, 500 / Math.max(1, park.length)), 418]; if (it[0] === "L") PL[it[1]] = p; else PR[it[1]] = p; });
+    st.PL = PL; st.PR = PR;
+  }
+  function edgeState(u, v) {
+    const onPath = st.path.some(([a, b]) => a === u && b === v);
+    if (st.mR[v] === u) return onPath ? "active" : st.flash.has(u + "," + v) ? "cur" : "done";
+    if (onPath) return "cur";
+    if (st.layered && st.layL[u] >= 0 && st.layL[u] <= st.lim && st.layR[v] === st.layL[u] && !st.parkedR.has(v)) {
+      if (st.mR[v] === -1 ? st.layL[u] === st.lim : true) return "acc";
+    }
+    return "idle";
+  }
+  function draw(more) {
+    const els = [];
+    for (let u = 0; u < n1; u++) for (const v of new Set(adj[u])) {
+      if (st.layered && (st.parkedL.has(u) || st.parkedR.has(v))) continue;   // outside the layered graph
+      const s = edgeState(u, v);
+      els.push({ t: "edge", id: `e${u}-${v}`, x1: st.PL[u][0], y1: st.PL[u][1], x2: st.PR[v][0], y2: st.PR[v][1], r1: 19, r2: 19, s, w: s === "done" || s === "active" ? 4.5 : 2 });
+    }
+    for (let u = 0; u < n1; u++) {
+      let s = st.stack.length && st.stack[st.stack.length - 1] === u ? "cur" : st.stack.includes(u) ? "active" : st.dead.has(u) ? "bad" : st.mL[u] >= 0 ? "done" : st.src ? "active" : "idle";
+      const sub = st.layered && !st.parkedL.has(u) ? "layer " + st.layL[u] : "";
+      els.push({ t: "node", id: "l" + u, x: st.PL[u][0], y: st.PL[u][1], r: 19, label: Ln(u), s, sub, subPos: "top" });
+    }
+    for (let v = 0; v < n2; v++) {
+      const s = v === st.target ? "cur" : st.mR[v] >= 0 ? "done" : "idle";
+      els.push({ t: "node", id: "r" + v, x: st.PR[v][0], y: st.PR[v][1], r: 19, label: Rn(v), s, sub: st.layered && st.mR[v] === -1 && !st.parkedR.has(v) && st.layR[v] === st.lim ? "free" : "", subPos: "top" });
+    }
+    if (st.layered && (st.parkedL.size || st.parkedR.size)) els.push({ t: "text", id: "pk", x: 16, y: 418, anchor: "start", size: 12, label: "not in a layer (edges hidden):", s: "plain" });
+    els.push({ t: "text", id: "hud", x: 16, y: 24, anchor: "start", size: 14, s: "plain", label: st.phase ? `phase ${st.phase}` + (st.lim < Infinity ? ` · lim = ${st.lim} → paths of ${2 * st.lim + 1} edge${st.lim ? "s" : ""}` : "") : "" });
+    els.push({ t: "counter", id: "res", x: 784, y: 24, anchor: "end", size: 16, prefix: "matching = ", value: st.res, s: "cur" });
+    return els.concat(more || []);
+  }
+  function snap(say, line, more, mark) {
+    if (frames.length >= max) { R.truncated = true; return; }
+    frames.push({ say, line, els: draw(more) }); if (mark && !(mark in marks)) marks[mark] = frames.length - 1;
+  }
+  const R = {
+    G, st, frames, marks, snap, draw, truncated: false,
+    bfs() {
+      st.phase++; st.lim = Infinity; st.dead = new Set(); st.flash = new Set(); st.src = true;
+      const q = [];
+      for (let u = 0; u < n1; u++) { if (st.mL[u] === -1) { st.dist[u] = 0; q.push(u); } else st.dist[u] = -1; }
+      const free = q.map(Ln);
+      snap(free.length ? `Phase ${st.phase}: BFS starts from <b>all</b> free left vertices at once (${free.join(", ")}): they form layer 0.` : `Phase ${st.phase}: every left vertex is matched, so BFS starts with an empty queue.`, LN.src, null, "bfs" + st.phase);
+      let lim = 1e9;
+      while (q.length) {
+        const u = q.shift(); if (st.dist[u] >= lim) continue;
+        for (const v of adj[u]) { const w = st.mR[v]; if (w === -1) lim = Math.min(lim, st.dist[u]); else if (st.dist[w] === -1) { st.dist[w] = st.dist[u] + 1; q.push(w); } }
+      }
+      st.src = false;
+      if (lim === 1e9) { st.lim = Infinity; snap(`BFS finds no free right vertex: no augmenting path exists, so the matching (${st.res}) is maximum.`, LN.bfsRet, null, "end"); return false; }
+      st.lim = lim; st.layL = st.dist.slice(); st.layered = true; layout();
+      snap(`Layers alternate: free left, then right vertices, then their partners, ... The first free right vertex appears after layer <b>${lim}</b>, so every shortest augmenting path has ${2 * lim + 1} edge${lim ? "s" : ""}. Vertices slide into their layers; purple = edges that go one layer right.`, [LN.lim, LN.next], null, "layers" + st.phase);
+      return true;
+    },
+    dfs(u) {
+      const d = st.dist[u]; st.dist[u] = -1; st.stack.push(u);
+      for (const v of adj[u]) {
+        const w = st.mR[v];
+        if (w === -1) {
+          if (d === st.lim) {
+            st.path.push([u, v]); st.target = v;
+            snap(`${Ln(u)} → ${Rn(v)}: free, and ${Ln(u)} is on layer ${d} = lim. A shortest augmenting path is complete.`, LN.layer, [{ t: "dot", id: "dot", path: [st.PL[u], st.PR[v]] }], "free");
+            st.path.pop(); st.target = -1;
+            st.mL[u] = v; st.mR[v] = u; st.flash.add(u + "," + v); st.stack.pop(); return true;
+          }
+          continue;
+        }
+        if (st.dist[w] === d + 1) {
+          st.path.push([u, v], [w, v]); st.target = v;
+          snap(`${Ln(u)} → ${Rn(v)} → ${Ln(w)}: ${Ln(w)} sits on layer ${d + 1}, one step deeper. Go on from there.`, LN.layer, [{ t: "dot", id: "dot", path: [st.PL[u], st.PR[v], st.PL[w]], dur: 1300 }], "descend");
+          st.target = -1;
+          if (R.dfs(w)) {
+            st.path.pop(); st.path.pop();
+            st.mL[u] = v; st.mR[v] = u; st.flash.add(u + "," + v);
+            st.stack.pop(); return true;
+          }
+          st.path.pop(); st.path.pop();
+        }
+      }
+      st.dead.add(u); st.stack.pop();
+      snap(`${Ln(u)} leads to no free vertex on the last layer. It is now marked used (<code>dist = −1</code>), so no other search in this phase will enter it again.`, [LN.fail, LN.once], null, "dead" + st.phase);
+      return false;
+    },
+    phase() {
+      const before = st.res, paths = [];
+      for (let u = 0; u < n1; u++) if (st.mL[u] === -1) {
+        snap(`DFS from free <b>${Ln(u)}</b>: follow only edges into the next layer, and only through vertices not used yet in this phase.`, LN.sweep, null, "root");
+        if (R.dfs(u)) {
+          st.res++;
+          snap(`Path flipped (cyan edges are new matches): matching = ${st.res}. Its vertices are used up for this phase, so the next path is vertex-disjoint from it.`, LN.flip, null, "flip" + st.phase);
+          st.flash = new Set();
+        }
+      }
+      st.layered = false; st.PL = G.BL.map(p => p.slice()); st.PR = G.BR.map(p => p.slice()); st.dead = new Set(); st.lim = Infinity;
+      snap(`Phase ${st.phase} added ${st.res - before} disjoint shortest path${st.res - before === 1 ? "" : "s"} with one BFS and one O(E) sweep. Back to the plain picture.`, LN.phase, null, "phaseEnd" + st.phase);
+    },
+    run() { while (R.bfs()) R.phase(); return st.res; }
+  };
+  return R;
+}
+
+/* ---------- the example ---------- */
+const EX = [[2, 3], [4, 5], [2, 4], [2], [0, 1, 2, 3], [0]];
+const GX = mkG(6, 6, EX);
+const EX_TXT = "6 6 12\n1 3\n1 4\n2 5\n2 6\n3 3\n3 5\n4 3\n5 1\n5 2\n5 3\n5 4\n6 1";
+
+/* scene 1 */
+const s1 = [];
+{
+  const R = Recorder(GX);
+  s1.push({ say: "Same problem as Kuhn: a maximum matching in a bipartite graph. Here n can be 10<sup>5</sup> and E a few 10<sup>5</sup>.", els: R.draw() });
+  const R2 = Recorder(GX); R2.run(); R2.st.phase = 0;
+  s1.push({ say: "This graph has a perfect matching (6 edges). Hopcroft–Karp finds it in 3 phases.", els: R2.draw() });
+}
+
+/* scene 2: why naive is slow */
+const s2 = [];
+{
+  const R = Recorder(GX);
+  s2.push({ say: "Kuhn runs one DFS per left vertex, and each DFS may scan the whole graph to add a single edge.", els: R.draw([{ t: "badge", id: "b", x: 400, y: 425, label: "Kuhn: n searches × O(E) each", s: "active" }]) });
+  s2.push({ say: "With n = 10<sup>5</sup> and E = 2·10<sup>5</sup> an adversarial test costs about 2·10<sup>10</sup> edge scans.", els: R.draw([{ t: "counter", id: "c", x: 400, y: 425, size: 20, prefix: "Kuhn worst case ≈ ", from: 0, value: 20000000000, dur: 1500, s: "bad" }]) });
+  s2.push({ say: "Hopcroft–Karp: each scan of the graph adds <b>many</b> paths at once, and only about 2√V scans are needed.", els: R.draw([{ t: "counter", id: "c", x: 400, y: 425, size: 20, prefix: "Hopcroft–Karp ≈ 2√V · E ≈ ", from: 20000000000, value: 126000000, dur: 1500, s: "done" }]) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const R = Recorder(GX); R.bfs(); R.phase();
+  R.bfs();
+  const st = R.st;
+  s3.push({ say: "Phase 2 after BFS: free left vertices on layer 0, their neighbours, those neighbours' partners on layer 1, and free right vertices last. Every left→right purple step is a shortest-path step.", els: R.draw() });
+  const keep = R.frames.length; R.phase();
+  const lastFlip = R.frames.slice(keep).filter(f => /Path flipped/.test(f.say)).pop();
+  s3.push({ say: "One sweep of DFS finds L3 → R3 = L1 → R4 and L6 → R1 = L5 → R2: two vertex-disjoint shortest augmenting paths, flipped in the same phase.", els: lastFlip.els });
+  R.bfs();
+  s3.push({ say: "Next phase the shortest augmenting path is <b>longer</b> (3 → 5 edges): the layers line up as one path L4 → R3 = L3 → R5 = L2 → R6.", els: R.draw() });
+  s3.push({ say: "Long shortest paths cannot be many: after √V phases each remaining one uses > √V vertices, so at most √V remain. Total O(√V) phases, each O(E).",
+    els: R.draw([{ t: "badge", id: "kb", x: 400, y: 370, label: "phases ≤ 2√V,  each O(E)", s: "done" }]) });
+}
+
+/* scene 4: full run */
+const R4 = Recorder(GX);
+R4.snap("Run Hopcroft–Karp on the example. Each phase: BFS layers, then a DFS sweep over all free left vertices.", LN.main);
+R4.run();
+const s4 = R4.frames.slice();
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>Only shortest paths.</b> BFS layers give each left vertex its alternating distance from the free side. The DFS moves exactly one layer per step and stops only at a free right vertex next to layer lim, so every path it flips has 2·lim + 1 edges, the minimum.",
+    "<b>Disjoint and maximal.</b> Each left vertex is entered once per phase. A vertex that failed cannot reach a free right vertex inside the layered graph for the rest of the phase (that graph only loses vertices), so after the sweep no shortest augmenting path avoids the used vertices.",
+    "<b>Shortest length strictly grows.</b> As in Dinic: flipped edges now point one layer back. A path of the old length would need only forward steps through unused vertices; maximality says none is left, so the next shortest path is longer.",
+    "<b>O(√V) phases.</b> After √V phases every augmenting path has > √V vertices. M ⊕ M* holds |M*| − |M| vertex-disjoint augmenting paths, so |M*| − |M| < √V, and each later phase adds ≥ 1 edge: < 2√V phases in total."
+  ];
+  const F = R4.frames, M = R4.marks;
+  s5.push({ say: "Claim 1: in phase 2 lim = 1, so both flipped paths have exactly 3 edges.", extra: H.claims(claims, 0), els: F[M.layers2].els });
+  s5.push({ say: "Claim 2: L4 failed in phase 2 because R3's partner L3 was already used by the first path.", extra: H.claims(claims, 1), els: F[M.dead2].els });
+  s5.push({ say: "Claim 3: phase lengths here are 1, 3, 5 edges.", extra: H.claims(claims, 2), els: F[M.layers3].els });
+  s5.push({ say: "Claim 4: so the number of phases is O(√V) whatever the graph.", extra: H.claims(claims, 3), els: F[M.end].els });
+  s5.push({ say: "Every phase is correct and there are few of them.", extra: H.claims(claims, 4), els: F[M.end].els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const fin = R4.frames[R4.marks.end].els;
+  s6.push({ say: "BFS of a phase: every edge once. DFS sweep: every left vertex entered once, so every edge scanned once. O(E) per phase.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 400, y: 425, label: "one phase: O(V + E)", s: "active" }]) });
+  s6.push({ say: "Phases ≤ 2√V. This example used 3.",
+    els: fin.concat([{ t: "counter", id: "c1", x: 400, y: 425, size: 20, prefix: "phases = ", from: 0, value: R4.st.phase - 1, s: "cur" }]) });
+  s6.push({ say: "<b>O(E √V)</b> total: about 10<sup>8</sup> simple steps for V = 10<sup>5</sup>, E = 2·10<sup>5</sup> in the worst case, much less in practice.",
+    els: fin.concat([{ t: "badge", id: "b1", x: 400, y: 425, label: "Hopcroft–Karp: O(E √V)", s: "done" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(mkG(3, 3, [[0, 1], [0], [1, 2]]));
+  R.snap("A 3 × 3 graph: L1 likes R1, R2; L2 likes R1; L3 likes R2, R3. Follow the highlighted line.", LN.main);
+  R.run();
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Stop at the shortest layer.</b> Accept a free right vertex only when <code>d == lim</code>. Taking any free vertex still gives a matching, but loses the shortest-path argument and the √V bound.",
+  "<b>Mark on entry.</b> <code>dist[u] = −1</code> as soon as the DFS enters u, success or not. Without it dead ends are re-explored and a phase becomes O(VE).",
+  "<b>BFS from all free vertices together</b>, rebuilt every phase. DFS depth can reach 2·lim + 1, which is fine for 10<sup>5</sup> with the default stack in most judges."
+];
+const trig = [
+  "Bipartite matching with V up to 10<sup>5</sup>–10<sup>6</sup> and tight time limits",
+  "Matching inside a binary search or repeated many times",
+  "Kőnig on big grids: min vertex cover, max independent set, domino or brick tilings"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "bad" })) },
+  { say: "Reach for Hopcroft–Karp when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 210, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+const tryIt = {
+  hint: "Same input as the C++: <code>n1 n2 k</code>, then k lines <code>a b</code>. Up to 6 vertices per side and 20 edges.",
+  value: EX_TXT,
+  tests: ["1 1 1\n1 1", "3 3 5\n1 1\n1 2\n2 1\n3 2\n3 3", "4 2 4\n1 1\n2 1\n3 2\n4 2", "2 3 0", "6 6 11\n1 1\n1 2\n2 2\n2 3\n3 3\n3 4\n4 4\n4 5\n5 5\n5 6\n6 1"],
+  run(text) {
+    const a = text.trim().split(/\s+/).filter(Boolean).map(Number);
+    if (a.length < 3 || a.some(x => !Number.isInteger(x))) throw new Error("Start with three integers: n1 n2 k.");
+    const [n1, n2, k] = a;
+    if (n1 < 1 || n1 > 6 || n2 < 1 || n2 > 6) throw new Error("Use 1 to 6 vertices on each side so the drawing fits.");
+    if (k < 0 || k > 20) throw new Error("Use at most 20 edges.");
+    if (a.length !== 3 + 2 * k) throw new Error(`Expected ${k} lines of "a b" after "n1 n2 k".`);
+    const adj = Array.from({ length: n1 }, () => []);
+    for (let i = 0; i < k; i++) {
+      const [u, v] = a.slice(3 + 2 * i, 5 + 2 * i);
+      if (u < 1 || u > n1 || v < 1 || v > n2) throw new Error(`Edge ${i + 1}: need 1 ≤ a ≤ ${n1} and 1 ≤ b ≤ ${n2}.`);
+      adj[u - 1].push(v - 1);
+    }
+    const R = Recorder(mkG(n1, n2, adj), { max: 300 });
+    R.snap("Your graph. Each phase: one multi-source BFS, then one DFS sweep.", LN.main);
+    const r = R.run();
+    if (R.truncated) R.frames.push({ say: `Long run: the animation stopped after 300 steps; the maximum matching has size ${r}.`, line: LN.phase, els: R.draw() });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "School Dance", url: "https://cses.fi/problemset/task/1696", judge: "CSES", level: "easy", note: "warm-up, print the pairs" },
+  { name: "Matching on Bipartite Graph", url: "https://judge.yosupo.jp/problem/bipartitematching", judge: "Library Checker", level: "medium", note: "10<sup>5</sup> vertices: test your template" },
+  { name: "Fast Maximum Matching (MATCHING)", url: "https://www.spoj.com/problems/MATCHING/", judge: "SPOJ", level: "medium", note: "Kuhn is too slow here" },
+  { name: "Bricks (1404E)", url: "https://codeforces.com/problemset/problem/1404/E", judge: "Codeforces", level: "hard", note: "Kőnig on a grid of joints" }
+];
+const s10 = [{ say: "Practice, easy to hard. The middle two are pure speed tests.", extra: H.practice(practice), els: R4.frames[R4.marks.end].els }];
+
+const TOPIC = {
+  title: "Hopcroft–Karp: shortest disjoint augmenting paths in phases",
+  subtitle: "A multi-source BFS layers the graph by alternating distance; one DFS sweep flips a maximal set of vertex-disjoint shortest augmenting paths. The shortest length grows every phase, so O(√V) phases of O(E).",
+  code: CODE,
+  tryIt,
+  legend: [["done", "matched edge / vertex"], ["cur", "current vertex / path edge / new match"], ["active", "on the DFS stack / matched edge on the path"], ["acc", "layered-graph edge"], ["bad", "used and failed this phase"], ["idle", "untouched"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

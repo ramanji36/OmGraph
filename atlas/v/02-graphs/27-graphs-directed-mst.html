@@ -1,0 +1,469 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Directed MST (Chu–Liu/Edmonds) · CP Atlas</title>
+<meta name="description" content="Every vertex grabs its cheapest incoming edge; a cycle among those picks is paid for, squashed into one vertex with edges repriced to w − in[v], and the smaller graph is solved again.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;directed mst&quot;,&quot;minimum arborescence&quot;,&quot;chu-liu edmonds&quot;,&quot;cycle contraction&quot;,&quot;optimum branching&quot;],&quot;level&quot;:&quot;advanced&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Directed MST (Chu–Liu/Edmonds)
+// @blurb Every vertex grabs its cheapest incoming edge; a cycle among those picks is paid for, squashed into one vertex with edges repriced to w − in[v], and the smaller graph is solved again.
+// @tags directed mst, minimum arborescence, chu-liu edmonds, cycle contraction, optimum branching
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct Edge { int u, v; long long w; };
+const long long INF = LLONG_MAX / 4;
+
+// Chu-Liu/Edmonds: cheapest set of edges in which every vertex
+// except root has exactly one parent and all vertices reach back to root.
+// Returns -1 if some vertex is unreachable from root.  O(V * E).
+long long directedMST(int n, int root, vector<Edge> edges) {
+    long long res = 0;
+    while (true) {
+        vector<long long> in(n, INF);
+        vector<int> pre(n, -1);
+        for (auto& e : edges)                          // 1. cheapest in-edge
+            if (e.u != e.v && e.w < in[e.v]) { in[e.v] = e.w; pre[e.v] = e.u; }
+        for (int v = 0; v < n; v++)
+            if (v != root && in[v] == INF) return -1;  // unreachable vertex
+        int cnt = 0;
+        vector<int> id(n, -1), vis(n, -1);
+        in[root] = 0;
+        for (int v = 0; v < n; v++) {                  // 2. pay and find cycles
+            res += in[v];
+            int x = v;
+            while (vis[x] == -1 && x != root) { vis[x] = v; x = pre[x]; }  // follow parents
+            if (x != root && vis[x] == v) {            // back on this walk: new cycle
+                for (int y = pre[x]; y != x; y = pre[y]) id[y] = cnt;
+                id[x] = cnt++;
+            }
+        }
+        if (cnt == 0) break;                           // no cycle: chosen edges form the tree
+        for (int v = 0; v < n; v++)
+            if (id[v] == -1) id[v] = cnt++;            // vertices off cycles stay single
+        vector<Edge> next;
+        for (auto& e : edges) {                        // 3. contract and reweight
+            int a = id[e.u], b = id[e.v];
+            if (a != b) next.push_back({a, b, e.w - in[e.v]});  // cost of swapping e in
+        }
+        edges.swap(next);
+        n = cnt; root = id[root];
+    }
+    return res;
+}
+
+int main() {
+    int n, m, root;
+    cin >> n >> m >> root;
+    vector<Edge> edges(m);
+    for (auto& e : edges) cin >> e.u >> e.v >> e.w;
+    cout << directedMST(n, root, edges) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  head: L("long long directedMST("), loop: L("while (true) {"), pickFor: L("// 1. cheapest in-edge"), pick: L("if (e.u != e.v && e.w < in[e.v])"),
+  unreach: L("// unreachable vertex"), rootZero: L("in[root] = 0;"), pay: L("res += in[v];"), payFor: L("// 2. pay and find cycles"),
+  walk: L("// follow parents"), cyc: L("// back on this walk: new cycle"), cycMark: L("for (int y = pre[x]; y != x; y = pre[y])"),
+  noCyc: L("if (cnt == 0) break;"), single: L("// vertices off cycles stay single"), reFor: L("// 3. contract and reweight"),
+  re: L("next.push_back({a, b, e.w - in[e.v]})"), swap: L("edges.swap(next);"), nr: L("n = cnt; root = id[root];"), ret: L("return res;")
+};
+const INF = 1e18;
+const fmtSub = (w, d) => d < 0 ? `${w}+${-d}` : `${w}−${d}`;
+
+/* ---------- drawing: one picture of the current (possibly contracted) graph ---------- */
+function drawG(st) {
+  const els = [], nodes = st.nodes, grp = {}, bend = {};
+  st.edges.forEach(e => { if (e.u === e.v) return; const a = Math.min(e.u, e.v), b = Math.max(e.u, e.v); (grp[a + "," + b] = grp[a + "," + b] || []).push(e); });
+  for (const key in grp) grp[key].forEach((e, i, A) => { const off = A.length > 1 ? (i - (A.length - 1) / 2) * 34 : 0; bend[e.k] = e.u < e.v ? off : -off; });
+  st.edges.forEach(e => {
+    if (e.u === e.v) return; const A = nodes[e.u], B = nodes[e.v];
+    els.push({ t: "edge", id: "e" + e.k, x1: A.x, y1: A.y, x2: B.x, y2: B.y, r1: A.r, r2: B.r, dir: true, bend: bend[e.k], label: e.label, s: e.s || "idle" });
+  });
+  (st.ghosts || []).forEach(g => els.push(g));
+  nodes.forEach((nd, i) => {
+    const sub = st.sub && st.sub[i] != null ? st.sub[i] : (i === st.root ? "root" : "");
+    els.push({ t: "node", id: nd.key, x: nd.x, y: nd.y, r: nd.r, label: nd.label, s: (st.ns && st.ns[i]) || (i === st.root ? "acc" : "idle"), sub, subPos: nd.subPos });
+    if (nd.members.length > 1) els.push({ t: "text", id: "m" + nd.key, x: nd.x, y: nd.y - nd.r - 9, size: 12, label: "{" + nd.members.map(o => st.names[o]).join(",") + "}", s: "plain" });
+  });
+  if (st.info) els.push({ t: "text", id: "rd", x: 24, y: 436, anchor: "start", size: 14, label: st.info, s: "plain" });
+  if (st.paid != null) els.push({ t: "counter", id: "paid", x: 776, y: 436, anchor: "end", size: 16, prefix: "paid so far = ", value: st.paid, s: "cur" });
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+
+/* ---------- the recorder: runs Chu–Liu/Edmonds exactly like the C++ and snapshots every step ---------- */
+function DMST(n0, root0, E0, names, pos0, opt) {
+  opt = opt || {};
+  const frames = [], R0 = opt.r || 22;
+  let nodes = [];
+  for (let v = 0; v < n0; v++) nodes.push({ key: "n" + v, label: names[v], x: pos0[v][0], y: pos0[v][1], r: R0, members: [v], subPos: pos0[v][2] });
+  let n = n0, root = root0, res = 0, round = 0, xc = 0;
+  let edges = E0.map(([u, v, w], k) => ({ k, u, v, w }));
+  let comp = [...Array(n0).keys()];
+  const hist = [], stats = [];
+  const V = { ns: {}, es: {}, lab: {}, sub: {} };
+  const nm = i => "<b>" + nodes[i].label + "</b>";
+  const en = e => `${nodes[e.u].label}→${nodes[e.v].label}`;
+  const view = extra => drawG({
+    nodes, root, names, sub: V.sub, ns: V.ns, ghosts: V.ghosts,
+    edges: edges.map(e => ({ k: e.k, u: e.u, v: e.v, label: V.lab[e.k] != null ? V.lab[e.k] : String(e.w), s: V.es[e.k] })),
+    info: `${round ? "round " + round : "start"}  ·  ${n} vertices  ·  ${edges.filter(e => e.u !== e.v).length} edges`, paid: res, extra
+  });
+  const snap = (say, line, extra, tag, hold) => frames.push({ say, line, els: view(extra), tag, hold });
+  const dotEdge = e => [{ t: "dot", id: "dot", path: [[nodes[e.u].x, nodes[e.u].y], [nodes[e.v].x, nodes[e.v].y]] }];
+  const out = { frames, snap, stats, hist, res: 0, F: null };
+
+  if (opt.intro) snap(opt.intro, LN.head, null, "start");
+  for (;;) {
+    round++;
+    V.ns = {}; V.es = {}; V.lab = {}; V.sub = {}; V.ghosts = null;
+    stats.push({ n, m: edges.filter(e => e.u !== e.v).length });
+    if (round > 1 && !opt.quick) snap(`Round ${round} on the contracted graph: the same three steps again.`, LN.loop, null, "round");
+    const inW = Array(n).fill(INF), pre = Array(n).fill(-1), preE = Array(n).fill(-1);
+    for (const e of edges) if (e.u !== e.v && e.w < inW[e.v]) { inW[e.v] = e.w; pre[e.v] = e.u; preE[e.v] = e.k; }
+    const byK = {}; edges.forEach(e => byK[e.k] = e);
+    for (let v = 0; v < n; v++) {
+      if (v === root) continue;
+      const ins = edges.filter(e => e.v === v && e.u !== e.v);
+      if (!ins.length) {
+        V.ns[v] = "bad";
+        snap(`${nm(v)} has <b>no incoming edge</b> at all, so nothing can ever reach it from the root. No arborescence exists: return <code>-1</code>.`, LN.unreach, null, "fail", 2600);
+        out.res = -1; return out;
+      }
+      if (opt.quick) { V.es[preE[v]] = "active"; V.sub[v] = "in " + inW[v]; continue; }
+      ins.forEach(e => V.es[e.k] = "cur"); V.ns[v] = "cur";
+      const ch = byK[preE[v]];
+      V.es[ch.k] = "active";
+      snap(`${nm(v)} looks at its ${ins.length} incoming edge${ins.length > 1 ? "s" : ""} (${ins.map(e => en(e) + " " + e.w).join(", ")}) and ${ins.length > 1 ? "keeps the cheapest" : "must take it"}, <b>${en(ch)} = ${ch.w}</b>: <code>in[${nodes[v].label}] = ${ch.w}</code>.`, LN.pick, dotEdge(ch), "pick");
+      ins.forEach(e => { if (e.k !== ch.k) delete V.es[e.k]; }); delete V.ns[v]; V.sub[v] = "in " + inW[v];
+    }
+    const add = inW.reduce((s, x, v) => v === root ? s : s + x, 0), before = res;
+    res += add;
+    if (opt.quick) snap(`Every vertex grabs its cheapest incoming edge.`, LN.pickFor, null, "picked");
+    else if (n > 1) {
+      const terms = inW.map((x, v) => v === root ? null : x).filter(x => x !== null);
+      snap(round === 1 ? `Pay for all of them now: ${terms.join(" + ")} = ${add}. No arborescence can do better: each vertex needs one parent, and this is its cheapest.`
+        : `Pay again: ${terms.length > 1 ? terms.join(" + ") + " = " : ""}${add}, so paid ${before} → ${res}. In the contracted graph this is again a lower bound.`, LN.pay, null, "pay");
+    }
+    // walk parent pointers, exactly like the C++
+    const id = Array(n).fill(-1), vis = Array(n).fill(-1), cycles = [];
+    let cnt = 0;
+    for (let v = 0; v < n; v++) {
+      if (v === root) continue;
+      const fresh = vis[v] === -1;
+      let x = v; const path = [v];
+      while (vis[x] === -1 && x !== root) { vis[x] = v; x = pre[x]; path.push(x); }
+      const dot = path.length >= 2 ? [{ t: "dot", id: "dot", path: path.map(i => [nodes[i].x, nodes[i].y]), dur: 300 * path.length }] : [];
+      if (x !== root && vis[x] === v) {
+        const cyc = [x];
+        for (let y = pre[x]; y !== x; y = pre[y]) { id[y] = cnt; cyc.push(y); }
+        id[x] = cnt++; cycles.push(cyc);
+        cyc.forEach(y => { V.ns[y] = "bad"; V.es[preE[y]] = "bad"; });
+        const ring = [x].concat(cyc.slice(1).reverse()); ring.push(x);
+        snap(`Follow parents from ${nm(v)}: ${path.map(i => nodes[i].label).join(" ← ")}. We came back to ${nm(x)} on this same walk: the picks contain the <b>cycle</b> ${ring.map(i => nodes[i].label).join("→")}, which can never reach the root.`, [LN.cyc, LN.cycMark], dot, "cycle", 2400);
+      } else if (fresh && !opt.quick) {
+        snap(`Follow parents from ${nm(v)}: ${path.map(i => nodes[i].label).join(" ← ")}. ` + (x === root ? `It reaches the root: no cycle here.` : `It runs into ${nm(x)}, already seen on an earlier walk, so no new cycle starts here.`), LN.walk, dot, "walk");
+      }
+    }
+    if (cnt === 0) {
+      for (let v = 0; v < n; v++) if (v !== root) V.es[preE[v]] = "done";
+      hist.push({ nodes: nodes.map(o => ({ ...o })), root, preE: preE.slice(), cycles: [], comp: comp.slice() });
+      snap(`No cycle: every vertex's parent chain reaches the root, so the chosen edges <b>are</b> an arborescence, and we already paid exactly its price. Answer = <b>${res}</b>.`, LN.noCyc, null, "nocycle", 2600);
+      break;
+    }
+    for (let v = 0; v < n; v++) if (id[v] === -1) id[v] = cnt++;
+    hist.push({ nodes: nodes.map(o => ({ ...o })), root, preE: preE.slice(), cycles: cycles.map(c => c.slice()), comp: comp.slice() });
+    // reprice every surviving edge by in[head]
+    const inCyc = Array(n).fill(false); cycles.forEach(c => c.forEach(y => inCyc[y] = true));
+    edges.forEach(e => {
+      if (e.u === e.v) return;
+      if (id[e.u] === id[e.v]) { if (V.es[e.k] !== "bad") V.es[e.k] = "idle"; return; }
+      V.lab[e.k] = fmtSub(e.w, e.v === root ? 0 : inW[e.v]);
+      if (V.es[e.k] !== "active") V.es[e.k] = inCyc[e.v] ? "hi" : "idle";
+    });
+    const enter = edges.filter(e => e.u !== e.v && id[e.u] !== id[e.v] && inCyc[e.v]);
+    snap(`Reprice every edge u→v to <b>w − in[v]</b>: the extra cost of letting v use it instead of its cheapest edge. ${enter.length ? "Pink edges enter a cycle: " + enter.slice(0, 3).map(e => `${en(e)} becomes ${fmtSub(e.w, inW[e.v])} = ${e.w - inW[e.v]}`).join(", ") + "." : "Nothing enters the cycle from outside, so later it will have no incoming edge."}`, [LN.re], null, "reprice", 2600);
+    // contract
+    const groups = [...Array(cnt)].map(() => []);
+    for (let v = 0; v < n; v++) groups[id[v]].push(v);
+    const nn = groups.map((g, c) => {
+      if (g.length === 1) return { ...nodes[g[0]] };
+      const mem = [].concat(...g.map(v => nodes[v].members)).sort((a, b) => a - b);
+      let x = 0, y = 0; mem.forEach(o => { x += pos0[o][0]; y += pos0[o][1]; }); x /= mem.length; y /= mem.length;
+      return { key: "x" + (++xc), label: "X" + xc, x, y, r: R0 + 5, members: mem };
+    });
+    // keep super nodes apart from every other node
+    nn.forEach((a, i) => {
+      if (a.members.length < 2) return;
+      for (let t = 0; t < 8 && nn.some((b, j) => j !== i && Math.hypot(a.x - b.x, a.y - b.y) < a.r + b.r + 14); t++) a.y += a.y < 215 ? 40 : -40;
+      a.y = Math.max(50, Math.min(380, a.y));
+    });
+    const ghosts = [];
+    cycles.forEach(cyc => { const tgt = nn[id[cyc[0]]]; cyc.forEach(y => ghosts.push({ t: "node", id: nodes[y].key, x: tgt.x, y: tgt.y, r: 5, label: "", s: "bad" })); });
+    const ne = [];
+    edges.forEach(e => { if (e.u !== e.v && id[e.u] !== id[e.v]) ne.push({ k: e.k, u: id[e.u], v: id[e.v], w: e.w - (e.v === root ? 0 : inW[e.v]) }); });
+    const cycNames = cycles.map(c => "{" + c.slice().sort((a, b) => a - b).map(y => nodes[y].label).join(",") + "}");
+    nodes = nn; edges = ne; n = cnt; root = id[root];
+    comp = comp.map(c => id[c]);
+    V.ns = {}; V.es = {}; V.lab = {}; V.sub = {}; V.ghosts = ghosts;
+    snap(`Squash ${cycNames.join(" and ")} into ${cycles.map(c => "<b>" + nodes[id[c[0]]].label + "</b>").join(" and ")}. Edges inside vanish, the rest keep their new prices. Answer = paid ${res} + answer of this ${n}-vertex graph.`, [LN.nr, LN.swap], null, "contract", 2400);
+    V.ghosts = null;
+    if (opt.maxRounds && round >= opt.maxRounds) { out.res = null; return out; }
+  }
+  out.res = res;
+  // reconstruct the edges (not needed for the cost): unfold the contractions in reverse
+  const last = hist[hist.length - 1];
+  const F = new Set(); last.preE.forEach((k, v) => { if (v !== last.root) F.add(k); });
+  const W0 = E0.map(e => e[2]);
+  const expView = (h, ghosts, dropped, fresh) => drawG({
+    nodes: h.nodes, root: h.root, names, ghosts,
+    edges: [...F].concat(dropped).map(k => ({ k, u: h.comp[E0[k][0]], v: h.comp[E0[k][1]], label: String(W0[k]), s: dropped.includes(k) ? "bad" : fresh.includes(k) ? "active" : "done" })),
+    info: "unfolding the contractions (only needed to output the edges)", paid: res
+  });
+  if (opt.expand && hist.length > 1) {
+    frames.push({ say: `The C++ stops here with the cost. To <b>list the edges</b>, unfold in reverse: start from the last round's picks, drawn with their original weights.`, line: LN.ret, els: expView(last, null, [], []), tag: "unfold" });
+    for (let r = hist.length - 2; r >= 0; r--) {
+      const h = hist[r], up = hist[r + 1];
+      const ghosts = [], added = [], dropped = [], said = [];
+      h.cycles.forEach(cyc => {
+        const ent = [...F].find(k => cyc.includes(h.comp[E0[k][1]]));
+        const x = h.comp[E0[ent][1]];
+        cyc.forEach(y => { if (y !== x) { F.add(h.preE[y]); added.push(h.preE[y]); } });
+        dropped.push(h.preE[x]);
+        const sup = up.nodes[up.comp[h.nodes[cyc[0]].members[0]]];
+        cyc.forEach(y => ghosts.push({ t: "node", id: h.nodes[y].key, x: sup.x, y: sup.y, r: 5, label: "", s: "idle" }));
+        const hn = k => h.nodes[h.comp[E0[k][0]]].label + "→" + h.nodes[h.comp[E0[k][1]]].label;
+        said.push(`the chosen edge ${hn(ent)} enters ${sup.label} at <b>${h.nodes[x].label}</b>, so ${h.nodes[x].label} gives up its cycle edge ${hn(h.preE[x])} (red) and the other cycle vertices keep theirs (amber)`);
+      });
+      frames.push({ say: `Open up ${h.cycles.map(c => up.nodes[up.comp[h.nodes[c[0]].members[0]]].label).join(" and ")}…`, line: null, els: drawG({
+        nodes: up.nodes, root: up.root, names, ghosts,
+        edges: [...F].filter(k => !added.includes(k)).map(k => ({ k, u: up.comp[E0[k][0]], v: up.comp[E0[k][1]], label: String(W0[k]), s: "done" })),
+        info: "unfolding the contractions (only needed to output the edges)", paid: res }), tag: "unfold", hold: 900 });
+      frames.push({ say: (j => j[0].toUpperCase() + j.slice(1))(said.join("; ")) + ".", line: null, els: expView(h, null, dropped, added), tag: "unfold", hold: 2400 });
+    }
+    let tot = 0; const parts = []; [...F].sort((a, b) => a - b).forEach(k => { tot += W0[k]; parts.push(W0[k]); });
+    const all = E0.map(([u, v, w], k) => ({ k, u, v, label: String(w), s: F.has(k) ? "done" : "idle" }));
+    frames.push({ say: `The minimum arborescence: ${[...F].sort((a, b) => a - b).map(k => names[E0[k][0]] + "→" + names[E0[k][1]]).join(", ")}. Its weight ${parts.join(" + ")} = <b>${tot}</b>, exactly what we paid.`, line: LN.ret,
+      els: drawG({ nodes: [...Array(n0)].map((_, v) => ({ key: "n" + v, label: names[v], x: pos0[v][0], y: pos0[v][1], r: R0, members: [v], subPos: pos0[v][2] })), root: root0, names, edges: all, info: "the answer, in the original graph", paid: res }), tag: "final", hold: 2600 });
+  }
+  if (opt.expand || opt.wantF) {
+    if (!opt.expand) for (let r = hist.length - 2; r >= 0; r--) { const h = hist[r]; h.cycles.forEach(cyc => { const ent = [...F].find(k => cyc.includes(h.comp[E0[k][1]])); const x = h.comp[E0[ent][1]]; cyc.forEach(y => { if (y !== x) F.add(h.preE[y]); }); }); }
+    out.F = [...F];
+  }
+  return out;
+}
+
+/* ---------- the running example ---------- */
+const NAMES = ["r", "A", "B", "C", "D"];
+const POS = [[100, 215], [290, 85, "top"], [450, 215], [290, 345], [640, 215]];
+const EX = [[0, 1, 10], [0, 3, 7], [1, 2, 2], [2, 3, 3], [3, 1, 1], [2, 4, 1], [4, 2, 4], [1, 4, 9]];
+const plain = (n, root, E, names, pos, s) => drawG({
+  nodes: [...Array(n)].map((_, v) => ({ key: "n" + v, label: names[v], x: pos[v][0], y: pos[v][1], r: 22, members: [v], subPos: pos[v][2] })),
+  root, names, edges: E.map(([u, v, w], k) => ({ k, u, v, label: String(w), s: s ? s(k) : "idle" }))
+});
+const FULL = DMST(5, 0, EX, NAMES, POS, { expand: true });
+const OPT = new Set(FULL.F);
+
+/* scene 1 */
+const s1 = [
+  { say: "A directed graph with weights and a fixed <b>root</b> r. An edge u→v can only serve as v's parent.", els: plain(5, 0, EX, NAMES, POS) },
+  { say: "Choose edges so that every vertex except r has <b>exactly one parent</b> and following parents always ends at r: a spanning tree directed away from the root, an <b>arborescence</b>. Minimise its total weight.",
+    els: plain(5, 0, EX, NAMES, POS, k => OPT.has(k) ? "done" : "idle").concat([{ t: "badge", id: "b1", x: 400, y: 425, label: "cheapest arborescence here: " + FULL.res, s: "done" }]) }
+];
+
+/* scene 2: greedy fails, brute force explodes */
+const s2 = [];
+{
+  const PN = [{ id: "pr", x: 160, y: 215, label: "r", s: "acc", sub: "root" }, { id: "pa", x: 420, y: 100, label: "a" }, { id: "pb", x: 420, y: 330, label: "b" }];
+  const pg = (st, lab, cs) => H.graph(PN.map(n => ({ ...n, s: n.s || "idle" })), [
+    { a: "pr", b: "pa", label: "3", dir: true, s: st[0] }, { a: "pr", b: "pb", label: "4", dir: true, s: st[1] }, { a: "pb", b: "pa", label: "1", dir: true, s: st[2] }], { r: 22 })
+    .concat([{ t: "counter", id: "pc", x: 640, y: 215, size: 20, prefix: lab + " = ", value: st[3], s: cs || "cur" }]);
+  s2.push({ say: "Why not Prim? Grow a tree from r, always adding the cheapest edge that leaves the tree.", els: pg(["idle", "idle", "idle", 0], "Prim's cost") });
+  s2.push({ say: "Cheapest edge out of {r} is r→a = 3. Prim locks it in.", els: pg(["active", "idle", "idle", 3], "Prim's cost").concat([{ t: "dot", id: "dot", path: [[160, 215], [420, 100]] }]) });
+  s2.push({ say: "Then r→b = 4. Total 7.", els: pg(["active", "active", "idle", 7], "Prim's cost").concat([{ t: "dot", id: "dot", path: [[160, 215], [420, 330]] }]) });
+  s2.push({ say: "But r→b, b→a costs <b>5</b>. The cheap way into a starts at b, which was not in the tree yet. Direction kills the cut property, so Prim and Kruskal are both wrong here.",
+    els: pg(["bad", "done", "done", 5], "optimum", "done") });
+  // brute force over one in-edge per vertex on the running example
+  const ins = [1, 2, 3, 4].map(v => EX.map((e, k) => [e, k]).filter(([e]) => e[1] === v).map(([, k]) => k));
+  let shown = 0;
+  for (let mask = 0; mask < 16 && shown < 4; mask++) {
+    const pick = ins.map((L, i) => L[(mask >> i) & 1]);
+    const par = Array(5).fill(-1); pick.forEach(k => par[EX[k][1]] = EX[k][0]);
+    let ok = true; for (let v = 1; v < 5; v++) { let x = v, s = 0; while (x !== 0 && s <= 5) { x = par[x]; s++; } if (x !== 0) ok = false; }
+    const cost = pick.reduce((s, k) => s + EX[k][2], 0); shown++;
+    s2.push({ say: shown === 1 ? "Brute force: every non-root vertex picks one of its incoming edges, then we check that all parent chains reach r." : ok ? `Assignment ${shown}: a valid arborescence of cost ${cost}.` : `Assignment ${shown}: has a cycle, rejected.`, hold: 1100,
+      els: plain(5, 0, EX, NAMES, POS, k => pick.includes(k) ? (ok ? "done" : "bad") : "idle").concat([{ t: "counter", id: "bc", x: 400, y: 425, size: 18, prefix: "assignments tried: ", value: shown, s: "active" }]) });
+  }
+  s2.push({ say: "Here 2 · 2 · 2 · 2 = 16 assignments. With 30 vertices of in-degree 3 it is 3<sup>29</sup>, about 7 · 10<sup>13</sup>.",
+    els: plain(5, 0, EX, NAMES, POS).concat([{ t: "counter", id: "bc", x: 400, y: 425, size: 18, prefix: "assignments: ", from: 16, value: 68630377364883, dur: 1600, s: "bad" },
+      { t: "badge", id: "bb", x: 400, y: 30, label: "brute force: product of in-degrees, exponential", s: "bad" }]) });
+}
+
+/* scene 3: the key idea, taken from a real run of round 1 */
+const s3 = [];
+{
+  const Q = DMST(5, 0, EX, NAMES, POS, { quick: true, maxRounds: 1, intro: "x" });
+  const get = tag => Q.frames.find(f => f.tag === tag).els;
+  s3.push({ say: "The only rule: each non-root vertex takes <b>exactly one incoming edge</b>, and the picks must not close a cycle. Drop the second half for a moment.", els: get("start") });
+  s3.push({ say: "Then every vertex simply grabs its cheapest incoming edge: 1 + 2 + 3 + 1 = <b>7</b>. That is a lower bound for every arborescence, and if the picks had no cycle it would be the answer.", els: get("picked") });
+  s3.push({ say: "But the picks can close a cycle: A→B→C→A never reaches r. A tree must enter this cycle from outside at <b>exactly one</b> vertex; the other cycle vertices can keep their cheap cycle edges.", els: get("cycle") });
+  s3.push({ say: "If the outside edge u→v enters at v, then v swaps its cycle edge (cost in[v], already paid) for u→v: the extra cost is <b>w − in[v]</b>. So r→A costs 10 − 1 = 9 extra, r→C 7 − 3 = 4, D→B 4 − 2 = 2.", els: get("reprice"), hold: 2600 });
+  s3.push({ say: "Now the cycle acts like <b>one vertex</b> X1 whose entry price is the repriced weight. Contract it and solve the smaller graph: <b>answer = 7 + answer(contracted graph)</b>.", els: get("contract"), hold: 2600 });
+}
+
+/* scene 4: full run */
+const s4 = [];
+{
+  const R = DMST(5, 0, EX, NAMES, POS, { expand: true, intro: "Root r, eight weighted edges. Each round: grab cheapest in-edges and pay for them, look for a cycle, then reprice and contract." });
+  s4.length = 0; R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: proof */
+const s5 = [];
+{
+  const claims = [
+    "<b>Shift.</b> Every arborescence uses exactly one edge into each non-root v. Subtracting in[v] from all edges into v lowers <i>every</i> arborescence by the same Σ in[v], so the optimum does not move. Afterwards all weights are ≥ 0 and every pick costs 0.",
+    "<b>No cycle, done.</b> One parent per vertex and no cycle: every parent chain must end at the root, so the picks form an arborescence of shifted cost 0. Nothing is cheaper than 0.",
+    "<b>Exchange.</b> Let C be a cycle of picks and T an optimal tree. From any cycle vertex walk up T to the root; let x be the last cycle vertex met, so x's T-parent is outside C. Give every other cycle vertex its cycle edge: all still reach x, then the root. Removed edges had shifted cost ≥ 0, added ones cost 0. So some optimal tree enters C exactly once.",
+    "<b>Contraction is exact.</b> Trees that enter C once and keep the other |C| − 1 cycle edges match one-to-one the arborescences of G/C, with the entry edge priced w − in[v]. So OPT(G) = Σ in[v] + OPT(G/C). Disjoint cycles contract together.",
+    "<b>Termination and −1.</b> A round with a cycle removes at least one vertex, so at most V rounds. Contraction keeps reachability from the root, so a vertex with no incoming edge means some original vertex is unreachable: −1. Otherwise the loop ends in claim 2."
+  ];
+  const fr = tag => FULL.frames.find(f => f.tag === tag).els;
+  s5.push({ say: "Claim 1: the repricing is a constant shift per vertex, so it never changes which tree is best.", extra: H.claims(claims, 0), els: fr("reprice") });
+  s5.push({ say: "Claim 2: picks without a cycle are optimal immediately.", extra: H.claims(claims, 1), els: fr("nocycle") });
+  // exchange argument on a concrete non-optimal tree T: parent of A is r, of C is r, B from A, D from B
+  const inW = [0, 1, 2, 3, 1], cyc = [1, 2, 3], cycEdge = { 1: 4, 2: 2, 3: 3 };
+  const T = { 1: 0, 3: 1, 2: 2, 4: 5 };            // vertex -> edge index (A:r→A, C:r→C, B:A→B, D:B→D)
+  const par = v => EX[T[v]][0];
+  let x = 2; { let y = 2, last = 2; while (y !== 0) { if (cyc.includes(y)) last = y; y = par(y); } x = last; }
+  const T2 = { ...T }; cyc.forEach(v => { if (v !== x) T2[v] = cycEdge[v]; });
+  const shifted = TT => Object.entries(TT).reduce((s, [v, k]) => s + EX[k][2] - inW[+v], 0);
+  const cost = TT => Object.values(TT).reduce((s, k) => s + EX[k][2], 0);
+  const inT = TT => new Set(Object.values(TT));
+  const t1 = inT(T), t2 = inT(T2);
+  s5.push({ say: `Claim 3: take a tree T that enters the cycle {A,B,C} twice (r→A and r→C), weight ${cost(T)}. Walking up from B, the last cycle vertex before the root is <b>${NAMES[x]}</b>.`, extra: H.claims(claims, 2),
+    els: plain(5, 0, EX, NAMES, POS, k => t1.has(k) ? (EX[k][1] !== x && cyc.includes(EX[k][1]) && !cyc.includes(EX[k][0]) ? "bad" : "active") : "idle").concat([{ t: "counter", id: "xc", x: 400, y: 425, size: 16, prefix: "weight of T = ", value: cost(T), s: "active" }]) });
+  s5.push({ say: `Every other cycle vertex switches to its cycle edge (red edge out, green in): still a tree, weight ${cost(T)} → <b>${cost(T2)}</b>. In shifted terms ${shifted(T)} → ${shifted(T2)}: it never goes up.`, extra: H.claims(claims, 2),
+    els: plain(5, 0, EX, NAMES, POS, k => t2.has(k) ? (t1.has(k) ? "active" : "done") : t1.has(k) ? "bad" : "idle").concat([{ t: "counter", id: "xc", x: 400, y: 425, size: 16, prefix: "weight of T' = ", value: cost(T2), s: "done" }]) });
+  s5.push({ say: "Claim 4: so we may assume the tree enters each cycle once, and then the cycle is just one vertex with repriced entries.", extra: H.claims(claims, 3), els: fr("contract") });
+  const BAD = DMST(4, 0, [[0, 1, 3], [2, 3, 1], [3, 2, 2], [3, 1, 1]], ["r", "a", "c", "d"], [[120, 215], [360, 215], [620, 100, "top"], [620, 330]], {});
+  s5.push({ say: "Claim 5: here c and d can only reach each other. Round 1 contracts {c,d}; in round 2 that vertex has no incoming edge, so the answer is −1.", extra: H.claims(claims, 4), els: BAD.frames[BAD.frames.length - 1].els });
+  s5.push({ say: "All five hold: the loop returns the optimum, or −1 exactly when some vertex cannot be reached.", extra: H.claims(claims, 5), els: FULL.frames.find(f => f.tag === "final").els });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = FULL.frames.find(f => f.tag === "nocycle").els.filter(e => e.id !== "rd" && e.id !== "paid");
+  const scans = FULL.stats.reduce((s, r) => s + r.m, 0);
+  s6.push({ say: `Each round is a few linear passes: pick in-edges, walk parents, relabel, rebuild the edge list. O(V + E). Here ${FULL.stats.length} rounds scanned ${FULL.stats.map(r => r.m).join(" + ")} = ${scans} edges.`,
+    els: base.concat([{ t: "counter", id: "c1", x: 620, y: 80, size: 18, prefix: "rounds = ", from: 0, value: FULL.stats.length, s: "cur" }, { t: "counter", id: "c2", x: 620, y: 120, size: 18, prefix: "edges scanned = ", from: 0, value: scans, s: "cur" }]) });
+  s6.push({ say: "Worst case a round contracts only a 2-cycle, so up to V − 1 rounds, each still O(E). V = 2000, E = 10<sup>5</sup> gives about 2 · 10<sup>8</sup> cheap steps: fine.",
+    els: base.concat([{ t: "counter", id: "c1", x: 620, y: 80, size: 18, prefix: "rounds ≤ ", value: 1999, s: "active" }, { t: "counter", id: "c2", x: 620, y: 120, size: 18, prefix: "edges scanned ≈ ", value: 199900000, dur: 1500, s: "active" }, { t: "badge", id: "b1", x: 400, y: 340, label: "O(V · E) time, O(V + E) memory", s: "done" }]) });
+  s6.push({ say: "For V, E up to 2 · 10<sup>5</sup> use Tarjan's version: each contracted vertex keeps its incoming edges in a mergeable heap with a lazy \"subtract in[v]\" tag, and a DSU tracks which super vertex owns a vertex.",
+    els: base.concat([{ t: "badge", id: "b1", x: 400, y: 330, label: "this code: O(V · E)", s: "done" }, { t: "badge", id: "b2", x: 400, y: 370, label: "Tarjan, skew heap + DSU: O(E log V)", s: "cur" }, { t: "badge", id: "b3", x: 400, y: 410, label: "Gabow, Galil, Spencer, Tarjan: O(E + V log V)", s: "acc" }]) });
+}
+
+/* scene 7: code synced on a second graph, then an unreachable one */
+const s7 = [];
+{
+  const R = DMST(4, 0, [[0, 1, 5], [1, 2, 1], [2, 1, 2], [2, 3, 3], [3, 2, 4], [1, 3, 8]], ["r", "a", "b", "c"], [[110, 215], [320, 90, "top"], [320, 340], [600, 215]],
+    { intro: "A second graph. Follow the highlighted lines: <code>directedMST</code> loops until a round finds no cycle." });
+  R.frames.forEach(f => s7.push(f));
+  const B = DMST(4, 0, [[0, 1, 3], [2, 3, 1], [3, 2, 2], [3, 1, 1]], ["r", "a", "c", "d"], [[120, 215], [360, 215], [620, 100, "top"], [620, 330]],
+    { intro: "And a graph where c and d cannot be reached from r: watch the early return." });
+  B.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Do not just delete the heaviest cycle edge.</b> Which cycle edge goes depends on where the cheapest entry lands, and that can change after later contractions. Only w − in[v] plus contraction is exact.",
+  "<b>Root and loops.</b> The root never takes a parent (in[root] = 0, its walk stops at once). Edges that become loops after contraction must be dropped, or a super vertex \"enters itself\" for free.",
+  "<b>No fixed root?</b> Add a virtual root with an edge of weight BIG to every vertex (BIG > total weight). Answer − BIG; if the answer is ≥ 2·BIG, no single root works. The real root is the head of the used virtual edge."
+];
+const trig = [
+  "Every node needs exactly one supplier / parent / source, and arrows have a direction",
+  "\"Make every vertex reachable from s as cheaply as possible\" in a directed graph",
+  "Undirected graph? Kruskal. V, E up to 2·10<sup>5</sup>? Tarjan's O(E log V) version. Need the edges, not just the cost? Keep original edge ids and unfold in reverse."
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "<li><b>Weights</b> can be negative and differences add up: keep everything in <code>long long</code>.</li></ul>",
+    els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 220, html: p, s: "bad" })) },
+  { say: "Reach for Chu–Liu/Edmonds when you see…", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>",
+    els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 40 + i * 245, y: 100, w: 230, h: 220, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function ellipse(n, root) {
+  const P = [];
+  for (let i = 0; i < n; i++) { const k = (i - root + n) % n, a = Math.PI + 2 * Math.PI * k / n; P.push([400 + 260 * Math.cos(a), 205 + 150 * Math.sin(a), Math.sin(a) < -0.3 ? "top" : undefined]); }
+  if (n === 1) P[0] = [400, 215];
+  return P;
+}
+const tryIt = {
+  hint: "Format: <code>n root | u v w, u v w, …</code> with vertices 0..n−1 (1 ≤ n ≤ 7), weights −99..99, at most 14 edges. Same input as the C++ (which reads n m root, then the edges).",
+  value: "5 0 | 0 1 10, 0 3 7, 1 2 2, 2 3 3, 3 1 1, 2 4 1, 4 2 4, 1 4 9",
+  tests: ["3 0 | 0 1 5, 2 1 1", "1 0 |", "4 0 | 0 1 3, 1 2 -2, 2 1 -5, 2 3 1, 3 0 2, 0 3 9", "6 2 | 2 0 5, 0 1 1, 1 0 1, 1 3 2, 3 4 1, 4 3 1, 4 5 2, 5 1 1, 3 5 7, 2 4 9"],
+  run(text) {
+    const parts = text.split("|");
+    const hd = (parts[0] || "").trim().split(/\s+/).filter(Boolean).map(Number);
+    if (hd.length !== 2 || hd.some(x => !Number.isInteger(x))) throw new Error("Start with \"n root\", then a | and the edges.");
+    const [n, root] = hd;
+    if (n < 1 || n > 7) throw new Error("Use 1 ≤ n ≤ 7 so the picture stays readable.");
+    if (root < 0 || root >= n) throw new Error(`The root must be between 0 and ${n - 1}.`);
+    const E = [];
+    (parts[1] || "").split(",").map(s => s.trim()).filter(Boolean).forEach(tok => {
+      const a = tok.split(/\s+/).map(Number);
+      if (a.length !== 3 || a.some(x => !Number.isInteger(x)) || a[0] < 0 || a[0] >= n || a[1] < 0 || a[1] >= n || Math.abs(a[2]) > 99) throw new Error(`Bad edge "${tok}": write u v w with 0 ≤ u, v ≤ ${n - 1} and −99 ≤ w ≤ 99.`);
+      if (a[0] !== a[1]) E.push(a);
+    });
+    if (E.length > 14) throw new Error("Use at most 14 edges (self-loops are ignored).");
+    const names = [...Array(n)].map((_, i) => String(i));
+    const R = DMST(n, root, E, names, ellipse(n, root), { expand: true, intro: `Your graph: ${n} vertices, ${E.length} edges, root ${root}.` });
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Minimum arborescence template (P4716)", url: "https://www.luogu.com.cn/problem/P4716", judge: "Luogu", level: "easy", note: "exactly this code" },
+  { name: "Teen Girl Squad (UVa 11183)", url: "https://onlinejudge.org/external/111/11183.pdf", judge: "UVa", level: "easy", note: "cost or \"Possums!\"" },
+  { name: "Ice_cream's world II (HDU 2121)", url: "https://acm.hdu.edu.cn/showproblem.php?pid=2121", judge: "HDU", level: "medium", note: "unknown root: virtual root with a big edge" },
+  { name: "Road Repairs (240E)", url: "https://codeforces.com/problemset/problem/240/E", judge: "Codeforces", level: "hard", note: "0/1 weights, print the edges" },
+  { name: "Directed MST", url: "https://judge.yosupo.jp/problem/directedmst", judge: "Library Checker", level: "hard", note: "2·10<sup>5</sup>: needs the O(E log V) heap version and the parent list" }
+];
+const s10 = [{ say: "Practice, easy to hard. The last two need the edges themselves, so keep the unfolding step from scene 4.", extra: H.practice(practice), els: FULL.frames.find(f => f.tag === "final").els }];
+
+const TOPIC = {
+  title: "Directed MST: Chu–Liu/Edmonds",
+  subtitle: "Every vertex grabs its cheapest incoming edge and pays for it. A cycle among the picks is contracted into one vertex, the edges entering it are repriced to w − in[v], and the smaller graph is solved the same way.",
+  code: CODE,
+  tryIt,
+  legend: [["acc", "root"], ["cur", "vertex being scanned"], ["active", "cheapest in-edge"], ["bad", "cycle / rejected"], ["hi", "edge entering a cycle"], ["done", "final arborescence"]],
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

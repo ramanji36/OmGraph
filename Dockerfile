@@ -3,6 +3,8 @@ FROM golang:1.26-alpine AS build
 WORKDIR /src
 COPY third third
 COPY desktop desktop
+COPY atlas/topics.js atlas/study.js atlas/study.css desktop/atlas/
+COPY atlas/v desktop/atlas/v
 WORKDIR /src/desktop
 ENV CGO_ENABLED=0
 RUN go build -trimpath -ldflags "-s -w" -o /out/omgraph . \

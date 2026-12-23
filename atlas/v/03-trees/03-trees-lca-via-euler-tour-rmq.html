@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>LCA via Euler tour + RMQ · CP Atlas</title>
+<meta name="description" content="Between the first visits of a and b the DFS walk must climb up to their LCA and never above it, so the LCA is the shallowest node in that slice of the tour.">
+<meta name="cp-atlas" content="{&quot;tags&quot;:[&quot;lca&quot;,&quot;euler tour&quot;,&quot;sparse table&quot;,&quot;rmq&quot;,&quot;range minimum&quot;],&quot;level&quot;:&quot;core&quot;}">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title LCA via Euler tour + RMQ
+// @blurb Between the first visits of a and b the DFS walk must climb up to their LCA and never above it, so the LCA is the shallowest node in that slice of the tour.
+// @tags lca, euler tour, sparse table, rmq, range minimum
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, q; cin >> n >> q;
+    vector<vector<int>> adj(n);
+    for (int i = 0; i < n - 1; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b); adj[b].push_back(a);
+    }
+    vector<int> euler, first(n), depth(n, 0);
+    auto dfs = [&](auto&& self, int v, int p) -> void {
+        first[v] = euler.size();                   // first visit of v
+        euler.push_back(v);
+        for (int c : adj[v]) if (c != p) {
+            depth[c] = depth[v] + 1;
+            self(self, c, v);
+            euler.push_back(v);                    // back at v after a child
+        }
+    };
+    dfs(dfs, 0, -1);
+    int m = euler.size();                          // m = 2n - 1
+    vector<int> lg(m + 1, 0);
+    for (int i = 2; i <= m; i++) lg[i] = lg[i / 2] + 1;
+    auto shallower = [&](int a, int b) { return depth[a] < depth[b] ? a : b; };
+    vector<vector<int>> sp(lg[m] + 1, vector<int>(m));
+    sp[0] = euler;                                 // sp[j][i]: best of euler[i, i+2^j)
+    for (int j = 1; j <= lg[m]; j++)
+        for (int i = 0; i + (1 << j) <= m; i++)
+            sp[j][i] = shallower(sp[j - 1][i], sp[j - 1][i + (1 << (j - 1))]);
+    auto lca = [&](int a, int b) {
+        int l = first[a], r = first[b];
+        if (l > r) swap(l, r);
+        int j = lg[r - l + 1];                     // two windows of 2^j cover [l, r]
+        return shallower(sp[j][l], sp[j][r - (1 << j) + 1]);
+    };
+    while (q--) {
+        int a, b; cin >> a >> b;
+        cout << lca(a, b) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = {
+  first: L("// first visit of v"), push: L("euler.push_back(v);"), rec: L("self(self, c, v);"), back: L("// back at v after a child"), call: L("dfs(dfs, 0, -1);"),
+  m: L("// m = 2n - 1"), lg: L("lg[i] = lg[i / 2] + 1"), sp0: L("sp[0] = euler;"), spj: L("sp[j][i] = shallower("),
+  qhead: L("auto lca = "), lr: L("int l = first[a], r = first[b];"), sw: L("if (l > r) swap(l, r);"), j: L("// two windows of 2^j cover [l, r]"), ret: L("return shallower(sp[j][l]")
+};
+
+/* ---------- tree facts ---------- */
+function prep(par) {
+  const n = par.length, ch = [...Array(n)].map(() => []); par.forEach((p, v) => { if (p >= 0) ch[p].push(v); });
+  const depth = Array(n).fill(0), order = [0];
+  for (let i = 0; i < order.length; i++) { const v = order[i]; for (const c of ch[v]) { depth[c] = depth[v] + 1; order.push(c); } }
+  return { n, ch, depth, maxd: Math.max(...depth), m: 2 * n - 1 };
+}
+/* layout: tree top-left, first[] top-right, euler array in the middle, mountain or sparse table below */
+function geom(par) {
+  const P = prep(par);
+  const dy = Math.min(52, 156 / Math.max(1, P.maxd));
+  const T = H.tree(par, { x: 60, x1: 540, y: 30, dy });
+  const r = Math.max(10, Math.min(17, dy * 0.36));
+  const w = 34, gap = 3, x0 = 82;
+  const md = Math.min(28, 112 / Math.max(1, P.maxd));
+  return { ...P, pos: T.pos, dy, r, ex: i => x0 + i * (w + gap) + w / 2, w, x0, ey: 238, my: d => 300 + d * md, sy: j => 296 + j * 25 };
+}
+
+function draw(G, st) {
+  const els = [];
+  for (let v = 0; v < G.n; v++) if (st.par[v] >= 0) { const p = st.par[v]; els.push({ t: "edge", id: "e" + v, x1: G.pos[p][0], y1: G.pos[p][1], x2: G.pos[v][0], y2: G.pos[v][1], r1: G.r, r2: G.r, s: st.es[v] || "idle" }); }
+  for (let v = 0; v < G.n; v++) els.push({ t: "node", id: "n" + v, x: G.pos[v][0], y: G.pos[v][1], r: G.r, label: String(v), s: st.ns[v] || "idle" });
+  /* first[] panel */
+  els.push({ t: "text", id: "fh", x: 690, y: 30, label: "first[v]", size: 13, s: "idle", mono: true });
+  for (let v = 0; v < G.n; v++) {
+    const row = v < 5 ? 0 : 1, col = v % 5;
+    els.push({ t: "cell", id: "f" + v, x: 616 + col * 37, y: 76 + row * 62, w: 32, h: 26, label: st.first[v] === undefined ? "" : String(st.first[v]), s: st.fs[v] || (st.first[v] === undefined ? "ghost" : "idle"), sub: "v=" + v, subPos: "top", size: 13 });
+  }
+  /* euler array */
+  (st.boxes || []).forEach(b => els.push(b));
+  els.push({ t: "text", id: "elab", x: G.x0 - 8, y: G.ey + 4, label: "euler", size: 12, anchor: "end", s: "idle", mono: true });
+  for (let i = 0; i < G.m; i++) {
+    const v = st.euler[i];
+    els.push({ t: "cell", id: "c" + i, x: G.ex(i), y: G.ey, w: G.w, h: 30, label: v === undefined ? "" : String(v), s: st.cs[i] || (v === undefined ? "ghost" : "idle"), sub: String(i), size: 14 });
+  }
+  if (st.mode === "mountain") {
+    for (let d = 0; d <= G.maxd; d++) els.push({ t: "text", id: "md" + d, x: G.x0 - 8, y: G.my(d) + 4, label: "d" + d, size: 12, anchor: "end", s: "idle" });
+    const pts = st.euler.map((v, i) => [G.ex(i), G.my(G.depth[v])]);
+    if (pts.length >= 2) els.push({ t: "poly", id: "mtn", pts, closed: false, s: "acc" });
+    st.euler.forEach((v, i) => els.push({ t: "node", id: "mp" + i, x: G.ex(i), y: G.my(G.depth[v]), r: 5, label: "", s: st.ms[i] || "acc" }));
+  }
+  if (st.mode === "sp") {
+    st.sp.forEach((row, j) => {
+      els.push({ t: "text", id: "sl" + j, x: G.x0 - 8, y: G.sy(j) + 4, label: "sp[" + j + "]", size: 12, anchor: "end", s: "idle", mono: true });
+      row.forEach((v, i) => els.push({ t: "cell", id: "s" + j + "_" + i, x: G.ex(i), y: G.sy(j), w: G.w, h: 21, label: v === undefined ? "" : String(v), s: st.ss[j + "_" + i] || (v === undefined ? "ghost" : "idle"), size: 12 }));
+    });
+  }
+  (st.extra || []).forEach(e => els.push(e));
+  return els;
+}
+const winBox = (G, id, l, r, s, y = 216, h = 44) => ({ t: "box", id, x: G.ex(l) - G.w / 2 - 3, y, w: (r - l) * (G.w + 3) + G.w + 6, h, s, dash: s === "ghost" });
+
+/* ---------- Recorder: real DFS, real sparse table, real queries ---------- */
+function Recorder(par) {
+  const G = geom(par);
+  const st = { par, euler: [], first: {}, ns: {}, es: {}, cs: {}, fs: {}, ms: {}, ss: {}, sp: [], boxes: [], mode: "mountain", extra: [] };
+  const frames = [];
+  const snap = (say, line, more, hold) => frames.push({ say, line, hold, els: draw(G, { ...st, euler: st.euler.slice(), first: { ...st.first }, ns: { ...st.ns }, es: { ...st.es }, cs: { ...st.cs }, fs: { ...st.fs }, ms: { ...st.ms }, ss: { ...st.ss }, sp: st.sp.map(r => r.slice()), boxes: st.boxes.slice(), extra: (st.extra || []).concat(more || []) }) });
+  const shallower = (a, b) => G.depth[a] < G.depth[b] ? a : b;
+  let lg = [], m = 0;
+  return {
+    G, st, frames, snap,
+    dfs(narrate = 99) {
+      let steps = 0, prev = -1;
+      const push = (v, isFirst) => {
+        st.euler.push(v); const i = st.euler.length - 1;
+        st.cs = {}; st.cs[i] = "cur"; st.ms = {}; st.ms[i] = "cur";
+        for (const k in st.ns) if (st.ns[k] === "cur") st.ns[k] = "active";
+        st.ns[v] = "cur";
+        const dot = prev >= 0 && prev !== v ? [{ t: "dot", id: "dot", path: [G.pos[prev], G.pos[v]], dur: 700 }] : [];
+        if (isFirst) { st.first[v] = i; st.fs = { [v]: "cur" }; }
+        else st.fs = {};
+        if (steps++ < narrate) {
+          if (isFirst) snap(i === 0 ? "Start the DFS at the root: write 0 at position 0 and remember <code>first[0] = 0</code>." : `Enter <b>${v}</b> (depth ${G.depth[v]}): append it at position ${i}, and <code>first[${v}] = ${i}</code>.`, LN.first, dot, 900);
+          else snap(`Back from a child to <b>${v}</b>: append ${v} again at position ${i}. The walk climbs.`, LN.back, dot, 900);
+        }
+        prev = v;
+      };
+      const rec = (v) => {
+        push(v, true);
+        for (const c of G.ch[v]) { st.es[c] = "active"; rec(c); st.es[c] = "done"; st.ns[c] = "done"; push(v, false); }
+      };
+      rec(0);
+      m = st.euler.length; st.cs = {}; st.ms = {}; st.fs = {}; st.ns = {}; for (let v = 0; v < G.n; v++) st.ns[v] = "done";
+      lg = Array(m + 1).fill(0); for (let i = 2; i <= m; i++) lg[i] = lg[i >> 1] + 1;
+      snap(`Tour finished: ${m} = 2n - 1 entries (every edge is walked down once and up once). The mountain plots each entry's depth.`, LN.m);
+      st.ns = {};
+    },
+    sparse(verbose = true) {
+      st.mode = "sp"; st.sp = []; for (let j = 0; j <= lg[m]; j++) st.sp.push(Array(m - (1 << j) + 1).fill(undefined));
+      st.sp[0] = st.euler.slice(); st.ss = {}; for (let i = 0; i < m; i++) st.ss["0_" + i] = "cur";
+      if (verbose) snap("Sparse table over the tour. <code>sp[j][i]</code> = shallowest node in <code>euler[i, i + 2<sup>j</sup>)</code>. Row 0 is the tour itself.", LN.sp0);
+      for (let j = 1; j <= lg[m]; j++) {
+        const h = 1 << (j - 1);
+        for (let i = 0; i + (1 << j) <= m; i++) st.sp[j][i] = shallower(st.sp[j - 1][i], st.sp[j - 1][i + h]);
+        st.ss = {}; for (let jj = 0; jj < j; jj++) for (let i = 0; i < st.sp[jj].length; i++) st.ss[jj + "_" + i] = "done";
+        for (let i = 0; i < st.sp[j].length; i++) st.ss[j + "_" + i] = "done";
+        const ex = Math.min(st.sp[j].length - 1, 5);
+        st.ss[j + "_" + ex] = "cur"; st.ss[(j - 1) + "_" + ex] = "acc"; st.ss[(j - 1) + "_" + (ex + h)] = "hi";
+        st.boxes = [winBox(G, "w1", ex, ex + h - 1, "acc", 216, 44), winBox(G, "w2", ex + h, ex + 2 * h - 1, "hi", 220, 36)];
+        if (verbose) snap(`Row ${j}: a window of ${1 << j} is two windows of ${h}. E.g. <code>sp[${j}][${ex}]</code> = shallower of ${st.sp[j - 1][ex]} and ${st.sp[j - 1][ex + h]} = <b>${st.sp[j][ex]}</b>.`, LN.spj, null, 1300);
+      }
+      st.ss = {}; st.boxes = [];
+    },
+    query(a, b) {
+      st.ns = { [a]: "cur", [b]: "acc" }; st.fs = { [a]: "cur", [b]: "acc" }; st.cs = {}; st.ss = {}; st.boxes = []; st.es = {};
+      let l = st.first[a], r = st.first[b];
+      st.cs[l] = "cur"; st.cs[r] = "acc";
+      snap(`Query <code>lca(${a}, ${b})</code>: look up <code>first[${a}] = ${l}</code> and <code>first[${b}] = ${r}</code>.`, LN.lr);
+      if (l > r) { [l, r] = [r, l]; }
+      const j = lg[r - l + 1], s2 = r - (1 << j) + 1;
+      let best = st.euler[l]; for (let i = l; i <= r; i++) best = shallower(best, st.euler[i]);
+      for (let i = l; i <= r; i++) st.cs[i] = st.cs[i] || "active";
+      st.boxes = [winBox(G, "w1", l, l + (1 << j) - 1, "acc", 214, 48), winBox(G, "w2", s2, r, "hi", 220, 36)];
+      if (st.mode === "sp") { st.ss[j + "_" + l] = "acc"; st.ss[j + "_" + s2] = "hi"; }
+      snap(`The slice <code>euler[${l}..${r}]</code> has length ${r - l + 1}, so <code>j = ${j}</code>: two windows of ${1 << j} starting at ${l} and ending at ${r} cover it${s2 > l ? " (they overlap, which is fine for a minimum)" : ""}.`, LN.j);
+      const x = st.sp.length ? st.sp[j][l] : best, y = st.sp.length ? st.sp[j][s2] : best, res = shallower(x, y);
+      st.ns = { [a]: "cur", [b]: "acc", [res]: "done" }; for (let i = l; i <= r; i++) if (st.euler[i] === res && G.depth[st.euler[i]] === G.depth[res]) st.cs[i] = "done";
+      snap(`<code>sp[${j}][${l}] = ${x}</code>, <code>sp[${j}][${s2}] = ${y}</code>: the shallower is <b>${res}</b> (depth ${G.depth[res]}). <code>lca(${a}, ${b}) = ${res}</code>, two reads.`, LN.ret,
+        [{ t: "badge", id: "ans", x: 690, y: 190, label: `lca(${a}, ${b}) = ${res}`, s: "done" }]);
+      return res;
+    }
+  };
+}
+
+/* ---------- example ---------- */
+const PAR = [-1, 0, 0, 1, 1, 2, 3, 3, 5, 5];
+const G0 = geom(PAR);
+const toured = () => { const R = Recorder(PAR); R.dfs(0); R.frames.length = 0; return R; };
+const T0 = toured().st;
+const stat = (o = {}) => draw(G0, { ...T0, ns: o.ns || {}, es: o.es || {}, cs: o.cs || {}, fs: o.fs || {}, ms: o.ms || {}, ss: {}, sp: [], boxes: o.boxes || [], mode: o.mode || "mountain", euler: o.euler || T0.euler, first: o.first || T0.first, extra: o.extra || [] });
+
+/* scene 1 */
+const s1 = [
+  { say: "Many queries <b>lca(a, b)</b> on a fixed rooted tree, and we want each answered in <b>O(1)</b> after preprocessing.", els: stat({ euler: [], first: {}, mode: "none", ns: { 7: "cur", 4: "acc" } }) },
+  { say: "<code>lca(7, 4) = 1</code>: node 1 is the deepest node that is an ancestor of both.", els: stat({ euler: [], first: {}, mode: "none", ns: { 7: "cur", 4: "acc", 3: "active", 1: "done" }, es: { 7: "active", 3: "active", 4: "acc" }, extra: [{ t: "text", id: "q", x: 300, y: 330, label: "lca(7, 4) = 1", size: 22, s: "cur", mono: true }] }) }
+];
+
+/* scene 2: naive */
+const s2 = [];
+{
+  const path = [[7, 3], [3, 1]];
+  s2.push({ say: "Walking up costs O(depth) per query; binary lifting cuts it to O(log n). With 10<sup>6</sup> queries even log n adds up.", els: stat({ euler: [], first: {}, mode: "none", ns: { 7: "cur", 4: "acc" }, extra: [{ t: "counter", id: "ops", x: 300, y: 320, size: 24, prefix: "steps: ", value: 1, s: "active" }, { t: "dot", id: "dot", path: [G0.pos[7], G0.pos[3]], dur: 700 }] }), hold: 900 });
+  s2.push({ say: "Step 2: 3 to 1. Each query walks; on a path of 2·10<sup>5</sup> nodes that is 2·10<sup>5</sup> steps.", els: stat({ euler: [], first: {}, mode: "none", ns: { 3: "active", 1: "cur", 4: "acc" }, extra: [{ t: "counter", id: "ops", x: 300, y: 320, size: 24, prefix: "steps: ", value: 2, s: "active" }, { t: "dot", id: "dot", path: [G0.pos[3], G0.pos[1]], dur: 700 }] }), hold: 900 });
+  s2.push({ say: "Naive total O(n·q) ≈ <b>4·10<sup>10</sup></b>. Lifting gives O(q log n). The goal: O(1) per query.", els: stat({ euler: [], first: {}, mode: "none", extra: [{ t: "counter", id: "ops", x: 300, y: 320, size: 24, prefix: "≈ ", from: 2, value: 40000000000, dur: 1500, s: "bad" }, { t: "badge", id: "b1", x: 300, y: 370, label: "walk O(n) · lifting O(log n) · goal O(1)", s: "active" }] }) });
+}
+
+/* scene 3: key idea */
+const s3 = [];
+{
+  const tourPath = T0.euler.map(v => G0.pos[v]);
+  s3.push({ say: "Write down every node the DFS <b>stands on</b>, each time it arrives (also when it climbs back). Plot depth below: the walk is a mountain range.",
+    els: stat({ extra: [{ t: "dot", id: "dot", path: tourPath, dur: 5200 }] }), hold: 5400 });
+  const l = T0.first[7], r = T0.first[4]; const ms = {}, cs = {}; for (let i = l; i <= r; i++) { ms[i] = "active"; cs[i] = "active"; }
+  s3.push({ say: `Take the first visits: <code>first[7] = ${l}</code>, <code>first[4] = ${r}</code>. Between them the walk goes from 7 to 4.`,
+    els: stat({ ns: { 7: "cur", 4: "acc" }, fs: { 7: "cur", 4: "acc" }, cs: { ...cs, [l]: "cur", [r]: "acc" }, ms, boxes: [winBox(G0, "w1", l, r, "cur", 214, 196)] }) });
+  const ms2 = { ...ms }; ms2[7] = "done"; const cs2 = { ...cs, [l]: "cur", [r]: "acc", 7: "done" };
+  s3.push({ say: "To get from 7 to 4 the walk must climb up to their LCA, and it cannot climb higher before reaching 4. So the <b>shallowest point</b> of the slice is the LCA: node 1.",
+    els: stat({ ns: { 7: "cur", 4: "acc", 1: "done" }, fs: { 7: "cur", 4: "acc" }, cs: cs2, ms: ms2, boxes: [winBox(G0, "w1", l, r, "cur", 214, 196)], extra: [{ t: "badge", id: "ans", x: 690, y: 190, label: "lca(7, 4) = 1", s: "done" }] }) });
+  s3.push({ say: "LCA has become <b>range-minimum (by depth) on a static array</b>. A sparse table answers that with two overlapping power-of-two windows: O(1).",
+    els: stat({ ns: { 1: "done" }, cs: { [l]: "cur", [r]: "acc", 7: "done" }, ms: ms2, boxes: [winBox(G0, "w1", l, l + 3, "acc", 214, 196), winBox(G0, "w2", r - 3, r, "hi", 220, 184)] }) });
+}
+
+/* scene 4: run */
+const s4 = [];
+{
+  const R = Recorder(PAR);
+  R.dfs(); R.sparse(); R.query(7, 4); R.query(6, 9); R.query(8, 9);
+  R.frames.forEach(f => s4.push(f));
+}
+
+/* scene 5: correctness */
+const s5 = [];
+{
+  const claims = [
+    "<b>The LCA is in the slice.</b> Say first[a] &lt; first[b]. The walk between those times is a walk from a to b in the tree, and every such walk passes through lca(a, b) (if it is not a itself, it separates a from b).",
+    "<b>Nothing shallower is in the slice.</b> The DFS enters lca's subtree before first[a] and leaves it only after finishing it, i.e. after first[b]. Inside that subtree every node is deeper than lca, except lca itself.",
+    "<b>Ancestor case.</b> If a is an ancestor of b, the slice starts at a itself and stays in a's subtree, so the minimum is a.",
+    "<b>Two windows suffice.</b> With 2<sup>j</sup> ≤ len &lt; 2<sup>j+1</sup>, windows [l, l + 2<sup>j</sup>) and (r - 2<sup>j</sup>, r] cover [l, r]. min is idempotent, so the overlap does no harm."
+  ];
+  const l = T0.first[6], r = T0.first[9]; const cs = {}, ms = {}; for (let i = l; i <= r; i++) { cs[i] = "active"; ms[i] = "active"; } cs[10] = "done"; ms[10] = "done";
+  s5.push({ say: "Claim 1: from 6 to 9 the walk has to pass node 0, at position 10.", extra: H.claims(claims, 0), els: stat({ ns: { 6: "cur", 9: "acc", 0: "done" }, cs, ms, boxes: [winBox(G0, "w1", l, r, "cur", 214, 196)] }) });
+  const l2 = T0.first[7], r2 = T0.first[4], sub1 = []; for (let i = T0.first[1]; i <= 9; i++) sub1.push(i);
+  const ms2 = {}, cs2 = {}; sub1.forEach(i => { ms2[i] = "acc"; cs2[i] = "acc"; }); for (let i = l2; i <= r2; i++) { ms2[i] = "active"; cs2[i] = "active"; } ms2[7] = "done"; cs2[7] = "done";
+  s5.push({ say: "Claim 2: node 1's subtree occupies positions 1..9 of the tour (purple). The slice for lca(7, 4) sits inside it, and only node 1 reaches depth 1 there.", extra: H.claims(claims, 1),
+    els: stat({ ns: { 1: "done", 3: "acc", 4: "acc", 6: "acc", 7: "acc" }, cs: cs2, ms: ms2, boxes: [winBox(G0, "wsub", 1, 9, "acc", 210, 204), winBox(G0, "w1", l2, r2, "cur", 214, 196)] }) });
+  const l3 = T0.first[2], r3 = T0.first[9], cs3 = {}, ms3 = {}; for (let i = l3; i <= r3; i++) { cs3[i] = "active"; ms3[i] = "active"; } cs3[l3] = "done"; ms3[l3] = "done";
+  s5.push({ say: "Claim 3: lca(2, 9): the slice starts at node 2 itself, the shallowest point. Answer 2.", extra: H.claims(claims, 2), els: stat({ ns: { 2: "done", 9: "acc" }, cs: cs3, ms: ms3, boxes: [winBox(G0, "w1", l3, r3, "cur", 214, 196)] }) });
+  s5.push({ say: `Claim 4: the slice ${l}..${r} has length ${r - l + 1}; windows of 8 at ${l} and at ${r - 7} cover it, overlapping in the middle.`, extra: H.claims(claims, 3), els: stat({ ns: { 0: "done" }, cs, ms, boxes: [winBox(G0, "w1", l, l + 7, "acc", 214, 196), winBox(G0, "w2", r - 7, r, "hi", 220, 184)] }) });
+  s5.push({ say: "Hence the shallowest node over the two windows is exactly lca(a, b).", extra: H.claims(claims, 4), els: stat({ ns: { 0: "done" }, cs, ms }) });
+}
+
+/* scene 6: complexity */
+const s6 = [];
+{
+  const base = stat({});
+  s6.push({ say: "The tour has 2n - 1 entries; the sparse table has about (2n)·log₂(2n) entries, each filled in O(1).", els: base.concat([{ t: "counter", id: "cnt1", x: 690, y: 190, size: 18, prefix: "m = ", from: 0, value: G0.m, s: "cur" }]) });
+  s6.push({ say: "For n = 2·10<sup>5</sup>: m ≈ 4·10<sup>5</sup>, 19 rows, about 7.6·10<sup>6</sup> ints (30 MB). Each query: 2 reads + 1 comparison.", els: base.concat([{ t: "counter", id: "cnt1", x: 690, y: 190, size: 18, prefix: "cells ≈ ", from: G0.m, value: 7600000, s: "active" }]) });
+  s6.push({ say: "O(n log n) preprocessing, <b>O(1)</b> per query. Memory is the price; binary lifting uses half as much but pays log n per query.", els: base.concat([{ t: "badge", id: "b1", x: 690, y: 175, label: "build O(n log n)", s: "done" }, { t: "badge", id: "b2", x: 690, y: 205, label: "query O(1)", s: "cur" }]) });
+}
+
+/* scene 7: code synced */
+const s7 = [];
+{
+  const R = Recorder(PAR);
+  R.snap("<code>dfs</code> records v on arrival, and records v again after each child returns.", LN.push);
+  R.dfs(6);
+  R.snap("<code>lg[i]</code> = ⌊log₂ i⌋ precomputed, so a query needs no loop.", LN.lg);
+  R.sparse(); R.query(9, 7); R.query(4, 4);
+  R.frames.forEach(f => s7.push(f));
+}
+
+/* scene 8: pitfalls */
+const pit = [
+  "<b>Comparing node ids, not depths.</b> The table stores nodes but must pick the one with the smaller <i>depth</i>.",
+  "<b>Wrong sizes.</b> The tour has 2n - 1 entries, not n; size <code>sp</code> and <code>lg</code> for m = 2n - 1.",
+  "<b>Deep recursion.</b> A path of 2·10<sup>5</sup> nodes can overflow the stack. Use an iterative DFS or raise the stack limit."
+];
+const trig = [
+  "Very many LCA queries (10<sup>6</sup>) or a tight time limit: O(1) per query",
+  "You already have tin/tout for subtree queries: the same DFS gives the tour",
+  "Building a virtual (auxiliary) tree: sort by tin, LCA of neighbours"
+];
+const s8 = [
+  { say: "Three traps.", extra: "<ul>" + pit.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: pit.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "bad" })) },
+  { say: "Reach for Euler tour + RMQ when you see...", extra: "<ul>" + trig.map(p => "<li>" + p + "</li>").join("") + "</ul>", els: trig.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 200, html: p, s: "done" })) }
+];
+
+/* scene 9: try it */
+function parsePar(txt) {
+  const p = txt.split(/[\s,]+/).filter(Boolean).map(Number);
+  const n = p.length + 1;
+  if (p.some(x => !Number.isInteger(x))) throw new Error("Parents must be whole numbers.");
+  if (n > 10) throw new Error("Use at most 9 parents (10 nodes) so the 2n - 1 tour fits on screen.");
+  const par = [-1].concat(p);
+  for (let v = 1; v < n; v++) if (par[v] < 0 || par[v] >= n || par[v] === v) throw new Error(`Parent of node ${v} must be another node between 0 and ${n - 1}.`);
+  for (let v = 1; v < n; v++) { let u = v, s = 0; while (u !== 0) { u = par[u]; if (++s > n) throw new Error("Those parents form a cycle; every node must reach root 0."); } }
+  return par;
+}
+const tryIt = {
+  hint: "Format: <code>parents of nodes 1..n-1 | a b | a b ...</code> (root 0, at most 10 nodes, up to 3 queries).",
+  value: "0 0 1 1 2 3 3 5 5 | 6 8 | 7 3",
+  tests: ["0 | 0 1", "0 1 2 3 4 5 6 7 8 | 9 4", "0 0 0 0 0 0 0 0 0 | 3 8 | 5 5 | 0 9"],
+  run(text) {
+    const parts = text.split("|").map(s => s.trim());
+    if (!parts[0]) throw new Error("Give the parent list first, e.g. 0 0 1 1 | 3 4");
+    const par = parsePar(parts[0]);
+    const qs = parts.slice(1).filter(Boolean).map(s => s.split(/\s+/).map(Number));
+    if (!qs.length) throw new Error("Add at least one query \"a b\" after a bar.");
+    if (qs.length > 3) throw new Error("At most 3 queries.");
+    for (const q of qs) if (q.length !== 2 || q.some(x => !Number.isInteger(x) || x < 0 || x >= par.length)) throw new Error(`Each query is "a b" with nodes between 0 and ${par.length - 1}.`);
+    const R = Recorder(par);
+    R.dfs(par.length <= 6 ? 99 : 4);
+    R.sparse(true);
+    qs.forEach(q => R.query(q[0], q[1]));
+    return R.frames;
+  }
+};
+
+/* scene 10: practice */
+const practice = [
+  { name: "Lowest Common Ancestor", url: "https://judge.yosupo.jp/problem/lca", judge: "Library Checker", level: "easy", note: "n, q = 5·10<sup>5</sup>" },
+  { name: "Distance Queries", url: "https://cses.fi/problemset/task/1135", judge: "CSES", level: "easy" },
+  { name: "LCA", url: "https://www.spoj.com/problems/LCA/", judge: "SPOJ", level: "easy" },
+  { name: "A and B and Lecture Rooms (519E)", url: "https://codeforces.com/problemset/problem/519/E", judge: "Codeforces", level: "medium", note: "LCA plus the middle of a path" },
+  { name: "Passable Paths, hard version (1702G2)", url: "https://codeforces.com/problemset/problem/1702/G2", judge: "Codeforces", level: "hard", note: "many LCAs per query" }
+];
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice(practice), els: stat({}) }];
+
+const TOPIC = {
+  title: "LCA via Euler tour + RMQ",
+  subtitle: "Record the DFS walk. Between the first visits of a and b the walk dips no higher than their LCA, so the LCA is the shallowest entry in that slice: a range-minimum query, O(1) with a sparse table.",
+  code: CODE,
+  tryIt,
+  scenes: [
+    { title: SCENE_NAMES[0], frames: s1 },
+    { title: SCENE_NAMES[1], frames: s2 },
+    { title: SCENE_NAMES[2], frames: s3 },
+    { title: SCENE_NAMES[3], frames: s4 },
+    { title: SCENE_NAMES[4], frames: s5 },
+    { title: SCENE_NAMES[5], frames: s6 },
+    { title: SCENE_NAMES[6], frames: s7 },
+    { title: SCENE_NAMES[7], frames: s8 },
+    { title: SCENE_NAMES[8], frames: [], tryIt: true },
+    { title: SCENE_NAMES[9], frames: s10 }
+  ]
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>
