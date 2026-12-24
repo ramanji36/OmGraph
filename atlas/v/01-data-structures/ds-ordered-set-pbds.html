@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ordered set (PBDS) and std::set interval tricks · CP Atlas</title>
+<meta name="topic" content="ds-ordered-set-pbds">
+<meta name="description" content="Store the subtree size in every tree node and a single root-to-leaf walk can count: each step to the right skips a whole left subtree whose size is already known.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Ordered set (PBDS) and std::set interval tricks
+// @blurb Store the subtree size in every tree node and a single root-to-leaf walk can count: each step to the right skips a whole left subtree whose size is already known.
+// @tags pbds, order statistics, order_of_key, find_by_order, interval set
+// @level core
+const CODE = `#include <bits/stdc++.h>
+#include <ext/pb_ds/assoc_container.hpp>
+#include <ext/pb_ds/tree_policy.hpp>
+using namespace std;
+
+template <class T>
+using ordered_set = __gnu_pbds::tree<T, __gnu_pbds::null_type, less<T>,
+    __gnu_pbds::rb_tree_tag, __gnu_pbds::tree_order_statistics_node_update>;
+
+map<long long, int> seg;                       // left end -> colour, up to the next left end
+auto split(long long p) {                      // make sure an interval starts at p
+    auto it = prev(seg.upper_bound(p));
+    return it->first == p ? it : seg.emplace(p, it->second).first;
+}
+size_t paint(long long l, long long r, int c) {
+    auto hi = split(r + 1), lo = split(l);
+    seg.erase(lo, hi);                         // every interval inside [l, r]
+    seg[l] = c;
+    return seg.size();
+}
+
+int main() {
+    ordered_set<pair<long long, int>> s;       // (value, unique id) allows equal values
+    seg[1] = 0;                                // positions 1, 2, ... start with colour 0
+    int q, id = 0; cin >> q;
+    while (q--) {
+        char op; long long x; cin >> op >> x;
+        if (op == '+') s.insert({x, id++});
+        if (op == '-') {                       // remove one copy
+            auto it = s.lower_bound({x, 0});
+            if (it != s.end() && it->first == x) s.erase(it);
+        }
+        if (op == '<') cout << s.order_of_key({x, 0}) << "\\n";          // how many are < x
+        if (op == 'k') {                       // x-th smallest, counted from 0
+            auto it = s.find_by_order(x);
+            if (it == s.end()) cout << "none\\n"; else cout << it->first << "\\n";
+        }
+        if (op == 'p') { long long r; int c; cin >> r >> c; cout << paint(x, r, c) << "\\n"; }
+    }
+}`;
+const txt = (id, x, y, label, o = {}) => ({ t: "text", id, x, y, label, ...o });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const count = (id, x, y, prefix, value, o = {}) => ({ t: "counter", id, x, y, prefix, value, size: 16, ...o });
+const bullets = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s }));
+const scenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i > 8 ? i - 1 : i] });
+const L = s => H.lineOf(CODE, s);
+const LN = { ins: L("s.insert({x, id++})"), rank: L("s.order_of_key({x, 0})"), kth: L("auto it = s.find_by_order(x);"), split: L("auto hi = split(r + 1)"), sp: [L("auto it = prev(seg.upper_bound(p));"), L("seg.emplace(p, it->second)")], er: L("seg.erase(lo, hi);"), set: L("seg[l] = c;"), pol: L("tree_order_statistics_node_update>;") };
+
+/* a real red-black tree with subtree sizes (insertion as in CLRS) */
+class RB {
+  constructor() { this.root = null; this.rot = 0; }
+  upd(v) { v.sz = 1 + (v.l ? v.l.sz : 0) + (v.r ? v.r.sz : 0); }
+  rotate(x, d) { const o = d === "l" ? "r" : "l", y = x[o]; x[o] = y[d]; if (y[d]) y[d].p = x; y.p = x.p; if (!x.p) this.root = y; else if (x.p.l === x) x.p.l = y; else x.p.r = y; y[d] = x; x.p = y; this.upd(x); this.upd(y); this.rot++; }
+  insert(k) {
+    let p = null, c = this.root; const path = []; while (c) { p = c; path.push(c.k); c.sz++; c = k < c.k ? c.l : c.r; }
+    let z = { k, p, l: null, r: null, sz: 1, red: true }; if (!p) this.root = z; else if (k < p.k) p.l = z; else p.r = z;
+    while (z.p && z.p.red) { const g = z.p.p, a = z.p === g.l ? "l" : "r", b = a === "l" ? "r" : "l", u = g[b]; if (u && u.red) { z.p.red = u.red = false; g.red = true; z = g; } else { if (z === z.p[b]) { z = z.p; this.rotate(z, a); } z.p.red = false; g.red = true; this.rotate(g, b); } }
+    this.root.red = false; return path;
+  }
+  list() { const o = []; (function go(v, d) { if (!v) return; go(v.l, d + 1); o.push({ v, d }); go(v.r, d + 1); })(this.root, 0); return o; }
+}
+const build = ks => { const t = new RB(); ks.forEach(k => t.insert(k)); return t; };
+function layout(t) { const l = t.list(), n = l.length, step = Math.min(66, 690 / Math.max(1, n - 1)), pos = {}; l.forEach(({ v, d }, i) => pos[v.k] = [400 + (i - (n - 1) / 2) * step, 70 + d * 74]); return { l, pos, step }; }
+function treePic(t, st = {}, o = {}) {
+  const { l, pos, step } = layout(t), els = [];
+  if (o.left) { const xs = l.slice(0, o.left).map(({ v }) => pos[v.k][0]); els.push({ t: "box", id: "cntbox", x: xs[0] - step / 2 + 2, y: 34, w: xs[xs.length - 1] - xs[0] + step - 4, h: 330, s: "done", label: o.leftLabel || `${o.left} counted` }); }
+  l.forEach(({ v }) => { if (v.p) { const [x, y] = pos[v.k], [a, b] = pos[v.p.k]; els.push({ t: "edge", id: "e" + v.k, x1: a, y1: b, x2: x, y2: y, r1: 20, r2: 20, s: o.path && o.path.includes(v.k) ? "cur" : "idle" }); } });
+  l.forEach(({ v }) => els.push({ t: "node", id: "n" + v.k, x: pos[v.k][0], y: pos[v.k][1], r: 20, label: String(v.k), s: st[v.k] || "idle", sub: "size " + v.sz }));
+  if (o.dot && o.dot.length > 1) els.push({ t: "dot", id: "dot", path: o.dot.map(k => pos[k]) });
+  if (o.head) els.push(txt("hd", 400, 412, o.head, { size: 18, bold: true, s: o.hs || "cur" }));
+  return els.concat(o.more || []);
+}
+/* order_of_key and find_by_order: the real walks */
+function rankFrames(t, x, fr) {
+  let v = t.root, r = 0; const path = [], st = {}; const all = t.list().map(o => o.v.k);
+  while (v) {
+    path.push(v.k); st[v.k] = "cur"; const ls = v.l ? v.l.sz : 0, right = v.k < x;
+    if (right) { r += ls + 1; all.slice(0, r).forEach(k => st[k] = "done"); }
+    fr.push({ say: right ? `${v.k} < ${x}: ${v.k} and its whole left subtree are smaller. Add ${ls} + 1 without visiting them, go right.` : `${v.k} ≥ ${x}: nothing new is smaller for sure, go left. The count stays ${r}.`, line: LN.rank, els: treePic(t, { ...st, [v.k]: right ? "done" : "active" }, { left: r, path: path.slice(1), dot: path.slice(-2), head: `smaller than ${x}: ${r}` }) });
+    if (!right) st[v.k] = "active";
+    v = right ? v.r : v.l;
+  }
+  fr.push({ say: `Fell off the tree: exactly <b>${r}</b> keys are smaller than ${x}, found by looking at ${path.length} of ${all.length} nodes.`, line: LN.rank, els: treePic(t, st, { left: r, path: path.slice(1), head: `order_of_key(${x}) = ${r}` }) });
+  return { r, path };
+}
+function kthFrames(t, k0, fr) {
+  let v = t.root, k = k0; const path = [], st = {}, all = t.list().map(o => o.v.k); let skipped = 0;
+  if (k0 >= all.length) { fr.push({ say: `There are only ${all.length} keys, so rank ${k0} does not exist: <code>find_by_order</code> returns <code>end()</code>.`, line: LN.kth, els: treePic(t, {}, { head: "end()", hs: "bad" }) }); return; }
+  while (v) {
+    path.push(v.k); const ls = v.l ? v.l.sz : 0; const go = k < ls ? "l" : k === ls ? "" : "r"; const kk = k;
+    if (go === "r") { skipped += ls + 1; k -= ls + 1; }
+    all.slice(0, skipped).forEach(q => st[q] = "done");
+    fr.push({ say: go === "l" ? `Want rank ${kk} here; the left subtree has ${ls} keys, so it is inside: go left.` : go === "r" ? `Want rank ${kk}; the left subtree has only ${ls}. Skip these and ${v.k} itself, then look for rank ${kk} − ${ls + 1} = ${k} on the right.` : `Want rank ${kk} and the left subtree has exactly ${ls} keys: <b>${v.k}</b> is the answer.`, line: LN.kth, els: treePic(t, { ...st, [v.k]: go === "" ? "cur" : go === "r" ? "done" : "active" }, { left: skipped, leftLabel: `${skipped} skipped`, path: path.slice(1), dot: path.slice(-2), head: go === "" ? `find_by_order(${k0}) = ${v.k}` : `still to skip: ${k}` }) });
+    if (go === "") return; if (go === "l") st[v.k] = "active"; v = v[go];
+  }
+}
+function insertFrames(t, x, fr) {
+  const r0 = t.rot, probe = []; let c = t.root; while (c) { probe.push(c.k); c = x < c.k ? c.l : c.r; }
+  if (probe.length) fr.push({ say: `Insert ${x}: walk down as in any search tree. Every node on the way gets one more descendant.`, line: LN.ins, els: treePic(t, Object.fromEntries(probe.map(k => [k, "active"])), { path: probe.slice(1), dot: probe, head: "insert " + x }), hold: 1500 });
+  t.insert(x);
+  fr.push({ say: t.rot > r0 ? `${x} is in, and ${t.rot - r0} rotation${t.rot - r0 > 1 ? "s" : ""} rebalanced the tree. A rotation changes the size of only two nodes, so sizes stay correct in O(1).` : `${x} is in and the sizes above it grew by 1. No rotation needed.`, line: LN.ins, els: treePic(t, { [x]: "cur" }, { head: "insert " + x }) });
+}
+/* ---------- interval map: left end -> colour ---------- */
+const COL = ["idle", "done", "acc", "active", "hi"], IW = 14, ix = p => 60 + (p - 1) * 48;
+function segPic(m, o = {}) {
+  const ks = [...m.keys()].sort((a, b) => a - b), els = [];
+  ks.forEach((k, i) => { const e = i + 1 < ks.length ? ks[i + 1] : IW + 1, bad = o.bad && o.bad.includes(k); els.push({ t: "cell", id: "sg" + k, x: (ix(k) + ix(e)) / 2, y: 190, w: ix(e) - ix(k) - 4, h: 54, label: String(m.get(k)), size: 16, s: bad ? "bad" : COL[m.get(k)] }, { t: "node", id: "ky" + k, x: ix(k) + 14, y: 290, r: 16, label: String(k), s: bad ? "bad" : o.nw && o.nw.includes(k) ? "cur" : "idle" }, { t: "edge", id: "kl" + k, x1: ix(k) + 14, y1: 274, x2: ix(k) + 14, y2: 219, s: "idle", dir: true }); });
+  for (let p = 1; p <= IW; p++) els.push(txt("ps" + p, ix(p) + 22, 152, String(p), { size: 12, s: "idle" }));
+  els.push(txt("kt", 400, 330, "boxes: colour of each interval · circles: map keys (left ends)", { size: 14, s: "idle" }), count("sz", 780, 30, "intervals: ", m.size, { anchor: "end", s: "acc" }));
+  if (o.er != null) els.push(count("er", 780, 54, "erased in total: ", o.er, { anchor: "end", s: "bad" }));
+  if (o.range) els.push({ t: "box", id: "rg", x: ix(o.range[0]) - 2, y: 104, w: ix(o.range[1] + 1) - ix(o.range[0]) + 2, h: 128, s: "cur", dash: true, label: `paint [${o.range[0]}, ${o.range[1]}] with ${o.range[2]}` });
+  return els;
+}
+function paintFrames(m, l, r, c, fr, tot) {
+  fr.push({ say: `Paint positions ${l} to ${r} with colour ${c}. The map stores one key per interval: its left end.`, line: LN.split, els: segPic(m, { range: [l, r, c], er: tot.er }), hold: 1500 });
+  const nw = []; for (const p of [r + 1, l]) if (p <= IW && !m.has(p)) { const ks = [...m.keys()].filter(k => k < p); m.set(p, m.get(Math.max(...ks))); nw.push(p); }
+  fr.push({ say: nw.length ? `Split at ${nw.slice().reverse().join(" and ")} so that interval borders match the range. At most two new keys.` : "The borders already match the range, no split needed.", line: [LN.split].concat(LN.sp), els: segPic(m, { range: [l, r, c], nw, er: tot.er }) });
+  const inside = [...m.keys()].filter(k => k >= l && k <= r); tot.er += inside.length;
+  fr.push({ say: `Inside the range there ${inside.length > 1 ? "are" : "is"} now ${inside.length} interval${inside.length > 1 ? "s" : ""}: erase ${inside.length > 1 ? "them" : "it"}. Each can be erased only once in its life.`, line: LN.er, els: segPic(m, { range: [l, r, c], bad: inside, er: tot.er }) });
+  inside.forEach(k => m.delete(k)); m.set(l, c);
+  fr.push({ say: `Put back a single interval [${l}, ${r}].`, line: LN.set, els: segPic(m, { nw: [l], er: tot.er }) });
+}
+const KS = [20, 35, 50, 10, 60, 15, 40, 70, 5, 55], TREE = build(KS);
+
+const s1 = [];
+{
+  const srt = KS.slice().sort((a, b) => a - b), row = f => srt.map((v, i) => ({ t: "cell", id: "c" + v, x: 80 + i * 71, y: 200, w: 58, h: 44, label: String(v), s: f(i, v), sub: "rank " + i }));
+  s1.push({ say: "A set that changes over time must answer: <b>how many elements are smaller than x</b>, and <b>which one has rank k</b>?", els: row((i, v) => v < 42 ? "done" : "idle").concat(txt("q", 400, 110, "smaller than 42: 6", { size: 18, bold: true })) });
+  s1.push({ say: "Both directions, value to rank and rank to value, mixed with insertions and deletions.", els: row(i => i === 7 ? "cur" : "idle").concat(txt("q", 400, 110, "rank 7: 55", { size: 18, bold: true })) });
+}
+const s2 = [];
+{
+  const srt = TREE.list().map(o => o.v.k), st = {};
+  s2.push({ say: "<code>std::set</code> already is a balanced tree. But <code>distance(begin(), it)</code> can only step from key to key.", els: treePic(TREE, {}, { more: [count("st", 400, 412, "steps: ", 0, { size: 18, s: "active" })] }).map(e => e.t === "node" ? { ...e, sub: undefined } : e) });
+  srt.slice(0, 6).forEach((k, i) => { st[k] = "active"; s2.push({ say: `Counting keys below 42 one by one: ${k}…`, hold: 700, els: treePic(TREE, { ...st, [k]: "cur" }, { dot: i ? [srt[i - 1], k] : [k], more: [count("st", 400, 412, "steps: ", i + 1, { size: 18, s: "active" })] }).map(e => e.t === "node" ? { ...e, sub: undefined } : e) }); });
+  s2.push({ say: "That is O(n) per query. The tree is only log n deep; it just does not know <b>how much</b> hangs below each node.", els: treePic(TREE, st, { more: [badge("b1", 280, 412, "distance(): O(n)", "bad"), badge("b2", 520, 412, "goal: O(log n)", "cur")] }).map(e => e.t === "node" ? { ...e, sub: undefined } : e) });
+}
+const s3 = [];
+{
+  s3.push({ say: "Write the <b>subtree size</b> under every node. That is all that <code>tree_order_statistics_node_update</code> does.", line: LN.pol, els: treePic(TREE, {}, {}) });
+  rankFrames(TREE, 42, s3);
+  const m = new Map([[1, 0], [4, 1], [6, 2], [9, 3], [12, 1]]), tmp = []; paintFrames(m, 5, 10, 4, tmp, { er: 0 });
+  s3.push({ ...tmp[2], say: "A plain ordered map has its own trick: keep whole <b>intervals</b> as single keys. Painting a range cuts at the two borders and erases what lies inside…" }, { ...tmp[3], say: "…leaving one new interval. A range that swallows many intervals makes the map smaller, which pays for the work." });
+}
+const s4 = [];
+{
+  const t = build([20, 35, 50, 10, 60]); insertFrames(t, 70, s4); insertFrames(t, 80, s4); insertFrames(t, 40, s4);
+  kthFrames(t, 5, s4); rankFrames(t, 35, s4);
+  const m = new Map([[1, 0]]), tot = { er: 0 }; paintFrames(m, 3, 6, 1, s4, tot); paintFrames(m, 8, 11, 2, s4, tot); paintFrames(m, 5, 12, 3, s4, tot);
+}
+const s5 = [];
+{
+  const claims = [
+    "<b>Sizes stay right.</b> An insertion or deletion changes sizes only on one root path, and a rotation only of the two nodes it turns: both recomputed as 1 + left + right. O(log n) extra work.",
+    "<b>Rank walk.</b> Invariant: everything left of the current subtree is counted, everything right of it is ≥ x. Going right adds the left subtree and the node; going left adds nothing.",
+    "<b>k-th walk.</b> Same invariant with k = rank still wanted inside the current subtree. Compare k with the left size: inside left, equal to it, or skip left + 1.",
+    "<b>Intervals amortise.</b> One paint creates at most 3 keys (two splits, one new) and each key is erased at most once. So q paints on n initial intervals erase at most n + 3q."
+  ];
+  const t = build(KS.slice(0, 9)), path = t.insert(55);
+  s5.push({ say: "Claim 1: inserting 55 touched only the amber path from the root.", extra: H.claims(claims, 0), els: treePic(t, { ...Object.fromEntries(path.map(k => [k, "active"])), 55: "cur" }, {}) });
+  const a = [], b = []; rankFrames(TREE, 42, a); kthFrames(TREE, 7, b);
+  s5.push({ say: "Claim 2: the counted keys always form a prefix of the sorted order.", extra: H.claims(claims, 1), els: a[a.length - 2].els });
+  s5.push({ say: "Claim 3: the skipped prefix grows until exactly k keys lie to the left.", extra: H.claims(claims, 2), els: b[b.length - 1].els });
+  const m = new Map([[1, 0]]), f = [], tot = { er: 0 }; [[2, 4, 1], [6, 8, 2], [10, 12, 3], [3, 11, 4]].forEach(p => paintFrames(m, ...p, f, tot));
+  s5.push({ say: "Claim 4: this paint erases many intervals at once, all created by earlier paints.", extra: H.claims(claims, 3), els: f[f.length - 2].els });
+  s5.push({ say: "After it only a few intervals are left, so the next paint is cheap.", extra: H.claims(claims, 4), els: f[f.length - 1].els });
+}
+const s6 = [];
+{
+  const f = []; const w = rankFrames(TREE, 57, f);
+  s6.push({ say: `One query visits one node per level: ${w.path.length} nodes here.`, els: f[f.length - 1].els });
+  const big = new RB(); let x = 1; const rows = [];
+  for (const n of [1000, 10000, 100000]) { while (big.root == null || big.root.sz < n) { x = (x * 48271) % 2147483647; big.insert(x); } rows.push([n, Math.max(...big.list().map(o => o.d)) + 1]); }
+  rows.forEach((r, i) => s6.push({ say: `Real tree with ${r[0].toLocaleString("en-US")} random keys: the longest path has ${r[1]} nodes.${i === 2 ? " Red-black trees guarantee at most 2 log₂(n + 1)." : ""}`, els: rows.slice(0, i + 1).flatMap(([n, d], j) => [txt("rn" + j, 200, 120 + j * 70, n.toLocaleString("en-US") + " keys", { size: 16, anchor: "end" }), { t: "cell", id: "rb" + j, x: 220 + d * 9, y: 120 + j * 70, w: d * 18, h: 36, label: "depth " + d, s: "active" }]) }));
+  s6.push({ say: "So every operation is O(log n). Painting is O(log n) amortised: O((n + q) log n) for q range paints.", els: s6[s6.length - 1].els.concat(badge("b1", 180, 360, "O(log n) per operation", "done"), badge("b2", 420, 360, "paint: O(log n) amortised", "done"), badge("b3", 640, 360, "memory O(n)", "acc")) });
+}
+const s7 = [];
+{ const t = build([30, 10, 45]); insertFrames(t, 20, s7); insertFrames(t, 25, s7); rankFrames(t, 28, s7); kthFrames(t, 3, s7); paintFrames(new Map([[1, 0], [5, 2], [9, 1]]), 3, 9, 3, s7, { er: 0 }); }
+const pit = [
+  "<b>less_equal is a trap.</b> It allows duplicates but breaks strict ordering, so <code>erase(x)</code> finds nothing and the bounds swap roles. Use <code>pair(value, id)</code> with <code>less</code>.",
+  "<b>Off by one.</b> <code>find_by_order</code> counts from 0. <code>order_of_key({x, 0})</code> is the number &lt; x; for ≤ x ask with <code>{x + 1, 0}</code>.",
+  "<b>Iterators.</b> <code>distance()</code> on a set is O(n). While erasing in a loop write <code>it = s.erase(it)</code>. In <code>paint</code> with a <code>set</code> of structs, split at r + 1 before l."
+];
+const trig = [
+  "\"k-th of the remaining\", Josephus, online inversions, rank queries with updates, when values are too large for a Fenwick tree.",
+  "Many range <b>assignments</b> with few intervals surviving: interval map (often called Chtholly or ODT).",
+  "Offline with known values? Compression + Fenwick descent gives the same answers and runs several times faster."
+];
+const s8 = [{ say: "Three traps.", extra: bullets(pit), els: cards(pit, "bad") }, { say: "Use them when you see…", extra: bullets(trig), els: cards(trig, "done") }];
+const tryIt = {
+  hint: "Format: <code>distinct keys | &lt; x</code> for the rank of x, or <code>distinct keys | k r</code> for the key of rank r (from 0). Up to 12 keys from 0 to 999.",
+  value: "8 3 14 1 6 20 11 17 5 | < 15", tests: ["8 3 14 1 6 20 11 17 5 | k 4", "5 | < 3", "1 2 3 4 5 6 7 8 9 10 11 12 | k 11", "4 2 | k 7"],
+  run(text) {
+    const p = text.split("|").map(s => s.trim()); if (p.length !== 2) throw new Error("Write it as: keys | < x   or   keys | k r");
+    const a = p[0].split(/[\s,]+/).filter(Boolean).map(Number), q = /^([<k])\s*(\d{1,3})$/.exec(p[1]);
+    if (!a.length || a.length > 12 || a.some(v => !Number.isInteger(v) || v < 0 || v > 999)) throw new Error("Give 1 to 12 integers from 0 to 999.");
+    if (new Set(a).size !== a.length) throw new Error("Keys must be distinct here (in C++, pair them with an id).");
+    if (!q) throw new Error("The query must look like < 15 or k 4.");
+    const fr = [], t = build(a.slice(0, -1)); insertFrames(t, a[a.length - 1], fr);
+    (q[1] === "<" ? rankFrames : kthFrames)(t, +q[2], fr); return fr;
+  }
+};
+const practice = [
+  { name: "List Removals", url: "https://cses.fi/problemset/task/1749", judge: "CSES", level: "easy", note: "find_by_order, then erase" },
+  { name: "Josephus Problem II", url: "https://cses.fi/problemset/task/2163", judge: "CSES", level: "easy", note: "k-th modulo the current size" },
+  { name: "Salary Queries", url: "https://cses.fi/problemset/task/1144", judge: "CSES", level: "medium", note: "pairs (salary, employee)" },
+  { name: "Physical Education Lessons (915E)", url: "https://codeforces.com/problemset/problem/915/E", judge: "Codeforces", level: "medium", note: "interval map with a running sum" },
+  { name: "Willem, Chtholly and Seniorious (896C)", url: "https://codeforces.com/problemset/problem/896/C", judge: "Codeforces", level: "hard", note: "random assignments keep it small" }
+];
+const s10 = [{ say: "Practice, easy to hard. The first three are one PBDS call each; the last two live on the interval map.", extra: H.practice(practice), els: treePic(TREE, {}, {}) }];
+const TOPIC = {
+  title: "Ordered set (PBDS) and interval maps",
+  subtitle: "Subtree sizes turn a search path into a counter: every step right adds a whole left subtree in O(1). Intervals stored by their left end make range painting amortised O(log n).",
+  code: CODE, legend: [["done", "counted / skipped"], ["active", "on the path"], ["cur", "current / answer"], ["bad", "erased"], ["idle", "not visited"]],
+  tryIt, scenes: scenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Graph representation: matrix, lists, CSR · CP Atlas</title>
+<meta name="topic" content="graphs-representation">
+<meta name="description" content="The ones of the adjacency matrix, pushed together row by row, are the whole graph: one flat array of neighbours plus one array saying where each row starts.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Graph representation: matrix, lists, CSR
+// @blurb The ones of the adjacency matrix, pushed together row by row, are the whole graph: one flat array of neighbours plus one array saying where each row starts.
+// @tags adjacency matrix, adjacency list, csr, forward star
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct CSR {                                   // vertices 1..n, undirected
+    vector<int> start, to;                     // neighbours of u: to[start[u] .. start[u+1])
+    CSR(int n, const vector<pair<int, int>>& e) : start(n + 2), to(2 * e.size()) {
+        for (auto [u, v] : e) start[u + 1]++, start[v + 1]++;       // degrees, shifted by one
+        for (int u = 1; u <= n; u++) start[u + 1] += start[u];      // prefix sums
+        vector<int> pos = start;                                    // next free slot of each row
+        for (auto [u, v] : e) {
+            to[pos[u]++] = v;
+            to[pos[v]++] = u;
+        }
+    }
+};
+
+int main() {
+    int n, m; cin >> n >> m;
+    vector<pair<int, int>> e(m);
+    for (auto& [u, v] : e) cin >> u >> v;
+    CSR g(n, e);
+    for (int u = 1; u <= n; u++) {
+        cout << u << ":";
+        for (int i = g.start[u]; i < g.start[u + 1]; i++)
+            cout << " " << g.to[i];
+        cout << "\\n";
+    }
+}`;
+const txt = (id, x, y, label, o = {}) => ({ t: "text", id, x, y, label, ...o });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const count = (id, x, y, prefix, value, o = {}) => ({ t: "counter", id, x, y, prefix, value, size: 16, ...o });
+const bullets = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s }));
+const scenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i > 8 ? i - 1 : i] });
+/* undirected graph drawing: P = { n, pos: {v: [x, y]}, edges: [{a, b}] }; node ids "n"+v, edge ids "e"+i */
+function graphEls(P, st = {}) {
+  const els = P.edges.map((e, i) => ({ t: "edge", id: "e" + i, x1: P.pos[e.a][0], y1: P.pos[e.a][1], x2: P.pos[e.b][0], y2: P.pos[e.b][1], r1: P.r || 20, r2: P.r || 20, s: st.es && st.es[i] || "idle", w: st.ew && st.ew[i], bend: e.bend || 0, label: st.el && st.el[i] }));
+  let my = 0; for (let v = 1; v <= P.n; v++) my += P.pos[v][1] / P.n;       // labels go outwards: above the upper half, below the lower
+  for (let v = 1; v <= P.n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: P.r || 20, label: String(st.nl && st.nl[v] != null ? st.nl[v] : v), s: st.ns && st.ns[v] || "idle", sub: st.sub ? st.sub[v] : undefined, subPos: P.pos[v][1] < my ? "top" : undefined });
+  return els;
+}
+function adjOf(P) { const adj = Array.from({ length: P.n + 1 }, () => []); P.edges.forEach((e, i) => { adj[e.a].push([e.b, i]); if (e.a !== e.b) adj[e.b].push([e.a, i]); }); return adj; }
+const dotOn = (P, a, b) => ({ t: "dot", id: "dot", path: [P.pos[a], P.pos[b]] });
+const ring = (n, cx, cy, rx, ry) => { const pos = {}; for (let v = 1; v <= n; v++) { const g = -Math.PI / 2 + 2 * Math.PI * (v - 1) / n; pos[v] = [cx + rx * Math.cos(g), cy + ry * Math.sin(g)]; } return pos; };
+function parseEdges(text, maxN, maxM) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean); if (!parts.length) throw new Error("Give edges as \"a b\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the picture stays readable.`);
+  const seen = new Set(), edges = []; let n = 1;
+  for (const p of parts) {
+    const t = p.split(/\s+/).map(Number); if (t.length > 2 || t.some(x => !Number.isInteger(x) || x < 1 || x > maxN)) throw new Error(`"${p}" is not an edge "a b" with vertices 1..${maxN}.`);
+    n = Math.max(n, ...t); if (t.length === 1) continue;                     // a lone number just adds an isolated vertex
+    const [a, b] = t, k = Math.min(a, b) + "_" + Math.max(a, b); if (a === b) throw new Error("Self-loops are left out here."); if (seen.has(k)) throw new Error(`Edge ${a} ${b} appears twice.`); seen.add(k); edges.push({ a, b });
+  }
+  return { n, edges };
+}
+const L = s => H.lineOf(CODE, s);
+const LN = { deg: L("start[u + 1]++, start[v + 1]++"), pre: L("start[u + 1] += start[u];"), pos: L("vector<int> pos = start;"), f1: L("to[pos[u]++] = v;"), f2: L("to[pos[v]++] = u;"), scan: L("for (int i = g.start[u]"), nb: L('cout << " " << g.to[i];') };
+const EX = { n: 6, pos: { 1: [60, 110], 2: [170, 70], 3: [130, 200], 4: [250, 170], 5: [70, 310], 6: [215, 310] }, edges: [[1, 2], [3, 1], [2, 4], [3, 4], [3, 5], [6, 4], [5, 6]].map(([a, b]) => ({ a, b })) };
+const OWN = ["", "acc", "active", "done", "hi", "cur", "bad", "acc", "active"];     // colour of a row's owner
+/* geometry of the two flat arrays */
+const AR = P => { const N = 2 * P.edges.length, w = Math.min(38, 480 / N); return { N, w, tx: i => 305 + i * w + w / 2, sx: u => 305 + (u - 1) * 60 + 26, sy: 120, ty: 270 }; };
+function arrays(P, o) {
+  const A = AR(P), els = [txt("l1", 305, 82, o.name || "start", { size: 14, bold: true, mono: true, anchor: "start" })];
+  for (let u = 1; u <= P.n + 1; u++) els.push({ t: "cell", id: "st" + u, x: A.sx(u), y: A.sy, w: 50, h: 36, label: o.start[u] == null ? "" : String(o.start[u]), s: o.ss && o.ss[u] || "idle" }, txt("sl" + u, A.sx(u), A.sy + 29, u <= P.n ? String(u) : "end", { size: 12, s: "idle" }));
+  if (o.to) {
+    els.push(txt("l2", 305, A.ty + 48, "to", { size: 14, bold: true, mono: true, anchor: "start" }));
+    for (let i = 0; i < A.N; i++) els.push({ t: "cell", id: "to" + i, x: A.tx(i), y: A.ty, w: A.w - 4, h: 38, label: o.to[i] ? String(o.to[i]) : "", s: o.ts && o.ts[i] || "ghost" });
+  }
+  if (o.ptr) for (let u = 1; u <= P.n; u++) if (o.ptr[u] != null) els.push({ t: "edge", id: "pt" + u, x1: A.sx(u), y1: A.sy + 38, x2: A.tx(0) - A.w / 2 + o.ptr[u] * A.w + 4, y2: A.ty - 22, dir: true, s: o.ps && o.ps[u] || OWN[u] });
+  return els.concat(o.more || []);
+}
+function csrOf(P) {
+  const start = Array(P.n + 2).fill(0); P.edges.forEach(e => { start[e.a + 1]++; start[e.b + 1]++; }); for (let u = 1; u <= P.n; u++) start[u + 1] += start[u];
+  const pos = start.slice(), to = [], own = []; P.edges.forEach(e => { own[pos[e.a]] = e.a; to[pos[e.a]++] = e.b; own[pos[e.b]] = e.b; to[pos[e.b]++] = e.a; }); return { start, to, own };
+}
+const ownS = own => own.map(u => OWN[u]);
+function run(P, brief) {
+  const fr = [], A = AR(P), start = Array(P.n + 2).fill(0), snap = (say, line, g, o, hold) => fr.push({ say, line, hold, els: graphEls(P, g).concat(arrays(P, { start, ...o })) });
+  snap("Seven edges, each stored in both directions. First we only learn how long every row will be.".replace("Seven edges", `${P.edges.length} edge${P.edges.length > 1 ? "s" : ""}`), LN.deg, {}, { to: [] });
+  P.edges.forEach((e, i) => { start[e.a + 1]++; start[e.b + 1]++; const s = {}; s[e.a + 1] = "cur"; s[e.b + 1] = "cur"; snap(`Edge ${e.a}–${e.b}: one more neighbour for ${e.a} and for ${e.b}. Counts go one cell <b>to the right</b> of their vertex.`, LN.deg, { es: { [i]: "cur" }, ns: { [e.a]: "cur", [e.b]: "cur" } }, { to: [], ss: s }, brief ? 700 : 900); });
+  for (let u = 1; u <= P.n; u++) start[u + 1] += start[u];
+  const ptr = {}; for (let u = 1; u <= P.n; u++) ptr[u] = start[u];
+  snap("Prefix sums turn lengths into addresses: row u begins where all earlier rows end.", LN.pre, {}, { to: [], ss: Object.fromEntries(start.map((_, u) => [u, "done"])), ptr }, 2400);
+  const to = [], ts = [];
+  P.edges.forEach((e, i) => {
+    const at = [ptr[e.a]++, ptr[e.b]++]; to[at[0]] = e.b; to[at[1]] = e.a; ts[at[0]] = ts[at[1]] = "cur";
+    snap(`Edge ${e.a}–${e.b}: write ${e.b} into the next free slot of row ${e.a}, and ${e.a} into row ${e.b}. Both arrows step right.`, [LN.f1, LN.f2], { es: { [i]: "cur" }, ns: { [e.a]: OWN[e.a], [e.b]: OWN[e.b] } }, { to: to.slice(), ts: ts.slice(), ptr: { ...ptr }, more: [{ t: "dot", id: "dot", path: [P.pos[e.a], [A.tx(at[0]), A.ty - 22]] }, { t: "dot", id: "dot2", path: [P.pos[e.b], [A.tx(at[1]), A.ty - 22]] }] }, brief ? 1200 : 1700);
+    ts[at[0]] = OWN[e.a]; ts[at[1]] = OWN[e.b];
+  });
+  for (let u = 1; u <= P.n; u++) ptr[u] = start[u];
+  const adj = {}; P.edges.forEach((e, i) => { (adj[e.a] = adj[e.a] || []).push(i); (adj[e.b] = adj[e.b] || []).push(i); });
+  for (let u = 1; u <= P.n; u++) {
+    const l = to.slice(start[u], start[u + 1]), sc = ts.map((s, i) => i >= start[u] && i < start[u + 1] ? "cur" : "idle");
+    snap(l.length ? `Neighbours of ${u}: slots ${start[u]} to ${start[u + 1] - 1}, read straight through: ${l.join(", ")}.` : `Vertex ${u} has an empty row: its start equals the next start.`, [LN.scan, LN.nb], { ns: { [u]: "cur", ...Object.fromEntries(l.map(v => [v, "done"])) }, es: Object.fromEntries((adj[u] || []).map(i => [i, "cur"])) },
+      { to, ts: sc, ptr: { [u]: ptr[u] }, ps: { [u]: "cur" }, ss: { [u]: "cur", [u + 1]: "cur" }, more: l.length ? [{ t: "dot", id: "dot", path: [[A.tx(start[u]), A.ty - 28], [A.tx(start[u + 1] - 1), A.ty - 28]] }] : [] }, brief ? 1300 : 1600);
+  }
+  return fr;
+}
+/* matrix picture: ones carry the id of the CSR slot they will become */
+const CX = v => 380 + v * 46, CY = u => 72 + u * 46;
+const sortedCSR = P => { const r = []; for (let u = 1; u <= P.n; u++) for (let v = 1; v <= P.n; v++) if (P.edges.some(e => (e.a === u && e.b === v) || (e.a === v && e.b === u))) r.push([u, v]); return r; };
+function matrix(P, st = {}, o = {}) {
+  const ones = sortedCSR(P), els = [];
+  for (let u = 1; u <= P.n; u++) { els.push(txt("mr" + u, CX(0) + 8, CY(u), String(u), { size: 13, s: "idle" }), txt("mc" + u, CX(u), CY(0) + 12, String(u), { size: 13, s: "idle" })); for (let v = 1; v <= P.n; v++) if (!ones.some(p => p[0] === u && p[1] === v)) els.push({ t: "cell", id: `z${u}_${v}`, x: CX(v), y: CY(u), w: 40, h: 40, label: "0", s: st[u + "_" + v] || "idle" }); }
+  ones.forEach(([u, v], i) => els.push({ t: "cell", id: "to" + i, x: CX(v), y: CY(u), w: 40, h: 40, label: "1", s: st[u + "_" + v] || (o.plain ? "done" : OWN[u]) }));
+  return els;
+}
+const G0 = csrOf(EX), ptr0 = Object.fromEntries([1, 2, 3, 4, 5, 6].map(u => [u, G0.start[u]]));
+const nbs = (P, u) => ({ ns: { [u]: "cur", ...Object.fromEntries(P.edges.filter(e => e.a === u || e.b === u).map(e => [e.a === u ? e.b : e.a, "done"])) }, es: Object.fromEntries(P.edges.map((e, i) => [i, e.a === u || e.b === u ? "cur" : "idle"])) });
+
+const s1 = [
+  { say: "A graph is just a list of pairs. Almost every algorithm asks it one question, over and over: <b>who are the neighbours of u?</b>", els: graphEls(EX, nbs(EX, 3)).concat(EX.edges.map((e, i) => ({ t: "cell", id: "ed" + i, x: 480, y: 80 + i * 42, w: 90, h: 32, label: `${e.a}  ${e.b}`, s: e.a === 3 || e.b === 3 ? "cur" : "idle" })), txt("q", 640, 200, "neighbours of 3: 1, 4, 5", { size: 15, bold: true, s: "cur" })) },
+  { say: "The input order scatters them, so we must store the pairs in a shape that answers in time proportional to the answer.", els: graphEls(EX, nbs(EX, 4)).concat(EX.edges.map((e, i) => ({ t: "cell", id: "ed" + i, x: 480, y: 80 + i * 42, w: 90, h: 32, label: `${e.a}  ${e.b}`, s: e.a === 4 || e.b === 4 ? "cur" : "idle" })), txt("q", 640, 200, "neighbours of 4: 2, 3, 6", { size: 15, bold: true, s: "cur" })) }
+];
+const s2 = [];
+{
+  let reads = 0;
+  for (const u of [1, 2, 3]) { const st = {}; for (let v = 1; v <= 6; v++) st[u + "_" + v] = sortedCSR(EX).some(p => p[0] === u && p[1] === v) ? "cur" : "bad"; reads += 6;
+    s2.push({ say: u === 1 ? "The adjacency matrix has a cell for every <b>possible</b> edge. To list the neighbours of 1 we read its whole row, zeros included." : `Neighbours of ${u}: again all n cells of the row, mostly zeros.`, els: graphEls(EX, nbs(EX, u)).concat(matrix(EX, st, { plain: true }), count("rd", 700, 400, "cells read: ", reads, { s: "active", size: 17 }), { t: "dot", id: "dot", path: [[CX(1), CY(u)], [CX(6), CY(u)]] }) }); }
+  s2.push({ say: "One full traversal reads all n² cells to find 2m ones. For n = 10<sup>6</sup> even one bit per cell is 125 GB.", els: graphEls(EX).concat(matrix(EX, {}, { plain: true }), count("rdb", 560, 410, "n = 1,000,000: cells ", 1e12, { from: 36, s: "bad", size: 17 })) });
+}
+const s3 = [];
+{
+  const ones = sortedCSR(EX), st = G0.start, srt = { start: st, to: ones.map(p => p[1]), ts: ones.map(p => OWN[p[0]]) };
+  s3.push({ say: "Look at the matrix once more: only the coloured ones carry information. Each row has its own colour.", els: graphEls(EX).concat(matrix(EX)) });
+  s3.push({ say: "Drop the zeros and slide the ones together, row after row, each writing down its column number. The n² table shrinks to <b>2m slots</b>.", els: graphEls(EX).concat(arrays(EX, srt).filter(e => e.id.startsWith("to"))), hold: 2800 });
+  s3.push({ say: "Rows are now glued together, so a second array remembers <b>where each row starts</b>. That is compressed sparse row, CSR.", line: LN.pre, els: graphEls(EX).concat(arrays(EX, { ...srt, ptr: ptr0 })), hold: 2600 });
+  s3.push({ say: "Neighbours of 3: from <code>start[3]</code> up to <code>start[4]</code>, consecutive in memory. Cost: exactly deg(3) reads.", line: LN.scan, els: graphEls(EX, nbs(EX, 3)).concat(arrays(EX, { ...srt, ts: ones.map(p => p[0] === 3 ? "cur" : "idle"), ss: { 3: "cur", 4: "cur" }, ptr: { 3: st[3], 4: st[4] }, ps: { 3: "cur", 4: "cur" }, more: [{ t: "dot", id: "dot", path: [[AR(EX).tx(st[3]), 238], [AR(EX).tx(st[4] - 1), 238]] }] })) });
+  /* the linked variant: slots in arrival order, nxt pointers hop */
+  const head = {}, slots = [], nxt = []; EX.edges.forEach(e => { for (const [u, v] of [[e.a, e.b], [e.b, e.a]]) { nxt.push(head[u] ?? -1); head[u] = slots.length; slots.push([u, v]); } });
+  const chain = []; for (let i = head[3]; i !== -1; i = nxt[i]) chain.push(i);
+  const A = AR(EX);
+  s3.push({ say: "The linked cousin (<code>head / nxt</code>, forward star) skips the counting pass: slots stay in arrival order and each points to the previous slot of its row. Same memory, but reading a row <b>hops</b> around.", els: graphEls(EX, nbs(EX, 3)).concat(arrays(EX, { name: "head", start: [null, ...[1, 2, 3, 4, 5, 6].map(u => head[u])], to: slots.map(p => p[1]), ts: slots.map(p => p[0] === 3 ? "cur" : "idle"), ss: { 3: "cur" }, ptr: { 3: head[3] }, ps: { 3: "cur" }, more: chain.slice(1).map((c, j) => ({ t: "edge", id: "hp" + j, x1: A.tx(chain[j]), y1: A.ty + 20, x2: A.tx(c), y2: A.ty + 20, bend: -36, dir: true, s: "bad", label: "nxt" })) })).filter(e => e.id !== "st7" && e.id !== "sl7"), hold: 3000 });
+}
+const s4 = run(EX);
+const s5 = [];
+{
+  const { start, to, own } = G0, ts = ownS(own), claims = [
+    "<b>Rows do not overlap.</b> <code>start[u]</code> is the sum of the degrees of all vertices before u, so row u occupies exactly the deg(u) slots up to <code>start[u + 1]</code>.",
+    "<b>The fill stays inside.</b> <code>pos[u]</code> begins at <code>start[u]</code> and moves once per edge end at u, that is deg(u) times: it stops at the border of the next row.",
+    "<b>Handshake.</b> Every edge has two ends, so the degrees sum to 2m and <code>to</code> has exactly 2m slots. (Corollary: the number of odd-degree vertices is even.)"
+  ];
+  const deg = Object.fromEntries([1, 2, 3, 4, 5, 6].map(u => [u, "deg " + (start[u + 1] - start[u])]));
+  s5.push({ say: "Claim 1: each colour is one solid block, starting at its arrow.", extra: H.claims(claims, 0), els: graphEls(EX, { sub: deg }).concat(arrays(EX, { start, to, ts, ptr: ptr0 })) });
+  s5.push({ say: "Claim 2: after the fill, arrow u has moved to the start of row u + 1.", extra: H.claims(claims, 1), els: graphEls(EX, { sub: deg }).concat(arrays(EX, { start, to, ts, ptr: Object.fromEntries([1, 2, 3, 4, 5, 6].map(u => [u, start[u + 1]])) })) });
+  s5.push({ say: "Claim 3: 2 + 2 + 3 + 3 + 2 + 2 = 14 = 2 · 7 edges.", extra: H.claims(claims, 2), els: graphEls(EX, { sub: deg, ns: Object.fromEntries([1, 2, 3, 4, 5, 6].map(u => [u, OWN[u]])) }).concat(arrays(EX, { start, to, ts })) });
+}
+const s6 = [];
+{
+  const rows = [["matrix", "n²", n => n * n, "bad"], ["bitset rows", "n² / 64", n => n * n / 64, "active"], ["lists / CSR", "n + 2m", n => n + 2 * 5 * n, "done"]];
+  [100, 1000, 100000].forEach((n, k) => { const vals = rows.map(r => r[2](n)), mx = Math.log10(vals[0]);
+    s6.push({ say: k === 0 ? "Read every neighbour list once, with m = 5n edges. For n = 100 the choice hardly matters…" : k === 1 ? "…at n = 1000 the matrix already reads 90 times more than CSR." : "…and at n = 10<sup>5</sup> it is hopeless: 10<sup>10</sup> against about a million. (Bars are on a log scale.)", els: rows.flatMap((r, i) => { const w = Math.max(20, Math.log10(vals[i]) / 10 * 440); return [txt("rl" + i, 190, 110 + i * 84, r[0], { size: 16, bold: true, anchor: "end" }), txt("rf" + i, 190, 130 + i * 84, r[1], { size: 13, anchor: "end", s: "idle" }), { t: "cell", id: "rb" + i, x: 210 + w / 2, y: 116 + i * 84, w, h: 42, label: "", s: r[3] }, count("rc" + i, 222 + w, 116 + i * 84, "", Math.round(vals[i]), { anchor: "start", size: 15 })]; }).concat(txt("n", 400, 50, "n = " + n.toLocaleString("en-US") + ", m = " + (5 * n).toLocaleString("en-US"), { size: 17, bold: true })) }); });
+  s6.push({ say: "CSR: O(n + m) memory, O(deg u) per row. The matrix keeps one advantage: \"is u–v an edge?\" in O(1), and with bitsets whole rows are combined 64 at a time.", els: s6[2].els.concat(badge("b1", 200, 400, "CSR: O(n + m)", "done"), badge("b2", 410, 400, "row scan: O(deg u)", "done"), badge("b3", 630, 400, "matrix: edge test O(1)", "active")) });
+}
+const s7 = run({ n: 4, pos: { 1: [70, 110], 2: [210, 90], 3: [90, 280], 4: [230, 260] }, edges: [[1, 2], [2, 3], [4, 2], [3, 4]].map(([a, b]) => ({ a, b })) }, true);
+const pit = [
+  "<b>Index base.</b> Reading 1-based vertices into arrays of size n writes out of bounds. Size by n + 1 (CSR needs n + 2) or decrement on input, never half of each.",
+  "<b>2m, not m.</b> An undirected edge takes two slots. In <code>head / nxt</code> an array of size m overflows silently; edge i and its reverse are i and i ^ 1.",
+  "<b>Matrix and repeated edges.</b> A 0/1 cell forgets parallel edges and self-loops. Store counts, or the minimum weight for shortest paths."
+];
+const trig = [
+  "<b>vector&lt;vector&gt;</b>: the default. Fine up to a few 10<sup>5</sup>, one heap block per vertex.",
+  "<b>CSR</b>: n, m near 10<sup>6</sup>, tight memory, or many passes over a graph that never changes.",
+  "<b>Matrix / bitset</b>: n up to about 5000, dense graphs, Floyd–Warshall, common neighbours, complement graphs."
+];
+const s8 = [{ say: "Three traps.", extra: bullets(pit), els: cards(pit, "bad") }, { say: "Which one to pick.", extra: bullets(trig), els: cards(trig, "done") }];
+const tryIt = {
+  hint: "Undirected edges <code>a b</code>, separated by commas (vertices 1..7, at most 9 edges). A single number adds an isolated vertex.",
+  value: "1 3, 2 3, 3 4, 4 5, 2 5", tests: ["1 2", "7 1, 5", "1 2, 1 3, 1 4, 1 5, 1 6, 1 7, 2 3, 4 5, 6 7"],
+  run(text) { const g = parseEdges(text, 7, 9); if (!g.edges.length) throw new Error("Give at least one edge."); return run({ ...g, pos: ring(g.n, 145, 210, 105, 130) }, true); }
+};
+const practice = [
+  { name: "Party (115A)", url: "https://codeforces.com/problemset/problem/115/A", judge: "Codeforces", level: "easy", note: "children lists, depth of a forest" },
+  { name: "Building Roads", url: "https://cses.fi/problemset/task/1666", judge: "CSES", level: "easy", note: "undirected: store both directions" },
+  { name: "Kefa and Park (580C)", url: "https://codeforces.com/problemset/problem/580/C", judge: "Codeforces", level: "easy", note: "walk neighbour lists, skip the parent" },
+  { name: "Round Trip", url: "https://cses.fi/problemset/task/1669", judge: "CSES", level: "medium", note: "recursion on n = 10<sup>5</sup>" }
+];
+const s10 = [{ say: "Practice, easy to hard. Write the CSR once and reuse it in all of them.", extra: H.practice(practice), els: graphEls(EX).concat(arrays(EX, { start: G0.start, to: G0.to, ts: ownS(G0.own), ptr: ptr0 })) }];
+const TOPIC = {
+  title: "Graph representation: matrix, lists, CSR",
+  subtitle: "Slide the ones of the adjacency matrix together and only 2m slots remain. A prefix-sum array says where each vertex's block starts: O(n + m) memory, neighbours in one straight read.",
+  code: CODE, legend: [["cur", "being read / written"], ["done", "neighbour found"], ["acc", "colour = owner of the row"], ["bad", "wasted read / hop"]],
+  tryIt, scenes: scenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

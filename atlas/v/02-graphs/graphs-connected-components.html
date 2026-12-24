@@ -1,0 +1,197 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connected components · CP Atlas</title>
+<meta name="topic" content="graphs-connected-components">
+<meta name="description" content="Pour ink on any untouched vertex: it floods exactly one component. Sweep over all vertices and every new pour is a new component.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Connected components
+// @blurb Pour ink on any untouched vertex: it floods exactly one component. Sweep over all vertices and every new pour is a new component.
+// @tags connected components, dfs, flood fill, spanning forest
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m; cin >> n >> m;
+    vector<vector<int>> adj(n + 1);
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b);
+        adj[b].push_back(a);
+    }
+    vector<int> comp(n + 1, 0), stk;             // 0 = not visited
+    int c = 0;
+    for (int i = 1; i <= n; i++) {
+        if (comp[i]) continue;                   // already flooded
+        comp[i] = ++c;                           // a new component starts here
+        stk.push_back(i);
+        while (!stk.empty()) {
+            int u = stk.back(); stk.pop_back();
+            for (int v : adj[u])
+                if (!comp[v]) {
+                    comp[v] = c;                 // mark when pushing
+                    stk.push_back(v);
+                }
+        }
+    }
+    cout << c << "\\n";
+    for (int i = 1; i <= n; i++) cout << comp[i] << " \\n"[i == n];
+}`;
+const txt = (id, x, y, label, o = {}) => ({ t: "text", id, x, y, label, ...o });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const count = (id, x, y, prefix, value, o = {}) => ({ t: "counter", id, x, y, prefix, value, size: 16, ...o });
+const bullets = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s }));
+const scenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i > 8 ? i - 1 : i] });
+/* undirected graph drawing: P = { n, pos: {v: [x, y]}, edges: [{a, b}] }; node ids "n"+v, edge ids "e"+i */
+function graphEls(P, st = {}) {
+  const els = P.edges.map((e, i) => ({ t: "edge", id: "e" + i, x1: P.pos[e.a][0], y1: P.pos[e.a][1], x2: P.pos[e.b][0], y2: P.pos[e.b][1], r1: P.r || 20, r2: P.r || 20, s: st.es && st.es[i] || "idle", w: st.ew && st.ew[i], bend: e.bend || 0, label: st.el && st.el[i] }));
+  let my = 0; for (let v = 1; v <= P.n; v++) my += P.pos[v][1] / P.n;       // labels go outwards: above the upper half, below the lower
+  for (let v = 1; v <= P.n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: P.r || 20, label: String(st.nl && st.nl[v] != null ? st.nl[v] : v), s: st.ns && st.ns[v] || "idle", sub: st.sub ? st.sub[v] : undefined, subPos: P.pos[v][1] < my ? "top" : undefined });
+  return els;
+}
+function adjOf(P) { const adj = Array.from({ length: P.n + 1 }, () => []); P.edges.forEach((e, i) => { adj[e.a].push([e.b, i]); if (e.a !== e.b) adj[e.b].push([e.a, i]); }); return adj; }
+const dotOn = (P, a, b) => ({ t: "dot", id: "dot", path: [P.pos[a], P.pos[b]] });
+const ring = (n, cx, cy, rx, ry) => { const pos = {}; for (let v = 1; v <= n; v++) { const g = -Math.PI / 2 + 2 * Math.PI * (v - 1) / n; pos[v] = [cx + rx * Math.cos(g), cy + ry * Math.sin(g)]; } return pos; };
+function parseEdges(text, maxN, maxM) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean); if (!parts.length) throw new Error("Give edges as \"a b\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the picture stays readable.`);
+  const seen = new Set(), edges = []; let n = 1;
+  for (const p of parts) {
+    const t = p.split(/\s+/).map(Number); if (t.length > 2 || t.some(x => !Number.isInteger(x) || x < 1 || x > maxN)) throw new Error(`"${p}" is not an edge "a b" with vertices 1..${maxN}.`);
+    n = Math.max(n, ...t); if (t.length === 1) continue;                     // a lone number just adds an isolated vertex
+    const [a, b] = t, k = Math.min(a, b) + "_" + Math.max(a, b); if (a === b) throw new Error("Self-loops are left out here."); if (seen.has(k)) throw new Error(`Edge ${a} ${b} appears twice.`); seen.add(k); edges.push({ a, b });
+  }
+  return { n, edges };
+}
+const L = s => H.lineOf(CODE, s);
+const LN = { sweep: L("for (int i = 1; i <= n; i++) {"), skip: L("if (comp[i]) continue;"), nw: [L("comp[i] = ++c;"), L("stk.push_back(i);")], pop: L("int u = stk.back(); stk.pop_back();"), push: [L("comp[v] = c;"), L("stk.push_back(v);")], out: L('cout << c << "') };
+const COL = ["done", "acc", "active", "hi", "bad"], col = c => COL[(c - 1) % COL.length];
+const EX = { n: 11, pos: { 1: [70, 60], 5: [190, 60], 7: [70, 180], 3: [190, 180], 2: [310, 90], 6: [420, 60], 9: [530, 90], 4: [420, 180], 8: [250, 265], 10: [370, 285], 11: [540, 270] }, edges: [[1, 5], [1, 7], [5, 3], [7, 3], [2, 6], [6, 9], [2, 4], [4, 9], [6, 4], [8, 10]].map(([a, b]) => ({ a, b })) };
+function run(P, o = {}) {
+  const adj = adjOf(P), comp = {}, stk = [], tree = {}, fr = [], sz = {}; let c = 0, ptr = null, cur = null, looks = 0;
+  const slot = Math.min(56, 660 / P.n), X = v => 96 + (v - 1) * slot + slot / 2, AY = 402;
+  const pic = (x = {}) => {
+    const ns = {}, es = {}; for (let v = 1; v <= P.n; v++) if (comp[v]) ns[v] = col(comp[v]); for (const i in tree) es[i] = col(tree[i]); if (cur) ns[cur] = "cur"; Object.assign(es, x.es || {});
+    const els = graphEls(P, { ns, es });
+    els.push(txt("cl", 24, AY, "comp", { size: 13, bold: true, mono: true, anchor: "start" }));
+    for (let v = 1; v <= P.n; v++) els.push({ t: "cell", id: "c" + v, x: X(v), y: AY, w: slot - 6, h: 34, label: comp[v] ? String(comp[v]) : "0", s: comp[v] ? col(comp[v]) : "idle", sub: String(v) });
+    if (ptr) els.push({ t: "edge", id: "ptr", x1: X(ptr), y1: AY - 58, x2: X(ptr), y2: AY - 20, dir: true, s: "cur" });
+    els.push(txt("sl", 690, 40, "stack", { size: 13, bold: true }), { t: "box", id: "sb", x: 655, y: 56, w: 70, h: 248, s: "idle" });
+    stk.forEach((v, i) => els.push({ t: "cell", id: "s" + v, x: 690, y: 284 - i * 38, w: 54, h: 32, label: String(v), s: col(comp[v]) }));
+    return els.concat(x.more || []);
+  };
+  const snap = (say, line, x, hold) => fr.push({ say, line, hold, els: pic(x) });
+  snap("Nothing is visited yet. The arrow will sweep over all vertices once.", LN.sweep);
+  for (let i = 1; i <= P.n; i++) {
+    ptr = i;
+    if (comp[i]) { snap(`Vertex ${i} already belongs to component ${comp[i]}: skip it.`, LN.skip, {}, 800); continue; }
+    comp[i] = ++c; stk.push(i); sz[c] = 1; snap(`Vertex ${i} is untouched, so no earlier flood can reach it: <b>component ${c}</b> starts here.`, [LN.sweep].concat(LN.nw));
+    while (stk.length) {
+      const u = stk.pop(); cur = u; const nw = [], es = {}, more = [];
+      for (const [v, e] of adj[u]) { looks++; if (!comp[v]) { comp[v] = c; sz[c]++; tree[e] = c; es[e] = "cur"; nw.push(v); stk.push(v); more.push({ t: "dot", id: "dot" + more.length, path: [P.pos[u], P.pos[v]], s: col(c) }); } }
+      snap(nw.length ? `Pop ${u}: ${nw.join(" and ")} ${nw.length > 1 ? "are" : "is"} still dry, so the flood spreads there.` : adj[u].length ? `Pop ${u}: all its neighbours are flooded already.` : `Pop ${u}: no neighbours at all, a component of one vertex.`, nw.length ? [LN.pop].concat(LN.push) : LN.pop, { es, more }, nw.length ? 1700 : 1000);
+    }
+    cur = null;
+  }
+  ptr = null; snap(`Sweep finished: <b>${c}</b> component${c > 1 ? "s" : ""}, and every vertex knows its number.`, LN.out);
+  return { frames: fr, comp, c, tree, pic, looks, sz };
+}
+const R0 = run(EX);
+const EW = { ...EX, pos: Object.fromEntries(Object.entries(EX.pos).map(([v, [x, y]]) => [v, [25 + 1.25 * x, y * 1.15]])) };   // wider copy where no stack is shown
+const colored = (o = {}) => graphEls(EW, { ns: Object.fromEntries(Object.keys(R0.comp).map(v => [v, col(R0.comp[v])])), es: Object.fromEntries(EW.edges.map((e, i) => [i, col(R0.comp[e.a])])), ...o });
+const s1 = [
+  { say: "Which vertices can reach each other? Split the graph into its connected pieces.", els: graphEls(EW) },
+  { say: "Four components. Almost every undirected problem starts here: solve each piece alone, then combine.", els: colored() }
+];
+const s2 = [];
+{
+  const adj = adjOf(EW); let tot = 0;
+  const reach = s => { const q = [s], seen = new Set(q); for (const u of q) for (const [v] of adj[u]) if (!seen.has(v)) { seen.add(v); q.push(v); } return seen; };
+  for (const s of [1, 3, 5, 7]) { const r = reach(s); tot += r.size; s2.push({ say: s === 1 ? "Naive: run a search from <b>every</b> vertex. From 1 we reach 1, 3, 5, 7…" : `…and from ${s} we find the very same four vertices again.`, els: graphEls(EW, { ns: Object.fromEntries([...r].map(v => [v, v === s ? "cur" : "active"])), es: Object.fromEntries(EW.edges.map((e, i) => [i, r.has(e.a) ? "active" : "idle"])) }).concat(count("t", 400, 395, "vertices visited: ", tot, { size: 18, s: "active" })) }); }
+  s2.push({ say: "On one component of 10<sup>5</sup> vertices that is 10<sup>10</sup> visits. But all members give the same answer, so <b>one search per component</b> is enough.", els: colored().concat(count("t", 230, 395, "visits: ", 1e10, { from: tot, size: 18, s: "bad" }), badge("b1", 450, 395, "O(n (n + m))", "bad"), badge("b2", 610, 395, "goal: O(n + m)", "cur")) });
+}
+/* scene 3: ink, wave by wave, then the pieces drift apart */
+const s3 = [];
+{
+  const adj = adjOf(EW), c = {}, es = {}; let k = 0;
+  const pic = (front, more) => graphEls(EW, { ns: { ...Object.fromEntries(Object.keys(c).map(v => [v, col(c[v])])), ...Object.fromEntries(front.map(v => [v, "cur"])) }, es: { ...es } }).concat(more || []);
+  for (let s = 1; s <= EW.n; s++) if (!c[s]) {
+    k++; c[s] = k; let f = [s]; const [x, y] = EW.pos[s];
+    s3.push({ say: k === 1 ? "Drop ink on any vertex…" : `Vertex ${s} stayed dry, so it cannot be connected to the earlier ink. New colour, new drop.`, els: pic(f, [{ t: "dot", id: "dot0", path: [[x, Math.max(8, y - 60)], [x, y]], s: col(k) }]), hold: 1700 });
+    for (;;) { const nx = [], more = []; for (const u of f) for (const [v, e] of adj[u]) if (!c[v]) { c[v] = k; es[e] = col(k); nx.push(v); more.push({ t: "dot", id: "dot" + more.length, path: [EW.pos[u], EW.pos[v]], s: col(k) }); } else es[e] = col(k); if (!nx.length) break; f = nx; s3.push({ say: k === 1 ? "…and it runs along every edge. It stops only when nothing connected is left dry." : "The new ink fills its own piece and cannot leave it.", els: pic(f, more), hold: 1300 }); }
+  }
+  const ctr = { 1: [130, 170], 2: [330, 170], 3: [530, 170], 4: [690, 170] }, by = {}; for (let v = 1; v <= EW.n; v++) (by[c[v]] = by[c[v]] || []).push(v);
+    by[1] = [1, 5, 3, 7]; by[2] = [6, 9, 4, 2];                    // walk around each piece so no edges cross
+  const pos = {}; for (const q in by) by[q].forEach((v, i) => { const g = -Math.PI / 2 + 2 * Math.PI * i / by[q].length, r = by[q].length > 1 ? 52 : 0; pos[v] = [ctr[q][0] + r * Math.cos(g), ctr[q][1] + r * Math.sin(g)]; });
+  const P2 = { ...EW, pos }, st = { ns: Object.fromEntries(Object.keys(c).map(v => [v, col(c[v])])), es };
+  s3.push({ say: "Pull the pieces apart: four islands, no edge between them. The number of drops <b>is</b> the number of components.", els: graphEls(P2, st).concat(txt("isl", 400, 310, "4 drops = 4 components", { size: 18, bold: true, s: "cur" })), hold: 2600 });
+  const br = [[5, 2], [9, 8], [8, 11]].map(([a, b], i) => ({ t: "edge", id: "br" + i, x1: pos[a][0], y1: pos[a][1], x2: pos[b][0], y2: pos[b][1], r1: 20, r2: 20, s: "cur" }));
+  s3.push({ say: "And c islands need exactly <b>c − 1</b> new edges to become one: here 3.", els: br.concat(graphEls(P2, st), txt("isl", 400, 310, "4 − 1 = 3 bridges", { size: 18, bold: true, s: "cur" })), hold: 2400 });
+}
+const s4 = R0.frames;
+const s5 = [];
+{
+  const claims = [
+    "<b>Pieces are well defined.</b> \"There is a path from u to v\" is reflexive, symmetric (walk it backwards) and transitive (join two paths). So it splits V into classes: the components.",
+    "<b>A flood never leaves its class.</b> It moves only along edges, so everything it marks is reachable from the start.",
+    "<b>A flood never stops early.</b> If a reachable vertex stayed dry, some path has a first dry vertex; the one before it was popped and would have pushed it.",
+    "<b>Forest count.</b> Each flood of k vertices uses k − 1 marking edges, so all together n − c. Joining c pieces needs c − 1 edges, since one edge merges at most two."
+  ];
+  const path = [1, 5, 3], hi = colored(); const st = (ns, es) => graphEls(EW, { ns, es });
+  s5.push({ say: "Claim 1: 1 reaches 3 through 5, so 3 reaches 1, and they share everything they can reach.", extra: H.claims(claims, 0), els: hi.concat({ t: "dot", id: "dot0", path: path.map(v => EW.pos[v]) }) });
+  s5.push({ say: "Claim 2: from vertex 2 the ink meets only 2, 4, 6, 9. No edge crosses to another colour.", extra: H.claims(claims, 1), els: st({ 2: "cur", 4: "acc", 6: "acc", 9: "acc" }, { 4: "acc", 5: "acc", 6: "acc", 7: "acc", 8: "acc" }) });
+  s5.push({ say: "Claim 3: could 9 stay dry (red) while its neighbour 6 is wet? No: popping 6 looks at 9.", extra: H.claims(claims, 2), els: st({ 2: "acc", 4: "acc", 6: "cur", 9: "bad" }, { 4: "acc", 6: "acc", 5: "bad" }) });
+  s5.push({ say: `Claim 4: the ${Object.keys(R0.tree).length} coloured edges marked a vertex: n − c = 11 − 4 = 7.`, extra: H.claims(claims, 3), els: colored({ es: Object.fromEntries(Object.entries(R0.tree).map(([i, q]) => [i, col(q)])) }) });
+}
+const s6 = [];
+{
+  s6.push({ say: "The sweep costs n checks, however many components there are.", els: colored().concat(count("a", 200, 395, "sweep checks: ", EW.n, { from: 0, size: 17, s: "active" })) });
+  s6.push({ say: "Each vertex is popped once and looks along its edges: every edge is seen from both ends.", els: colored().concat(count("a", 200, 395, "sweep checks: ", EW.n, { size: 17, s: "done" }), count("b", 480, 395, "edge looks: ", R0.looks, { from: 0, size: 17, s: "active", suffix: " = 2m" })) });
+  s6.push({ say: "Total O(n + m) time, O(n) extra memory. With a DSU, edges may arrive online, at O(α(n)) amortised each.", els: colored().concat(badge("b1", 180, 395, "time O(n + m)", "done"), badge("b2", 370, 395, "extra memory O(n)", "done"), badge("b3", 610, 395, "DSU: O(n + m α(n)), online", "acc")) });
+}
+const s7 = run({ n: 6, pos: { 1: [80, 90], 4: [220, 90], 2: [360, 90], 3: [500, 90], 5: [430, 220], 6: [150, 220] }, edges: [[1, 4], [2, 3], [3, 5], [5, 2]].map(([a, b]) => ({ a, b })) }).frames;
+const pit = [
+  "<b>Directed graphs.</b> \"u reaches v\" is no longer symmetric, so floods depend on the start. Use SCCs, or ignore directions for weak components.",
+  "<b>Mark when pushing.</b> If you mark on pop, a vertex can enter the stack once per edge.",
+  "<b>Recursion depth.</b> A path of 10<sup>6</sup> vertices can overflow the call stack. The explicit stack above cannot."
+];
+const trig = [
+  "Minimum edges to connect everything (c − 1), or \"can u reach v\" for many pairs: compare component numbers.",
+  "Objects linked by a shared property (language, row, column): connect them through helper vertices and count pieces.",
+  "Edges are only added: DSU. Edges are only removed: read the input backwards and add them."
+];
+const s8 = [{ say: "Three traps.", extra: bullets(pit), els: cards(pit, "bad") }, { say: "Count components when you see…", extra: bullets(trig), els: cards(trig, "done") }];
+const tryIt = {
+  hint: "Undirected edges <code>a b</code>, separated by commas (vertices 1..10, at most 14 edges). A single number adds an isolated vertex.",
+  value: "1 2, 2 3, 4 5, 6 7, 7 8, 8 6, 9", tests: ["1", "1 2", "10", "1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 9, 9 10, 10 1"],
+  run(text) { const g = parseEdges(text, 10, 14); return run({ ...g, pos: ring(g.n, 330, 170, 260, 125) }).frames; }
+};
+const practice = [
+  { name: "Counting Rooms", url: "https://cses.fi/problemset/task/1192", judge: "CSES", level: "easy", note: "components of a grid" },
+  { name: "Building Roads", url: "https://cses.fi/problemset/task/1666", judge: "CSES", level: "easy", note: "c − 1 new roads between representatives" },
+  { name: "Ice Skating (217A)", url: "https://codeforces.com/problemset/problem/217/A", judge: "Codeforces", level: "easy", note: "same row or column = edge" },
+  { name: "Learning Languages (277A)", url: "https://codeforces.com/problemset/problem/277/A", judge: "Codeforces", level: "medium", note: "languages as helper vertices" },
+  { name: "Road Construction", url: "https://cses.fi/problemset/task/1676", judge: "CSES", level: "medium", note: "online: DSU with sizes" }
+];
+const s10 = [{ say: "Practice, easy to hard. The hard part is never the flood, it is deciding what the vertices and edges are.", extra: H.practice(practice), els: colored() }];
+const TOPIC = {
+  title: "Connected components",
+  subtitle: "One flood from an untouched vertex marks exactly its component. Sweep over all vertices, count the floods: O(n + m).",
+  code: CODE, legend: [["cur", "current"], ["done", "component 1"], ["acc", "component 2"], ["active", "component 3"], ["hi", "component 4"], ["idle", "not visited"]],
+  tryIt, scenes: scenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

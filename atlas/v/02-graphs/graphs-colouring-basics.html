@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Graph colouring basics (degeneracy order) · CP Atlas</title>
+<meta name="topic" content="graphs-colouring-basics">
+<meta name="description" content="Peel off the vertex with the fewest remaining neighbours again and again, then colour in reverse: everyone sees at most d coloured neighbours, so d + 1 colours are enough.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Graph colouring basics (degeneracy order)
+// @blurb Peel off the vertex with the fewest remaining neighbours again and again, then colour in reverse: everyone sees at most d coloured neighbours, so d + 1 colours are enough.
+// @tags graph colouring, degeneracy, greedy, chromatic number
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m; cin >> n >> m;                       // simple graph
+    vector<vector<int>> adj(n + 1);
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b);
+        adj[b].push_back(a);
+    }
+    vector<int> deg(n + 1), order;                 // deg = neighbours still present
+    vector<char> removed(n + 1, 0);
+    vector<vector<int>> bucket(n);                 // bucket[d]: vertices seen with degree d
+    for (int v = 1; v <= n; v++) bucket[deg[v] = adj[v].size()].push_back(v);
+    int d = 0, cur = 0;                            // d = degeneracy
+    while ((int)order.size() < n) {
+        if (bucket[cur].empty()) { cur++; continue; }
+        int u = bucket[cur].back(); bucket[cur].pop_back();
+        if (removed[u] || deg[u] != cur) continue; // stale copy
+        removed[u] = 1; order.push_back(u);
+        d = max(d, cur);
+        for (int v : adj[u]) if (!removed[v]) bucket[--deg[v]].push_back(v);
+        if (cur > 0) cur--;                        // the minimum drops by at most 1
+    }
+    vector<int> col(n + 1, -1), used(n + 1, 0);
+    for (int i = n - 1; i >= 0; i--) {             // last removed, first coloured
+        int u = order[i], c = 0;
+        for (int v : adj[u]) if (col[v] != -1) used[col[v]] = u;
+        while (used[c] == u) c++;                  // smallest colour not used around u
+        col[u] = c;
+    }
+    cout << d << " " << *max_element(col.begin() + 1, col.end()) + 1 << "\\n";
+    for (int v = 1; v <= n; v++) cout << col[v] << " \\n"[v == n];
+}`;
+const txt = (id, x, y, label, o = {}) => ({ t: "text", id, x, y, label, ...o });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const count = (id, x, y, prefix, value, o = {}) => ({ t: "counter", id, x, y, prefix, value, size: 16, ...o });
+const bullets = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s }));
+const scenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i > 8 ? i - 1 : i] });
+/* undirected graph drawing: P = { n, pos: {v: [x, y]}, edges: [{a, b}] }; node ids "n"+v, edge ids "e"+i */
+function graphEls(P, st = {}) {
+  const els = P.edges.map((e, i) => ({ t: "edge", id: "e" + i, x1: P.pos[e.a][0], y1: P.pos[e.a][1], x2: P.pos[e.b][0], y2: P.pos[e.b][1], r1: P.r || 20, r2: P.r || 20, s: st.es && st.es[i] || "idle", w: st.ew && st.ew[i], bend: e.bend || 0, label: st.el && st.el[i] }));
+  let my = 0; for (let v = 1; v <= P.n; v++) my += P.pos[v][1] / P.n;       // labels go outwards: above the upper half, below the lower
+  for (let v = 1; v <= P.n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: P.r || 20, label: String(st.nl && st.nl[v] != null ? st.nl[v] : v), s: st.ns && st.ns[v] || "idle", sub: st.sub ? st.sub[v] : undefined, subPos: P.pos[v][1] < my ? "top" : undefined });
+  return els;
+}
+function adjOf(P) { const adj = Array.from({ length: P.n + 1 }, () => []); P.edges.forEach((e, i) => { adj[e.a].push([e.b, i]); if (e.a !== e.b) adj[e.b].push([e.a, i]); }); return adj; }
+const dotOn = (P, a, b) => ({ t: "dot", id: "dot", path: [P.pos[a], P.pos[b]] });
+const ring = (n, cx, cy, rx, ry) => { const pos = {}; for (let v = 1; v <= n; v++) { const g = -Math.PI / 2 + 2 * Math.PI * (v - 1) / n; pos[v] = [cx + rx * Math.cos(g), cy + ry * Math.sin(g)]; } return pos; };
+function parseEdges(text, maxN, maxM) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean); if (!parts.length) throw new Error("Give edges as \"a b\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the picture stays readable.`);
+  const seen = new Set(), edges = []; let n = 1;
+  for (const p of parts) {
+    const t = p.split(/\s+/).map(Number); if (t.length > 2 || t.some(x => !Number.isInteger(x) || x < 1 || x > maxN)) throw new Error(`"${p}" is not an edge "a b" with vertices 1..${maxN}.`);
+    n = Math.max(n, ...t); if (t.length === 1) continue;                     // a lone number just adds an isolated vertex
+    const [a, b] = t, k = Math.min(a, b) + "_" + Math.max(a, b); if (a === b) throw new Error("Self-loops are left out here."); if (seen.has(k)) throw new Error(`Edge ${a} ${b} appears twice.`); seen.add(k); edges.push({ a, b });
+  }
+  return { n, edges };
+}
+const L = s => H.lineOf(CODE, s);
+const LN = { init: L("bucket[deg[v] = adj[v].size()]"), take: [L("int u = bucket[cur].back()"), L("removed[u] = 1; order.push_back(u);")], dec: L("bucket[--deg[v]].push_back(v);"), d: L("d = max(d, cur);"), rev: L("for (int i = n - 1; i >= 0; i--)"), used: L("used[col[v]] = u;"), mex: [L("while (used[c] == u) c++;"), L("col[u] = c;")], out: L("cout << d << ") };
+const PAL = ["done", "acc", "active", "hi", "bad", "cur"], NAME = ["green", "purple", "amber", "pink", "red", "blue"];
+const mkP = (pos, e) => ({ n: Object.keys(pos).length, pos, edges: e.map(([a, b]) => ({ a, b })) });
+const EX = mkP({ 1: [300, 190], 2: [130, 110], 3: [215, 45], 4: [385, 45], 5: [470, 110], 6: [480, 230], 7: [390, 310], 8: [110, 250], 9: [230, 310] }, [[1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [1, 7], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [2, 8], [8, 9], [9, 7]]);
+const colPic = (P, col, o = {}) => graphEls(P, { ns: Object.fromEntries(Object.keys(col).map(v => [v, PAL[col[v] % 6]])), es: Object.fromEntries(P.edges.map((e, i) => [i, col[e.a] != null && col[e.a] === col[e.b] ? "bad" : "idle"])), ...o });
+
+function run(P) {
+  const adj = adjOf(P), n = P.n, deg = {}, gone = {}, order = [], fr = [], bucket = Array.from({ length: n }, () => []), col = {}; let d = 0, c0 = 0, looks = 0;
+  const w = Math.min(60, 640 / n), X = i => 120 + i * w + w / 2, OY = 400;
+  const pic = (o = {}) => {
+    const ns = {}, es = {}, sub = {}; for (let v = 1; v <= n; v++) { if (v in col) ns[v] = PAL[col[v] % 6]; else if (gone[v]) ns[v] = "ghost"; sub[v] = gone[v] || v in col ? undefined : String(deg[v]) + " left"; }
+    P.edges.forEach((e, i) => { const off = o.phase2 ? !(e.a in col) || !(e.b in col) : gone[e.a] || gone[e.b]; if (off) es[i] = "ghost"; }); Object.assign(ns, o.ns || {}); Object.assign(es, o.es || {});
+    const els = graphEls(P, { ns, es, sub: o.phase2 ? undefined : sub });
+    els.push(txt("ol", 24, OY, "peel order", { size: 13, bold: true, anchor: "start" }));
+    for (let i = 0; i < n; i++) { const v = order[i]; if (v == null) els.push({ t: "cell", id: "slot" + i, x: X(i), y: OY, w: w - 6, h: 34, label: "", s: "ghost" }); else els.push({ t: "cell", id: "o" + v, x: X(i), y: OY, w: w - 6, h: 34, label: String(v), s: o.at === v ? "cur" : v in col ? PAL[col[v] % 6] : "idle" }); }
+    els.push(count("dg", 660, 90, "degeneracy d = ", d, { size: 17, s: "cur" }));
+    if (o.phase2) { const k = Object.keys(col).length ? Math.max(...Object.values(col)) + 1 : 0; els.push(count("nc", 660, 125, "colours used: ", k, { size: 17, s: "active" })); }
+    return els.concat(o.more || []);
+  };
+  const snap = (say, line, o, hold) => fr.push({ say, line, hold, els: pic(o) });
+  for (let v = 1; v <= n; v++) { deg[v] = adj[v].length; bucket[deg[v]].push(v); }
+  snap("Phase 1, <b>peel</b>: always take a vertex with the fewest neighbours left. The label shows how many are left.", LN.init);
+  while (order.length < n) {
+    if (!bucket[c0].length) { c0++; continue; }
+    const u = bucket[c0].pop(); if (gone[u] || deg[u] !== c0) continue;
+    const alive = adj[u].filter(([v]) => !gone[v]); gone[u] = true; const upd = c0 > d; d = Math.max(d, c0);
+    alive.forEach(([v]) => { deg[v]--; bucket[deg[v]].push(v); }); looks += adj[u].length;
+    order.push(u); snap(`Peel ${u}: it has ${c0 ? "only " + c0 : "no"} neighbour${c0 === 1 ? "" : "s"} left${alive.length ? ` (${alive.map(x => x[0]).join(", ")})` : ""}.${upd ? ` The largest such number so far is d = <b>${d}</b>.` : ""}`, LN.take.concat(LN.dec), { at: u, ns: { [u]: "cur" }, es: Object.fromEntries(alive.map(([, i]) => [i, "cur"])), more: alive.slice(0, 5).map(([v], i) => ({ t: "dot", id: "dot" + i, path: [P.pos[u], P.pos[v]] })) }, 1500);
+    if (c0 > 0) c0--;
+  }
+  snap(`All peeled. Nobody had more than ${d} neighbours left at its moment. Phase 2: go through the row <b>backwards</b> and colour.`, LN.rev, { phase2: true });
+  for (let i = n - 1; i >= 0; i--) {
+    const u = order[i], nb = adj[u].filter(([v]) => v in col), used = new Set(nb.map(([v]) => col[v])); let c = 0; while (used.has(c)) c++; looks += adj[u].length; col[u] = c;
+    snap(nb.length ? `${u} comes back: only ${nb.map(x => x[0]).join(", ")} ${nb.length > 1 ? "are" : "is"} coloured around it (at most d = ${d}). Smallest free colour: <b>${NAME[c]}</b>.` : `${u} comes back first, nobody around: <b>${NAME[c]}</b>.`, [LN.rev, LN.used].concat(LN.mex), { phase2: true, es: Object.fromEntries(nb.map(([, e]) => [e, "cur"])), more: nb.slice(0, 5).map(([v], k) => ({ t: "dot", id: "dot" + k, path: [P.pos[v], P.pos[u]], s: PAL[col[v] % 6] })) }, 1500);
+  }
+  const k = Math.max(...Object.values(col)) + 1;
+  snap(`Done with ${k} colour${k > 1 ? "s" : ""}, and never more than d + 1 = ${d + 1}.`, LN.out, { phase2: true });
+  return { frames: fr, col, order, d, k, looks, pic };
+}
+function greedy(P, ord) { const adj = adjOf(P), col = {}, st = []; for (const u of ord) { const s = new Set(adj[u].filter(([v]) => v in col).map(([v]) => col[v])); let c = 0; while (s.has(c)) c++; col[u] = c; st.push({ ...col }); } return st; }
+const R0 = run(EX);
+const s1 = [
+  { say: "Give every vertex a colour so that neighbours differ, with as <b>few colours</b> as possible. Exams that share a student cannot share a time slot.", els: graphEls(EX) },
+  { say: "Three colours work here, and the triangle 1, 2, 3 shows that two cannot. The minimum is the chromatic number χ(G), and in general it is <b>NP-hard</b>.", els: colPic(EX, R0.col, { es: { 0: "cur", 1: "cur", 6: "cur" } }).concat(txt("chi", 660, 180, "χ = 3", { size: 24, bold: true, s: "cur" })) }
+];
+const s2 = [];
+{
+  const pos = {}; for (let i = 0; i < 4; i++) { pos[2 * i + 1] = [180, 60 + i * 85]; pos[2 * i + 2] = [440, 60 + i * 85]; }
+  const e = []; for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if (i !== j) e.push([2 * i + 1, 2 * j + 2]);
+  const P = mkP(pos, e), a = greedy(P, [1, 2, 3, 4, 5, 6, 7, 8]), b = greedy(P, [1, 3, 5, 7, 2, 4, 6, 8]);
+  s2.push({ say: "Obvious greedy: take vertices in input order and give each the smallest free colour. This graph is bipartite, so 2 colours are enough.", els: graphEls(P) });
+  [1, 3, 5, 7].forEach(i => { const k = Math.max(...Object.values(a[i])) + 1; s2.push({ say: i === 7 ? "Four colours instead of two. With n vertices built like this, greedy uses n/2 colours." : `Vertices ${i} and ${i + 1} are not adjacent, so both take the next free colour…`, hold: i === 7 ? 2400 : 1100, els: colPic(P, a[i]).concat(count("k", 660, 180, "colours: ", k, { size: 20, s: i === 7 ? "bad" : "active" })) }); });
+  s2.push({ say: "Same graph, same greedy, <b>better order</b>: 2 colours. So the whole game is the order.", els: colPic(P, b[7]).concat(count("k", 660, 180, "colours: ", 2, { size: 20, s: "done" })), hold: 2300 });
+  s2.push({ say: "Trying all assignments costs kⁿ, and some order is always optimal, but there are n! of them. We want an order that comes with a <b>guarantee</b>, in linear time.", els: colPic(P, b[7]).concat(count("k", 660, 180, "orders for n = 8: ", 40320, { from: 2, size: 18, s: "bad" }), badge("b1", 660, 220, "goal: O(n + m)", "cur")) });
+}
+/* scene 3: star first, then the peel idea */
+const s3 = [];
+{
+  const star = mkP({ 1: [300, 190], ...Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 2, [300 + 175 * Math.cos(i * Math.PI / 4), 190 + 145 * Math.sin(i * Math.PI / 4)]])) }, Array.from({ length: 8 }, (_, i) => [1, i + 2]));
+  s3.push({ say: "A vertex with k coloured neighbours always finds a colour among k + 1. Here the hub has degree 8. Does that mean 9 colours?", els: graphEls(star, { ns: { 1: "bad" } }).concat(txt("a1", 660, 160, "max degree Δ = 8", { size: 17, s: "bad" }), txt("a2", 660, 190, "Δ + 1 = 9 colours?", { size: 17, bold: true, s: "bad" })) });
+  s3.push({ say: "No: colour the <b>hub first</b>, when nobody around it is coloured. Afterwards each leaf sees one coloured neighbour. Two colours.", els: colPic(star, Object.fromEntries([...Array(9)].map((_, i) => [i + 1, i ? 1 : 0]))).concat(Array.from({ length: 8 }, (_, i) => ({ t: "dot", id: "dot" + i, path: [star.pos[1], star.pos[i + 2]], s: "done" })), txt("a1", 660, 160, "each leaf sees 1", { size: 17, s: "done" }), txt("a2", 660, 190, "2 colours", { size: 17, bold: true, s: "done" })), hold: 2600 });
+  s3.push({ say: "What counts is how many neighbours are coloured <b>before</b> you. So vertices with few neighbours should come last. Find them by peeling…", els: R0.frames[0].els });
+  R0.frames.slice(1, 5).forEach((f, i) => s3.push({ ...f, hold: 1400, say: i === 0 ? f.say : i === 3 ? "The hub loses a neighbour every time: 6, then 5, now 4. Soon it is easy too." : f.say }));
+  const n = EX.n; s3.push({ ...R0.frames[n + 1], say: "…and then put them back in <b>reverse</b>. Whoever was peeled with k neighbours left meets exactly those k when it returns." });
+  s3.push({ ...R0.frames[n + 4], say: "Everyone finds a free colour among d + 1, where d is the largest \"neighbours left\" of the whole peel: the <b>degeneracy</b>.", hold: 2400 });
+  s3.push({ ...R0.frames[R0.frames.length - 1], say: "Here Δ = 6 but d = 2, so 3 colours are guaranteed, and 3 is optimal because of the triangle.", hold: 2400 });
+}
+const s4 = R0.frames;
+const s5 = [];
+{
+  const claims = [
+    "<b>Peel and return see the same neighbours.</b> When u is peeled, its remaining neighbours are exactly those peeled later, that is, those coloured before u in the reverse pass. There are at most d, so one of d + 1 colours is free.",
+    "<b>d is the right number.</b> d is the largest minimum degree over all subgraphs: in a subgraph with minimum degree k, the first vertex peeled still has k neighbours. Always d ≤ Δ. (Brooks: χ ≤ Δ for connected G, except complete graphs and odd cycles.)",
+    "<b>Lower bounds.</b> A clique needs all different colours: χ ≥ ω. One colour class is an independent set: χ ≥ ⌈n / α⌉.",
+    "<b>Planar graphs.</b> Every planar graph has a vertex of degree ≤ 5, and so do its subgraphs: d ≤ 5, hence 6 colours at once.",
+    "<b>Down to 5: Kempe chains.</b> If v sees all 5 colours, take the green–amber piece containing its green neighbour. If the amber neighbour is not in it, swap the two colours there: green is free for v. If it is, that path fences off the purple neighbour from the pink one, so swap purple–pink instead."
+  ];
+  const adj = adjOf(EX), U = 4, i = R0.order.indexOf(U), later = adj[U].filter(([v]) => R0.order.indexOf(v) > i);
+  s5.push({ say: `Claim 1: when ${U} is peeled, only ${later.map(x => x[0]).join(" and ")} ${later.length > 1 ? "are" : "is"} left around it. These are the ones it meets when it returns.`, extra: H.claims(claims, 0), els: R0.pic({ phase2: true, at: U, es: Object.fromEntries(adj[U].map(([v, e]) => [e, later.some(x => x[0] === v) ? "cur" : "ghost"])) }) });
+  s5.push({ say: "Claim 2: the whole graph has minimum degree 2, so no order can avoid a vertex with 2 neighbours left.", extra: H.claims(claims, 1), els: graphEls(EX, { sub: Object.fromEntries(adj.map((l, v) => [v, "deg " + l.length])), ns: Object.fromEntries(adj.map((l, v) => [v, l.length === 2 ? "done" : "active"])) }) });
+  s5.push({ say: "Claim 3: the triangle needs 3 colours, whatever we do.", extra: H.claims(claims, 2), els: colPic(EX, R0.col, { es: { 0: "cur", 1: "cur", 6: "cur" } }) });
+  const K = mkP({ 1: [400, 200], 2: [400, 90], 3: [515, 160], 4: [475, 295], 5: [325, 295], 6: [285, 160], 7: [250, 50], 8: [160, 130], 9: [630, 230], 10: [600, 90] }, [[1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 7], [7, 8], [7, 6], [3, 9], [4, 9], [3, 10], [2, 10], [8, 6]]);
+  const c = { 2: 0, 3: 1, 4: 2, 5: 3, 6: 4, 7: 2, 8: 0, 9: 0, 10: 2 }, ka = adjOf(K), piece = new Set([2]); for (const u of piece) for (const [v] of ka[u]) if (c[v] === 0 || c[v] === 2) piece.add(v);
+  const pe = Object.fromEntries(K.edges.map((e, j) => [j, piece.has(e.a) && piece.has(e.b) ? "cur" : "idle"]));
+  s5.push({ say: "Claim 4: for a planar graph six colours are free of charge. With only five, this grey vertex sees all of them and is stuck.", extra: H.claims(claims, 3), els: colPic(K, c, { ns: { ...Object.fromEntries(Object.entries(c).map(([v, x]) => [v, PAL[x]])), 1: "idle" } }) });
+  if (piece.has(4)) throw new Error("Kempe example must have separate pieces");
+  s5.push({ say: `Claim 5: the green–amber piece from vertex 2 is {${[...piece].sort((a, b) => a - b).join(", ")}}. It does not contain the amber neighbour 4…`, extra: H.claims(claims, 4), els: colPic(K, c, { es: pe, ns: { ...Object.fromEntries(Object.entries(c).map(([v, x]) => [v, PAL[x]])), 1: "idle" } }) });
+  const c2 = { ...c }; piece.forEach(v => c2[v] = 2 - c[v]); c2[1] = 0;
+  s5.push({ say: "…so swap green and amber inside it. Still valid, and now green is free for vertex 1.", extra: H.claims(claims, 5), els: colPic(K, c2, { es: pe }).concat(piece.size > 1 ? { t: "dot", id: "dot0", path: [...piece].slice(0, 2).map(v => K.pos[v]) } : []) });
+}
+const s6 = [];
+{
+  const last = R0.frames[R0.frames.length - 1].els.filter(e => !["dg", "nc"].includes(e.id)), m = EX.edges.length;
+  s6.push({ say: "Both phases read each neighbour list once: 2m + 2m looks.", els: last.concat(count("a", 660, 120, "neighbour looks: ", R0.looks, { from: 0, size: 17, s: "active" }), txt("b", 660, 150, `4m = ${4 * m}`, { size: 16 })) });
+  s6.push({ say: "Buckets by degree instead of a heap: the pointer <code>cur</code> goes down at most once per vertex, so it goes up at most 2n times in total.", els: last.concat(txt("a1", 660, 120, "cur: ≤ n steps down", { size: 16, s: "acc" }), txt("a2", 660, 150, "≤ 2n steps up", { size: 16, s: "acc" })) });
+  s6.push({ say: "O(n + m) for a (d + 1)-colouring. The exact χ needs exponential time: subset DP in O(3ⁿ), or O(2ⁿ · n) with inclusion–exclusion.", els: last.concat(badge("b1", 660, 100, "greedy: O(n + m)", "done"), badge("b2", 660, 140, "with a heap: O(m log n)", "active"), badge("b3", 660, 180, "exact χ: O(2ⁿ · n)", "bad")) });
+}
+const s7 = run(mkP({ 1: [100, 80], 2: [270, 60], 3: [230, 210], 4: [420, 150], 5: [90, 290], 6: [430, 300] }, [[1, 2], [2, 3], [1, 3], [3, 4], [2, 4], [3, 5], [4, 6]])).frames;
+const pit = [
+  "<b>Δ + 1 is a weak promise.</b> One hub ruins it: a star has Δ = n − 1 but d = 1. Use the degeneracy.",
+  "<b>Clearing used[].</b> Resetting it for each vertex costs O(n²). Write the vertex number as a time stamp: <code>used[c] = u</code>.",
+  "<b>d + 1 is not χ.</b> K₄,₄ has d = 4 but χ = 2. Test bipartiteness separately, and never claim optimality from a greedy."
+];
+const trig = [
+  "The answer allows \"at most k + 1 groups\" and every vertex has at most k conflicts: plain greedy is enough.",
+  "Sparse graphs (planar, trees, few edges in every subgraph): small d. The same order gives fast triangle and clique counting.",
+  "n ≤ 20 and \"minimum number of groups\": subset DP over independent sets. Exactly 2 groups: bipartite check."
+];
+const s8 = [{ say: "Three traps.", extra: bullets(pit), els: cards(pit, "bad") }, { say: "Use it when you see…", extra: bullets(trig), els: cards(trig, "done") }];
+const tryIt = {
+  hint: "Undirected edges <code>a b</code>, separated by commas (vertices 1..9, at most 16 edges). A single number adds an isolated vertex.",
+  value: "1 2, 2 3, 3 1, 3 4, 4 5, 5 1, 1 6, 6 7, 7 1, 7 8", tests: ["1", "1 2, 1 3, 1 4, 1 5, 2 3, 2 4, 2 5, 3 4, 3 5, 4 5", "9 1, 9 2, 9 3, 9 4, 9 5, 9 6, 9 7, 9 8", "1 2, 2 3, 3 4, 4 5, 5 1"],
+  run(text) { const g = parseEdges(text, 9, 16); return run({ ...g, pos: ring(g.n, 300, 190, 200, 130) }).frames; }
+};
+const practice = [
+  { name: "Flower Planting With No Adjacent", url: "https://leetcode.com/problems/flower-planting-with-no-adjacent/", judge: "LeetCode 1042", level: "easy", note: "degree ≤ 3, four colours: greedy" },
+  { name: "The Door Problem (776D)", url: "https://codeforces.com/problemset/problem/776/D", judge: "Codeforces", level: "medium", note: "two colours with equal / different edges" },
+  { name: "Complete Tripartite (1228D)", url: "https://codeforces.com/problemset/problem/1228/D", judge: "Codeforces", level: "medium", note: "find three classes and verify" },
+  { name: "Close Group (ABC187 F)", url: "https://atcoder.jp/contests/abc187/tasks/abc187_f", judge: "AtCoder", level: "medium", note: "colour the complement, subset DP in 3ⁿ" },
+  { name: "Chromatic Number", url: "https://judge.yosupo.jp/problem/chromatic_number", judge: "Library Checker", level: "hard", note: "n = 20, inclusion–exclusion" }
+];
+const s10 = [{ say: "Practice, easy to hard. First decide which case you have: bounded degree, two colours, or tiny n.", extra: H.practice(practice), els: colPic(EX, R0.col) }];
+const TOPIC = {
+  title: "Graph colouring basics",
+  subtitle: "Peel the vertex with the fewest neighbours left, then colour in reverse order. Each vertex meets at most d coloured neighbours, so d + 1 colours always suffice.",
+  code: CODE, legend: [["cur", "current"], ["done", "green, purple, amber, pink: colours"], ["bad", "conflict / waste"], ["idle", "not coloured (dashed: peeled)"]],
+  tryIt, scenes: scenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

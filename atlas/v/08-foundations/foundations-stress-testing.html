@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Stress testing with a brute force · CP Atlas</title><meta name="topic" content="foundations-stress-testing"><meta name="description" content="Run thousands of tiny random tests through your solution and a dumb correct one, stop at the first difference and shrink it."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body>
+<script>
+// @title Stress testing with a brute force
+// @blurb Run thousands of tiny random tests through your solution and a dumb correct one, stop at the first difference and shrink it.
+// @tags stress testing, brute force, debugging, random tests
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef vector<long long> Test;
+mt19937_64 rng;
+
+long long rnd(long long l, long long r) { return uniform_int_distribution<long long>(l, r)(rng); }
+
+// Slow, but so simple that it is clearly right: try every subarray.
+long long brute(const Test& a) {
+    long long best = a[0];
+    for (size_t l = 0; l < a.size(); l++) {
+        long long sum = 0;
+        for (size_t r = l; r < a.size(); r++) { sum += a[r]; best = max(best, sum); }
+    }
+    return best;
+}
+
+// The solution under test: Kadane, maximum sum of a non-empty subarray.
+long long fast(const Test& a) {
+    long long best = 0, cur = 0;                 // BUG: best must start at a[0]
+    for (long long x : a) { cur = max(x, cur + x); best = max(best, cur); }
+    return best;
+}
+
+bool fails(const Test& a) { return fast(a) != brute(a); }
+
+int main() {
+    unsigned long long seed;
+    int T;
+    cin >> seed >> T;
+    rng.seed(seed);                              // same seed, same tests: failures can be replayed
+    for (int tc = 1; tc <= T; tc++) {
+        Test a(rnd(1, 6));                       // small n
+        for (auto& x : a) x = rnd(-5, 5);        // small values, many ties and signs
+        if (!fails(a)) continue;
+        for (size_t i = 0; i < a.size();) {      // shrink: drop what is not needed
+            Test b = a;
+            b.erase(b.begin() + i);
+            if (!b.empty() && fails(b)) { a = b; i = 0; }
+            else i++;
+        }
+        cout << "test " << tc << ":";
+        for (long long x : a) cout << " " << x;
+        cout << " | brute " << brute(a) << " fast " << fast(a) << "\\n";
+        return 0;
+    }
+    cout << "all agree\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+/* small element builders */
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s, ...(o || {}) });
+const text = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 15, ...(o || {}) });
+const num = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s, size: 18, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id: "bd" + id, x, y, label, s });
+const box = (id, x, y, w, h, s, label, dash) => ({ t: "box", id, x, y, w, h, s, label, dash });
+const edge = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s, ...(o || {}) });
+const dot = (id, path, s, dur) => ({ t: "dot", id, path, s, dur: dur || 900 });
+const cards = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 270, html: p, s }));
+const ul = list => "<ul>" + list.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const pitScene = (pit, trig) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: "Reach for it when you see one of these.", extra: ul(trig), els: cards(trig, "done") }
+];
+const scenes = list => list.map((f, i) => i === 8 ? { title: SCENE_NAMES[i], frames: [], tryIt: true } : { title: SCENE_NAMES[i], frames: f });
+const ints = (s, msg) => { const v = s.trim().split(/[\s,]+/).filter(Boolean).map(Number); if (!v.length || v.some(x => !Number.isInteger(x))) throw new Error(msg); return v; };
+
+const LN = { gen: L("Test a(rnd(1, 6));"), val: L("x = rnd(-5, 5)"), cmp: L("if (!fails(a)) continue;"), shrink: L("for (size_t i = 0; i < a.size();)"), keep: L("{ a = b; i = 0; }"), drop: L("else i++;"), print: L("cout << \"test \""), bug: L("// BUG"), agree: L("all agree"), brute: L("long long brute"), seed: L("rng.seed(seed)") };
+/* the same functions as the C++ */
+const brute = a => { let b = a[0]; for (let l = 0; l < a.length; l++) { let s = 0; for (let r = l; r < a.length; r++) { s += a[r]; b = Math.max(b, s); } } return b; };
+const kad = (a, start) => { let b = start, c = 0; for (const x of a) { c = Math.max(x, c + x); b = Math.max(b, c); } return b; };
+const buggy = a => kad(a, 0), fixed = a => kad(a, a[0]);
+const rngOf = s => { s >>>= 0; return () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; };
+const gen = (r, N, V) => Array.from({ length: 1 + Math.floor(r() * N) }, () => Math.floor(r() * (2 * V + 1)) - V);
+const show = v => v < 0 ? "−" + -v : String(v);
+
+/* picture: test on top, two programs, comparison, history of tests */
+function pic(o) {
+  const e = [], a = o.a || [], w = Math.min(54, 380 / Math.max(6, a.length)), X = i => 400 - w * a.length / 2 + w * i + w / 2;
+  if (a.length) a.forEach((v, i) => e.push(cell("t" + (o.ids ? o.ids[i] : i), X(i), 60, show(v), (o.st && o.st[i]) || "active", { w: w - 8, h: 40, size: 16 })));
+  e.push(edge("e1", 400, 86, 210, 150, o.flow ? "cur" : "idle", { r1: 4, r2: 24, dir: true }), edge("e2", 400, 86, 590, 150, o.flow ? "cur" : "idle", { r1: 4, r2: 24, dir: true }));
+  e.push(cell("pb", 210, 170, "brute force", "acc", { w: 170, h: 44, size: 15 }), cell("pf", 590, 170, "fast solution", "acc", { w: 170, h: 44, size: 15 }));
+  if (o.b != null) {
+    const ok = o.b === o.f; e.push(edge("e3", 210, 194, 340, 262, ok ? "done" : "bad", { r1: 0, r2: 26, dir: true }), edge("e4", 590, 194, 460, 262, ok ? "done" : "bad", { r1: 0, r2: 26, dir: true }));
+    e.push(cell("ob", 340, 270, show(o.b), ok ? "done" : "bad", { w: 56, h: 42, size: 17 }), cell("of", 460, 270, show(o.f), ok ? "done" : "bad", { w: 56, h: 42, size: 17 }), text("cmp", 400, 270, ok ? "=" : "≠", ok ? "done" : "bad", { size: 24, bold: true }));
+  }
+  if (o.hist) { const h = o.hist.slice(-40), n = h.length, off = o.hist.length - n; h.forEach((s, i) => e.push(cell("h" + (off + i), 72 + (i % 20) * 34.5, 345 + Math.floor(i / 20) * 34, "", s, { w: 26, h: 24 }))); e.push(text("hl", 400, 425, o.label || (n ? `${o.hist.length} test${o.hist.length > 1 ? "s" : ""} so far` : ""), "idle", { size: 14 })); }
+  return e.concat(o.more || []);
+}
+const flow = [dot("d1", [[400, 86], [210, 146]], "cur"), dot("d2", [[400, 86], [590, 146]], "cur")];
+function stress(N, V, seed, T, fast, o = {}) {
+  const r = rngOf(seed), fr = [], hist = [], snap = (say, line, p) => fr.push({ say, line, els: pic({ ...p, hist: hist.slice() }), hold: p.hold });
+  for (let tc = 1; tc <= T; tc++) {
+    let a = gen(r, N, V); const b = brute(a), f = fast(a), bad = b !== f; hist.push(bad ? "bad" : "done");
+    if (tc <= 4 || bad || tc % 8 === 0) {
+      if (tc === 1 || bad) { hist.pop(); snap(tc === 1 ? "A small random test goes into <b>both</b> programs." : `Test ${tc}: the next small array.`, [LN.gen, LN.val], { a, flow: true, more: flow }); hist.push(bad ? "bad" : "done"); }
+      snap(bad ? `Test ${tc}: brute force says <b>${show(b)}</b>, the fast one says <b>${show(f)}</b>. A counterexample!` : `Test ${tc}: both answer ${show(b)}. Nothing learned, next test.`, LN.cmp, { a, b, f, hold: bad ? 2200 : 900 });
+    }
+    if (!bad) continue;
+    let ids = a.map((_, i) => i), i = 0;
+    while (i < a.length) {
+      const c = a.slice(); c.splice(i, 1); const works = c.length && brute(c) !== fast(c);
+      snap(works ? `Shrink: without ${show(a[i])} it <b>still fails</b>. Drop it.` : c.length ? `Without ${show(a[i])} the bug disappears, so it must stay.` : "One element is left. It cannot get smaller.", works ? LN.keep : [LN.shrink, LN.drop], { a, ids, st: a.map((_, k) => k === i ? (works ? "bad" : "cur") : "active"), b: brute(a), f: fast(a) });
+      if (works) { a = c; ids.splice(i, 1); i = 0; } else i++;
+    }
+    snap(`Smallest failing test: [${a.map(show).join(", ")}]. The right answer is ${show(brute(a))}, but the fast one starts with best = 0.`, [LN.print, LN.bug], { a, ids, st: a.map(() => "bad"), b: brute(a), f: fast(a) });
+    return { fr, tc, a };
+  }
+  snap(`All ${T} tests agree. Now submit with some confidence.`, LN.agree, { more: [badge("ok", 400, 270, "no difference found", "done")] });
+  return { fr, tc: 0 };
+}
+/* pick a seed whose first failure is a longer array, so that shrinking is visible */
+let SEED = 1; for (; SEED < 3000; SEED++) { const r = rngOf(SEED); let k = 1, a; for (; k < 60; k++) { a = gen(r, 6, 5); if (buggy(a) !== brute(a)) break; } if (k >= 11 && k <= 16 && a.length === 3) break; }
+const R4 = stress(6, 5, SEED, 60, buggy);
+let SEED7 = 1; for (; SEED7 < 3000; SEED7++) { const r = rngOf(SEED7); let k = 1, a; for (; k < 60; k++) { a = gen(r, 4, 2); if (buggy(a) !== brute(a)) break; } if (k === 5 && a.length === 2) break; }
+
+const s1 = [
+  { say: "Your solution passes the samples and gets <b>wrong answer</b> on a hidden test. You cannot see that test.", els: ["done", "done", "done", "done", "bad"].map((s, i) => cell("v" + i, 200 + i * 100, 190, i < 4 ? "OK" : "WA", s, { w: 76, h: 56, sub: i < 2 ? "sample " + (i + 1) : "hidden", size: 17 })).concat([text("q", 600, 270, "input: ?", "bad", { size: 16 })]) },
+  { say: "Stress testing finds a failing input for you: compare with a <b>brute force</b> on thousands of small random tests.", els: pic({ a: [2, -3, 4], flow: true, more: flow }) }
+];
+const s2 = (() => {
+  const out = [], r = rngOf(5), hist = [];
+  [10, 20, 30, 40].forEach(k => { while (hist.length < k) { const a = Array.from({ length: 60 }, () => Math.floor(r() * 11) - 5); hist.push(buggy(a) === brute(a) ? "done" : "bad"); } const p = hist.slice(); out.push({ say: k === 10 ? "Tempting: test with <b>large</b> random arrays. Here n = 60, and the program under test has a real bug." : `${k} large tests: every single one passes.`, hold: 1300, els: pic({ hist: p, label: `${k} tests with n = 60`, more: [cell("bigt", 400, 60, "random array, n = 60", "active", { w: 340, h: 40, size: 15 }), num("c", 400, 270, p.filter(x => x === "bad").length, "bad", { prefix: "failures found: " })] }) }); });
+  out.push({ say: "The bug needs an array with <b>only negative</b> numbers. At n = 60 that has probability (5/11)<sup>60</sup>, about 10<sup>−21</sup>. Reading the code again rarely helps either.", els: pic({ hist: hist.slice(), label: "bug still hidden", more: [cell("bigt", 400, 60, "random array, n = 60", "active", { w: 340, h: 40, size: 15 }), badge("b", 400, 270, "large random tests almost never hit the corner", "bad")] }) });
+  return out;
+})();
+/* failure rate by n, measured */
+const rate = (() => { const r = rngOf(77), res = []; for (let n = 1; n <= 10; n++) { let f = 0; for (let k = 0; k < 4000; k++) { const a = Array.from({ length: n }, () => Math.floor(r() * 11) - 5); if (buggy(a) !== brute(a)) f++; } res.push(f / 4000); } return res; })();
+const bars = (upto, hi) => rate.slice(0, upto).map((p, i) => { const h = Math.max(3, p * 560); return cell("r" + i, 130 + i * 60, 340 - h / 2, "", hi === i ? "cur" : i < 6 ? "bad" : "idle", { w: 42, h }); }).concat(rate.map((p, i) => text("rx" + i, 130 + i * 60, 362, "n=" + (i + 1), "idle", { size: 13 })), rate.slice(0, upto).map((p, i) => text("rp" + i, 130 + i * 60, 340 - Math.max(3, p * 560) - 14, (p * 100).toFixed(p < .095 ? 1 : 0) + "%", "plain", { size: 13 })));
+const s3 = [
+  { say: "Three small programs. First a <b>generator</b>: tiny arrays, tiny values.", els: pic({ a: [-2, 3, -1, 4] }).filter(e => e.t === "cell" && e.id[0] === "t") },
+  { say: "Then two solvers: one <b>obviously correct</b>, one fast. Both get the same test.", els: pic({ a: [-2, 3, -1, 4], flow: true, more: flow }) },
+  { say: "Compare. Equal answers: throw the test away and generate the next one, thousands per second.", els: pic({ a: [-2, 3, -1, 4], b: brute([-2, 3, -1, 4]), f: buggy([-2, 3, -1, 4]), hist: ["done"], label: "test 1" }) },
+  { say: "Different answers: you now hold a failing input that fits in your head.", els: pic({ a: [-4, -2], b: brute([-4, -2]), f: buggy([-4, -2]), hist: Array(11).fill("done").concat(["bad"]), label: "test 12" }) },
+  { say: "Why tiny? Share of tests that trigger this bug, measured for each n. It is <b>small</b> inputs that hit corner cases.", els: bars(10).concat([text("yt", 400, 60, "tests that expose the bug (4000 tests per n)", "plain", { size: 16 })]) }
+];
+const pAvg = Array.from({ length: 6 }, (_, i) => Math.pow(5 / 11, i + 1)).reduce((x, y) => x + y, 0) / 6;
+const s5 = (() => {
+  const claims = [
+    "<b>A difference is real.</b> The brute force follows the definition, so when the answers differ, the fast one is wrong (or you misread the problem).",
+    "<b>Missing a bug gets exponentially unlikely.</b> If one test hits it with probability p, then T tests all miss it with probability (1 − p)<sup>T</sup> ≤ e<sup>−pT</sup>.",
+    "<b>Small n makes p large.</b> A corner case that needs <b>all</b> elements to be special gets exponentially rarer as n grows.",
+    "<b>Shrinking keeps the failure.</b> We accept a smaller test only if it still fails, so the final test is a real one, and no single element can be removed."
+  ];
+  const curve = p => { const pts = []; for (let T = 0; T <= 60; T++) pts.push([100 + T * 10, 340 - 260 * Math.pow(1 - p, T)]); return pts; };
+  const ax = [edge("ax", 100, 340, 720, 340, "idle", { dir: true }), edge("ay", 100, 340, 100, 60, "idle", { dir: true }), text("lx", 710, 362, "tests T", "idle", { size: 13 }), text("ly", 112, 58, "chance that the bug is still hidden", "idle", { size: 13, anchor: "start" })];
+  return [
+    { say: "Brute force is the definition written as code. When the two disagree, believe it.", extra: H.claims(claims, 0), els: pic({ a: [-4, -2], b: -2, f: 0 }) },
+    { say: `Here a random test hits the bug with p = ${(pAvg * 100).toFixed(0)}%. After 60 tests it is still hidden with probability ${(100 * Math.pow(1 - pAvg, 60)).toFixed(2)}%.`, extra: H.claims(claims, 1), els: ax.concat([{ t: "poly", id: "cv", pts: curve(pAvg), closed: false, s: "cur" }, dot("d", curve(pAvg).filter((_, i) => i % 5 === 0), "cur", 1800), ...[10, 20, 30, 40, 50].map(T => text("tk" + T, 100 + T * 10, 362, T, "idle", { size: 13 }))]) },
+    { say: "Same bug, same number of tests: n = 1 or 2 finds it at once, n = 10 almost never.", extra: H.claims(claims, 2), els: bars(10, 0) },
+    { say: "The shrinking loop tests every single removal, so nothing in the final input is useless.", extra: H.claims(claims, 3), els: R4.fr[R4.fr.length - 1].els }
+  ];
+})();
+const s6 = (() => {
+  const ops = n => n * n + n, rows = [[6, 100000], [100, 100000], [2000, 100000]];
+  const pics = k => rows.slice(0, k).flatMap(([n, T], i) => { const v = ops(n) * T, w = Math.max(6, 420 * Math.log10(v) / 12); return [text("n" + i, 60, 110 + i * 80, "n = " + n.toLocaleString("en-US"), "plain", { anchor: "start", size: 16 }), cell("b" + i, 180 + w / 2, 110 + i * 80, "", i ? (i === 1 ? "active" : "bad") : "done", { w, h: 34 }), text("v" + i, 192 + w, 110 + i * 80, v.toExponential(1).replace("e+", " · 10^") + " steps", "plain", { anchor: "start", size: 14 })]; });
+  return [
+    { say: "10<sup>5</sup> tests with n ≤ 6 and a quadratic brute force: a few million steps, well under a second.", els: pics(1) },
+    { say: "At n = 100 the same 10<sup>5</sup> tests cost 10<sup>9</sup> steps, and they find fewer bugs.", els: pics(2).concat([text("lg", 400, 40, "10^5 tests, bars on a log scale", "idle", { size: 14 })]) },
+    { say: "So the brute force may even be exponential. T · (slow + fast) stays tiny as long as n is tiny.", els: pics(3).concat([text("lg", 400, 40, "10^5 tests, bars on a log scale", "idle", { size: 14 }), badge("b1", 400, 375, "O(T · (brute(n) + fast(n))) with small n", "done")]) }
+  ];
+})();
+const pit = [
+  "<b>State left over.</b> Clear global arrays between tests. Otherwise you find bugs that are not there, or miss the multi-test bug that is.",
+  "<b>Many valid outputs.</b> Do not compare text. Write a checker that verifies the answer, and compare only \"possible or not\".",
+  "<b>A generator without variety.</b> Mix n = 1, all equal, sorted, reversed, zeros, negatives, paths, stars. Keep values small so that ties happen."
+];
+const trig = [
+  "Wrong answer on a hidden test, and the samples pass.",
+  "A greedy or a formula you believe but have not proved. Test the idea before writing the full solution.",
+  "Heavy code (segment tree with lazy, flows, geometry): a 10-line brute force is cheap insurance."
+];
+const tryIt = {
+  hint: "Format: <code>maxN maxValue seed</code>, optionally followed by <code>fixed</code> to test the repaired solution. maxN up to 8, maxValue up to 20.",
+  value: "5 3 11", tests: ["1 1 1", "8 20 3", "6 5 4 fixed"],
+  run(t) { const fx = /fixed/.test(t), v = ints(t.replace("fixed", ""), "Write three integers: maxN maxValue seed."); if (v.length !== 3) throw new Error("Write three integers: maxN maxValue seed."); if (v[0] < 1 || v[0] > 8 || v[1] < 1 || v[1] > 20 || v[2] < 0 || v[2] > 1e9) throw new Error("maxN 1..8, maxValue 1..20, seed 0 or more."); return stress(v[0], v[1], v[2], 40, fx ? fixed : buggy).fr; }
+};
+const practice = [
+  { name: "Maximum Subarray Sum", url: "https://cses.fi/problemset/task/1643", judge: "CSES", level: "easy", note: "the example here, with its classic bug" },
+  { name: "Movie Festival", url: "https://cses.fi/problemset/task/1629", judge: "CSES", level: "easy", note: "try several greedy orders against a brute force" },
+  { name: "Boredom (455A)", url: "https://codeforces.com/problemset/problem/455/A", judge: "Codeforces", level: "easy", note: "let the tester break the tempting greedy" },
+  { name: "Tasks and Deadlines", url: "https://cses.fi/problemset/task/1630", judge: "CSES", level: "medium", note: "brute force = all orders, n ≤ 7" }
+];
+const TOPIC = {
+  title: "Stress testing with a brute force",
+  subtitle: "Random tiny tests, two programs, one comparison. The first difference is a counterexample; shrink it and the bug explains itself.",
+  code: CODE, tryIt,
+  legend: [["active", "test input"], ["acc", "programs"], ["done", "answers agree"], ["bad", "answers differ"], ["cur", "being checked"]],
+  scenes: scenes([s1, s2, s3, R4.fr, s5, s6, stress(4, 2, SEED7, 60, buggy).fr, pitScene(pit, trig), [], [{ say: "Practice the habit: write the brute force first, then the solution, then let them argue.", extra: H.practice(practice), els: R4.fr[R4.fr.length - 1].els }]])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body></html>

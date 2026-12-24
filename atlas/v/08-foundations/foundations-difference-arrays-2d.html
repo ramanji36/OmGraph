@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>2D difference arrays · CP Atlas</title><meta name="topic" content="foundations-difference-arrays-2d"><meta name="description" content="Stamp four corners per rectangle, then let one prefix-sum sweep spread all updates over the grid at once."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body>
+<script>
+// @title 2D difference arrays
+// @blurb Stamp four corners per rectangle, then let one prefix-sum sweep spread all updates over the grid at once.
+// @tags difference array, grid, range add, offline updates
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct DiffArray2D {
+    int R, C;
+    vector<vector<long long>> D;          // one extra row and column
+
+    DiffArray2D(int R, int C) : R(R), C(C), D(R + 1, vector<long long>(C + 1, 0)) {}
+
+    // Add v to rows r1..r2 and columns c1..c2 (closed, 0-based)
+    void add(int r1, int c1, int r2, int c2, long long v) {
+        D[r1][c1] += v;                   // start adding here
+        D[r1][c2 + 1] -= v;               // stop to the right
+        D[r2 + 1][c1] -= v;               // stop below
+        D[r2 + 1][c2 + 1] += v;           // both stops overlap here: repair
+    }
+
+    // Two sweeps turn corner stamps into the final grid. Call once, after all updates.
+    void build() {
+        for (int i = 0; i < R; i++)
+            for (int j = 1; j < C; j++) D[i][j] += D[i][j - 1];     // sweep right
+        for (int i = 1; i < R; i++)
+            for (int j = 0; j < C; j++) D[i][j] += D[i - 1][j];     // sweep down
+    }
+};
+
+int main() {
+    int R, C, q;
+    cin >> R >> C >> q;
+    DiffArray2D g(R, C);
+    while (q--) {
+        int r1, c1, r2, c2;
+        long long v;
+        cin >> r1 >> c1 >> r2 >> c2 >> v;
+        g.add(r1, c1, r2, c2, v);
+    }
+    g.build();
+    for (int i = 0; i < R; i++)
+        for (int j = 0; j < C; j++) cout << g.D[i][j] << " \\n"[j == C - 1];
+}`;
+const L = s => H.lineOf(CODE, s);
+/* small element builders */
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s, ...(o || {}) });
+const text = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 15, ...(o || {}) });
+const num = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s, size: 18, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id: "bd" + id, x, y, label, s });
+const box = (id, x, y, w, h, s, label, dash) => ({ t: "box", id, x, y, w, h, s, label, dash });
+const edge = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s, ...(o || {}) });
+const dot = (id, path, s, dur) => ({ t: "dot", id, path, s, dur: dur || 900 });
+const cards = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 270, html: p, s }));
+const ul = list => "<ul>" + list.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const pitScene = (pit, trig) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: "Reach for it when you see one of these.", extra: ul(trig), els: cards(trig, "done") }
+];
+const scenes = list => list.map((f, i) => i === 8 ? { title: SCENE_NAMES[i], frames: [], tryIt: true } : { title: SCENE_NAMES[i], frames: f });
+const ints = (s, msg) => { const v = s.trim().split(/[\s,]+/).filter(Boolean).map(Number); if (!v.length || v.some(x => !Number.isInteger(x))) throw new Error(msg); return v; };
+
+const LN = { a: L("// start adding here"), b: L("// stop to the right"), c: L("// stop below"), d: L("// both stops overlap"), right: L("// sweep right"), down: L("// sweep down"), init: L("vector<vector<long long>> D;"), out: L("g.build();") };
+const zeros = (r, c) => Array.from({ length: r }, () => Array(c).fill(0)), show = v => v < 0 ? "−" + -v : String(v);
+function geo(R, C) { const w = Math.min(74, 470 / (C + 1)), h = Math.min(56, 350 / (R + 1)); return { R, C, w, h, x: j => 40 + w * j + w / 2, y: i => 62 + h * i + h / 2 }; }
+/* D with its extra row and column (dashed) */
+function grid(G, M, st, more) {
+  const e = []; for (let i = 0; i <= G.R; i++) for (let j = 0; j <= G.C; j++) { const out = i === G.R || j === G.C; const s = st(i, j); e.push(cell("g" + i + "_" + j, G.x(j), G.y(i), M[i][j] || !out ? show(M[i][j]) : "", s || (out ? "ghost" : "idle"), { w: G.w - 8, h: G.h - 8, size: 17 })); }
+  return e.concat(more || []);
+}
+const rc = (G, id, r1, c1, r2, c2, s, d) => box(id, G.x(c1) - G.w / 2 + d, G.y(r1) - G.h / 2 + d, G.w * (c2 - c1 + 1) - 2 * d, G.h * (r2 - r1 + 1) - 2 * d, s, "");
+const tone = v => v > 0 ? "done" : v < 0 ? "bad" : null;
+const list = (ups, k, G) => ups.map((u, i) => text("u" + i, 560, 90 + i * 34, `${u[4] < 0 ? "−" : "+"}${Math.abs(u[4])} on rows ${u[0]}..${u[2]}, cols ${u[1]}..${u[3]}`, i === k ? "cur" : i < k ? "done" : "idle", { anchor: "start", size: 14 }));
+function run(R, C, ups, verbose) {
+  const G = geo(R, C), D = zeros(R + 1, C + 1), fr = [];
+  const snap = (say, line, st, more) => fr.push({ say, line, els: grid(G, D.map(r => r.slice()), st, more) });
+  snap("Start with zeros. The dashed extra row and column catch stamps that fall just outside.", LN.init, () => null, list(ups, -1));
+  ups.forEach(([r1, c1, r2, c2, v], k) => {
+    const cs = [[r1, c1, v, LN.a, "start"], [r1, c2 + 1, -v, LN.b, "stop right"], [r2 + 1, c1, -v, LN.c, "stop below"], [r2 + 1, c2 + 1, v, LN.d, "repair"]];
+    const says = [`Stamp ${show(v)} at the top left corner of the rectangle.`, `Stamp ${show(-v)} just right of it, so the sum stops there.`, `Stamp ${show(-v)} just below it, for the same reason.`, `Stamp ${show(v)} at the outer corner, where both stops overlap.`];
+    const mark = n => (i, j) => cs.slice(0, n).some((q, z) => q[0] === i && q[1] === j) ? (cs[n - 1][0] === i && cs[n - 1][1] === j ? "cur" : "active") : tone(D[i][j]);
+    if (k === 0 || verbose) cs.forEach((q, z) => { D[q[0]][q[1]] += q[2]; snap(says[z], q[3], mark(z + 1), [rc(G, "rq", r1, c1, r2, c2, "acc", -1)].concat(list(ups, k), z ? [dot("d", [[G.x(cs[z - 1][1]), G.y(cs[z - 1][0])], [G.x(q[1]), G.y(q[0]) - G.h / 2 + 2]], "cur", 700)] : [])); });
+    else { cs.forEach(q => D[q[0]][q[1]] += q[2]); snap("Next rectangle: four more stamps, whatever its size.", [LN.a, LN.b, LN.c, LN.d], mark(4), [rc(G, "rq", r1, c1, r2, c2, "acc", -1), dot("d", [[G.x(c1), G.y(r1) - G.h / 2], [G.x(c2 + 1), G.y(r1) - G.h / 2], [G.x(c2 + 1), G.y(r2 + 1) - G.h / 2], [G.x(c1), G.y(r2 + 1) - G.h / 2]], "cur", 1200)].concat(list(ups, k))); }
+  });
+  for (let i = 0; i < R; i++) { for (let j = 1; j < C; j++) D[i][j] += D[i][j - 1]; snap(i ? `Row ${i}: running sum to the right.` : "All updates are in. First sweep: running sums along each row.", LN.right, (x, y) => y < C && x === i ? (D[x][y] ? "cur" : "active") : x < i ? (y < C ? tone(D[x][y]) : null) : tone(D[x][y]), [dot("d", [[G.x(0) - G.w / 2, G.y(i) - G.h / 2 + 1], [G.x(C - 1) + G.w / 2, G.y(i) - G.h / 2 + 1]], "cur")].concat(list(ups, ups.length))); }
+  for (let i = 1; i < R; i++) { for (let j = 0; j < C; j++) D[i][j] += D[i - 1][j]; snap(i === 1 ? "Second sweep: add each row to the one below it." : `Row ${i} receives everything from above.`, LN.down, (x, y) => y < C && x === i ? (D[x][y] ? "cur" : "active") : x < R && y < C ? tone(D[x][y]) : null, [dot("d", [[G.x((C - 1) / 2) , G.y(i - 1)], [G.x((C - 1) / 2), G.y(i) - G.h / 2]], "cur", 700)].concat(list(ups, ups.length))); }
+  const chk = zeros(R, C); ups.forEach(([a, b, c, d, v]) => { for (let i = a; i <= c; i++) for (let j = b; j <= d; j++) chk[i][j] += v; });
+  if (chk.some((r, i) => r.some((v, j) => v !== D[i][j]))) throw new Error("internal mismatch");
+  snap("Done: every cell holds the sum of all rectangles that cover it.", LN.out, (i, j) => i < R && j < C ? tone(D[i][j]) : null, list(ups, ups.length));
+  return fr;
+}
+const U = [[1, 1, 2, 3, 3], [0, 2, 1, 4, 2], [2, 0, 3, 2, 1]], G0 = geo(4, 5), R4 = run(4, 5, U);
+const cover = us => { const m = zeros(5, 6); us.forEach(([a, b, c, d, v]) => { for (let i = a; i <= c; i++) for (let j = b; j <= d; j++) m[i][j] += v; }); return m; };
+
+const s1 = [
+  { say: "Many updates of the form: add v to every cell of a rectangle. The grid is read only <b>once, at the end</b>.", els: grid(G0, zeros(5, 6), () => null, [rc(G0, "q0", 1, 1, 2, 3, "acc", -1)].concat(list(U, 0))) },
+  { say: "The result is the sum of all overlapping rectangles. Each update should cost O(1).", els: grid(G0, cover(U), (i, j) => i < 4 && j < 5 ? tone(cover(U)[i][j]) : null, U.map((u, k) => rc(G0, "q" + k, u[0], u[1], u[2], u[3], ["acc", "active", "cur"][k], k - 1)).concat(list(U, 3))) }
+];
+const s2 = (() => {
+  const out = []; let c = 0; const m = zeros(5, 6);
+  U.forEach(([a, b, e, d, v], k) => { for (let i = a; i <= e; i++) for (let j = b; j <= d; j++) { m[i][j] += v; c++; } const M = m.map(r => r.slice()); out.push({ say: k ? "The next rectangle: again every covered cell." : "Naive: write into every cell of the rectangle.", hold: 1200, els: grid(G0, M, (i, j) => i >= a && i <= e && j >= b && j <= d ? "active" : i < 4 && j < 5 ? tone(M[i][j]) : null, [rc(G0, "q0", a, b, e, d, "active", -1), num("c", 560, 260, c, "active", { prefix: "cells written: ", anchor: "start" }), dot("d", [[G0.x(b), G0.y(a) - 24], [G0.x(d), G0.y(a) - 24], [G0.x(d) + 32, G0.y(e)]], "active")].concat(list(U, k))) }); });
+  out.push({ say: "A 1000 × 1000 grid with 10<sup>5</sup> large updates: up to 10<sup>11</sup> writes.", els: grid(G0, m, (i, j) => i < 4 && j < 5 ? "bad" : null, [num("c", 560, 260, 1e11, "bad", { prefix: "writes: ", from: c, dur: 1400, anchor: "start" }), badge("b", 630, 300, "O(q · R · C)", "bad")]) });
+  return out;
+})();
+/* scene 3: each stamp floods its lower right quadrant */
+const s3 = (() => {
+  const [r1, c1, r2, c2, v] = U[0], cs = [[r1, c1, v], [r1, c2 + 1, -v], [r2 + 1, c1, -v], [r2 + 1, c2 + 1, v]], m = zeros(5, 6);
+  const say = ["After the prefix-sum sweep, one stamp of +3 reaches <b>every cell below and right of it</b>. Too much.", "A −3 just right of the rectangle cancels everything from there on.", "A −3 just below cancels the bottom part. But the lower right area is now cancelled <b>twice</b>.", "A +3 there repairs it. What remains is exactly our rectangle."];
+  const out = [{ say: "We want +3 on this rectangle only, with a constant number of writes.", els: grid(G0, zeros(5, 6), () => null, [rc(G0, "rq", r1, c1, r2, c2, "acc", -1)]) }];
+  cs.forEach(([a, b, x], k) => {
+    for (let i = a; i < 5; i++) for (let j = b; j < 6; j++) m[i][j] += x; const M = m.map(r => r.slice());
+    out.push({ say: say[k], els: grid(G0, M, (i, j) => tone(M[i][j]), [rc(G0, "rq", r1, c1, r2, c2, "acc", -1), rc(G0, "fl", a, b, 4, 5, x > 0 ? "done" : "bad", 2)].concat(cs.slice(0, k + 1).map((q, z) => text("t" + z, 560, 120 + z * 36, `${q[2] > 0 ? "+3" : "−3"} at row ${q[0]}, col ${q[1]}`, q[2] > 0 ? "done" : "bad", { anchor: "start", size: 17 })), [dot("d", [[G0.x(b), G0.y(a)], [G0.x(5) + 34, G0.y(4) + 26]], x > 0 ? "done" : "bad")])) });
+  });
+  return out;
+})();
+const s5 = (() => {
+  const claims = [
+    "<b>One stamp.</b> After the 2D prefix sum, a value x at (a, b) is added to all cells with i ≥ a and j ≥ b.",
+    "<b>Rows and columns separate.</b> The four stamps give v · ([i ≥ r1] − [i &gt; r2]) · ([j ≥ c1] − [j &gt; c2]).",
+    "<b>Exactly the rectangle.</b> The first factor is 1 only for r1 ≤ i ≤ r2, the second only for c1 ≤ j ≤ c2.",
+    "<b>Linear.</b> The prefix sum of a sum of stamps is the sum of their prefix sums. So all updates can share one sweep."
+  ];
+  const [r1, c1, r2, c2] = U[0];
+  const e2 = grid(G0, zeros(5, 6), (i, j) => i >= r1 && i <= r2 && j >= c1 && j <= c2 ? "done" : i >= r1 && i <= r2 && i < 4 ? "active" : j >= c1 && j <= c2 && j < 5 ? "acc" : null).map(e => e.t === "cell" ? { ...e, label: "" } : e);
+  return [
+    { say: "A single +3 floods the quadrant below and right of it.", extra: H.claims(claims, 0), els: s3[1].els.filter(e => e.t !== "dot") },
+    { say: "Amber: rows where the row factor is 1. Purple: columns where the column factor is 1.", extra: H.claims(claims, 1), els: e2.concat([text("f1", 560, 170, "row factor = 1", "active", { anchor: "start" }), text("f2", 560, 205, "column factor = 1", "acc", { anchor: "start" }), text("f3", 560, 240, "both: the rectangle", "done", { anchor: "start" })]) },
+    { say: "The product is 1 only where both bands meet: our rectangle, with value 3.", extra: H.claims(claims, 2), els: s3[4].els.filter(e => e.t !== "dot") },
+    { say: "Three rectangles, twelve stamps, one sweep.", extra: H.claims(claims, 3), els: R4[R4.length - 1].els }
+  ];
+})();
+const s6 = (() => {
+  const out = []; let c = 0;
+  const f = R4.filter(x => Array.isArray(x.line) || x.line === LN.d);
+  f.forEach((x, k) => { c += 4; out.push({ say: `Update ${k + 1}: 4 writes, whatever the rectangle's size.`, hold: 1100, els: x.els.filter(e => e.t !== "dot").concat([num("c", 560, 260, c, "acc", { prefix: "writes: ", anchor: "start" })]) }); });
+  out.push({ say: "Then two sweeps over the grid, once. Total O(q + R · C).", els: R4[R4.length - 1].els.concat([num("c", 560, 260, c + 31, "acc", { prefix: "writes, sweeps included: ", anchor: "start", size: 14 }), badge("b1", 640, 310, "update O(1)", "done"), badge("b2", 640, 342, "final build O(R · C)", "done"), badge("b3", 640, 374, "memory O(R · C)", "done")]) });
+  return out;
+})();
+const pit = [
+  "<b>Wrong sign at the last corner.</b> <code>D[r2+1][c2+1]</code> gets <b>+v</b>. Both negative stamps already cancel there, once too often.",
+  "<b>Array too small.</b> When r2 = R−1 or c2 = C−1 the stamps fall outside. Allocate (R+1) × (C+1).",
+  "<b>Closed or half-open?</b> The +1 belongs only to closed ends. With half-open ranges use r2 and c2 directly."
+];
+const trig = [
+  "All rectangle updates come first, and the grid is read only at the end.",
+  "Count how many rectangles cover each cell, or find cells covered exactly k times.",
+  "Each option improves a whole rectangle of choices: stamp them all, sweep, take the best cell."
+];
+const tryIt = {
+  hint: "Format: <code>R C | r1 c1 r2 c2 v ; ...</code>, 0-based and closed. R up to 5, C up to 6, at most 4 updates, v from −99 to 99.",
+  value: "3 4 | 0 0 1 2 5 ; 1 1 2 3 -2", tests: ["1 1 | 0 0 0 0 7", "5 6 | 0 0 4 5 1 ; 1 1 3 4 1 ; 2 2 2 3 1 ; 4 5 4 5 -9"],
+  run(t) {
+    const p = t.split("|"); if (p.length !== 2) throw new Error("Write R C, then |, then the updates.");
+    const [R, C, z] = ints(p[0], "R and C must be integers."); if (z !== undefined || !(R >= 1 && R <= 5 && C >= 1 && C <= 6)) throw new Error("Need R from 1 to 5 and C from 1 to 6.");
+    const u = p[1].split(";").map(s => s.trim()).filter(Boolean).map(s => ints(s, "Each update is five integers: r1 c1 r2 c2 v.")); if (!u.length || u.length > 4) throw new Error("Give 1 to 4 updates.");
+    u.forEach(x => { if (x.length !== 5) throw new Error("Each update is five integers: r1 c1 r2 c2 v."); if (x[0] < 0 || x[0] > x[2] || x[2] >= R || x[1] < 0 || x[1] > x[3] || x[3] >= C) throw new Error("Need 0 ≤ r1 ≤ r2 < R and 0 ≤ c1 ≤ c2 < C."); if (Math.abs(x[4]) > 99) throw new Error("v must be from −99 to 99."); });
+    return run(R, C, u);
+  }
+};
+const practice = [
+  { name: "Karen and Coffee (816B)", url: "https://codeforces.com/problemset/problem/816/B", judge: "Codeforces", level: "easy", note: "the 1D version first" },
+  { name: "Painting the Barn (Silver, 2019 February)", url: "http://www.usaco.org/index.php?page=viewproblem2&cpid=919", judge: "USACO", level: "medium", note: "cells covered exactly K times" },
+  { name: "White Lines (1200D)", url: "https://codeforces.com/problemset/problem/1200/D", judge: "Codeforces", level: "medium", note: "each line gives +1 to a rectangle of eraser positions" }
+];
+const TOPIC = {
+  title: "2D difference arrays",
+  subtitle: "Write four corner stamps per rectangle. One prefix-sum sweep at the end turns all stamps into the final grid.",
+  code: CODE, tryIt,
+  legend: [["cur", "written now"], ["done", "positive"], ["bad", "negative"], ["acc", "rectangle to update"], ["idle", "zero / extra border"]],
+  scenes: scenes([s1, s2, s3, R4, s5, s6, run(3, 4, [[0, 1, 1, 2, 4], [1, 0, 2, 3, -1]], true), pitScene(pit, trig), [], [{ say: "Practice. In the last one the rectangles live in the space of possible answers.", extra: H.practice(practice), els: s3[4].els.filter(e => e.t !== "dot") }]])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body></html>

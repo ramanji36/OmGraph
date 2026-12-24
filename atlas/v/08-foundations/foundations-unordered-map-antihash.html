@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>unordered_map and anti-hash safety · CP Atlas</title><meta name="topic" content="foundations-unordered-map-antihash"><meta name="description" content="The default hash of an integer is the integer itself, so an enemy can aim all keys at one bucket. Mix with a secret seed and they scatter."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body>
+<script>
+// @title unordered_map and anti-hash safety
+// @blurb The default hash of an integer is the integer itself, so an enemy can aim all keys at one bucket. Mix with a secret seed and they scatter.
+// @tags unordered_map, hash table, splitmix64, anti-hash, hacking
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct CustomHash {
+    static uint64_t splitmix64(uint64_t x) {
+        x += 0x9e3779b97f4a7c15ULL;
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+        return x ^ (x >> 31);
+    }
+    size_t operator()(uint64_t x) const {
+        static const uint64_t SEED = chrono::steady_clock::now().time_since_epoch().count();
+        return splitmix64(x + SEED);            // unknown before the program starts
+    }
+};
+
+template <class K, class V>
+using safe_map = unordered_map<K, V, CustomHash>;
+
+int main() {
+    int n, q;
+    cin >> n >> q;
+    safe_map<long long, int> cnt;
+    cnt.reserve(n);                             // avoids rehashing, does not stop attacks
+    while (n--) {
+        long long x;
+        cin >> x;
+        cnt[x]++;                               // bucket = hash(x) % bucket_count
+    }
+    while (q--) {
+        long long x;
+        cin >> x;
+        auto it = cnt.find(x);                  // find: does not create the key
+        cout << (it == cnt.end() ? 0 : it->second) << "\\n";
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+/* small element builders */
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s, ...(o || {}) });
+const text = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 15, ...(o || {}) });
+const num = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s, size: 18, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id: "bd" + id, x, y, label, s });
+const box = (id, x, y, w, h, s, label, dash) => ({ t: "box", id, x, y, w, h, s, label, dash });
+const edge = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s, ...(o || {}) });
+const dot = (id, path, s, dur) => ({ t: "dot", id, path, s, dur: dur || 900 });
+const cards = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 270, html: p, s }));
+const ul = list => "<ul>" + list.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const pitScene = (pit, trig) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: "Reach for it when you see one of these.", extra: ul(trig), els: cards(trig, "done") }
+];
+const scenes = list => list.map((f, i) => i === 8 ? { title: SCENE_NAMES[i], frames: [], tryIt: true } : { title: SCENE_NAMES[i], frames: f });
+const ints = (s, msg) => { const v = s.trim().split(/[\s,]+/).filter(Boolean).map(Number); if (!v.length || v.some(x => !Number.isInteger(x))) throw new Error(msg); return v; };
+
+const LN = { mix: L("x += 0x9e3779b97f4a7c15ULL;"), seed: L("static const uint64_t SEED"), call: L("return splitmix64(x + SEED);"), ins: L("cnt[x]++;"), find: L("auto it = cnt.find(x);"), out: L("cout << (it"), res: L("cnt.reserve(n);") };
+const U64 = v => BigInt.asUintN(64, v);
+const splitmix = x => { x = U64(x + 0x9e3779b97f4a7c15n); x = U64((x ^ (x >> 30n)) * 0xbf58476d1ce4e5b9n); x = U64((x ^ (x >> 27n)) * 0x94d049bb133111ebn); return x ^ (x >> 31n); };
+const B = 13;                                   // the first real bucket count of libstdc++
+const ident = () => x => U64(BigInt(x)), safe = seed => x => splitmix(U64(BigInt(x) + seed));
+const bucket = (h, x, m = B) => Number(h(x) % BigInt(m));
+const hex = v => v.toString(16).padStart(16, "0");
+const X = b => 58 + b * 57, Y = k => 340 - k * 27;
+
+/* chains[b] = keys, oldest first; the newest sits on top, where a lookup starts */
+function pic(chains, o = {}) {
+  const e = [];
+  for (let b = 0; b < B; b++) { e.push(box("b" + b, X(b) - 25, 356, 50, 24, o.b === b ? "cur" : "idle", "")); e.push(text("bi" + b, X(b), 368, b, o.b === b ? "cur" : "idle", { size: 13 })); }
+  chains.forEach((c, b) => c.forEach((x, k) => e.push(cell("k" + x, X(b), Y(k), x, (o.st && o.st[x]) || (c.length > 3 ? "bad" : "done"), { w: 50, h: 23, size: 13 }))));
+  e.push(text("bl", 400, 398, o.foot || "13 buckets, bucket = hash mod 13", "idle", { size: 13 }));
+  if (o.top) e.push(text("top", 400, 24, o.top, "plain", { size: 14.5, mono: true }));
+  return e.concat(o.more || []);
+}
+function run(keys, h, name, o = {}) {
+  const ch = Array.from({ length: B }, () => []), fr = [], cnt = {}; let steps = 0;
+  let at = 0; const wait = () => keys.map((x, i) => i < at ? null : cell(keys.indexOf(x) === i ? "k" + x : "w" + i, 400 + (i - (keys.length - 1) / 2) * 56, 62, x, "acc", { w: 50, h: 23, size: 13 })).filter(Boolean);
+  const cp = () => ch.map(c => c.slice()), snap = (say, line, p) => fr.push({ say, line, els: pic(cp(), { ...p, more: wait().concat(p.more || []) }) });
+  if (o.intro) snap(o.intro, o.introLine || LN.res, {});
+  for (const x of keys) {
+    at++;
+    const b = bucket(h, x), walk = ch[b].includes(x) ? ch[b].length - ch[b].indexOf(x) : ch[b].length; steps += walk;
+    const top = `hash(${x}) = ${o.dec ? h(x) : hex(h(x)).slice(0, 8) + "…"}  →  mod 13 = ${b}`, more = [num("st", 790, 428, steps, steps > 12 ? "bad" : "acc", { prefix: "chain steps so far: ", anchor: "end", size: 16 })];
+    if (ch[b].includes(x)) { cnt[x]++; snap(`${x} is already in bucket ${b}. Its counter becomes ${cnt[x]}.`, LN.ins, { b, top, st: { [x]: "cur" }, more }); continue; }
+    ch[b].push(x); cnt[x] = 1;
+    snap(walk ? `${x} lands in bucket ${b}, where ${walk} key${walk > 1 ? "s" : ""} already wait${walk > 1 ? "" : "s"}. All of them are compared first.` : `${x} lands in the empty bucket ${b}: no comparison needed.`, LN.ins, { b, top, st: { [x]: "cur" }, more: more });
+  }
+  (o.ask || []).forEach(x => {
+    const b = bucket(h, x), c = ch[b], pos = c.indexOf(x), stop = pos < 0 ? 0 : pos, st = {}; for (let k = c.length - 1; k >= stop; k--) st[c[k]] = "active"; if (pos >= 0) st[x] = "cur"; const s = pos < 0 ? c.length : c.length - pos;
+    snap(pos < 0 ? `Look up ${x}: bucket ${b} ${c.length ? "has " + s + " key" + (s > 1 ? "s" : "") + ", none is " + x : "is empty"}. Answer 0.` : `Look up ${x}: go straight to bucket ${b}, found after ${s} step${s > 1 ? "s" : ""}. Count ${cnt[x]}.`, [LN.find, LN.out], { b, st, top: `find(${x})  →  bucket ${b}`, more: [dot("d", [[X(b) + 27, 44], [X(b) + 27, c.length ? Y(stop) : 350]], "active", 800)] });
+  });
+  return { fr, ch, steps, last: () => cp() };
+}
+const EVIL = Array.from({ length: 10 }, (_, i) => 13 * (i + 1));
+const fill = (keys, h) => { const c = Array.from({ length: B }, () => []); keys.forEach(x => c[bucket(h, x)].push(x)); return c; };
+const S1 = 1734955680123456789n, S2 = 1734955699987654321n;
+const longest = c => Math.max(...c.map(x => x.length));
+
+const s1 = [
+  { say: "A hash table drops each key into bucket <b>hash(key) mod B</b>. With ordinary keys the chains stay short and every operation is O(1).", els: pic(fill([5, 17, 42, 8, 99, 23, 60, 71], ident())) },
+  { say: "In GCC the hash of an integer is <b>the integer itself</b>. So anybody can compute in advance where each key will go.", els: pic(fill([5, 17, 42, 8, 99, 23, 60, 71], ident()), { b: 4, st: { 17: "cur" }, top: "hash(17) = 17  →  17 mod 13 = 4" }) }
+];
+const s2 = (() => {
+  const R = run(EVIL, ident(), "", { dec: true }); const out = R.fr.filter((_, i) => i < 3 || i % 2);
+  out[0] = { ...out[0], say: "The attack: insert only multiples of the bucket count. 13 mod 13 = 0." };
+  out.push({ say: `Every key sits in bucket 0. The map has become a linked list: ${R.steps} steps for 10 keys, n(n−1)/2 in general.`, els: pic(R.last(), { b: 0, more: [num("st", 790, 428, R.steps, "bad", { prefix: "chain steps so far: ", anchor: "end", size: 16 })] }) });
+  out.push({ say: "Real tests use a real bucket count, for example multiples of 107897. With 10<sup>5</sup> such keys: 5·10<sup>9</sup> steps, time limit exceeded.", els: pic(R.last(), { b: 0, more: [num("stt", 520, 200, 4999950000, "bad", { prefix: "steps: ", from: R.steps, dur: 1500, size: 22 }), badge("o", 520, 245, "O(n²) in total", "bad")] }) });
+  return out;
+})();
+const s3 = [
+  { say: "Ten keys, all chosen to collide. The bucket depends only on the key, so the attacker knows it.", els: pic(fill(EVIL, ident()), { b: 0, top: "bucket = x mod 13" }) },
+  { say: "Now scramble the key first, together with a <b>secret seed</b> taken from the clock. The same ten keys scatter.", line: LN.call, els: pic(fill(EVIL, safe(S1)), { top: "bucket = splitmix64(x + seed) mod 13" }) },
+  { say: "The next run has another seed and a completely different layout. Tests written yesterday cannot aim at it.", line: LN.seed, els: pic(fill(EVIL, safe(S2)), { top: "bucket = splitmix64(x + other seed) mod 13" }) },
+  { say: "So nothing about the table changes, only the hash. Chains are short again, for <b>every</b> input.", els: pic(fill(EVIL, safe(S1)), { top: `longest chain: ${longest(fill(EVIL, safe(S1)))} instead of 10` }) }
+];
+const R4 = run(EVIL, safe(S1), "", { intro: "The same evil keys, now with splitmix64 and a seed. libstdc++ really starts with 13 buckets.", ask: [130, 65, 14] });
+/* bits of two hashes */
+function bits(a, b) {
+  const e = [], n = 64; let f = 0;
+  for (let i = 0; i < n; i++) { const p = 63n - BigInt(i), u = Number((a >> p) & 1n), v = Number((b >> p) & 1n), d = u !== v; f += d; e.push(cell("q" + i, 85 + (i % 16) * 42, 130 + Math.floor(i / 16) * 50, v, d ? "cur" : "idle", { w: 34, h: 38, size: 14 })); }
+  return { e, f };
+}
+const s5 = (() => {
+  const claims = [
+    "<b>No new collisions.</b> Adding a constant, x ^ (x &gt;&gt; k) and multiplying by an odd number are all invertible mod 2<sup>64</sup>. So splitmix64 is a bijection: different keys get different 64-bit values.",
+    "<b>Avalanche.</b> Changing one input bit flips about half of the 64 output bits, so close or regular keys get unrelated values.",
+    "<b>The seed is unknown.</b> The attacker must fix the test before the program reads the clock, so the bucket of each key looks random to them.",
+    "<b>Short chains.</b> n random keys in B ≥ n buckets give an expected chain length of at most n / B ≤ 1 other key. O(1) expected per operation."
+  ];
+  const a = splitmix(26n + S1), b = splitmix(27n + S1), D = bits(a, b);
+  return [
+    { say: "Ten different keys, ten different 64-bit values: the scrambling itself never merges two keys.", extra: H.claims(claims, 0), line: LN.mix, els: EVIL.slice(0, 7).flatMap((x, i) => [cell("k" + x, 200, 60 + i * 50, x, "active", { w: 60, h: 34 }), edge("e" + x, 232, 60 + i * 50, 380, 60 + i * 50, "idle", { dir: true }), cell("h" + x, 510, 60 + i * 50, hex(splitmix(BigInt(x) + S1)), "done", { w: 250, h: 34, size: 14 })]) },
+    { say: `Hash of 26 against hash of 27: <b>${D.f}</b> of 64 bits differ (highlighted). Neighbours in, strangers out.`, extra: H.claims(claims, 1), els: D.e.concat([text("t", 400, 70, "bits of hash(27); highlighted = different from hash(26)", "plain", { size: 16 })]) },
+    { say: "Same keys, another seed, another layout. There is nothing to aim at.", extra: H.claims(claims, 2), line: LN.seed, els: pic(fill(EVIL, safe(S2))) },
+    { say: "Random throws into enough buckets: a few chains of 2 or 3, never one tower.", extra: H.claims(claims, 3), els: pic(fill(EVIL, safe(S1))) }
+  ];
+})();
+/* measured on a larger table */
+const s6 = (() => {
+  const m = 1109, n = 1000, keys = Array.from({ length: n }, (_, i) => m * (i + 1)); const cost = h => { const c = Array(m).fill(0); let s = 0; keys.forEach(x => { s += c[bucket(h, x, m)]++; }); return [s, Math.max(...c)]; };
+  const [bs, bl] = cost(ident()), [gs, gl] = cost(safe(S1));
+  const f = (k) => [text("l0", 60, 120, "default hash", "bad", { anchor: "start", size: 16 }), cell("b0", 60 + 340, 160, "", "bad", { w: 680, h: 34 }), num("c0", 60, 200, bs, "bad", { prefix: "steps: ", suffix: `, longest chain ${bl}`, anchor: "start", size: 16 })].concat(k ? [text("l1", 60, 260, "splitmix64 + seed", "done", { anchor: "start", size: 16 }), cell("b1", 60 + Math.max(3, 680 * gs / bs) / 2, 300, "", "done", { w: Math.max(3, 680 * gs / bs), h: 34 }), num("c1", 60, 340, gs, "done", { prefix: "steps: ", suffix: `, longest chain ${gl}`, anchor: "start", size: 16 })] : []);
+  return [
+    { say: "Measured: 1000 keys, all multiples of the bucket count 1109, inserted with the default hash.", els: f(0) },
+    { say: "The same 1000 keys with the seeded hash. The bar is really that short.", els: f(1) },
+    { say: "Cost of the fix: three multiplications and shifts per operation.", els: f(1).concat([badge("b1", 200, 405, "expected O(1) per operation", "done"), badge("b2", 560, 405, "without a seed: O(n) in the worst case", "bad")]) }
+  ];
+})();
+const pit = [
+  "<b>reserve is not a defence.</b> Neither <code>reserve</code> nor <code>max_load_factor</code> changes the hash. The keys still share one bucket.",
+  "<b>Pairs do not compile.</b> There is no std::hash for pair. Pack two ints: <code>(uint64_t(a) &lt;&lt; 32) | uint32_t(b)</code>.",
+  "<b>cnt[x] in a query creates x.</b> The map grows with every miss. Use <code>find</code> or <code>count</code>."
+];
+const trig = [
+  "Large or sparse integer keys, and you never need them in order.",
+  "Any contest with open hacking: seed the hash, or use <code>map</code> / sort, which are O(log n) with no bad case.",
+  "Time is tight: <code>gp_hash_table</code> with the same hash is usually several times faster."
+];
+const tryIt = {
+  hint: "Format: <code>keys</code>, optionally <code>| plain</code> for the default hash. Up to 13 keys from 0 to 9999. With <code>plain</code>, try multiples of 13.",
+  value: "26 39 52 7 65 26 78 91", tests: ["13 26 39 52 65 | plain", "5", "0 1 2 3 4 5 6 7 8 9 10 11 12 | plain"],
+  run(t) { const p = t.split("|"), a = ints(p[0], "Keys must be integers."); if (p.length > 2 || (p[1] && p[1].trim() !== "plain")) throw new Error("After | only the word plain is allowed."); if (a.length > 13) throw new Error("Use at most 13 keys, so that the table keeps 13 buckets."); if (a.some(x => x < 0 || x > 9999)) throw new Error("Keys must be from 0 to 9999."); const plain = !!p[1]; return run(a, plain ? ident() : safe(S1), "", { dec: plain, ask: [a[0]], intro: plain ? "Default hash: the key itself." : "Seeded hash: splitmix64(key + seed)." }).fr; }
+};
+const practice = [
+  { name: "Distinct Numbers", url: "https://cses.fi/problemset/task/1621", judge: "CSES", level: "easy", note: "compare set, sort and safe_map" },
+  { name: "Registration System (4C)", url: "https://codeforces.com/problemset/problem/4/C", judge: "Codeforces", level: "easy", note: "string keys" },
+  { name: "Powers of Two (702B)", url: "https://codeforces.com/problemset/problem/702/B", judge: "Codeforces", level: "easy", note: "31 lookups per element" },
+  { name: "Subarray Sums II", url: "https://cses.fi/problemset/task/1661", judge: "CSES", level: "medium", note: "prefix sums as keys" },
+  { name: "Blowing up unordered_map (blog)", url: "https://codeforces.com/blog/entry/62393", judge: "Codeforces", level: "medium", note: "the attack and this fix" }
+];
+const TOPIC = {
+  title: "unordered_map and anti-hash safety",
+  subtitle: "By default hash(x) = x, so chosen keys can all fall into one bucket. Mix the key with a secret seed and no test can aim any more.",
+  code: CODE, tryIt,
+  legend: [["cur", "current key / bucket"], ["done", "short chain"], ["bad", "long chain"], ["active", "compared on lookup"], ["acc", "waiting"], ["idle", "bucket"]],
+  scenes: scenes([s1, s2, s3, R4.fr, s5, s6, run([39, 5, 39, 52, 5, 39], safe(S2), "", { intro: "Counting with duplicates, under another seed.", ask: [39, 40] }).fr, pitScene(pit, trig), [], [{ say: "Practice. Then keep CustomHash in your template and never think about it again.", extra: H.practice(practice), els: s3[1].els }]])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body></html>

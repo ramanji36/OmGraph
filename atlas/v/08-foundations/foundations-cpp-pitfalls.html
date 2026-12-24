@@ -1,0 +1,164 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>C++ pitfalls (overflow, unsigned, double precision) · CP Atlas</title><meta name="topic" content="foundations-cpp-pitfalls"><meta name="description" content="Machine integers live on a ring with a seam and doubles live on a grid that gets coarser. Know where the seam and the grid are and the silent wrong answers disappear."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title C++ pitfalls (overflow, unsigned, double precision)
+// @blurb Machine integers live on a ring with a seam and doubles live on a grid that gets coarser. Know where the seam and the grid are and the silent wrong answers disappear.
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+long long isqrt(long long n) {              // exact floor(sqrt(n)), n >= 0
+    long long x = sqrt((double)n);          // may be off by one for large n
+    while (x > 0 && x > n / x) x--;         // x*x > n, without overflow
+    while (x + 1 <= n / (x + 1)) x++;       // (x+1)^2 <= n
+    return x;
+}
+long long adjDiffSum(const vector<int>& v) {
+    long long sum = 0;
+    for (int i = 0; i + 1 < ssize(v); i++)          // ssize is signed: safe when empty
+        sum += llabs((long long)v[i + 1] - v[i]);   // widen BEFORE subtracting
+    return sum;
+}
+bool mulExceeds(long long a, long long b, long long limit) {  // a * b > limit? (all >= 0)
+    if (a == 0 || b == 0) return false;
+    return a > limit / b;                           // divide, do not multiply
+}
+
+int main() {
+    long long n; cin >> n;
+    cout << isqrt(n) << "\\n";
+    int k; cin >> k;
+    vector<int> v(k);
+    for (int& x : v) cin >> x;
+    cout << adjDiffSum(v) << "\\n";
+    long long a, b, limit; cin >> a >> b >> limit;
+    cout << (mulExceeds(a, b, limit) ? "YES" : "NO") << "\\n";
+}`;
+
+/* small shorthands for the element specs */
+const L = s => H.lineOf(CODE, s);
+const tx = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label: String(label), s: s || "plain", ...o });
+const ce = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...o });
+const nd = (id, x, y, label, s, o) => ({ t: "node", id, x, y, label: String(label), s: s || "idle", ...o });
+const ed = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s: s || "idle", ...o });
+const bx = (id, x, y, w, h, s, o) => ({ t: "box", id, x, y, w, h, s: s || "idle", ...o });
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s: s || "idle" });
+const dt = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", ...o });
+const ct = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s: s || "plain", ...o });
+const ulist = l => "<ul>" + l.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (l, s, h) => l.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 120, w: 240, h: h || 250, html: p, s }));
+const cardScene = (pit, trig, h) => [
+  { say: "Three traps to avoid.", extra: ulist(pit), els: cards(pit, "bad", h) },
+  { say: "Use it when you see one of these.", extra: ulist(trig), els: cards(trig, "done", h) }];
+const makeScenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i < 8 ? i : 8] });
+const ints = text => { const a = text.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || a.some(x => !Number.isInteger(x))) throw new Error("Use whole numbers separated by spaces."); return a; };
+const bar = (id, x0, y, w, h, label, s, o) => ce(id, x0 + w / 2, y, label, s, { w, h, ...o });   // cell given by its left edge
+
+const LN = { sq: L("long long x = sqrt("), dn: L("x > n / x) x--"), up: L("x++;       //"), rt: L("return x;"), loop: L("i + 1 < ssize(v)"), add: L("sum += llabs"), rs: L("return sum;"), z: L("if (a == 0"), mul: L("return a > limit / b") };
+const M32 = 2n ** 32n, fmt = x => String(x).replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0");
+const toInt = x => { let r = ((x % M32) + M32) % M32; return r >= 2n ** 31n ? r - M32 : r; };
+
+/* ---------- the ring of all 2^32 bit patterns, 0 at the top, clockwise ---------- */
+const CX = 215, CY = 232, RR = 135;
+const at = (f, r = RR) => [CX + r * Math.sin(2 * Math.PI * f), CY - r * Math.cos(2 * Math.PI * f)];
+const frac = v => Number((((BigInt(v) % M32) + M32) % M32)) / 2 ** 32;
+const arc = (f0, f1, r = RR) => { const n = Math.max(2, Math.ceil(Math.abs(f1 - f0) * 60)); return Array.from({ length: n + 1 }, (_, i) => at(f0 + (f1 - f0) * i / n, r)); };
+function ring(uns, o = {}) {
+  const els = [{ t: "poly", id: "ring", pts: arc(0, 1).slice(0, -1), s: "idle" }];
+  const sf = uns ? 0 : .5; els.push(ed("seam", ...at(sf, RR - 22), ...at(sf, RR + 22), "bad", { w: 4 }));
+  const lab = uns ? [["0", .03, "start"], ["2³²−1", -.03, "end"], ["2³⁰", .25, "start"], ["2³¹", .5, "middle"], ["3·2³⁰", .75, "end"]] : [["0", 0, "middle"], ["2³⁰", .25, "start"], ["2³¹−1", .47, "start"], ["−2³¹", .53, "end"], ["−2³⁰", .75, "end"]];
+  lab.forEach(([t, f, a], i) => { const [x, y] = at(f, RR + 26); els.push(tx("rl" + i, f === .5 ? x : x, f === .5 ? y + 6 : y, t, "plain", { anchor: a, size: 14 })); });
+  els.push(tx("rt", CX, CY, uns ? "unsigned" : "int", "idle", { size: 18 }));
+  (o.arcs || []).forEach((a, i) => els.push({ t: "poly", id: "arc" + (a.id || i), pts: arc(a.f0, a.f1, RR - 12), s: a.s || "cur", closed: false }));
+  (o.pts || []).forEach((p, i) => els.push(nd("pt" + (p.id || i), ...at(p.f), "", p.s || "cur", { r: 8 })));
+  if (o.go) els.push(dt("go", arc(o.go[0], o.go[1]), o.goS || "cur", { dur: o.dur || 1400 }));
+  (o.t || []).forEach((q, i) => els.push(tx("t" + i, 450, 110 + i * 42, q[0], q[1], { anchor: "start", size: q[2] || 18, mono: q[3] !== false })));
+  return els.concat(o.more || []);
+}
+/* bits of a 32-bit pattern in two rows of 16, bit 31 first */
+function bits(v, o = {}) { const u = ((BigInt(v) % M32) + M32) % M32; return Array.from({ length: 32 }, (_, i) => { const b = 31 - i, on = Number((u >> BigInt(b)) & 1n); return ce("b" + b, 80 + (i % 16) * 42 + (Math.floor((i % 16) / 8) * 10), i < 16 ? 160 : 230, on, o.st && o.st(b, on) || (on ? "done" : "idle"), { w: 38, h: 40, sub: b % 8 === 0 || b === 31 ? b : "" }); }); }
+
+/* ---------- the three functions of the C++, recording frames ---------- */
+function run(n, v, a, b, lim) {
+  const fr = [], push = (say, line, els, hold) => fr.push({ say, line, els, hold }), out = [];
+  const outs = () => tx("out", 40, 430, "output: " + (out.length ? out.join("   ") : ""), "done", { size: 15, mono: true, anchor: "start" });
+  let x = BigInt(Math.floor(Math.sqrt(Number(n))));
+  const line = (s) => [tx("h", 400, 50, "n = " + fmt(n), "plain", { size: 19, mono: true })].concat([-1n, 0n, 1n].flatMap((d, i) => { const y = x + d; return y < 0n ? [] : [ce("k" + y, 145 + i * 255, 160, fmt(y), d === 0n ? s : "idle", { w: 190, h: 50, size: 17 }), tx("q" + y, 145 + i * 255, 215, "x² = " + fmt(y * y), y * y > n ? "bad" : "done", { size: 15 }), bd("v" + y, 145 + i * 255, 250, y * y > n ? "> n" : "≤ n", y * y > n ? "bad" : "done")]; }), [outs()]);
+  push(`sqrt goes through double, which has 53 bits. It returns <b>${fmt(x)}</b>. ${x * x > n ? "Its square is larger than n: one too many." : (x + 1n) * (x + 1n) <= n ? "The next number would also fit: too small." : "Let us check it."}`, LN.sq, line("cur"), 2300);
+  while (x > 0n && x > n / x) { x--; push("x &gt; n / x says x² &gt; n, without ever computing the square. Step down.", LN.dn, line("active"), 2000); }
+  while (x + 1n <= n / (x + 1n)) { x++; push("(x + 1)² still fits into n. Step up.", LN.up, line("active"), 2000); }
+  out.push(x); push(`Now x² ≤ n &lt; (x + 1)²: the answer is exactly <b>${fmt(x)}</b>.`, LN.rt, line("done"));
+  let sum = 0n;
+  const vec = cur => v.map((q, i) => ce("e" + i, 470 + (i % 3) * 112, 95 + Math.floor(i / 3) * 44, q, cur != null && (i === cur || i === cur + 1) ? "cur" : "idle", { w: 106, h: 34 }));
+  if (v.length < 2) push(v.length ? "One element: no neighbours, the loop does not start." : "v is empty. <code>v.size() − 1</code> would step from 0 over the unsigned seam to 2⁶⁴ − 1 and the loop would run away. With <code>i + 1 &lt; ssize(v)</code> we ask 1 &lt; 0: false.", LN.loop, ring(true, { go: v.length ? null : [0, -.02], pts: [{ f: 0, s: "cur" }], t: [["", "plain"], ["", "plain"], ["v.size() = " + v.length, "plain"], v.length ? ["loop: 0 steps", "done"] : ["0 - 1 = 18446744073709551615", "bad", 15]], more: [outs()] }), 2600);
+  for (let i = 0; i + 1 < v.length; i++) {
+    const d = BigInt(v[i + 1]) - BigInt(v[i]), w = toInt(d), bad = w !== d, f0 = frac(v[i]), f1 = f0 + Number(d) / 2 ** 32; sum += d < 0n ? -d : d;
+    push(`v[${i + 1}] − v[${i}] = ${fmt(d)}. ${bad ? `On the int ring this walk crosses the red seam and int would read ${fmt(w)}. Widened to long long first, it is exact.` : "It stays on this side of the seam, so int would be fine here, but long long is always safe."}`, [LN.loop, LN.add],
+      ring(false, { arcs: [{ f0, f1, s: bad ? "bad" : "cur" }], pts: [{ f: f0, s: "idle" }, { f: f1, s: bad ? "bad" : "cur" }], go: [f0, f1], goS: bad ? "bad" : "cur", more: vec(i).concat([tx("d1", 450, 260, "int:       " + w, bad ? "bad" : "done", { anchor: "start", size: 17, mono: true }), tx("d2", 450, 295, "long long: " + d, "done", { anchor: "start", size: 17, mono: true }), tx("d3", 450, 340, "sum = " + sum, "cur", { anchor: "start", size: 19, mono: true, bold: true }), outs()]) }), 2800);
+  }
+  out.push(sum); 
+  const ex = a > 0n && b > 0n && a > lim / b, q = b ? lim / b : lim;
+  const big = [a, q].reduce((s, t) => t > s ? t : s, 1n), W = t => Math.max(4, Number(t * 1000n / big) * .56);
+  push(`Is a·b &gt; limit? The true product is ${fmt(a * b)}${a * b >= 2n ** 63n ? ", too big for long long" : ""}. So compare a with limit / b: ${fmt(a)} ${ex ? "&gt;" : "≤"} ${b ? fmt(q) : "(b = 0: never exceeds)"}.`, b && a ? LN.mul : LN.z,
+    [tx("h", 400, 60, `${a} · ${b} > ${lim} ?`, "plain", { size: 16, mono: true }), tx("m1", 60, 125, "a = " + fmt(a), "cur", { size: 16, anchor: "start" }), bar("ma", 60, 160, W(a), 36, "", ex ? "bad" : "cur"), tx("m2", 60, 235, "limit / b = " + (b ? fmt(q) : "undefined"), "done", { size: 16, anchor: "start" }), bar("mq", 60, 270, b ? W(q) : 4, 36, "", "done"), outs()], 2500);
+  out.push(ex ? "YES" : "NO"); push(`Answer: <b>${ex ? "YES, it exceeds" : "NO, it stays within"}</b> the limit. No overflow on the way.`, LN.mul, fr[fr.length - 1].els.filter(e => e.id !== "out").concat([outs()]));
+  return fr;
+}
+const EX = [999999999999999999n, [2000000000, -2000000000, 5], 4000000000n, 4000000000n, 9223372036854775807n];
+
+const s1 = [];
+{
+  const p = 50000n * 50000n, rows = [["int x = 50000 * 50000;", String(toInt(p))], ["v.size() - 1    // v is empty", String(2n ** 64n - 1n)], ["(long long)sqrt(999999999999999999)", String(Math.floor(Math.sqrt(999999999999999999)))]];
+  const pic = k => rows.flatMap(([c, r], i) => [tx("c" + i, 190, 90 + i * 115, c, "plain", { anchor: "start", size: 18, mono: true }), ...(i < k ? [ce("r" + i, 380, 132 + i * 115, r, "bad", { w: 380, h: 38, size: 17 })] : [])]);
+  s1.push({ say: "Three harmless lines. No compiler error, no crash…", els: pic(0) }, { say: "…and three wrong values. One product went negative, one −1 became huge, one root is too large. Two pictures explain all of them.", els: pic(3) });
+}
+const s2 = [100, 20000, 40000, 46340, 46341, 50000].map((i, q) => { const p = BigInt(i) * BigInt(i), f = frac(0) + Number(p) / 2 ** 32, bad = toInt(p) !== p; return { hold: 1500,
+  say: q === 0 ? "The naive check is the sample test. i·i for i = 100 sits right next to 0, far from any trouble." : q < 3 ? `i = ${fmt(i)}: i·i = ${fmt(p)}. Still correct.` : i === 46340 ? "46 340² is the last square that fits in an int." : i === 46341 ? "One more, and the value is on the other side of the seam: <b>negative</b>." : "The sample never gets here, the judge's largest test does. So check the <b>limits</b>, not the sample.",
+  els: ring(false, { arcs: [{ f0: 0, f1: f, s: bad ? "bad" : "cur" }], pts: [{ f, s: bad ? "bad" : "cur" }], t: [["", "plain"], ["i = " + i, "plain"], ["i * i", "plain"], ["= " + toInt(p), bad ? "bad" : "done", 22]] }) }; });
+const s3 = [];
+s3.push({ say: "All 2³² bit patterns of an int form a <b>ring</b>. Adding walks clockwise. There is one seam, between 2³¹ − 1 and −2³¹.", hold: 2400, els: ring(false, { go: [0, .48], t: [["", "plain"], ["INT_MAX =  2147483647", "plain", 17], ["INT_MIN = -2147483648", "plain", 17]] }) });
+s3.push({ say: "INT_MAX + 1 steps over the seam. In practice you land at −2³¹; officially it is undefined, so the compiler may also delete your overflow check.", hold: 2600, els: ring(false, { go: [.44, .54], goS: "bad", pts: [{ f: .5, s: "bad" }], t: [["", "plain"], ["int x = 2147483647;", "plain"], ["x + 1  →  -2147483648", "bad"]] }) });
+s3.push({ say: "An unsigned type is the same ring with the seam at <b>0</b>. So 0 − 1 is the largest number: that is <code>v.size() − 1</code> for an empty v.", hold: 2600, els: ring(true, { go: [.06, -.03], goS: "bad", pts: [{ f: 0, s: "bad" }], t: [["", "plain"], ["for (i = 0; i < v.size() - 1; i++)", "plain", 16], ["v empty: 0 - 1 = huge", "bad"], ["fix: i + 1 < ssize(v)", "done"]] }) });
+{
+  const p53 = 2n ** 53n, g = (cur, more = []) => { const E = [tx("h", 400, 60, "which whole numbers can a double hold?", "plain", { size: 17 })]; for (let i = -4; i <= 6; i++) { const x = 330 + i * 56, ok = i <= 0 || i % 2 === 0; E.push(ce("g" + i, x, 170, "", ok ? "done" : "ghost", { w: 46, h: 46 }), tx("gl" + i, x, 218, i === 0 ? "2⁵³" : i > 0 ? "+" + i : "−" + -i, ok ? "plain" : "idle", { size: 14 })); } return E.concat(more); };
+  s3.push({ say: "The second picture: a double has 53 significant bits. Up to 2⁵³ ≈ 9·10¹⁵ it holds every whole number, after that only every <b>second</b> one, then every fourth…", hold: 2600, els: g() });
+  s3.push({ say: `2⁵³ + 1 has no place, so it is rounded to a neighbour. That is why sqrt(10¹⁸ − 1) returns 10⁹: the input itself already became 10¹⁸.`, hold: 2800, els: g(0, [dt("d", [[386, 120], [386, 160], [330, 170]], "bad"), tx("m", 400, 290, `(double)${p53 + 1n} == ${BigInt(Number(p53 + 1n))}`, "bad", { mono: true, size: 18 })]) });
+}
+s3.push({ say: "The bits show the overflow too: 50000 · 50000 needs bit 31, and in an int bit 31 is the <b>sign</b>.", hold: 2400, els: bits(2500000000n, { st: (b, on) => b === 31 ? "bad" : on ? "done" : "idle" }).concat([tx("h", 400, 80, "2 500 000 000 as 32 bits", "plain", { size: 18 }), tx("s", 80, 120, "sign", "bad", { size: 14 }), tx("m", 400, 320, "read as int: " + toInt(2500000000n), "bad", { size: 20, mono: true })]) });
+{
+  const mem = parseInt("01010101", 16);
+  s3.push({ say: "And memset writes <b>bytes</b>: value 1 fills all four bytes with 1, which is 16 843 009. Only 0 and −1 do what you expect.", hold: 2400, els: bits(BigInt(mem), { st: (b, on) => on ? "bad" : "idle" }).concat([tx("h", 400, 80, "memset(a, 1, sizeof a)", "plain", { size: 18, mono: true }), tx("m", 400, 320, "a[0] = " + mem, "bad", { size: 20, mono: true })]) });
+}
+const s4 = run(...EX);
+const claims = [
+  "<b>Wrap-around.</b> The machine keeps only the lowest 32 bits, so results are correct modulo 2³². They are correct as numbers only if the true value lies in [−2³¹, 2³¹ − 1].",
+  "<b>Widen first.</b> In <code>(long long)v[i+1] - v[i]</code> both sides become 64-bit before the subtraction. <code>(long long)(v[i+1] - v[i])</code> widens a value that is already broken.",
+  "<b>isqrt is exact.</b> After the first loop x² ≤ n, after the second n &lt; (x+1)². For whole numbers x &gt; ⌊n/x⌋ is the same as x² &gt; n, and the division cannot overflow.",
+  "<b>mulExceeds is exact.</b> a·b &gt; L ⇔ a &gt; L/b ⇔ a &gt; ⌊L/b⌋, because a is a whole number."];
+const ff = k => s4.find(f => f.line === k || (Array.isArray(f.line) && f.line.includes(k)));
+const s5 = [{ say: "50 000² walks 0.58 of the ring and lands left of the seam: 2.5·10⁹ − 2³² = −1 794 967 296.", els: s2[5].els }, { say: "The walk from 2·10⁹ to −2·10⁹ is almost a full turn. Only a longer ring (64 bits) can represent it.", line: LN.add, els: ff(LN.add).els }, { say: "The double estimate is only a starting point. The two loops prove the result from both sides.", line: [LN.dn, LN.up], els: ff(LN.rt).els }, { say: "One division replaces a product that would need more than 64 bits.", line: LN.mul, els: ff(LN.mul).els }].map((f, i) => ({ ...f, extra: H.claims(claims, i) }));
+const s6 = [];
+{
+  const xl = e => 200 + e * 18, Q = [["n = 2·10⁵", 5.3], ["pairs n²", 10.6], ["sum of n values 10⁹", 14.3], ["product of two values", 18], ["product · 10⁹+7", 27]], lim = [["int", 9.33, "bad"], ["double, exact", 15.95, "active"], ["long long", 18.96, "acc"]];
+  const pic = k => lim.flatMap(([n, e, s], i) => [bx("l" + i, xl(e), 78, 3, 290, s), tx("ln" + i, xl(e) + (i === 1 ? -4 : 2), i === 1 ? 40 : 60, n, s, { size: 14 })]).concat(Q.slice(0, k).flatMap(([n, e], i) => [tx("q" + i, 185, 110 + i * 56, n, "plain", { size: 14.5, anchor: "end" }), bar("qb" + i, 200, 110 + i * 56, e * 18, 26, "", e < 9.33 ? "done" : e < 18.96 ? "active" : "bad")]));
+  s6.push({ say: "The check costs nothing: O(1) per expression. Take the largest possible value on a log scale and see which lines it crosses.", els: pic(1) }, { say: "Counting pairs or adding up values passes the int line immediately: long long.", els: pic(3) }, { say: "A product of two values up to 10⁹ is 10¹⁸. It fits in long long, barely, but no longer in a double.", els: pic(4) }, { say: "A third factor needs __int128, or a modulo after each multiplication.", els: pic(5).concat([bd("b1", 330, 410, "int 2.1·10⁹", "bad"), bd("b2", 500, 410, "double 9·10¹⁵", "active"), bd("b3", 680, 410, "long long 9.2·10¹⁸", "acc")]) });
+}
+const s7 = run(26n, [], 3n, 4n, 12n);
+const s8 = cardScene([
+  "<b>Shifts.</b> <code>1 &lt;&lt; k</code> is an int shift: with k ≥ 32 it is undefined, even if the target is long long. Write <code>1LL &lt;&lt; k</code> or <code>1ULL &lt;&lt; k</code>.",
+  "<b>Precedence.</b> <code>mask &amp; 1 == 0</code> means <code>mask &amp; (1 == 0)</code>. Always put the &amp; in parentheses.",
+  "<b>abs, pow, sqrt.</b> abs(INT_MIN) overflows; pow and sqrt return doubles. Use a loop for powers and isqrt for roots."
+], [
+  "<b>Before submitting:</b> for each +, −, · ask for the largest value. For each index ask what happens at 0 and at n.",
+  "<b>While testing:</b> compile with <code>-Wall -Wextra -fsanitize=address,undefined</code>. It names the exact line of an overflow or a bad index.",
+  "<b>Wrong answer only on big tests</b>: overflow. Runtime error only on tiny tests: empty container, size() − 1. Crash on a long path: deep recursion."]);
+const tryIt = { hint: "<code>n | v… | a b limit</code>. n ≥ 0, up to 6 int values (may be empty), and three numbers ≥ 0.", value: "1000000 | 2147483647 -1 7 | 100000 100000 9999999999", tests: ["0 | | 0 5 3", "9223372036854775807 | -2147483648 2147483647 | 9223372036854775807 2 9223372036854775807", "999999999999999999 | 5 | 3 4 12", "2 | 1 2 3 4 5 6 | 4 4 15"],
+  run(t) { const p = t.split("|").map(s => s.trim()); if (p.length !== 3) throw new Error("Write n | v… | a b limit."); const big = s => { if (!/^-?\d{1,19}$/.test(s)) throw new Error(`"${s}" is not a whole number that fits.`); return BigInt(s); }; const n = big(p[0]), v = p[1] ? p[1].split(/[\s,]+/).map(big) : [], c = p[2].split(/[\s,]+/).map(big), MX = 2n ** 63n - 1n; if (v.length > 6) throw new Error("At most 6 values in v."); if (v.some(x => toInt(x) !== x)) throw new Error("Values of v must fit in an int."); if (c.length !== 3) throw new Error("The last part needs a, b and limit."); if ([n, ...c].some(x => x < 0n || x > MX)) throw new Error("n, a, b, limit must be 0 to 2^63 − 1."); return run(n, v.map(Number), ...c); } };
+const s10 = [{ say: "Practice: each of these is famous for exactly one of the traps.", els: s2[4].els, extra: H.practice([
+  { name: "Weird Algorithm", url: "https://cses.fi/problemset/task/1068", judge: "CSES", level: "easy", note: "3n + 1 leaves int" },
+  { name: "Theatre Square (1A)", url: "https://codeforces.com/problemset/problem/1/A", judge: "Codeforces", level: "easy", note: "product 10¹⁸, ceiling without doubles" },
+  { name: "Missing Coin Sum", url: "https://cses.fi/problemset/task/2183", judge: "CSES", level: "easy", note: "the sum needs long long" },
+  { name: "Exponentiation", url: "https://cses.fi/problemset/task/1095", judge: "CSES", level: "easy", note: "never use pow" },
+  { name: "Multiplication Table", url: "https://cses.fi/problemset/task/2422", judge: "CSES", level: "medium", note: "counts up to n², binary search bounds" }]) }];
+const TOPIC = { title: "C++ pitfalls: overflow, unsigned, double precision", subtitle: "Integers live on a ring with a seam, doubles on a grid that gets coarser. Most silent wrong answers are one of these two pictures.",
+  code: CODE, tryIt, legend: [["bad", "seam / broken value"], ["done", "correct"], ["cur", "current"], ["active", "adjusted"], ["idle", "not used"]], scenes: makeScenes([s1, s2, s3, s4, s5, s6, s7, s8, s10]) };
+
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

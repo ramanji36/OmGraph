@@ -1,0 +1,199 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fibonacci identities · CP Atlas</title><meta name="topic" content="alg-fibonacci-identities"><meta name="description" content="Count domino tilings of a 2 × (m+n−1) strip and cut it: no pair crosses, or one does. That single split gives the addition identity, and from it sums, squares, Cassini and the gcd rule."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title Fibonacci identities
+// @blurb Count domino tilings of a 2 × (m+n−1) strip and cut it: no pair crosses, or one does. That single split gives the addition identity, and from it sums, squares, Cassini and the gcd rule.
+const TITLE = "Fibonacci identities";
+const SUBTITLE = "Cut a domino strip in two. Either nothing crosses the cut or exactly one horizontal pair does, so F(m+n) = F(m)·F(n+1) + F(m−1)·F(n). Fast doubling and gcd(F(m), F(n)) = F(gcd(m, n)) both follow from that split.";
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+typedef unsigned long long ull;
+ll M;                                            // modulus, up to 2e9
+
+pair<ll, ll> fib(ull n) {                        // (F_n, F_{n+1}) mod M
+    ll a = 0, b = 1 % M;
+    for (int bit = 63; bit >= 0; --bit) {
+        ll t = ((2 * b - a) % M + M) % M;
+        ll d = a * t % M;                        // F_2k   : addition identity, m = n = k
+        ll e = (a * a + b * b) % M;              // F_2k+1
+        a = d; b = e;
+        if (n >> bit & 1) { ll c = (a + b) % M; a = b; b = c; }
+    }
+    return {a, b};
+}
+
+int main() {
+    ull m, n;
+    cin >> m >> n >> M;                          // m, n >= 0
+    auto [fm, fm1] = fib(m);
+    auto [fn, fn1] = fib(n);
+    ll fmp = (fm1 - fm + M) % M;                 // F_{m-1}
+    cout << (fm * fn1 + fmp * fn) % M << "\n";   // F_{m+n}: cut the strip
+    cout << (fn + fn1 - 1 + M) % M << "\n";      // F_0 + ... + F_n = F_{n+2} - 1
+    cout << fn * fn1 % M << "\n";                // F_1^2 + ... + F_n^2
+    cout << fib(gcd(m, n)).first << "\n";        // gcd(F_m, F_n), reduced only at the end
+}`;
+const L = s => H.lineOf(CODE, s);
+const LN = { dbl: L("F_2k   : addition"), odd: L("// F_2k+1"), add: L("// F_{m+n}: cut the strip"), pre: L("= F_{n+2} - 1"), sq: L("F_1^2 + ... + F_n^2"), gcd: L("reduced only at the end"), prev: L("// F_{m-1}"), read: L("cin >> m >> n >> M;") };
+/* ---------- small drawing helpers ---------- */
+const tx = (id, x, y, label, o) => Object.assign({ t: "text", id, x, y, label: String(label), size: 16 }, o);
+const ce = (id, x, y, label, s, o) => Object.assign({ t: "cell", id, x, y, label: String(label), s }, o);
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const dt = (id, path, s, o) => Object.assign({ t: "dot", id, path, s: s || "cur", dur: 1100 }, o);
+const bx = (id, x, y, w, h, s, o) => Object.assign({ t: "box", id, x, y, w, h, s }, o);
+const cards = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 105, w: 236, h: 230, html: p, s }));
+const ul = list => "<ul>" + list.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const sup = n => String(n).split("").map(c => c === "-" ? "⁻" : "⁰¹²³⁴⁵⁶⁷⁸⁹"[+c]).join("");
+const sub = n => String(n).split("").map(c => c === "-" ? "₋" : "₀₁₂₃₄₅₆₇₈₉"[+c]).join("");
+const F = [0, 1]; for (let i = 2; i <= 60; i++) F.push(F[i - 1] + F[i - 2]);
+/* every tiling of a 2 × w strip: 1 = one vertical domino, 2 = a horizontal pair */
+function tilings(w) { if (w < 0) return []; if (w === 0) return [[]]; return tilings(w - 1).map(t => [1, ...t]).concat(tilings(w - 2).map(t => [2, ...t])); }
+function strip(key, parts, x, y, u, col) {
+  const els = []; let c = 0;
+  for (const p of parts) {
+    const s = col ? col(c, p) : "idle";
+    if (p === 1) els.push(ce(key + "a" + c, x + (c + .5) * u, y, "", s, { w: u - 4, h: 2 * u - 4 }));
+    else for (const q of [0, 1]) els.push(ce(key + "ab"[q] + c, x + (c + 1) * u, y + (q - .5) * u, "", s, { w: 2 * u - 4, h: u - 4 }));
+    c += p;
+  }
+  return els;
+}
+
+/* ---------- recorder 1: enumerate the tilings, cut after column m−1 ---------- */
+function cutRun(m, n) {
+  const W = m + n - 1, all = tilings(W).map((p, id) => { let c = 0, cross = false; const l = [], r = []; for (const q of p) { if (q === 2 && c === m - 2) cross = true; else (c < m - 1 ? l : r).push(q); c += q; } return { id, p, cross, l: l.join(""), r: r.join("") }; });
+  const frames = [], u = Math.min(26, Math.floor(135 / W)), sw = W * u, rowH = 2 * u + 20, cutX = (m - 1) * u;
+  const g1 = all.filter(t => !t.cross), g2 = all.filter(t => t.cross);
+  const pos0 = {}, pos1 = {}, half = Math.ceil(all.length / 2);
+  all.forEach((t, i) => { pos0[t.id] = [all.length > 4 ? (i < half ? 210 : 455) : 332, 110 + (i % (all.length > 4 ? half : 9)) * rowH]; });
+  const place = (g, x0) => {
+    const ls = [...new Set(g.map(t => t.l))], rs = [...new Set(g.map(t => t.r))], flip = ls.length > rs.length;
+    g.forEach((t, i) => { let a = ls.indexOf(t.l), b = rs.indexOf(t.r); if (flip) [a, b] = [b, a]; if (Math.min(ls.length, rs.length) === 1) { a = i % 2; b = i >> 1; } pos1[t.id] = [x0 + a * (sw + 32), 130 + b * rowH]; });
+    return [ls.length, rs.length];
+  };
+  const [l1, r1] = place(g1, 45), [l2, r2] = place(g2, 455);
+  const draw = (pos, col, more, cut) => all.flatMap(t => strip("t" + t.id + "_", t.p, pos[t.id][0], pos[t.id][1], u, (c, p) => col(t, c, p)))
+    .concat(cut ? all.map(t => ({ t: "edge", id: "cut" + t.id, x1: pos[t.id][0] + cutX, y1: pos[t.id][1] - u - 6, x2: pos[t.id][0] + cutX, y2: pos[t.id][1] + u + 6, r1: 0, r2: 0, s: "cur", w: 2.5 })) : [], more);
+  const push = (say, line, els) => frames.push({ say, line, els });
+  const isX = (t, c, p) => t.cross && p === 2 && c === m - 2;
+  const side = (t, c, p) => isX(t, c, p) ? "hi" : c < m - 1 ? "acc" : "done";
+  push(`All tilings of a 2 × ${W} strip with dominoes: a column is one vertical domino, or two columns hold a horizontal pair. There are <b>${all.length} = F${sub(W + 1)}</b>.`, LN.read, draw(pos0, () => "idle", [tx("h0", 400, 45, `2 × ${W} strip: ${all.length} tilings`, { size: 18, bold: true })]));
+  push(m > 1 ? `Cut every strip after column ${m - 1}. ${g2.length ? `In ${g2.length} of them a horizontal pair (pink) crosses the cut.` : "Nothing crosses."}` : "With m = 1 the cut is at the left border, so nothing can cross it.", LN.add, draw(pos0, (t, c, p) => isX(t, c, p) ? "hi" : "idle", [tx("h0", 400, 45, `cut after column ${m - 1}`, { size: 18, bold: true, s: "cur" })], true));
+  const heads = [tx("h1", 45, 50, `no pair crosses: ${g1.length}`, { anchor: "start", bold: true, s: "done" }), tx("h2", 455, 50, `one pair crosses: ${g2.length}`, { anchor: "start", bold: true, s: "hi" })];
+  push("Separate the two kinds. There is no third kind: only one pair can sit on a cut.", LN.add, draw(pos1, (t, c, p) => isX(t, c, p) ? "hi" : "idle", heads, true));
+  push(`Left and right parts are tiled independently, so each group is a full product: <b>${l1} × ${r1}</b> with nothing crossing, <b>${l2} × ${r2}</b> with a crossing pair.`, LN.add,
+    draw(pos1, side, heads.concat([tx("f1", 45, 78, `F${sub(m)} · F${sub(n + 1)} = ${F[m]} · ${F[n + 1]}`, { anchor: "start", s: "done" }), tx("f2", 455, 78, `F${sub(m - 1)} · F${sub(n)} = ${F[m - 1]} · ${F[n]}`, { anchor: "start", s: "hi" })]), true));
+  push(`Add them: <b>F${sub(m + n)} = ${F[m]}·${F[n + 1]} + ${F[m - 1]}·${F[n]} = ${F[m + n]}</b>. That is the addition identity.`, LN.add,
+    draw(pos1, side, heads.concat([tx("f1", 45, 78, `F${sub(m)} · F${sub(n + 1)} = ${F[m] * F[n + 1]}`, { anchor: "start", s: "done" }), tx("f2", 455, 78, `F${sub(m - 1)} · F${sub(n)} = ${F[m - 1] * F[n]}`, { anchor: "start", s: "hi" }), tx("sum", 400, 395, `F${sub(m + n)} = ${F[m] * F[n + 1]} + ${F[m - 1] * F[n]} = ${F[m + n]}`, { size: 22, bold: true, s: "cur" })]), true));
+  return frames;
+}
+
+/* ---------- recorder 2: gcd of Fibonacci numbers = Euclid on the indices ---------- */
+function gcdRun(m0, n0) {
+  let a = Math.max(m0, n0), b = Math.min(m0, n0); const frames = [], u = Math.min(40, 620 / a), X = 90, h = 46;
+  const bars = (a, b, chunks, o) => {
+    const els = [tx("ia", X - 14, 140, a, { anchor: "end", size: 18, mono: true }), tx("ib", X - 14, 250, b, { anchor: "end", size: 18, mono: true })];
+    let x = X;
+    if (chunks) { const q = Math.floor(a / b), r = a % b; for (let i = 0; i < q; i++) { els.push(ce("q" + i, x + b * u / 2, 140, b * u > 34 ? b : "", "idle", { w: b * u - 4, h })); x += b * u; } if (r) els.push(ce("ra", x + r * u / 2, 140, r * u > 20 ? r : "", "active", { w: r * u - 4, h })); }
+    else els.push(ce("ra", X + a * u / 2, 140, a, o.sa || "acc", { w: a * u - 4, h }));
+    if (b) els.push(ce("rb", X + b * u / 2, 250, b * u > 20 ? b : "", o.sb || "done", { w: b * u - 4, h }));
+    els.push(tx("va", 400, 325, `F${sub(a)} = ${F[a]}`, { s: "acc", size: 18 }), tx("vb", 400, 355, `F${sub(b)} = ${F[b]}`, { s: "done", size: 18 }));
+    els.push(tx("top", 400, 60, o.top, { size: 19, bold: true, s: o.st || "plain" })); return els;
+  };
+  frames.push({ say: `Now gcd(F${sub(a)}, F${sub(b)}). Draw only the <b>indices</b> ${a} and ${b} as bars.`, line: LN.gcd, els: bars(a, b, false, { top: `gcd(F${sub(a)}, F${sub(b)}) = ?` }) });
+  let guard = 0;
+  while (b && guard++ < 12) {
+    const r = a % b, q = Math.floor(a / b);
+    frames.push({ say: `Cut pieces of length ${b} off the index ${a}. In F${sub(a)} = F${sub(a - b)}·F${sub(b + 1)} + F${sub(a - b - 1)}·F${sub(b)} the last term is a multiple of F${sub(b)}, and F${sub(b + 1)} shares no factor with it. So the gcd stays and the index drops${q > 1 ? `, ${q} times` : ""}.`, line: LN.gcd, els: bars(a, b, true, { top: `gcd(F${sub(a)}, F${sub(b)}) = gcd(F${sub(b)}, F${sub(r)})` }) });
+    a = b; b = r;
+    if (b) frames.push({ say: `Indices are now ${a} and ${b}: exactly Euclid's algorithm.`, line: LN.gcd, els: bars(a, b, false, { top: `gcd(F${sub(a)}, F${sub(b)}) = ?` }) });
+  }
+  let g = F[m0], y = F[n0]; while (y) [g, y] = [y, g % y];
+  frames.push({ say: `Index 0 has F₀ = 0, so <b>gcd(F${sub(m0)}, F${sub(n0)}) = F${sub(a)} = ${F[a]}</b>, and ${a} = gcd(${m0}, ${n0}).${g === F[a] ? ` Checked directly: gcd(${F[m0]}, ${F[n0]}) = ${g}.` : " MISMATCH"}`, line: LN.gcd, els: bars(a, 0, false, { sa: "cur", top: `gcd(F${sub(m0)}, F${sub(n0)}) = F${sub(a)} = ${F[a]}`, st: "cur" }) });
+  return frames;
+}
+
+/* ---------- squares F_i × F_i spiral into an F_n × F_{n+1} rectangle ---------- */
+function squares(k, u, X, Y, hot) {
+  const els = []; let w = 0, h = 0;
+  for (let i = 1; i <= k; i++) { const s = F[i]; let x, y; if (i % 2) { x = w; y = 0; w += s; h = Math.max(h, s); } else { x = 0; y = h; if (i === 2) { x = 0; } h += s; w = Math.max(w, s); }
+    els.push(ce("s" + i, X + (x + s / 2) * u, Y + (y + s / 2) * u, s * u > 24 ? s + "²" : "", i === hot ? "cur" : i % 2 ? "acc" : "done", { w: s * u - 3, h: s * u - 3, size: 15 })); }
+  return { els, w, h };
+}
+/* prefix sums: F_i is the gap between F_{i+1} and F_{i+2} */
+function gaps(k, n) {
+  const u = 640 / F[n + 2], X = 80, els = [];
+  for (let i = 1; i <= k; i++) els.push(ce("g" + i, X + (F[i + 1] + F[i] / 2) * u, 190, F[i], i === k ? "cur" : "done", { w: F[i] * u - 3, h: 50 }));
+  els.push(ce("g0", X + u / 2, 190, "1", "bad", { w: u - 3, h: 50, sub: "gap" }));
+  for (let i = 2; i <= k + 2; i++) els.push({ t: "edge", id: "m" + i, x1: X + F[i] * u, y1: 225, x2: X + F[i] * u, y2: 250 + (i % 2) * 18, r1: 0, r2: 0, s: "idle" }, tx("mt" + i, X + F[i] * u, 264 + (i % 2) * 18, "F" + sub(i), { size: 14 }));
+  return els;
+}
+
+/* ---------- scenes ---------- */
+const CUT = cutRun(3, 3), GCD = gcdRun(18, 12);
+const cp = f => H.clone(f.els);
+const demo = tilings(5)[4];
+const s1 = [
+  { say: "Fibonacci numbers with huge indices. Evaluate F<sub>m+n</sub>, sums, sums of squares and <b>gcd(F<sub>m</sub>, F<sub>n</sub>)</b> without walking the sequence.",
+    els: H.arr("f", F.slice(0, 13), { x: 62, y: 170, w: 46, gap: 6, subs: true, states: F.slice(0, 13).map((_, i) => i === 6 || i === 9 ? "cur" : "idle") }).concat([tx("q", 400, 275, "gcd(F₆, F₉) = gcd(8, 34) = 2 = F₃", { size: 20, s: "cur" }), tx("q2", 400, 315, "3 = gcd(6, 9)", { size: 17 })]) },
+  { say: "The picture to keep: <b>F<sub>w+1</sub> counts the domino tilings of a 2 × w strip</b>. The last column is one vertical domino (w−1 left) or part of a horizontal pair (w−2 left).",
+    els: strip("d", [1, 2, 1, 1], 270, 200, 52, c => c === 1 ? "hi" : "acc").concat([tx("q", 400, 320, "one of the F₆ = 8 tilings of a 2 × 5 strip", { size: 18 })]) }
+];
+const s2 = [2, 5, 8, 12].map(k => ({ hold: 900, say: `Walk the recurrence: ${k} additions to reach F${sub(k)}.`,
+  els: H.arr("f", F.slice(0, 13), { x: 62, y: 170, w: 46, gap: 6, subs: true, states: F.slice(0, 13).map((_, i) => i === k ? "cur" : i < k ? "done" : "idle") }).concat([{ t: "counter", id: "c", x: 400, y: 280, value: k, prefix: "additions: ", size: 24, s: "active" }]) }));
+s2.push({ say: "For an index near 10<sup>18</sup> that is 10<sup>18</sup> additions, and F<sub>n</sub> itself has about 2·10<sup>17</sup> digits, so a direct gcd is hopeless too.", els: H.arr("f", F.slice(0, 13), { x: 62, y: 170, w: 46, gap: 6, subs: true }).concat([{ t: "counter", id: "c", x: 400, y: 280, value: 1e18, from: 12, prefix: "additions: ", size: 24, s: "bad", dur: 1500 }, bd("b", 400, 335, "recurrence: O(n)", "bad")]) });
+const s3 = [CUT[0], CUT[1], CUT[2], CUT[4]].map(H.clone);
+s3[0].say = "Take <b>all</b> tilings of one strip. We will count them in a second way.";
+s3[3].say = "Left and right of the cut are independent, so <b>F<sub>m+n</sub> = F<sub>m</sub>·F<sub>n+1</sub> + F<sub>m−1</sub>·F<sub>n</sub></b>. Every other identity here is this one picture.";
+const s4 = CUT.map(H.clone).concat(GCD.map(H.clone));
+const s5 = [];
+{
+  const cl = [
+    "<b>Addition.</b> No crossing: a 2×(m−1) strip and a 2×n strip, F<sub>m</sub>·F<sub>n+1</sub>. One crossing pair uses a column on each side: 2×(m−2) and 2×(n−1), F<sub>m−1</sub>·F<sub>n</sub>. Same as the matrix entry of Q<sup>m</sup>Q<sup>n</sup>, Q = [[1,1],[1,0]].",
+    "<b>Cassini.</b> Q<sup>n</sup> = [[F<sub>n+1</sub>, F<sub>n</sub>], [F<sub>n</sub>, F<sub>n−1</sub>]] and det Q = −1, so F<sub>n+1</sub>F<sub>n−1</sub> − F<sub>n</sub>² = (−1)<sup>n</sup>. Neighbours are therefore coprime.",
+    "<b>Prefix sum.</b> F<sub>i</sub> = F<sub>i+2</sub> − F<sub>i+1</sub> is the gap between consecutive marks. The gaps join up from F<sub>2</sub> = 1 to F<sub>n+2</sub>: ΣF<sub>i</sub> = F<sub>n+2</sub> − 1.",
+    "<b>Squares.</b> A square of side F<sub>i</sub> fits exactly on the long side of the F<sub>i−1</sub> × F<sub>i</sub> rectangle and makes it F<sub>i</sub> × F<sub>i+1</sub>. Area: ΣF<sub>i</sub>² = F<sub>n</sub>·F<sub>n+1</sub>.",
+    "<b>gcd.</b> F<sub>m</sub> = F<sub>m−n</sub>F<sub>n+1</sub> + F<sub>m−n−1</sub>F<sub>n</sub> and gcd(F<sub>n+1</sub>, F<sub>n</sub>) = 1, so gcd(F<sub>m</sub>, F<sub>n</sub>) = gcd(F<sub>m−n</sub>, F<sub>n</sub>): Euclid on the indices."
+  ];
+  s5.push({ say: "Claim 1: the cut gives the addition identity.", extra: H.claims(cl, 0), els: cp(CUT[4]) });
+  const mat = k => [[F[k + 1], F[k]], [F[k], F[k - 1]]];
+  for (const k of [5, 6]) { const M2 = mat(k); s5.push({ say: `Claim 2: the diagonals of Q${sup(k)} differ by exactly 1: ${M2[0][0]}·${M2[1][1]} − ${M2[0][1]}² = ${M2[0][0] * M2[1][1] - M2[0][1] ** 2}.`, extra: H.claims(cl, 1),
+    els: [0, 1].flatMap(i => [0, 1].map(j => ce("q" + i + j, 340 + j * 120, 150 + i * 100, M2[i][j], i === j ? "done" : "acc", { w: 86, h: 66, size: 22 }))).concat([{ t: "edge", id: "d1", x1: 340, y1: 150, x2: 460, y2: 250, r1: 44, r2: 44, s: "done", w: 3 }, { t: "edge", id: "d2", x1: 460, y1: 150, x2: 340, y2: 250, r1: 44, r2: 44, s: "acc", w: 3 }, tx("ql", 250, 200, "Q" + sup(k), { size: 24, bold: true }), tx("qd", 400, 350, `${M2[0][0]}·${M2[1][1]} − ${M2[0][1]}·${M2[1][0]} = ${M2[0][0] * M2[1][1] - M2[0][1] ** 2}`, { size: 22, s: "cur" })]) }); }
+  for (const k of [3, 6]) s5.push({ say: `Claim 3: laid end to end, F₁ … F${sub(k)} fill the line from F₂ = 1 to F${sub(k + 2)} = ${F[k + 2]}. The sum is ${F[k + 2] - 1}.`, line: LN.pre, extra: H.claims(cl, 2), els: gaps(k, 6).concat([tx("ps", 400, 345, `${F.slice(1, k + 1).join(" + ")} = ${F[k + 2]} − 1`, { size: 21, s: "cur" })]) });
+  for (const k of [3, 5, 7]) { const q = squares(k, 21, 180, 60, k); s5.push({ say: `Claim 4: squares of sides F₁ … F${sub(k)} fill a ${F[k]} × ${F[k + 1]} rectangle, so their areas add to ${F[k] * F[k + 1]}.`, hold: 1300, line: LN.sq, extra: H.claims(cl, 3), els: q.els.concat([tx("ar", 400, 385, `Σ Fᵢ² = ${F[k]} · ${F[k + 1]} = ${F[k] * F[k + 1]}`, { size: 20, s: "cur" })]) }); }
+  s5.push({ say: "Claim 5: cutting n off the index never changes the gcd.", extra: H.claims(cl, 4), els: cp(GCD[1]) });
+  s5.push({ say: "All five hold, for every index.", extra: H.claims(cl, 5), els: cp(GCD[GCD.length - 1]) });
+}
+const s6 = [
+  { say: "Each identity turns a long walk into a constant number of Fibonacci values.", els: [tx("a", 250, 120, "sum of n terms", { size: 18 }), tx("a2", 550, 120, "F(n+2) − 1", { size: 18, s: "done" }), tx("b", 250, 180, "sum of n squares", { size: 18 }), tx("b2", 550, 180, "F(n) · F(n+1)", { size: 18, s: "done" }), tx("c", 250, 240, "gcd(F(m), F(n))", { size: 18 }), tx("c2", 550, 240, "F(gcd(m, n))", { size: 18, s: "done" })].concat([120, 180, 240].map((y, i) => ({ t: "edge", id: "e" + i, x1: 345, y1: y, x2: 455, y2: y, r1: 0, r2: 0, dir: true, s: "active" }))) },
+  { say: "The values come from the addition identity with m = n (doubling): one step per bit, at most 64 steps. The index gcd is O(log) as well.", line: [LN.dbl, LN.odd], els: [{ t: "counter", id: "c", x: 400, y: 150, value: 64, from: 0, prefix: "doubling steps for n < 2^64: ", size: 22, s: "done" }, bd("b1", 400, 220, "identity: O(1) reduction", "done"), bd("b2", 400, 260, "evaluation and gcd: O(log n)", "done"), bd("b3", 400, 300, "memory O(1)", "done")] }
+];
+const s7 = cutRun(2, 4).slice(1).concat(gcdRun(13, 5)).map(H.clone);
+s7.splice(4, 0, { say: "In the program F<sub>m−1</sub> is not computed again: it is F<sub>m+1</sub> − F<sub>m</sub>, made non-negative before use.", line: LN.prev, els: H.arr("f", F.slice(0, 9), { x: 166, y: 200, subs: true, states: F.slice(0, 9).map((_, i) => i === 1 ? "cur" : i === 2 || i === 3 ? "done" : "idle") }).concat([tx("z", 400, 300, "F₁ = F₃ − F₂ = 2 − 1 = 1", { size: 20, s: "cur" })]) });
+const pit = ["<b>gcd of residues is wrong.</b> gcd(F<sub>m</sub> mod M, F<sub>n</sub> mod M) means nothing. Take the gcd of the <b>indices</b>, evaluate, and reduce last.", "<b>m = 2 is special.</b> F<sub>2</sub> = 1 divides everything. F<sub>m</sub> | F<sub>n</sub> ⇔ m | n needs m ≥ 3.", "<b>Know the indexing.</b> Here F<sub>0</sub> = 0, F<sub>1</sub> = 1. A 2×n strip has F<sub>n+1</sub> tilings; some statements start 1, 2, 3."];
+const trg = ["gcd or lcm questions about F at huge indices, or a range gcd of Fibonacci numbers", "segment tree with “add F<sub>1</sub>, F<sub>2</sub>, …”: shift by the addition identity, sum with F<sub>n+2</sub> − F<sub>2</sub>", "tilings, binary strings with no 11, stairs with steps 1 and 2: cut the object and multiply"];
+const s8 = [{ say: "Three traps.", extra: ul(pit), els: cards(pit, "bad") }, { say: "Use the identities when you see…", extra: ul(trg), els: cards(trg, "done") }];
+const tryIt = {
+  hint: "Two indices <code>m n</code> from 1 to 40. The gcd run is always shown; if m + n ≤ 6 (and at least 3) you also see every tiling being cut.",
+  value: "2 3", tests: ["1 5", "5 1", "4 2", "40 24", "1 1", "21 34", "3 2"],
+  run(text) {
+    const v = text.trim().split(/[\s,]+/);
+    if (v.length !== 2 || v.some(x => !/^\d+$/.test(x))) throw new Error("Write two whole numbers: m n.");
+    const [m, n] = v.map(Number); if (m < 1 || n < 1 || m > 40 || n > 40) throw new Error("Both indices must be between 1 and 40.");
+    return (m + n >= 3 && m + n <= 6 ? cutRun(m, n) : []).concat(gcdRun(m, n));
+  }
+};
+const s10 = [{ say: "Practice, easy to hard.", els: cp(CUT[4]), extra: H.practice([
+  { name: "Fibonacci Numbers", url: "https://cses.fi/problemset/task/1722", judge: "CSES", level: "easy", note: "evaluate F(n) mod 10^9+7" },
+  { name: "Anniversary (226C)", url: "https://codeforces.com/problemset/problem/226/C", judge: "Codeforces", level: "medium", note: "gcd rule turns it into choosing the best index gcd" },
+  { name: "DZY Loves Fibonacci Numbers (446C)", url: "https://codeforces.com/problemset/problem/446/C", judge: "Codeforces", level: "hard", note: "range add of a Fibonacci run: addition identity plus prefix sums" }]) }];
+
+const TOPIC = {
+  title: TITLE, subtitle: SUBTITLE, code: CODE, tryIt, 
+  scenes: [s1, s2, s3, s4, s5, s6, s7, s8, [], s10].map((frames, i) => i === 8 ? { title: SCENE_NAMES[8], frames: [], tryIt: true } : { title: SCENE_NAMES[i], frames })
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body></html>

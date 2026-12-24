@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Modular arithmetic rules · CP Atlas</title>
+<meta name="topic" content="nt-modular-arithmetic">
+<meta name="description" content="Wind the number line around a circle of m positions: adding is turning, multiplying is repeated turning, so you may reduce after every single step without changing where you end.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Modular arithmetic rules
+// @blurb Wind the number line around a circle of m positions: adding is turning, multiplying is repeated turning, so you may reduce after every single step without changing where you end.
+const TITLE = "Modular arithmetic rules";
+const SUBTITLE = "Wind the number line around a circle with m positions. Adding is turning and multiplying is repeated turning, so you may reduce after every step and still end at the same position.";
+const LEGEND = [["cur", "current residue"], ["active", "the move"], ["done", "result, equal class"], ["bad", "wrong result"], ["acc", "second operand"], ["idle", "other positions"]];
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef long long ll;
+
+ll MOD;                                     // 1 <= MOD <= 4e18
+
+struct Mint {
+    ll v;                                   // always 0 <= v < MOD
+    Mint(ll x = 0) : v((x % MOD + MOD) % MOD) {}
+    Mint operator+(Mint o) const {
+        ll r = v + o.v;                     // less than 2 * MOD
+        return r >= MOD ? r - MOD : r;
+    }
+    Mint operator-(Mint o) const {
+        ll r = v - o.v;                     // more than -MOD
+        return r < 0 ? r + MOD : r;
+    }
+    Mint operator*(Mint o) const {
+        return (ll)((__int128)v * o.v % MOD);   // 128 bits for the product
+    }
+};
+
+int main() {
+    ll x;
+    int k;
+    cin >> MOD >> x >> k;                   // start value x, then k operations
+    Mint cur = x;
+    while (k--) {
+        char op;
+        ll y;
+        cin >> op >> y;                     // + y, - y or * y
+        if (op == '+') cur = cur + y;
+        if (op == '-') cur = cur - y;
+        if (op == '*') cur = cur * y;
+    }
+    cout << cur.v << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const sg = v => v < 0 ? "−" + (-v) : String(v);
+const par = v => v < 0 ? "(" + sg(v) + ")" : String(v);
+const fmt = v => Number(v).toLocaleString("en-US");
+const mod = (a, m) => ((a % m) + m) % m;
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+/* short element builders */
+const tx = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 16, ...o });
+const ce = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, w: 46, h: 38, label: String(label), s: s || "idle", ...o });
+const no = (id, x, y, label, s, o) => ({ t: "node", id, x, y, r: 18, label: String(label), s: s || "idle", ...o });
+const ed = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s: s || "idle", ...o });
+const bx = (id, x, y, w, h, s, o) => ({ t: "box", id, x, y, w, h, s: s || "idle", label: "", ...o });
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s: s || "idle" });
+const ct = (id, x, y, prefix, value, s, o) => ({ t: "counter", id, x, y, prefix, value, s: s || "active", size: 20, ...o });
+const dt = (id, path, s, dur) => ({ t: "dot", id, path, s: s || "cur", dur: dur || 1100 });
+const ul = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (arr, s) => arr.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s }));
+const three = (pit, trig, sib, trigSay) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: trigSay, extra: ul(trig), els: cards(trig, "done") },
+  { say: "Close relatives, and when they are the better pick.", extra: ul(sib), els: cards(sib, "acc") }
+];
+/* stop a dot t px before the end of its path, so it never covers a label */
+const cut = (P, t) => { const a = P[P.length - 2], b = P[P.length - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), f = l > t ? (l - t) / l : 0.2; return [...P.slice(0, -1), [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]]; };
+/* opaque disc under a tinted node, so lines behind it do not cross the label */
+const back = (id, x, y, r) => ({ t: "node", id: "bk" + id, x, y, r, label: "", s: "idle" });
+const LN = { ctor: L("Mint(ll x = 0)"), start: L("Mint cur = x;"), add: L("// less than 2 * MOD"), addw: L("return r >= MOD"), sub: L("// more than -MOD"), subw: L("return r < 0"), mul: L("// 128 bits"), out: L("cout << cur.v") };
+const eq = (l, s, y) => tx("eq", 400, y || 36, l, s, { size: 23, mono: true, bold: true });
+
+/* ---------- clock with m positions, 0 on top, clockwise ---------- */
+const CX = 215, CY = 245, RR = 135;
+const pos = (m, k, r = RR) => { const t = 2 * Math.PI * k / m - Math.PI / 2; return [CX + r * Math.cos(t), CY + r * Math.sin(t)]; };
+function clock(m, st = {}, o = {}) {
+  const out = [], r = m > 12 ? 15 : 19;
+  for (let k = 0; k < m; k++) { const [x0, y0] = pos(m, k), [x1, y1] = pos(m, (k + 1) % m); if (m > 1) out.push(ed("c" + k, x0, y0, x1, y1, "idle", { r1: r, r2: r, w: 1.5, bend: m > 2 ? 0 : -60 })); }
+  for (let k = 0; k < m; k++) { const [x, y] = pos(m, k); out.push(no("k" + k, x, y, k, st[k], { r })); }
+  out.push(tx("mm", CX, CY + (o.midDy || 0), "mod " + m, "idle", { size: 17 }));
+  if (o.hand != null) { const [x, y] = pos(m, o.hand, RR - r - 4); out.push(ed("hand", CX, CY, x, y, "cur", { dir: true, w: 3, r1: 36 })); }
+  return out;
+}
+/* path of a dot walking from residue p by n steps (sign gives direction) */
+const walk = (m, p, n) => { const P = [], s = n < 0 ? -1 : 1; const q = 3; for (let i = 0; i <= Math.abs(n) * q; i++) P.push(pos(m, p + s * i / q, RR + 32)); return P; };
+/* right side: true value against stored residue */
+const big = v => { const t = (v < 0n ? "−" : "") + (v < 0n ? -v : v).toString(); return t.length > 17 ? t.slice(0, 4) + "…  (" + t.replace("−", "").length + " digits)" : t; };
+const panel = (tru, res, s) => [tx("tl", 440, 130, "true value", "plain", { anchor: "start", size: 16 }), ce("tv", 600, 170, big(tru), "idle", { w: 320, h: 46, size: 18 }), tx("rl", 440, 235, "what the program stores", "plain", { anchor: "start", size: 16 }), ce("rv", 600, 275, res, s || "cur", { w: 320, h: 46, size: 20 })];
+const strip = (x0, ops, at) => { const w = Math.min(62, 320 / (ops.length + 1) - 6), all = [sg(x0), ...ops.map(([o, y]) => (o === "*" ? "·" : o === "-" ? "−" : "+") + par(y))]; return all.map((t, i) => ce("op" + i, 440 + w / 2 + i * (w + 6), 70, t, i < at ? "done" : i === at ? "active" : "idle", { w, h: 34, size: w < 44 ? 12 : 15 })); };
+
+/* ---------- recorder: Mint operations ---------- */
+function runOps(m, x0, ops) {
+  const F = [], X = mod(x0, m); let cur = X, tru = BigInt(x0);
+  F.push({ say: x0 >= 0 && x0 < m ? `Start at x = ${x0} on the clock with ${m} positions.` : `Start: x = ${sg(x0)} is wound around the clock and stops at <b>${cur}</b>. Negative numbers just turn the other way.`, line: [LN.start, LN.ctor], els: [...clock(m, { [cur]: "cur" }, { hand: cur }), ...strip(x0, ops, 0), ...panel(tru, cur), ...(Math.abs(x0) <= 40 && x0 ? [dt("d", walk(m, 0, x0), "cur", 1300)] : [])] });
+  ops.forEach(([o, y], i) => {
+    const b = mod(y, m), from = cur; let raw, say, line, D = null, st = {};
+    if (o === "+") { raw = cur + b; cur = raw >= m ? raw - m : raw; tru += BigInt(y); D = walk(m, from, b); line = [LN.add, LN.addw]; say = `Add ${sg(y)}: turn ${b} forward from ${from}. ${from} + ${b} = ${raw}` + (raw >= m ? `, which passes 0, so subtract ${m} once: <b>${cur}</b>.` : `, no wrap needed: <b>${cur}</b>.`); }
+    else if (o === "-") { raw = cur - b; cur = raw < 0 ? raw + m : raw; tru -= BigInt(y); D = walk(m, from, -b); line = [LN.sub, LN.subw]; say = `Subtract ${sg(y)}: turn ${b} back from ${from}. ${from} − ${b} = ${sg(raw)}` + (raw < 0 ? `, below 0, so add ${m} once: <b>${cur}</b>.` : `: <b>${cur}</b>.`); }
+    else { raw = cur * b; cur = raw % m; tru *= BigInt(y); D = b <= 14 ? walk(m, 0, from * b).filter((_, j, A) => A.length < 200 || j % 2 === 0) : null; line = LN.mul; say = `Multiply by ${sg(y)}: ${b} turns of ${from} each, starting at 0. ${from} · ${b} = ${raw} = ${Math.floor(raw / m)}·${m} + ${cur}, so we stop at <b>${cur}</b>.`;
+      for (let j = 1; j < b && j < 40; j++) st[from * j % m] = "active"; }
+    st[from] = st[from] || "ghost"; st[cur] = "cur";
+    F.push({ say, line, hold: 2600, els: [...clock(m, st, { hand: cur }), ...strip(x0, ops, i + 1), ...panel(tru, cur), ...(D && D.length > 1 ? [dt("d", D, "active", Math.min(2200, 700 + D.length * 25))] : [])] });
+  });
+  const chk = Number(((tru % BigInt(m)) + BigInt(m)) % BigInt(m));
+  F.push({ say: `Check: the true value ${big(tru)} leaves remainder <b>${chk}</b> mod ${m}. Same as the small number we kept all along.`, line: LN.out, els: [...clock(m, { [cur]: "done" }, { hand: cur }), ...strip(x0, ops, ops.length + 1), ...panel(tru, cur, "done"), bd("ok", 600, 340, `${big(tru)} mod ${m} = ${chk}`, "done")] });
+  F.ok = chk === cur; return F;
+}
+/* ---------- numbers in rows of m: a column is a residue class ---------- */
+function table(m, lo, hi, st = {}, hl = {}) {
+  const w = 60, h = 38, x0 = 400 - m * (w + 6) / 2, out = [];
+  for (let r = 0; r < m; r++) out.push(tx("h" + r, x0 + r * (w + 6) + w / 2, 78, "≡ " + r, "plain", { size: 16, bold: !!hl[r] }));
+  for (let v = lo; v <= hi; v++) { const r = mod(v, m), q = Math.floor((v - lo) / m); out.push(ce("v" + v, x0 + r * (w + 6) + w / 2, 115 + q * (h + 8), sg(v), st[v] || hl[r], { w, h, size: 16 })); }
+  return out;
+}
+const cellAt = (m, lo, v) => [400 - m * 33 + mod(v, m) * 66 + 30, 115 + Math.floor((v - lo) / m) * 46];
+
+/* scene 1 */
+const DEMO = [["*", 5], ["+", 6], ["-", 10], ["*", 4]];
+const s1 = [
+  { say: "Compute a huge expression, but only its <b>remainder mod m</b> is asked. Counting answers modulo 10<sup>9</sup> + 7 are the usual case.", els: [...clock(7, { 3: "cur" }, { hand: 3 }), ...strip(3, DEMO, -1), ...panel(3n, 3)] },
+  { say: "a ≡ b (mod m) means a and b stop at the same position of the clock: m divides a − b. Here 17, 10, 3 and −4 all sit on 3.", els: [...clock(7, { 3: "done" }, { hand: 3 }), dt("d", walk(7, 0, 17), "cur", 1800), ...[17, 10, 3, -4].map((v, i) => ce("e" + i, 500 + i * 74, 200, sg(v), "done", { w: 62, h: 46, size: 19 })), tx("et", 611, 260, "all ≡ 3 (mod 7)", "plain", { size: 18 })], hold: 2600 }
+];
+/* scene 2 */
+const s2 = [];
+{ let f = 1n; for (const n of [5, 10, 15, 20, 21, 30]) { f = 1n; for (let i = 2; i <= n; i++) f *= BigInt(i); const b = f.toString(2).length, ok = b <= 63;
+    s2.push({ say: ok ? `${n}! needs ${b} bits. Still fits in 64 bits.` : n === 21 ? `21! needs ${b} bits: past the end of <code>long long</code>, the value is destroyed.` : `30! needs ${b} bits. And 10<sup>6</sup>! has over 5 million digits: big integers are far too slow.`, hold: ok ? 1100 : 2000,
+      els: [tx("eq", 400, 90, `${n}! = ${big(f)}`, "plain", { size: 24, mono: true, bold: true }), bx("bk", 60, 180, 680, 44, "idle"), ce("bf", 60 + b * 3, 202, "", ok ? "active" : "bad", { w: b * 6, h: 44 }), ed("lim", 60 + 63 * 6, 160, 60 + 63 * 6, 244, "bad", { w: 3 }), tx("lt", 60 + 63 * 6, 268, "63 bits", "plain", { size: 16 }), ct("c", 400, 330, "bits needed: ", b, "active", { size: 24 })] }); }
+}
+/* scene 3 */
+const s3 = [];
+{ const m = 7;
+  s3.push({ say: "Wind the number line around a circle with m = 7 positions. Walking 17 steps from 0 goes around twice and stops at <b>3</b>.", hold: 2800, els: [...clock(m, { 3: "cur" }, { hand: 3 }), dt("d", walk(m, 0, 17), "cur", 2200), tx("a", 600, 200, "17 = 2 full turns + 3", "plain", { size: 20 }), tx("b", 600, 240, "17 mod 7 = 3", "plain", { size: 20, mono: true, bold: true })] });
+  s3.push({ say: "Adding 6 turns 6 further, no matter how many full turns came before. So <b>17 + 6</b> and <b>3 + 6</b> stop at the same place: 2.", hold: 2800, els: [...clock(m, { 3: "ghost", 2: "cur" }, { hand: 2 }), dt("d", walk(m, 3, 6), "active", 1500), tx("a", 600, 190, "17 + 6 = 23 ≡ 2", "plain", { size: 20, mono: true }), tx("b", 600, 230, " 3 + 6 =  9 ≡ 2", "plain", { size: 20, mono: true })] });
+  s3.push({ say: "Multiplying is repeated turning: 3·4 is four turns of 3, passing 3, 6, 2 and stopping at <b>5</b>.", hold: 2800, els: [...clock(m, { 3: "active", 6: "active", 2: "active", 5: "cur" }, { hand: 5 }), dt("d", walk(m, 0, 12), "active", 2000), tx("a", 600, 190, "3 · 4 = 12 ≡ 5", "plain", { size: 20, mono: true }), tx("b", 600, 230, "17 · 4 = 68 ≡ 5", "plain", { size: 20, mono: true })] });
+  s3.push({ say: "The same fact as a table with 7 columns: a column is one residue class, and its members differ by multiples of 7.", els: table(m, -7, 34, {}, { 3: "cur", 5: "acc" }) });
+  const pairs = [[3, 5], [10, 12], [-4, 19], [17, 5]];
+  pairs.forEach(([a, b]) => s3.push({ say: `Pick <b>any</b> member of column 3 and any member of column 5, here ${sg(a)} and ${b}. The sum ${sg(a + b)} lands in column <b>1</b>, always.`, hold: 1700, els: [eq(`${sg(a)} + ${b} = ${sg(a + b)} ≡ 1`, "done"), ...table(m, -7, 34, { [a]: "cur", [b]: "acc", [a + b]: "done" }, {}), dt("d1", cut([cellAt(m, -7, a), cellAt(m, -7, a + b)], 34), "cur", 900), dt("d2", cut([cellAt(m, -7, b), cellAt(m, -7, a + b)], 34), "acc", 900)] }));
+}
+/* scene 4 */
+const s4 = runOps(7, 3, DEMO);
+/* scene 5 */
+const s5 = [];
+{ const claims = [
+    "<b>Sums and differences.</b> With a' = a + m·u and b' = b + m·v, (a' ± b') − (a ± b) = m·(u ± v).",
+    "<b>Products.</b> a'·b' − a·b = m·(u·b + v·a + m·u·v), a multiple of m. By induction also a'<sup>k</sup> ≡ a<sup>k</sup>.",
+    "<b>Reducing after every step is safe.</b> Each step replaces a value by another one of the same class, and by the two facts above the next result stays in the same class.",
+    "<b>Cancelling costs the common factor.</b> a·c ≡ b·c (mod m) iff a ≡ b (mod m / gcd(c, m)): divide m | c·(a − b) by g = gcd(c, m) and use gcd(m/g, c/g) = 1."];
+  s5.push({ say: "Shift 3 to 17 (two rows down) and 5 to 12 (one row down): the sum moves from 8 to 29, three rows down in the same column.", extra: H.claims(claims, 0), els: [eq("17 + 12 = 29,   3 + 5 = 8", "done"), ...table(7, -7, 34, { 3: "cur", 17: "cur", 5: "acc", 12: "acc", 8: "done", 29: "done" }), dt("d", cut([cellAt(7, -7, 8), cellAt(7, -7, 29)], 24), "done", 1100)] });
+  /* a'b' as an area */
+  const u = 15, X0 = 250, Y0 = 90;
+  s5.push({ say: "17·12 as an area, with 17 = 14 + 3 and 12 = 7 + 5. Every block except the 3·5 corner has a side divisible by 7, so only 3·5 = 15 ≡ 1 counts.", extra: H.claims(claims, 1), els: [eq("17·12 ≡ 3·5 (mod 7)", "done"), ce("A", X0 + 7 * u, Y0 + 3.5 * u, "14·7", "idle", { w: 14 * u - 3, h: 7 * u - 3, size: 18 }), ce("B", X0 + 15.5 * u, Y0 + 3.5 * u, "3·7", "idle", { w: 3 * u - 3, h: 7 * u - 3, size: 16 }), ce("C", X0 + 7 * u, Y0 + 9.5 * u, "14·5", "idle", { w: 14 * u - 3, h: 5 * u - 3, size: 18 }), ce("D", X0 + 15.5 * u, Y0 + 9.5 * u, "3·5", "done", { w: 3 * u - 3, h: 5 * u - 3, size: 16 }), tx("w", X0 + 8.5 * u, Y0 + 12 * u + 24, "17 = 14 + 3", "plain", { size: 16 }), tx("h", X0 - 50, Y0 + 6 * u, "12 = 7 + 5", "plain", { size: 16 }), tx("n", 400, 350, "gray blocks are multiples of 7", "plain", { size: 16 })] });
+  const R = runOps(7, 3, DEMO); s5.push({ say: "The true value and the stored value differ by a multiple of 7 at every step, including the last.", extra: H.claims(claims, 2), els: R[R.length - 1].els });
+  s5.push({ say: "2·4 ≡ 5·4 (mod 6), yet 2 and 5 are different mod 6. Dividing by 4 is only allowed mod 6 / gcd(4, 6) = 3, where 2 ≡ 5.", extra: H.claims(claims, 3), els: [eq("8 ≡ 20 (mod 6),  but 2 ≢ 5 (mod 6)", "bad"), ...clock(6, { 2: "cur", 5: "acc" }), ed("dm", ...pos(6, 2), ...pos(6, 5), "active", { r1: 22, r2: 22, w: 2.5 }), tx("a", 600, 180, "2·4 = 8 ≡ 2 (mod 6)", "plain", { size: 18, mono: true }), tx("b", 600, 220, "5·4 = 20 ≡ 2 (mod 6)", "plain", { size: 18, mono: true }), tx("c", 600, 280, "2 ≡ 5 only mod 3", "plain", { size: 18, bold: true })].map(e => e.id === "mm" ? { ...e, y: CY + 34, x: CX - 20 } : e) });
+}
+/* scene 6 */
+const s6 = [
+  { say: "Addition and subtraction: one operation and at most one correction by m, no division at all.", els: [bd("b1", 220, 150, "+ and −: O(1), 1 compare", "done"), bx("bk", 60, 230, 680, 36, "idle"), ce("bf", 60 + 32 * 5, 248, "", "done", { w: 32 * 5 * 2, h: 36 }), tx("t", 60, 215, "v + o.v < 2·MOD", "plain", { anchor: "start", size: 17, mono: true })] },
+  { say: "Multiplication: a product of two 30-bit residues has 60 bits and fits. Two 62-bit residues need 124 bits, so use <code>__int128</code>.", els: [bd("b1", 220, 90, "+ and −: O(1), 1 compare", "done"), bd("b2", 570, 90, "multiply: O(1), 1 modulo", "done"), ...[["m ≈ 10^9", 60, "done", 180], ["m ≈ 4·10^18", 124, "bad", 280]].flatMap(([l, b, s, y], i) => [tx("t" + i, 60, y - 34, `${l}: product has ${b} bits`, "plain", { anchor: "start", size: 17 }), bx("k" + i, 60, y - 18, 640, 36, "idle"), ce("f" + i, 60 + b * 2.5, y, "", s, { w: b * 5, h: 36 })]), ed("w", 60 + 63 * 5, 150, 60 + 63 * 5, 310, "bad", { w: 3 }), tx("wt", 60 + 63 * 5, 335, "63 bits: end of long long", "plain", { size: 16 })] },
+  { say: "Each value stays below m, so a computation with N operations costs O(N) time and constant memory per value.", els: [bd("b1", 260, 180, "each +, −, ·: O(1)", "done"), bd("b2", 540, 180, "memory: one word per value", "done"), bd("b3", 400, 240, "N operations: O(N)", "cur")] }
+];
+/* scene 7 */
+const s7 = runOps(12, -5, [["+", 9], ["*", 7], ["-", 11], ["*", -3]]);
+/* scene 8 : cycle picture for the exponent trap first */
+const s8 = [];
+{ const m = 7, seq = [1]; while (seq[seq.length - 1] * 2 % m !== 1) seq.push(seq[seq.length - 1] * 2 % m);
+  const C = clock(m, { 1: "cur", 2: "cur", 4: "cur" });
+  s8.push({ say: `Never reduce an <b>exponent</b> mod m. Powers of 2 mod 7 go 1, 2, 4, 1, …: the cycle has length ${seq.length}, not 7. So 2<sup>10</sup> ≡ 2, but 2<sup>10 mod 7</sup> = 2<sup>3</sup> ≡ 1.`, hold: 3000,
+    els: [...C, ...seq.map((v, i) => ed("p" + i, ...pos(m, v), ...pos(m, seq[(i + 1) % seq.length]), "active", { dir: true, r1: 21, r2: 21, w: 3 })), dt("d", Array.from({ length: 11 }, (_, i) => pos(m, seq[i % seq.length])), "cur", 2400), ce("g", 600, 180, "2^10 = 1024 ≡ 2", "done", { w: 250, h: 44, size: 17 }), ce("h", 600, 245, "2^(10 mod 7) = 8 ≡ 1", "bad", { w: 250, h: 44, size: 17 })].filter(e => e.id !== "mm") });
+  s8.push(...three([
+    "<b>Negative values.</b> <code>(a - b) % m</code> can be negative in C++. Add m when the result is below 0.",
+    "<b>Overflow.</b> <code>a * b</code> overflows long long once m is above about 3·10<sup>9</sup>. Use __int128.",
+    "<b>Division.</b> There is no a / b mod m. Multiply by the inverse of b, which needs gcd(b, m) = 1."
+  ], [
+    "\"Print the answer modulo 10<sup>9</sup> + 7\": wrap every +, − and ·.",
+    "\"Is the sum of a subarray divisible by k?\": two prefix sums in the same class.",
+    "Digits, clocks, cyclic shifts, checkerboard parity: only the class matters."
+  ], [
+    "<b>Modular inverse</b>: the replacement for division.",
+    "<b>Fermat and Euler</b>: exponents reduce mod φ(m) when gcd(a, m) = 1.",
+    "<b>Montgomery form</b>: replaces the slow % by multiplications for odd m."
+  ], "Think in residues when you see…"));
+}
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>m x op op …</code>, for example <code>7 3 *5 +6 -10 *4</code>. m from 2 to 16, up to 7 operations, numbers from −999 to 999.",
+  value: "10 7 *8 +9 -30 *3", tests: ["2 5 +1 *3", "16 -20 *15 -3", "12 0 -1", "5 4 *4 *4 *4 *4 *4 *4 *4", "9 100 *999 -999 *-999"],
+  run(text) {
+    const p = text.trim().split(/\s+/), m = Number(p[0]), x = Number(p[1]);
+    if (p.length < 3 || !Number.isInteger(m) || !Number.isInteger(x)) throw new Error("Write m, x and at least one operation, for example \"7 3 *5 +6\".");
+    if (m < 2 || m > 16) throw new Error("Use m from 2 to 16 so the clock is readable.");
+    if (p.length > 9) throw new Error("Use at most 7 operations.");
+    const ops = p.slice(2).map(t => { const q = t.match(/^([+\-*])(-?\d+)$/); if (!q) throw new Error(`Cannot read "${t}". Use +5, -3 or *4.`); return [q[1], Number(q[2])]; });
+    if (Math.abs(x) > 999 || ops.some(o => Math.abs(o[1]) > 999)) throw new Error("Use numbers from −999 to 999.");
+    return runOps(m, x, ops);
+  }
+};
+/* scene 10 */
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice([
+  { name: "Arpa's hard exam and Mehrdad's naive cheat (742A)", url: "https://codeforces.com/problemset/problem/742/A", judge: "Codeforces", level: "easy", note: "cycle of last digits" },
+  { name: "Subarray Divisibility", url: "https://cses.fi/problemset/task/1662", judge: "CSES", level: "easy", note: "equal prefix residues" },
+  { name: "Ubiquity (ABC178 C)", url: "https://atcoder.jp/contests/abc178/tasks/abc178_c", judge: "AtCoder", level: "medium", note: "subtraction mod p, watch the sign" },
+  { name: "Digits Parade (ABC135 D)", url: "https://atcoder.jp/contests/abc135/tasks/abc135_d", judge: "AtCoder", level: "medium", note: "DP over residues mod 13" },
+  { name: "Divisible Substring (ABC158 E)", url: "https://atcoder.jp/contests/abc158/tasks/abc158_e", judge: "AtCoder", level: "hard", note: "cancellation needs gcd(10, p) = 1" }]),
+  els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: TITLE, subtitle: SUBTITLE, code: CODE, tryIt, legend: LEGEND,
+  scenes: [s1, s2, s3, s4, s5, s6, s7, s8, [], s10].map((frames, i) => i === 8 ? { title: SCENE_NAMES[i], frames, tryIt: true } : { title: SCENE_NAMES[i], frames })
+};
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

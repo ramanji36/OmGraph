@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DP correctness principle · CP Atlas</title><meta name="topic" content="foundations-dp-correctness"><meta name="description" content="A dp table is right when every arrow points from a finished state to a later one: check the state, the transitions and the order."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body>
+<script>
+// @title DP correctness principle
+// @blurb A dp table is right when every arrow points from a finished state to a later one: check the state, the transitions and the order.
+// @tags dynamic programming, state dag, knapsack, loop order, induction
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// 0/1 knapsack, one row reused for every item.
+// Meaning: dp[w] = best value of a subset of the items seen so far with weight EXACTLY w.
+long long knapsack01(int W, const vector<int>& wt, const vector<long long>& val) {
+    const long long NEG = LLONG_MIN / 4;         // "this state is unreachable"
+    vector<long long> dp(W + 1, NEG);
+    dp[0] = 0;                                   // base case: the empty subset
+    for (size_t i = 0; i < wt.size(); i++) {
+        for (int w = W; w >= wt[i]; w--) {       // downward: dp[w - wt[i]] is still row i-1
+            if (dp[w - wt[i]] != NEG)
+                dp[w] = max(dp[w], dp[w - wt[i]] + val[i]);   // skip item i, or take it
+        }
+    }
+    return *max_element(dp.begin(), dp.end());   // any final weight is allowed
+}
+
+int main() {
+    int n, W;
+    cin >> n >> W;
+    vector<int> wt(n);
+    vector<long long> val(n);
+    for (int i = 0; i < n; i++) cin >> wt[i] >> val[i];   // wt[i] >= 1
+    cout << knapsack01(W, wt, val) << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+/* small element builders */
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s, ...(o || {}) });
+const text = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 15, ...(o || {}) });
+const num = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s, size: 18, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id: "bd" + id, x, y, label, s });
+const box = (id, x, y, w, h, s, label, dash) => ({ t: "box", id, x, y, w, h, s, label, dash });
+const edge = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s, ...(o || {}) });
+const dot = (id, path, s, dur) => ({ t: "dot", id, path, s, dur: dur || 900 });
+const cards = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 270, html: p, s }));
+const ul = list => "<ul>" + list.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const pitScene = (pit, trig) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: "Reach for it when you see one of these.", extra: ul(trig), els: cards(trig, "done") }
+];
+const scenes = list => list.map((f, i) => i === 8 ? { title: SCENE_NAMES[i], frames: [], tryIt: true } : { title: SCENE_NAMES[i], frames: f });
+const ints = (s, msg) => { const v = s.trim().split(/[\s,]+/).filter(Boolean).map(Number); if (!v.length || v.some(x => !Number.isInteger(x))) throw new Error(msg); return v; };
+
+const LN = { mean: L("// Meaning"), base: L("dp[0] = 0;"), item: L("for (size_t i"), loop: L("for (int w = W;"), test: L("if (dp[w - wt[i]] != NEG)"), upd: L("dp[w] = max("), out: L("return *max_element") };
+const NEG = -1e9, show = v => v <= NEG / 2 ? "·" : String(v);
+
+/* geometry: one row per item, one column per weight */
+function geo(n, W) {
+  const w = Math.min(62, 590 / (W + 1)), dy = Math.min(92, 300 / Math.max(1, n));
+  return { w, h: Math.min(42, dy * .5), x: j => 170 + w * j + w / 2, y: i => 82 + dy * i };
+}
+function table(G, items, W, rows, o = {}) {
+  const els = [];
+  for (let j = 0; j <= W; j++) els.push(text("h" + j, G.x(j), 40, "w=" + j, o.w === j ? "cur" : "idle", { size: 13 }));
+  rows.forEach((r, i) => {
+    els.push(text("rl" + i, 14, G.y(i), i ? `item ${i}: w ${items[i - 1][0]}, v ${items[i - 1][1]}` : "no items", o.row === i ? "plain" : "idle", { size: 13.5, anchor: "start" }));
+    (o.arcs || []).filter(a => a.i === i).forEach((a, k) => els.push(edge("ar" + (a.id || k), G.x(a.from), G.y(a.i - (a.same ? 0 : 1)), G.x(a.to), G.y(a.i), a.s, { r1: G.h / 2, r2: G.h / 2 + 2, dir: true, bend: a.same ? 40 : 0 })));
+    r.forEach((v, j) => els.push(cell("c" + i + "_" + j, G.x(j), G.y(i), show(v), (o.st && o.st[i + "_" + j]) || (v <= NEG / 2 ? "idle" : i === o.row ? "active" : "done"), { w: G.w - 8, h: G.h })));
+  });
+  return els.concat(o.more || []);
+}
+/* the real algorithm; dir = -1 is the correct downward loop, dir = 1 the wrong upward loop */
+function run(items, W, o = {}) {
+  const G = geo(items.length, W), dir = o.dir || -1, frames = [];
+  let dp = Array(W + 1).fill(NEG); dp[0] = 0;
+  const rows = [dp.slice()];
+  const snap = (say, line, opt) => frames.push({ say, line, els: table(G, items, W, rows.map(r => r.slice()), opt) });
+  snap("Before any item only weight 0 is reachable, with value 0. A dot means <b>unreachable</b>.", [LN.mean, LN.base], { row: 0 });
+  items.forEach(([wt, v], k) => {
+    const i = k + 1; rows.push(dp.slice());
+    const ghost = {}; for (let j = 0; j <= W; j++) ghost[i + "_" + j] = "idle";
+    snap(`Item ${i} (weight ${wt}, value ${v}): row ${i} starts as a copy of row ${i - 1}, which already covers "skip it".`, LN.item, { row: i, st: { ...ghost }, more: [dot("copy", [[G.x(0) - G.w / 2 - 2, G.y(i - 1)], [G.x(0) - G.w / 2 - 2, G.y(i)]], "acc", 700)] });
+    const seq = []; if (dir < 0) for (let w = W; w >= wt; w--) seq.push(w); else for (let w = wt; w <= W; w++) seq.push(w);
+    const st = { ...ghost };
+    for (const w of seq) {
+      const from = w - wt, src = dp[from];
+      if (src <= NEG / 2) { st[i + "_" + w] = dp[w] > NEG / 2 ? "active" : "idle"; continue; }
+      const old = dp[w], cand = src + v; dp[w] = Math.max(old, cand); rows[i] = dp.slice();
+      const reused = dir > 0 && src !== rows[i - 1][from];
+      const s2 = { ...st, [i + "_" + w]: reused ? "bad" : "cur" }; if (dir < 0) s2[(i - 1) + "_" + from] = "acc"; else s2[i + "_" + from] = reused ? "bad" : "acc";
+      snap(dir < 0
+        ? `Weight ${w}: take item ${i} on top of row ${i - 1}'s weight ${from}: ${src} + ${v} = <b>${cand}</b>${old <= NEG / 2 ? ", first way to reach " + w : cand > old ? ` beats ${old}` : ` does not beat ${old}`}.`
+        : `Going up, weight ${w} reads weight ${from} of the <b>same</b> row${reused ? `: item ${i} is already inside it, so it gets used <b>again</b>` : ""}.`,
+        [LN.test, LN.upd], { row: i, w, st: s2, arcs: [{ i, from, to: w, s: reused ? "bad" : "cur", same: dir > 0 }], more: [dot("d", dir < 0 ? [[G.x(from), G.y(i - 1)], [G.x(w) - 8, G.y(i) - G.h / 2 - 3]] : [[G.x(from), G.y(i) - G.h / 2 - 4], [(G.x(from) + G.x(w)) / 2, G.y(i) - G.h / 2 - 22], [G.x(w), G.y(i) - G.h / 2 - 4]], reused ? "bad" : "cur", 800)] });
+      st[i + "_" + w] = reused ? "bad" : "active";
+    }
+  });
+  const best = Math.max(...dp), bw = dp.indexOf(best), nn = items.length;
+  snap(`Every state is final. The answer is the best value in the last row: <b>${best}</b> at weight ${bw}.`, LN.out, { row: nn, st: { [nn + "_" + bw]: "cur" } });
+  return { frames, best, rows, G };
+}
+
+const IT = [[2, 3], [3, 4], [4, 6]], W0 = 7;
+const MAIN = run(IT, W0);
+
+/* scene 1 */
+const s1 = (() => {
+  const base = IT.map(([w, v], i) => cell("it" + i, 250 + i * 150, 150, "v " + v, "idle", { w: 40 + w * 18, h: 54, sub: "weight " + w }));
+  const pick = (S) => IT.map(([w, v], i) => cell("it" + i, 250 + i * 150, 150, "v " + v, S.includes(i) ? "done" : "idle", { w: 40 + w * 18, h: 54, sub: "weight " + w }));
+  const bag = (S) => { let x = 180; return [box("bag", 178, 278, 7 * 62 + 4, 60, "acc", "capacity 7")].concat(S.map(i => { const w = IT[i][0] * 62, c = cell("b" + i, x + w / 2, 308, "weight " + IT[i][0] + ", value " + IT[i][1], "done", { w: w - 6, h: 48 }); x += w; return c; })); };
+  return [
+    { say: "Pick items, each at most once, with total weight at most 7 and the largest total value.", els: base.concat(bag([])) },
+    { say: "Items 2 and 3 fill the bag exactly and give value <b>10</b>. A dp finds that; the question here is <b>how to know a dp is right</b>.", els: pick([1, 2]).concat(bag([1, 2])) }
+  ];
+})();
+
+/* scene 2: the recursion tree of take / skip */
+const s2 = (() => {
+  const out = [], items = [[1, 2], [1, 3], [2, 4], [2, 5]], n = 4;
+  const nodes = []; (function go(d, w, idx) { nodes.push({ d, w, idx }); if (d < n) { go(d + 1, w, idx * 2); go(d + 1, w + items[d][0], idx * 2 + 1); } })(0, 0, 0);
+  const X = v => 30 + 740 * (v.idx + .5) / (1 << v.d), Y = v => 50 + v.d * 76;
+  const cnt = {}; nodes.forEach(v => { const k = v.d + "," + v.w; cnt[k] = (cnt[k] || 0) + 1; });
+  const pic = (D, dup) => { const els = [];
+    nodes.filter(v => v.d <= D && v.d > 0).forEach(v => { const p = { d: v.d - 1, idx: v.idx >> 1 }; els.push(edge(`e${v.d}_${v.idx}`, X(p), Y(p), X(v), Y(v), "idle", { r1: 15, r2: 13, w: 1.4 })); });
+    nodes.filter(v => v.d <= D).forEach(v => els.push({ t: "node", id: `n${v.d}_${v.idx}`, x: X(v), y: Y(v), r: 14, label: String(v.w), s: dup && cnt[v.d + "," + v.w] > 1 ? "active" : "idle" }));
+    return els; };
+  for (let d = 1; d <= n; d++) out.push({ say: d === 1 ? "Brute force: for each item branch into <b>skip</b> (left) or <b>take</b> (right). Nodes show the weight so far." : `After item ${d}: ${1 << d} branches.`, hold: 1100, els: pic(d).concat([num("c", 400, 420, (1 << d), "active", { prefix: "branches: " })]) });
+  const distinct = Object.keys(cnt).length;
+  out.push({ say: `But the future only depends on (item, weight). The colored nodes repeat: ${nodes.length} nodes, only <b>${distinct}</b> different states.`, els: pic(n, true).concat([badge("bo", 400, 420, "O(2ⁿ) nodes, O(n · W) distinct states", "bad")]) });
+  return out;
+})();
+
+/* scene 3: states as a DAG, arrows only go down */
+const s3 = (() => {
+  const { rows, G } = MAIN, n = IT.length;
+  const all = (upto, s) => { const a = []; for (let i = 1; i <= upto; i++) for (let w = 0; w <= W0; w++) { const f = w - IT[i - 1][0]; if (rows[i - 1][w] > NEG / 2) a.push({ i, from: w, to: w, s: "idle", id: `s${i}_${w}` }); if (f >= 0 && rows[i - 1][f] > NEG / 2) a.push({ i, from: f, to: w, s: s || "acc", id: `t${i}_${w}` }); } return a; };
+  const st = k => { const r = {}; for (let i = 0; i <= n; i++) for (let w = 0; w <= W0; w++) r[i + "_" + w] = rows[i][w] <= NEG / 2 ? "idle" : i < k ? "done" : i === k ? "active" : "idle"; return r; };
+  const blank = k => rows.map((r, i) => i <= k ? r : r.map(() => NEG));
+  const out = [{ say: "Merge equal states: one cell per (items seen, weight). Now the exponential tree is a small grid.", els: table(G, IT, W0, blank(0), { st: st(0) }) }];
+  for (let i = 1; i <= n; i++) out.push({ say: i === 1 ? "Every arrow goes from row i−1 <b>down</b> to row i: gray = skip, purple = take. Finish a row and the next one can be computed." : `Row ${i} only reads finished cells above it. No arrow ever points up or sideways.`, els: table(G, IT, W0, blank(i), { st: st(i), arcs: all(i), more: [dot("d", [[G.x(0), G.y(i - 1)], [G.x(IT[i - 1][0]) - 8, G.y(i) - G.h / 2 - 3]], "cur", 1000)] }) });
+  out.push({ say: "That is the whole principle: a state that <b>remembers enough</b>, arrows that <b>cover every choice</b>, and an order with <b>no cycle</b>.", els: table(G, IT, W0, rows, { st: st(n + 1), arcs: all(n) }) });
+  return out;
+})();
+
+/* scene 5 */
+const s5 = (() => {
+  const claims = [
+    "<b>State.</b> dp[i][w] has one exact meaning: best value using the first i items with weight exactly w. The rest of the decisions need nothing else about the past.",
+    "<b>Transitions cover everything once.</b> An optimal subset for (i, w) either skips item i (then it is a subset for (i−1, w)) or takes it (then the rest is a subset for (i−1, w − wt)). For counting, these cases must also be disjoint.",
+    "<b>Acyclic.</b> Every arrow goes from row i−1 to row i, so the rows are a topological order.",
+    "<b>Induction.</b> Row 0 is exact. If all earlier states are exact, the max over both cases is exact. So every state is exact, and so is the answer."
+  ];
+  const { rows, G } = MAIN, last = IT.length;
+  const f = (o) => table(G, IT, W0, rows, o);
+  const gray = {}; for (let i = 0; i <= last; i++) for (let w = 0; w <= W0; w++) gray[i + "_" + w] = "idle";
+  const upTo = k => { const r = {}; for (let i = 0; i <= last; i++) for (let w = 0; w <= W0; w++) r[i + "_" + w] = i < k && rows[i][w] > NEG / 2 ? "done" : i === k && rows[i][w] > NEG / 2 ? "active" : "idle"; return r; };
+  return [
+    { say: "Condition 1: one cell, one exact meaning. This one says: items 1 and 2, weight exactly 5, best value 7.", extra: H.claims(claims, 0), els: f({ st: { ...gray, "2_5": "cur" } }) },
+    { say: "Condition 2: the best way into this cell is one of exactly two arrows, skip or take.", extra: H.claims(claims, 1), els: f({ st: { ...gray, "3_7": "cur", "2_7": "active", "2_3": "acc" }, arcs: [{ i: 3, from: 7, to: 7, s: "active", id: "a" }, { i: 3, from: 3, to: 7, s: "acc", id: "b" }] }) },
+    { say: "Condition 3: rows in order from top to bottom, so everything a cell reads is already finished.", extra: H.claims(claims, 2), els: f({ st: upTo(2), more: [dot("d", [[158, G.y(0)], [158, G.y(3)]], "cur", 1500)] }) },
+    { say: "Induction: exact rows above make the next row exact, down to the answer.", extra: H.claims(claims, 3), els: f({ st: { ...upTo(4), "3_7": "cur" } }) }
+  ];
+})();
+
+/* scene 6 */
+const s6 = (() => {
+  const { rows, G } = MAIN, out = []; let states = 0, arrows = 0; const st = {};
+  for (let i = 0; i <= IT.length; i++) for (let w = 0; w <= W0; w++) st[i + "_" + w] = "ghost";
+  for (let i = 0; i <= IT.length; i++) {
+    for (let w = 0; w <= W0; w++) { st[i + "_" + w] = "done"; states++; if (i) { arrows++; if (w >= IT[i - 1][0]) arrows++; } }
+    out.push({ say: i ? `Row ${i}: 8 more states, at most 2 arrows into each.` : "Cost = number of states + number of arrows. Count them row by row.", hold: 1200, els: table(G, IT, W0, rows, { st: { ...st }, more: [num("ns", 270, 405, states, "done", { prefix: "states: " }), num("na", 520, 405, arrows, "acc", { prefix: "arrows: " })] }) });
+  }
+  out.push({ say: "In general: time O(states · transitions per state). Here O(n · W), and one reused row brings memory down to O(W).", els: table(G, IT, W0, rows, { more: [badge("b1", 250, 405, "time O(n · W)", "done"), badge("b2", 510, 405, "memory O(W) with one row", "done")] }) });
+  return out;
+})();
+
+/* scene 8: the wrong direction really runs */
+const s8 = (() => {
+  const wrong = run([[2, 3]], 6, { dir: 1 }).frames.slice(2, -1);
+  const fr = wrong.map(f => ({ ...f, line: LN.loop }));
+  const last = fr[fr.length - 1];
+  fr.push({ say: "One item of value 3 ended up worth 9. Upward is the <b>unbounded</b> knapsack; downward reads old cells and is <b>0/1</b>.", line: LN.loop, els: last.els.filter(e => e.t !== "dot").concat([badge("w1", 400, 300, "upward: item used 3 times", "bad"), badge("w2", 400, 335, "downward: item used once", "done")]) });
+  const pit = [
+    "<b>Cycles.</b> If state u can lead to v and v back to u, no loop order works. Use Dijkstra, Bellman-Ford or Gaussian elimination.",
+    "<b>Double counting.</b> Sum outside, coin inside counts ordered tuples (Coin Combinations I). Coin outside, sum inside counts multisets (Coin Combinations II).",
+    "<b>State forgets something.</b> If two different pasts share a cell but allow different futures, the table is silently wrong. Add the missing fact to the state."
+  ];
+  const trig = [
+    "Minimum, maximum, count or yes/no over sequences of choices, where many choices lead to the same situation.",
+    "You can say in one sentence what dp[s] <b>means</b>, and the sentence is enough to continue from s.",
+    "States × transitions is about 10<sup>8</sup> or less. If not, shrink the state or speed up the transition."
+  ];
+  return fr.concat(pitScene(pit, trig));
+})();
+
+const tryIt = {
+  hint: "Format: <code>W | weight value ; weight value ; ...</code> (W up to 9, at most 4 items, values up to 99).",
+  value: "8 | 3 5 ; 5 8 ; 2 3", tests: ["1 | 1 1", "9 | 1 1 ; 2 6 ; 5 18 ; 6 22", "4 | 9 9"],
+  run(t) {
+    const p = t.split("|"); if (p.length !== 2) throw new Error("Write W, then |, then the items.");
+    const W = ints(p[0], "W must be an integer from 1 to 9.")[0]; if (W < 1 || W > 9) throw new Error("W must be from 1 to 9.");
+    const it = p[1].split(";").map(s => s.trim()).filter(Boolean).map(s => ints(s, "Each item needs two integers: weight value."));
+    if (!it.length || it.length > 4) throw new Error("Give 1 to 4 items.");
+    if (it.some(x => x.length !== 2 || x[0] < 1 || x[0] > 99 || x[1] < 0 || x[1] > 99)) throw new Error("Each item is weight (1..99) and value (0..99).");
+    return run(it, W).frames;
+  }
+};
+const practice = [
+  { name: "Dice Combinations", url: "https://cses.fi/problemset/task/1633", judge: "CSES", level: "easy", note: "say what dp[x] means first" },
+  { name: "D - Knapsack 1", url: "https://atcoder.jp/contests/dp/tasks/dp_d", judge: "AtCoder", level: "easy", note: "this page" },
+  { name: "Coin Combinations I", url: "https://cses.fi/problemset/task/1635", judge: "CSES", level: "easy", note: "ordered: sum outside" },
+  { name: "Coin Combinations II", url: "https://cses.fi/problemset/task/1636", judge: "CSES", level: "medium", note: "unordered: coin outside" },
+  { name: "Two Sets II", url: "https://cses.fi/problemset/task/1093", judge: "CSES", level: "medium", note: "0/1 counting, avoid counting each split twice" }
+];
+const TOPIC = {
+  title: "DP correctness principle",
+  subtitle: "A dp is a graph of states. It is right when each state has an exact meaning, its arrows cover every choice, and no arrow points back.",
+  code: CODE, tryIt,
+  legend: [["done", "finished state"], ["active", "row being filled"], ["cur", "state being computed"], ["acc", "state it reads"], ["bad", "wrong read"], ["idle", "not reached"]],
+  scenes: scenes([s1, s2, s3, MAIN.frames, s5, s6, run([[3, 5], [1, 2], [2, 4]], 5).frames, s8, [], [{ say: "Practice. Before coding, write the meaning of one cell and the order in which cells become final.", extra: H.practice(practice), els: MAIN.frames[MAIN.frames.length - 1].els }]])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body></html>

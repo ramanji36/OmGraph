@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hash maps and anti-hash safety · CP Atlas</title>
+<meta name="topic" content="ds-hash-maps-anti-hash">
+<meta name="description" content="The default hash of an integer is the integer itself, so anyone who knows the bucket count can stack every key in one bucket; a seeded splitmix64 makes the landing spot unknowable.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Hash maps and anti-hash safety
+// @blurb The default hash of an integer is the integer itself, so anyone who knows the bucket count can stack every key in one bucket; a seeded splitmix64 makes the landing spot unknowable.
+// @tags hashing, unordered_map, gp_hash_table, splitmix64
+// @level core
+const CODE = `#include <bits/stdc++.h>
+#include <ext/pb_ds/assoc_container.hpp>
+using namespace std;
+
+struct SafeHash {
+    static uint64_t splitmix64(uint64_t x) {
+        x += 0x9e3779b97f4a7c15ULL;
+        x = (x ^ (x >> 30)) * 0xbf58476d1ce4e5b9ULL;
+        x = (x ^ (x >> 27)) * 0x94d049bb133111ebULL;
+        return x ^ (x >> 31);
+    }
+    size_t operator()(uint64_t x) const {
+        static const uint64_t R = chrono::steady_clock::now().time_since_epoch().count();
+        return splitmix64(x + R);              // R is unknown to whoever wrote the test
+    }
+};
+template <class K, class V>
+using FastMap = __gnu_pbds::gp_hash_table<K, V, SafeHash>;
+
+int main() {
+    int n; long long x; cin >> n >> x;         // count pairs i < j with a_i + a_j = x
+    FastMap<long long, int> cnt;
+    long long pairs = 0;
+    for (int i = 0; i < n; i++) {
+        long long v; cin >> v;
+        auto it = cnt.find(x - v);             // look the partner up first
+        if (it != cnt.end()) pairs += it->second;
+        cnt[v]++;                              // then store v
+    }
+    cout << pairs << "\\n";
+}`;
+const txt = (id, x, y, label, o = {}) => ({ t: "text", id, x, y, label, ...o });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const count = (id, x, y, prefix, value, o = {}) => ({ t: "counter", id, x, y, prefix, value, size: 16, ...o });
+const bullets = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s }));
+const scenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i > 8 ? i - 1 : i] });
+const L = s => H.lineOf(CODE, s);
+const LN = { mix: "7-10", ret: L("return splitmix64(x + R);"), seed: L("static const uint64_t R"), map: L("using FastMap"), find: L("auto it = cnt.find(x - v);"), hit: L("pairs += it->second"), put: L("cnt[v]++;"), out: L("cout << pairs") };
+/* the real functions, on 64-bit BigInt */
+const M64 = (1n << 64n) - 1n;
+function splitmix(x) { x = (x + 0x9e3779b97f4a7c15n) & M64; x = ((x ^ (x >> 30n)) * 0xbf58476d1ce4e5b9n) & M64; x = ((x ^ (x >> 27n)) * 0x94d049bb133111ebn) & M64; return x ^ (x >> 31n); }
+const SEED1 = 48217706130211n, SEED2 = 90155032718844n;    // two clock readings, fixed here so the page is repeatable
+const hashOf = (v, seed) => seed == null ? BigInt.asUintN(64, BigInt(v)) : splitmix((BigInt.asUintN(64, BigInt(v)) + seed) & M64);
+
+/* ---------- picture A: unordered_map, 13 chained buckets ---------- */
+const B = 13, KEYS = [2, 5, 1, 7, 3, 9, 4, 8, 6].map(t => t * B);
+const bx = b => 70 + b * 55, BY = 366;
+function chainsOf(keys, seed, m = B) { const c = Array.from({ length: m }, () => []); let cmp = 0; keys.forEach(k => { const b = Number(hashOf(k, seed) % BigInt(m)); cmp += c[b].length; c[b].push(k); }); return { c, cmp }; }
+function chainPic(keys, seed, o = {}) {
+  const { c, cmp } = chainsOf(keys, seed), els = [];
+  for (let b = 0; b < B; b++) els.push({ t: "cell", id: "bk" + b, x: bx(b), y: BY, w: 48, h: 26, label: String(b), s: c[b].length > 2 ? "bad" : c[b].length ? "acc" : "idle" });
+  c.forEach((l, b) => l.forEach((k, j) => els.push({ t: "cell", id: "k" + k, x: bx(b), y: BY - 32 - j * 29, w: 46, h: 25, label: String(k), s: k === o.cur ? "cur" : l.length > 2 ? "bad" : "done" })));
+  if (!o.noText) els.push(txt("bt", 400, 400, o.foot || "13 buckets, bucket = h(key) mod 13", { size: 14, s: "idle" }));
+  if (o.cnt != null) els.push(count("cmp", 780, 28, "keys compared: ", cmp, { from: o.cnt, anchor: "end", size: 18, s: cmp > 15 ? "bad" : "active" }));
+  if (o.head) els.push(txt("hd", 20, 28, o.head, { size: 16, bold: true, anchor: "start", mono: true, s: o.hs || "plain" }));
+  return els.concat(o.more || []);
+}
+const tower = b => chainsOf(KEYS, null).c[b].length;
+
+const s1 = [];
+{
+  const row = (n, hi) => [7, 12, 3, 8, 13, 2].map((v, i) => ({ t: "cell", id: "a" + i, x: 175 + i * 90, y: 170, w: 64, h: 46, label: String(v), s: hi && hi.includes(i) ? "cur" : i < n ? "done" : "idle" }));
+  const link = (i, j) => ({ t: "edge", id: `ln${i}`, x1: 175 + i * 90, y1: 146, x2: 175 + j * 90, y2: 146, bend: -50, s: "cur", label: "sum 15" });
+  s1.push({ say: "Count pairs that sum to x = 15. For each number, ask: <b>how often did I already see 15 − v?</b>", els: row(3, [1, 2]).concat(link(1, 2)) });
+  s1.push({ say: "Keys can be any 64-bit integers, so no array index. We need a map with lookups in O(1), even on tests written to break it.", els: row(6, [0, 1, 2, 3, 4, 5]).concat(link(1, 2), link(0, 3), link(4, 5)) });
+}
+const s2 = [];
+{
+  s2.push({ say: "<code>unordered_map</code> puts a key into bucket <code>h(key) mod buckets</code>, and in GCC an integer's hash is <b>the integer itself</b>. A small map has 13 buckets.", els: chainPic([5, 17, 24, 34, 47], null, { cnt: 0, head: "h(key) = key" }) });
+  for (let i = 1; i <= KEYS.length; i++) {
+    const k = KEYS[i - 1], was = chainsOf(KEYS.slice(0, i - 1), null).cmp;
+    if (i > 5 && i < 9) continue;
+    s2.push({ say: i === 1 ? `Now a hostile test sends only multiples of 13. Key ${k} lands in bucket 0…` : `…${k} mod 13 = 0 as well. It must be compared with all ${i - 1} keys already in the chain.`, hold: i === 1 ? 1700 : 900, els: chainPic(KEYS.slice(0, i), null, { cur: k, cnt: was, head: "h(key) = key", hs: "bad" }) });
+  }
+  s2.push({ say: "Bucket counts are fixed primes (GCC 13 grows 13, 29, 59, … 85229, 172933; older versions use others), so the test author knows them: n = 2·10<sup>5</sup> keys in one chain is 2·10<sup>10</sup> comparisons.", els: chainPic(KEYS, null, { head: "h(key) = key", hs: "bad", more: [count("big", 780, 28, "comparisons ≈ ", 20000000000, { from: 36, anchor: "end", size: 18, s: "bad" }), badge("bg", 700, 64, "O(n²)", "bad")] }) });
+}
+/* bits of two neighbouring attack keys before and after mixing */
+function bitsPic(a, b, seed, show) {
+  const N = 32, X = i => 118 + i * 21, els = [], bit = (v, i) => Number((v >> BigInt(N - 1 - i)) & 1n);
+  const rows = [["raw", hashOf(a, null), hashOf(b, null), 96, "in"]].concat(show ? [["mix", hashOf(a, seed), hashOf(b, seed), 266, "out"]] : []);
+  for (const [r, u, v, y] of rows) {
+    let d = 0;
+    for (let i = 0; i < N; i++) { const x = bit(u, i), z = bit(v, i), df = x !== z; d += df; els.push({ t: "cell", id: r + "a" + i, x: X(i), y, w: 18, h: 28, label: String(x), size: 12, s: df ? "hi" : "idle" }, { t: "cell", id: r + "b" + i, x: X(i), y: y + 36, w: 18, h: 28, label: String(z), size: 12, s: df ? "hi" : "idle" }); }
+    els.push(txt(r + "l1", 98, y, r === "raw" ? String(a) : `h(${a})`, { size: 14, mono: true, anchor: "end" }), txt(r + "l2", 98, y + 36, r === "raw" ? String(b) : `h(${b})`, { size: 14, mono: true, anchor: "end" }), count(r + "d", 454, y + 74, "bits that differ: ", d, { from: 0, suffix: " of 32", size: 16, s: "hi" }));
+  }
+  if (show) els.push({ t: "edge", id: "mx", x1: 454, y1: 188, x2: 454, y2: 238, dir: true, s: "cur", label: "splitmix64(x + R)" });
+  return els;
+}
+const c1 = chainsOf(KEYS, SEED1), c2 = chainsOf(KEYS, SEED2), long = c => Math.max(...c.c.map(l => l.length));
+const s3 = [
+  { say: "Nine keys, one bucket. The attack works because the author can <b>compute</b> where each key lands.", els: chainPic(KEYS, null, { cnt: 36, head: "h(key) = key", hs: "bad" }) },
+  { say: "Hash the same keys with <code>splitmix64(key + R)</code>, where R is read from the clock at run time: the tower falls apart.", line: LN.ret, els: chainPic(KEYS, SEED1, { cnt: 36, head: "h(key) = splitmix64(key + R)", hs: "done" }), hold: 2600 },
+  { say: "Why it scatters: 26 and 39 differ in a few low bits…", line: LN.mix, els: bitsPic(26, 39, SEED1, false) },
+  { say: "…but after the shifts and multiplications about <b>half of all bits</b> flip. Any small change, or any pattern in the keys, turns into noise.", line: LN.mix, els: bitsPic(26, 39, SEED1, true), hold: 2600 },
+  { say: "Next run, another R, another layout. Whatever keys the author chose, they were chosen <b>before</b> R existed, so nothing can be aimed at.", line: LN.seed, els: chainPic(KEYS, SEED2, { cnt: c1.cmp, head: "h(key) = splitmix64(key + R′)", hs: "done" }), hold: 2600 }
+];
+
+/* ---------- picture B: gp_hash_table, power-of-two table with linear probing ---------- */
+const SL = 16, sx = i => 47 + i * 47, SY = 235;
+function gpRun(a, x, seed) {
+  const T = Array(SL).fill(null), cnt = {}, fr = []; let pairs = 0, probes = 0;
+  const slot = v => Number(hashOf(v, seed) & BigInt(SL - 1));
+  const walk = v => { const p = []; let i = slot(v); for (;;) { p.push(i); if (T[i] === null || T[i] === v) return p; i = (i + 1) % SL; } };
+  const pic = (i, st = {}, more = []) => {
+    const els = a.map((v, j) => ({ t: "cell", id: "in" + j, x: 400 + (j - (a.length - 1) / 2) * 66, y: 60, w: 56, h: 36, label: String(v), s: j === i ? "cur" : j < i ? "done" : "idle" }));
+    for (let s = 0; s < SL; s++) els.push({ t: "cell", id: "s" + s, x: sx(s), y: SY, w: 43, h: 44, label: T[s] === null ? "" : String(T[s]), size: 13, s: st[s] || (T[s] === null ? "idle" : "done") }, txt("sn" + s, sx(s), SY + 36, String(s), { size: 12, s: "idle" }), txt("sc" + s, sx(s), SY + 54, T[s] === null ? "" : "×" + cnt[T[s]], { size: 13, s: "acc" }));
+    els.push(count("pr", 210, 370, "slots probed: ", probes, { s: "active" }), count("pa", 590, 370, "pairs: ", pairs, { s: "cur", size: 19 }));
+    return els.concat(more);
+  };
+  const dot = p => { const w = p[0] <= p[p.length - 1] ? p : [p[p.length - 1]]; return { t: "dot", id: "dot", path: [[sx(p[0]), 130], [sx(p[0]), SY - 30]].concat(w.map(q => [sx(q), SY - 30])) }; };
+  fr.push({ say: `A 16-slot table: slot = the low 4 bits of the hash. If a slot is taken by another key, try the next one. Target sum x = ${x}.`, line: LN.map, els: pic(-1) });
+  a.forEach((v, i) => {
+    const w = x - v, p = walk(w), e = p[p.length - 1], hit = T[e] === w; probes += p.length;
+    const st = {}; p.forEach(q => st[q] = "active"); st[e] = hit ? "cur" : "bad"; const gain = hit ? cnt[w] : 0; pairs += gain;
+    fr.push({ say: `v = ${v} needs a partner ${w}. ${p.length === 1 ? `Its slot is ${p[0]}` : `Its slot is ${p[0]}, taken by another key, so walk to ${e}`}: ${hit ? `found ${gain} time${gain > 1 ? "s" : ""}, so <b>+${gain}</b>.` : "empty, so no partner yet."}`, line: hit ? [LN.find, LN.hit] : LN.find, els: pic(i, st, [dot(p), txt("ask", sx(p[0]), 118, "find " + w, { size: 13, bold: true, s: "active" })]) });
+    const q = walk(v), t = q[q.length - 1]; probes += q.length; const isNew = T[t] === null; T[t] = v; cnt[v] = (cnt[v] || 0) + 1;
+    fr.push({ say: isNew ? `Store ${v}: ${q.length === 1 ? `slot ${t} is free` : `slot ${q[0]} is taken, so it settles in slot ${t}`}.` : `${v} is already in slot ${t}: raise its count to ${cnt[v]}.`, line: LN.put, els: pic(i, { [t]: "cur" }, [dot(q)]), hold: 1500 });
+  });
+  fr.push({ say: `Done: <b>${pairs}</b> pair${pairs === 1 ? "" : "s"}, with ${(probes / (2 * a.length)).toFixed(1)} slots touched per operation on average.`, line: LN.out, els: pic(a.length) });
+  return { frames: fr, probes, pic };
+}
+const A = [32, 80, 48, 16, 80, 64, 112], X = 96;
+const s4 = gpRun(A, X, SEED1).frames;
+const s5 = [];
+{
+  const claims = [
+    "<b>Nothing is lost.</b> Adding R, <code>x ^ (x >> k)</code> and multiplying by an odd number mod 2<sup>64</sup> are all invertible, so splitmix64 is a permutation: different keys get different 64-bit hashes. Collisions come only from cutting the hash down to a bucket index.",
+    "<b>The low bits are good.</b> <code>gp_hash_table</code> keeps only the lowest bits. With h(x) = x, multiples of 16 share all of them; after mixing they depend on every bit of x.",
+    "<b>The keys are fixed before R.</b> So for the author two keys share one of M buckets with chance about 1/M, and a key expects about n/M ≤ load others beside it: O(1). (Heuristic for splitmix64, a theorem for universal families.)"
+  ];
+  s5.push({ say: "Claim 1: 26 and 39 stay different after mixing, as any two keys do.", extra: H.claims(claims, 0), els: bitsPic(26, 39, SEED1, true) });
+  const low = seed => A.filter((v, i) => A.indexOf(v) === i).flatMap((v, r) => { const h = hashOf(v, seed); return [txt("lk" + r, 220, 96 + r * 46, `h(${v})`, { size: 15, mono: true, anchor: "end" })].concat([...Array(12)].map((_, i) => ({ t: "cell", id: `lb${r}_${i}`, x: 260 + i * 34, y: 96 + r * 46, w: 30, h: 34, label: String((h >> BigInt(11 - i)) & 1n), s: i >= 8 ? (seed == null ? "bad" : "done") : "idle" }))); }).concat({ t: "box", id: "lbx", x: 512, y: 72, w: 144, h: 286, s: seed == null ? "bad" : "done", label: "low 4 bits = slot" });
+  s5.push({ say: "Claim 2, before: with the identity hash all these keys end in 0000, so all want slot 0.", extra: H.claims(claims, 1), els: low(null) });
+  s5.push({ say: "Claim 2, after: the mixed low bits have nothing in common any more.", extra: H.claims(claims, 1), els: low(SEED1) });
+  s5.push({ say: `Claim 3: nine keys in 13 buckets, longest chain ${long(c1)} with this R…`, extra: H.claims(claims, 2), els: chainPic(KEYS, SEED1, { cnt: 0, head: "seed R" }) });
+  s5.push({ say: `…and ${long(c2)} with another. A bad layout can happen, but nobody can force it.`, extra: H.claims(claims, 3), els: chainPic(KEYS, SEED2, { cnt: c1.cmp, head: "seed R′" }) });
+}
+const s6 = [];
+{
+  const M = 4096, sim = (n, seed) => { const T = new Uint8Array(M); let p = 0; for (let i = 0; i < n; i++) { let q = Number(hashOf(i * M, seed) & BigInt(M - 1)); p++; while (T[q]) { q = (q + 1) % M; p++; } T[q] = 1; } return p; };
+  const ns = [500, 1000, 1500, 2000], bad = ns.map(n => sim(n, null)), good = ns.map(n => sim(n, SEED1)), top = bad[3];
+  ns.forEach((n, i) => s6.push({ say: i ? `n = ${n}: the plain hash probes ${bad[i].toLocaleString("en-US")} slots, the seeded one ${good[i].toLocaleString("en-US")}.` : "A real run in this page: insert n multiples of 4096 into a 4096-slot table and count probed slots.",
+    els: ns.slice(0, i + 1).flatMap((m, j) => { const h1 = Math.max(3, bad[j] / top * 250), h2 = Math.max(3, good[j] / top * 250), x = 150 + j * 165; return [{ t: "cell", id: "u" + j, x: x - 24, y: 340 - h1 / 2, w: 42, h: h1, label: "", s: "bad" }, { t: "cell", id: "g" + j, x: x + 24, y: 340 - h2 / 2, w: 42, h: h2, label: "", s: "done" }, txt("un" + j, x - 24, 340 - h1 - 12, bad[j].toLocaleString("en-US"), { size: 12, s: "bad" }), txt("gn" + j, x + 26, 340 - h2 - 12, good[j].toLocaleString("en-US"), { size: 12, s: "done" }), txt("nn" + j, x, 362, "n = " + m, { size: 14 })]; }).concat(badge("t1", 90, 30, "h(x) = x", "bad"), badge("t2", 240, 30, "splitmix64(x + R)", "done")) }));
+  s6.push({ say: "Attacked: Θ(n²). Seeded, with the table at most half full: O(1) expected per operation and O(n) memory.", els: s6[3].els.concat(badge("b1", 200, 415, "worst case O(n)", "bad"), badge("b2", 400, 415, "expected O(1) per operation", "done"), badge("b3", 620, 415, "memory O(n)", "acc")) });
+}
+const s7 = gpRun([48, 16, 48, 32], 64, SEED2).frames;
+const pit = [
+  "<b>h(a) ^ h(b) for pairs.</b> It is 0 for every pair (x, x) and symmetric in a and b. Pack two ints as <code>(uint64_t(a) << 32) | uint32_t(b)</code> and mix that once.",
+  "<b>A fixed seed is no seed.</b> In open hacking a constant R is read from your source. Take it from <code>steady_clock</code> at run time.",
+  "<b>operator[] inserts.</b> Testing with <code>cnt[k]</code> creates k and fills the table. Use <code>find(k) != end()</code>, which works in every version of <code>gp_hash_table</code>."
+];
+const trig = [
+  "Sparse 64-bit keys that arrive <b>online</b>: pair sums, prefix sums, visited states, memo tables.",
+  "Keys all known in advance? Sort + unique + <code>lower_bound</code> is deterministic, and plain arrays are faster still.",
+  "Need order (next key, k-th key)? Hashing destroys it: use <code>map</code> or an ordered set."
+];
+const s8 = [{ say: "Three traps.", extra: bullets(pit), els: cards(pit, "bad") }, { say: "Hash map or not?", extra: bullets(trig), els: cards(trig, "done") }];
+const tryIt = {
+  hint: "Format: <code>numbers | x | seed</code>. Up to 8 integers from -9999 to 9999. Leave the seed empty (<code>numbers | x |</code>) to see the unsafe identity hash.",
+  value: "16 32 48 64 80 16 | 96 |", tests: ["5 | 10 | 1", "0 0 0 0 0 0 0 0 | 0 | 77", "-16 32 -48 64 | 16 |", "1 2 3 4 5 6 7 8 | 9 | 123456"],
+  run(text) {
+    const p = text.split("|").map(s => s.trim()); if (p.length < 2 || p.length > 3) throw new Error("Write it as: numbers | x | seed");
+    const a = p[0].split(/[\s,]+/).filter(Boolean).map(Number), x = Number(p[1]);
+    if (!a.length || a.length > 8) throw new Error("Give 1 to 8 numbers.");
+    if (!p[1] || a.concat(x).some(v => !Number.isInteger(v) || Math.abs(v) > 9999)) throw new Error("Numbers and x must be integers from -9999 to 9999.");
+    if (p[2] && !/^\d{1,18}$/.test(p[2])) throw new Error("The seed must be a whole number, or empty.");
+    return gpRun(a, x, p[2] ? BigInt(p[2]) : null).frames;
+  }
+};
+const practice = [
+  { name: "Distinct Numbers", url: "https://cses.fi/problemset/task/1621", judge: "CSES", level: "easy", note: "count distinct keys" },
+  { name: "Sum of Two Values", url: "https://cses.fi/problemset/task/1640", judge: "CSES", level: "easy", note: "find the partner" },
+  { name: "Subarray Sums II", url: "https://cses.fi/problemset/task/1661", judge: "CSES", level: "medium", note: "count prefix sums" },
+  { name: "Sum of Four Values", url: "https://cses.fi/problemset/task/1642", judge: "CSES", level: "medium", note: "pair sums as keys" }
+];
+const s10 = [{ say: "Practice, easy to hard. Submit once with <code>unordered_map</code> and once with the seeded table, and compare the times.", extra: H.practice(practice), els: chainPic(KEYS, SEED1, { cnt: c1.cmp }) }];
+const TOPIC = {
+  title: "Hash maps and anti-hash safety",
+  subtitle: "An integer's default hash is itself, so a known bucket count lets a test stack all keys in one bucket. Mix with <code>splitmix64(x + R)</code>, R from the clock, and nobody can aim.",
+  code: CODE, legend: [["done", "stored key"], ["cur", "current / found"], ["active", "probed"], ["bad", "collision pile / not found"], ["hi", "differing bit"], ["idle", "empty"]],
+  tryIt, scenes: scenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

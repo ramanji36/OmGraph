@@ -230,7 +230,7 @@ const Engine=(function(){
     try{fr=T.tryIt.run(text);if(!Array.isArray(fr)||!fr.length)throw new Error("Nothing to show for this input.");}catch(e){err.textContent=e.message||String(e);return;}
     T.scenes[T.tryIndex].frames=fr;fitScene=-1;const wasPlaying=playing;buildFrames();show(sceneStart[T.tryIndex]);if(!wasPlaying)setPlay(true);}
   function hold(){const f=frames[idx];return (f.hold||(f.els&&f.els.some(e=>e.t==="dot")?2000:1700))/speed;}
-  function schedule(){clearTimeout(timer);if(!playing)return;timer=setTimeout(()=>{if(idx<frames.length-1){show(idx+1);schedule();}else setPlay(false);},hold());}
+  function schedule(){clearTimeout(timer);if(!playing)return;timer=setTimeout(()=>{if(loop&&idx===loop[1]){show(loop[0]);schedule();}else if(idx<frames.length-1){show(idx+1);schedule();}else setPlay(false);},hold());}
   function setPlay(p){playing=p;const b=$("play");b.setAttribute("aria-pressed",String(p));b.textContent=p?"Pause":"Play";schedule();}
   function start(topic){mount();T=topic;
     if(!T||!Array.isArray(T.scenes))throw new Error("TOPIC.scenes missing");
@@ -255,7 +255,10 @@ const Engine=(function(){
     document.addEventListener("keydown",e=>{const tg=e.target&&e.target.tagName;if(tg==="TEXTAREA"||tg==="INPUT")return;
       if(e.key==="Escape"){if(parent!==window&&!$("wrap").classList.contains("big"))parent.postMessage({type:"om-close"},"*");setBig(false);}else if(e.key==="ArrowRight"){e.preventDefault();show(idx+1);schedule();}else if(e.key==="ArrowLeft"){e.preventDefault();show(idx-1);schedule();}
       else if(e.key===" "&&tg!=="BUTTON"){e.preventDefault();$("play").click();}});
-    show(0,true);
+    show(0,true);if(MINI)mini();
   }
+  /* inside a node card: only the picture, one sentence and the buttons; loops over the key idea and the example */
+  const HASH=location.hash,MINI=/[#&]mini=1/.test(HASH);let loop=null;
+  function mini(){document.body.classList.add("mini");const v=/[#&]speed=([\d.]+)/.exec(HASH);if(v)speed=Math.max(.25,Math.min(3,+v[1]||1));loop=[sceneStart[2]||0,(sceneStart[4]||frames.length)-1];show(loop[0],true);if(/[#&]play=1/.test(HASH)&&!matchMedia("(prefers-reduced-motion:reduce)").matches)setPlay(true);}
   return {start,show:i=>show(i),get index(){return idx},get count(){return frames.length},get frames(){return frames},get playing(){return playing},setPlay,runTry:t=>runTry(t,tryBox||makeTry())};
 })();

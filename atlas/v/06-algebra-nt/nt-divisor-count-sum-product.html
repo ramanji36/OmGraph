@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Divisor count, sum and product · CP Atlas</title>
+<meta name="topic" content="nt-divisor-count-sum-product">
+<meta name="description" content="Lay the divisors out as a box, one axis per prime: its size is the count, its area is the sum, and opposite cells always multiply to n.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Divisor count, sum and product
+// @blurb Lay the divisors out as a box, one axis per prime: its size is the count, its area is the sum, and opposite cells always multiply to n.
+const TITLE = "Divisor count, sum and product";
+const SUBTITLE = "Lay the divisors of n out as a box with one axis per prime. The number of cells is the divisor count, the total area is the divisor sum, and opposite cells always multiply to n, which gives the product.";
+const LEGEND = [["done", "divisors so far"], ["cur", "new copies, times p"], ["active", "current prime"], ["acc", "partner n / d"], ["bad", "wrong"], ["idle", "waiting"]];
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+typedef unsigned long long ull;
+
+ull mul(ull a, ull b, ull m) { return (ull)((__uint128_t)a * b % m); }
+ull power(ull a, ull e, ull m) {
+    ull r = 1 % m;
+    for (a %= m; e; e >>= 1, a = mul(a, a, m))
+        if (e & 1) r = mul(r, a, m);
+    return r;
+}
+
+// n = product of p^e with distinct primes p; answers modulo a prime P
+array<ull, 3> divisor_stats(const vector<pair<ull, ull>>& pf, ull P) {
+    ull cnt = 1, sum = 1, prod = 1;
+    ull cnt_e = 1;                               // count modulo P - 1, an exponent
+    for (auto [p, e] : pf) {
+        ull q = p % P;
+        ull geo;                                 // 1 + p + ... + p^e
+        if (q == 1) geo = (e + 1) % P;           // p - 1 = 0: no inverse
+        else geo = mul(power(q, e + 1, P) + P - 1, power(q + P - 1, P - 2, P), P);
+
+        // e + 1 copies of the old divisors, copy j is multiplied by p^j
+        ull step = power(q, e * (e + 1) / 2, P); // p^(0 + 1 + ... + e)
+        if (q == 0) prod = 0;                    // P divides n
+        else prod = mul(power(prod, e + 1, P), power(step, cnt_e, P), P);
+        sum = mul(sum, geo, P);
+        cnt = mul(cnt, (e + 1) % P, P);
+        cnt_e = mul(cnt_e, (e + 1) % (P - 1), P - 1);
+    }
+    return {cnt % P, sum % P, prod % P};
+}
+
+int main() {
+    int k;
+    ull P;
+    cin >> k >> P;                               // P prime, 3 <= P <= 1e18
+    vector<pair<ull, ull>> pf(k);
+    for (auto& [p, e] : pf) cin >> p >> e;       // distinct primes, 1 <= e <= 1e9
+    auto [c, s, t] = divisor_stats(pf, P);
+    cout << c << " " << s << " " << t << "\\n";
+}`;
+const L = s => H.lineOf(CODE, s);
+const sg = v => v < 0 ? "−" + (-v) : String(v);
+const par = v => v < 0 ? "(" + sg(v) + ")" : String(v);
+const fmt = v => Number(v).toLocaleString("en-US");
+const mod = (a, m) => ((a % m) + m) % m;
+const gcd = (a, b) => b ? gcd(b, a % b) : a;
+/* short element builders */
+const tx = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 16, ...o });
+const ce = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, w: 46, h: 38, label: String(label), s: s || "idle", ...o });
+const no = (id, x, y, label, s, o) => ({ t: "node", id, x, y, r: 18, label: String(label), s: s || "idle", ...o });
+const ed = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s: s || "idle", ...o });
+const bx = (id, x, y, w, h, s, o) => ({ t: "box", id, x, y, w, h, s: s || "idle", label: "", ...o });
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s: s || "idle" });
+const ct = (id, x, y, prefix, value, s, o) => ({ t: "counter", id, x, y, prefix, value, s: s || "active", size: 20, ...o });
+const dt = (id, path, s, dur) => ({ t: "dot", id, path, s: s || "cur", dur: dur || 1100 });
+const ul = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (arr, s) => arr.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 190, html: p, s }));
+const three = (pit, trig, sib, trigSay) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: trigSay, extra: ul(trig), els: cards(trig, "done") },
+  { say: "Close relatives, and when they are the better pick.", extra: ul(sib), els: cards(sib, "acc") }
+];
+/* stop a dot t px before the end of its path, so it never covers a label */
+const cut = (P, t) => { const a = P[P.length - 2], b = P[P.length - 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), f = l > t ? (l - t) / l : 0.2; return [...P.slice(0, -1), [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]]; };
+/* opaque disc under a tinted node, so lines behind it do not cross the label */
+const back = (id, x, y, r) => ({ t: "node", id: "bk" + id, x, y, r, label: "", s: "idle" });
+const LN = { init: L("ull cnt = 1, sum = 1, prod = 1;"), geo1: L("// p - 1 = 0: no inverse"), geo: L("else geo = mul"), step: L("ull step ="), prod: L("else prod = mul"), sum: L("sum = mul"), cnt: L("cnt = mul"), ce: L("cnt_e = mul"), ret: L("return {cnt % P"), z: L("// P divides n") };
+const facs = n => { const o = []; for (let d = 2; d * d <= n; d++) if (n % d === 0) { let e = 0; while (n % d === 0) { n /= d; e++; } o.push([d, e]); } if (n > 1) o.push([n, 1]); return o; };
+const eq = (l, s, y) => tx("eq", 400, y || 32, l, s, { size: 22, mono: true, bold: true });
+const pwS = (p, e) => e === 0 ? "1" : e === 1 ? String(p) : p + "^" + e;
+const showBig = v => { const t = v.toString(); return t.length <= 13 ? Number(v).toLocaleString("en-US") : t[0] + "." + t.slice(1, 3) + "·10^" + (t.length - 1); };
+
+/* ---------- the box: first prime across, every further prime copies the block downward ---------- */
+function layout(n) {
+  const F = facs(n).sort((a, b) => b[1] - a[1] || a[0] - b[0]); const cols = F.length ? F[0][1] + 1 : 1, rowsT = F.slice(1).reduce((r, [, e]) => r * (e + 1), 1);
+  const W = Math.min(74, 400 / cols - 6), h = Math.min(46, 290 / rowsT - 5), X0 = 90, Y0 = 82;
+  const cell = []; /* {v, c, r, stage} */
+  let rows = [[1]]; if (F.length) rows = [Array.from({ length: cols }, (_, i) => Math.pow(F[0][0], i))];
+  const stageOf = r => { let k = 0, sz = 1; for (let i = 1; i < F.length; i++) { if (r >= sz) k = i; sz *= F[i][1] + 1; } return k; };
+  for (let i = 1; i < F.length; i++) { const old = rows.slice(); for (let j = 1; j <= F[i][1]; j++) old.forEach(R => rows.push(R.map(v => v * Math.pow(F[i][0], j)))); }
+  rows.forEach((R, r) => R.forEach((v, c) => cell.push({ v, c, r, k: stageOf(r) })));
+  return { F, cols, rowsT, W, h, X: c => X0 + c * (W + 6) + W / 2, Y: r => Y0 + r * (h + 5) + h / 2, cell, rows, n };
+}
+function box(B, k, st = {}, o = {}) {
+  const out = []; B.cell.forEach(({ v, c, r, k: kk }) => { const vis = kk < k || (k > 0 && kk === 0); out.push(ce("d" + r + "_" + c, B.X(c), B.Y(r), vis ? v : "", vis ? st[v] || "done" : "ghost", { w: B.W, h: B.h, size: B.h < 24 || B.W < 44 ? 12 : 17 })); });
+  if (B.F.length && B.rowsT > 1 && B.h > 24 && !o.noAxis) B.rows.forEach((R, r) => { if (B.cell.find(x => x.r === r).k < k) out.push(tx("ax" + r, 52, B.Y(r), "× " + R[0], "plain", { size: 15, mono: true })); });
+  return out;
+}
+const panel = (c, s, p, hot) => [["count", c, "cnt"], ["sum", s, "sum"], ["product", p, "prod"]].flatMap(([l, v, id], i) => [tx(id + "l", 530, 105 + i * 92, l, "plain", { anchor: "start", size: 17 }), ce(id, 640, 140 + i * 92, showBig(v), hot === id ? "cur" : "done", { w: 220, h: 44, size: 18 })]);
+
+/* ---------- recorder: divisor_stats prime by prime (exact values) ---------- */
+function runStats(n) {
+  const B = layout(n), F = []; let cnt = 1n, sum = 1n, prod = 1n; const nm = n === 1 ? "1" : B.F.map(([p, e]) => pwS(p, e)).join(" · ");
+  F.push({ say: `n = <b>${n}</b>${n > 1 ? " = " + B.F.map(([p, e]) => e > 1 ? `${p}<sup>${e}</sup>` : p).join(" · ") : ""}. Start with the single divisor 1: count 1, sum 1, product 1.`, line: LN.init, els: [eq(`${n} = ${nm}`), ...box(B, 0).map(e => e.id === "d0_0" ? { ...e, label: "1", s: "done" } : e), ...panel(cnt, sum, prod)] });
+  B.F.forEach(([p, e], i) => {
+    const oldC = cnt, P = BigInt(p), E = BigInt(e); let geo = 0n; for (let j = 0; j <= e; j++) geo += P ** BigInt(j);
+    const nw = {}; B.cell.forEach(x => { if (i === 0 ? x.k === 0 && x.c > 0 : x.k === i) nw[x.v] = "cur"; });
+    const rOld = B.F.slice(1, i).reduce((r, [, q]) => r * (q + 1), 1), dots = []; if (i === 0) { if (e) dots.push(dt("m0", cut([[B.X(0), B.Y(0) - B.h / 2 - 8], [B.X(e), B.Y(0) - B.h / 2 - 8]], 1), "cur", 1000)); } else for (let j = 1; j <= Math.min(e, 4); j++) dots.push(dt("m" + j, [[B.X(B.cols - 1) + B.W / 2 + 14, B.Y((rOld - 1) / 2)], [B.X(B.cols - 1) + B.W / 2 + 14, B.Y(rOld * j + (rOld - 1) / 2)]], "cur", 900));
+    prod = prod ** (E + 1n) * P ** (E * (E + 1n) / 2n * oldC); sum *= geo; cnt *= E + 1n;
+    F.push({ say: `Prime ${p} with exponent ${e}: ${oldC === 1n ? "so far there is only the 1. Keep it" : `keep the old block of ${oldC} divisors`} and add ${e} cop${e > 1 ? "ies" : "y"} of it, multiplied by ${Array.from({ length: Math.min(e, 4) }, (_, j) => pwS(p, j + 1).replace(/\^(\d+)/, "<sup>$1</sup>")).join(", ")}${e > 4 ? ", …" : ""}. The count is multiplied by <b>${e + 1}</b>.`, line: LN.cnt, hold: 2400, els: [eq(`count · (${e} + 1) = ${cnt}`), ...box(B, i + 1, nw), ...panel(cnt, sum / geo, 0n, "cnt").map(x => x.id === "prod" ? { ...x, label: showBig(prevProd) } : x), ...dots] });
+    F.push({ say: `The copies are worth 1${Array.from({ length: Math.min(e, 3) }, (_, j) => " + " + pwS(p, j + 1).replace(/\^(\d+)/, "<sup>$1</sup>")).join("")}${e > 3 ? " + …" : ""} = <b>${geo}</b> times the old sum: ${sum / geo} · ${geo} = ${sum}.`, line: [LN.geo, LN.sum], els: [eq(`sum · ${geo} = ${sum}`), ...box(B, i + 1, nw), ...panel(cnt, sum, 0n, "sum").map(x => x.id === "prod" ? { ...x, label: showBig(prevProd) } : x)] });
+    F.push({ say: `Product: ${e + 1} cop${e ? "ies" : "y"} of the old product, and ${oldC === 1n ? "the one old divisor" : `each of the ${oldC} old divisors`} picks up ${p}<sup>${e === 1 ? "0+1" : e === 2 ? "0+1+2" : "0+1+…+" + e}</sup> = ${p}<sup>${e * (e + 1) / 2}</sup>. New product: ${prod.toString().length < 14 ? fmt(prod) : showBig(prod).replace(/\^(\d+)/, "<sup>$1</sup>")}.`, line: [LN.step, LN.prod], els: [eq(`product^${e + 1} · (${p}^${e * (e + 1) / 2})^${oldC}`), ...box(B, i + 1), ...panel(cnt, sum, prod, "prod")] });
+    prevProd = prod;
+  });
+  let c2 = 0, s2 = 0; for (let d = 1; d <= n; d++) if (n % d === 0) { c2++; s2 += d; }
+  const ok = BigInt(c2) === cnt && BigInt(s2) === sum && prod * prod === BigInt(n) ** cnt;
+  F.push({ say: `Done: ${n} has <b>${cnt}</b> divisors with sum <b>${sum}</b>. Listing them directly gives the same, and product² = ${n}<sup>${cnt}</sup>. (The C++ does all this modulo P.)`, line: LN.ret, els: [eq(`${n}: count ${cnt}, sum ${sum}`), ...box(B, 99), ...panel(cnt, sum, prod)] }); F.ok = ok; prevProd = 1n; return F;
+}
+let prevProd = 1n;
+/* ---------- area picture: widths 1,p,p^2.. heights 1,q,q^2.. ---------- */
+function area(p, e, q, f, upto, o = {}) {
+  const ws = Array.from({ length: e + 1 }, (_, i) => p ** i), hs = Array.from({ length: f + 1 }, (_, i) => q ** i), SW = ws.reduce((a, b) => a + b), SH = hs.reduce((a, b) => a + b), u = Math.min(460 / SW, 300 / SH), X0 = 130, Y0 = 78, out = []; let y = Y0, idx = 0;
+  hs.forEach((hh, j) => { let x = X0; ws.forEach((w, i) => { const v = w * hh, on = idx++ < upto; out.push(ce("a" + i + "_" + j, x + w * u / 2, y + hh * u / 2, w * u > 18 && hh * u > 15 ? v : "", on ? (o.hl === j ? "cur" : "done") : "ghost", { w: w * u - 2, h: hh * u - 2, size: Math.min(20, 9 + Math.min(w, hh) * u / 6) })); x += w * u; }); out.push(tx("hl" + j, X0 - 14, y + hh * u / 2, hh * u > 13 ? hh : "", "plain", { size: 16, anchor: "end", mono: true })); y += hh * u; });
+  let x = X0; ws.forEach((w, i) => { out.push(tx("wl" + i, x + w * u / 2, Y0 + SH * u + 16, w * u > 12 ? w : "", "plain", { size: 16, mono: true })); x += w * u; });
+  out.push(tx("wt", X0 + SW * u / 2, Y0 + SH * u + 42, `width ${ws.join(" + ")} = ${SW}`, "plain", { size: 16 }), tx("ht", X0 + SW * u + 24, Y0 + SH * u / 2, `height ${hs.join(" + ")} = ${SH}`, "plain", { size: 16, anchor: "start" })); return out;
+}
+/* ---------- opposite cells ---------- */
+function pairsEls(n, k) { const B = layout(n), D = B.cell, m = D.length, st = {}, out = []; for (let i = 0; i < Math.min(k, m >> 1); i++) { const a = D[i], b = D[m - 1 - i]; const cur = i === k - 1; st[a.v] = cur ? "cur" : "done"; st[b.v] = "acc"; }
+  D.forEach(x => { if (!st[x.v]) st[x.v] = "idle"; }); if (k) { const a = D[Math.min(k, m >> 1) - 1], b = D[m - Math.min(k, m >> 1)]; out.push(dt("pd", cut([[B.X(a.c), B.Y(a.r) - 18], [B.X(b.c), B.Y(b.r) - 18]], 1), "acc", 800)); }
+  return { els: [...box(B, 99, st), ...out, ce("pp", 640, 130, k ? `${D[Math.min(k, m >> 1) - 1].v} · ${D[m - Math.min(k, m >> 1)].v} = ${n}` : "d · (n / d) = n", "cur", { w: 230, h: 46, size: 19 }), ct("pc", 640, 200, "pairs: ", Math.min(k, m >> 1), "active"), tx("pt", 640, 250, `product = ${n}^${m} / 2`.replace(`^${m} / 2`, `^(${m}/2)`), "plain", { size: 18, mono: true })], m }; }
+
+/* scene 1 */
+const s1 = [
+  { say: "Given n, find <b>how many</b> divisors it has, their <b>sum</b>, and their <b>product</b>, usually modulo a prime.", els: [eq("n = 72"), ...[1, 2, 3, 4, 6, 8, 9, 12, 18, 24, 36, 72].map((d, i) => ce("x" + i, 100 + (i % 6) * 120, 130 + (i / 6 | 0) * 70, d, "done", { w: 100, h: 52, size: 20 })), tx("a", 400, 290, "12 divisors,  sum 195,  product 72^6", "plain", { size: 20 })] },
+  { say: "n is often given only through its prime factorisation, with exponents up to 10<sup>9</sup>. Then n itself could never be written down, but the three answers are still easy.", els: [eq("n = 2^3 · 3^2"), ...runStats(72).slice(-1)[0].els.slice(1)] }
+];
+/* scene 2 */
+const s2 = [];
+{ const n = 72; let c = 0, s = 0; const row = k => Array.from({ length: 24 }, (_, i) => { const v = i + 1 + (k > 24 ? (k > 48 ? 48 : 24) : 0); return ce("t" + i, 70 + (i % 12) * 60, 110 + (i / 12 | 0) * 52, v, v > k ? "idle" : n % v ? "bad" : "done", { w: 52, h: 42 }); });
+  for (const k of [6, 12, 24, 36, 48, 72]) { c = s = 0; for (let d = 1; d <= k; d++) if (n % d === 0) { c++; s += d; } s2.push({ say: k === 6 ? "The direct way: walk through 1 to n and add up what divides." : k < 72 ? "Most of the walk hits nothing." : "72 tests for 12 divisors. Scanning only to √n helps, but is still hopeless for a factorised n such as 2<sup>1000000</sup>·3<sup>5</sup>.", hold: k === 72 || k === 6 ? 2000 : 900, els: [...row(k), ct("c1", 400, 250, "tests: ", k, "active", { size: 24 }), tx("r", 400, 300, `count ${c}, sum ${s}`, "plain", { size: 20 }), ...(k === 72 ? [bd("b", 400, 350, "walk: O(n)", "bad")] : [])] }); }
+}
+/* scene 3 */
+const s3 = [];
+{ const B = layout(72);
+  s3.push({ say: "A divisor of 72 = 2<sup>3</sup>·3<sup>2</sup> picks a power of 2 and a power of 3 <b>independently</b>. Powers of 2 go across: 1, 2, 4, 8.", els: [eq("choose 2^0 … 2^3"), ...box(B, 1), dt("d", [[B.X(0), B.Y(0) - 34], [B.X(3), B.Y(0) - 34]], "cur", 1100)] });
+  s3.push({ say: "Powers of 3 go down: each new row is the first row times 3, then times 9. The box is complete, <b>(3+1)·(2+1) = 12</b> cells. That is the count.", hold: 2600, els: [eq("count = 4 · 3 = 12"), ...box(B, 2, { 3: "cur", 6: "cur", 12: "cur", 24: "cur", 9: "acc", 18: "acc", 36: "acc", 72: "acc" }), dt("d1", [[B.X(3) + 52, B.Y(0)], [B.X(3) + 52, B.Y(1)]], "cur", 900), dt("d2", [[B.X(3) + 52, B.Y(0)], [B.X(3) + 52, B.Y(2)]], "acc", 1300)] });
+  for (let j = 0; j < 3; j++) s3.push({ say: ["Now make column widths 1, 2, 4, 8 and row heights 1, 3, 9. The <b>area</b> of a cell is width · height, which is the divisor itself.", "Row by row the divisors fill a rectangle.", "All divisors together fill it exactly: the sum is <b>width · height = 15 · 13 = 195</b>. One sum per prime, then multiply."][j], hold: j === 2 ? 3000 : 1800, els: [eq(j === 2 ? "sum = 15 · 13 = 195" : "area of a cell = divisor"), ...area(2, 3, 3, 2, (j + 1) * 4, { hl: j < 2 ? j : undefined })] });
+  for (let k = 0; k <= 6; k++) { const E = pairsEls(72, k); s3.push({ say: k === 0 ? "For the product, look at opposite cells: turn the box by 180 degrees." : k < 6 ? "Opposite cells multiply to 72, because the exponents add up to (3, 2)." : "Six pairs, each worth 72: the product is <b>72<sup>12/2</sup> = 72<sup>6</sup></b>. In general n<sup>d(n)/2</sup>.", hold: k === 6 ? 3000 : k ? 900 : 1800, els: [eq("d ↔ 72 / d"), ...E.els] }); }
+}
+/* scene 4 */
+const s4 = runStats(360);
+/* scene 5 */
+const s5 = [];
+{ const claims = [
+    "<b>Count.</b> d | n exactly when each exponent of d is between 0 and e<sub>i</sub>. The choices are independent, so d(n) = ∏(e<sub>i</sub> + 1), and unique factorisation makes all of them different.",
+    "<b>Sum.</b> Expanding ∏(1 + p + … + p<sup>e</sup>) picks one power from each bracket, which produces every divisor once. Each bracket is (p<sup>e+1</sup> − 1)/(p − 1).",
+    "<b>Product.</b> P² = ∏ d · ∏ n/d = n<sup>d(n)</sup>. If d(n) is odd, all e<sub>i</sub> are even, n is a square, and the middle divisor √n is its own partner.",
+    "<b>Recurrence.</b> A new prime p<sup>e</sup> gives e+1 copies of the old divisors. Copy j multiplies each of the cnt old divisors by p<sup>j</sup>: P' = P<sup>e+1</sup> · p<sup>(0+…+e)·cnt</sup>. No halving is needed."];
+  const B = layout(72); s5.push({ say: "Cell 12 = 2² · 3¹: one column choice and one row choice give exactly one cell.", extra: H.claims(claims, 0), els: [eq("12 = 2^2 · 3^1"), ...box(B, 2, { 1: "active", 2: "active", 4: "active", 8: "active", 3: "idle", 9: "idle", 6: "idle", 24: "idle", 18: "idle", 36: "idle", 72: "idle", 12: "cur" })] });
+  s5.push({ say: "(1 + 2 + 4 + 8)(1 + 3 + 9): every product of one term from each bracket is one rectangle.", extra: H.claims(claims, 1), els: [eq("(1+2+4+8) · (1+3+9) = 195"), ...area(2, 3, 3, 2, 99)] });
+  const B2 = layout(36), E = pairsEls(36, 4); s5.push({ say: "36 is a square with 9 divisors: four pairs and the lonely middle cell 6. Product = 36<sup>4</sup> · 6 = 6<sup>9</sup>.", extra: H.claims(claims, 2), els: [eq("36: 9 divisors, 6 in the middle"), ...box(B2, 99, { 1: "done", 2: "done", 4: "done", 3: "done", 6: "active", 12: "acc", 9: "acc", 18: "acc", 36: "acc" }), ...[["1 · 36", 0], ["2 · 18", 1], ["4 · 9", 2], ["3 · 12", 3], ["6 alone", 4]].map(([t, i]) => ce("q" + i, 620, 110 + i * 52, t, i === 4 ? "active" : "done", { w: 180, h: 42, size: 17 }))] });
+  const R = runStats(360); s5.push({ say: "For 360 the last prime 5 copies the 12-cell box once. The copy is worth 5<sup>1</sup> for each of the 12 old divisors, so 5<sup>12</sup> in total.", extra: H.claims(claims, 3), els: R[R.length - 4].els });
+}
+/* scene 6 */
+const s6 = [
+  { say: "With the factorisation given, each prime costs a few modular powers: O(log e + log P). No divisor is ever listed.", els: [ct("a", 400, 130, "divisors of 720720: ", 240, "active", { size: 22, from: 0 }), ct("b", 400, 180, "primes in its factorisation: ", facs(720720).length, "done", { size: 22 }), bd("b1", 400, 250, "O(number of primes · log P)", "done")] },
+  { say: "Without it, finding the factorisation dominates: O(√n) by trial division, O(log n) with a smallest-prime-factor table. For all n ≤ N, a linear sieve fills d and σ in O(N).", els: [bd("b1", 400, 130, "factorisation given: O(k log P), memory O(1)", "done"), bd("b2", 400, 180, "one n: O(√n) to factorise", "cur"), bd("b3", 400, 230, "one n ≤ 10^7 with an SPF table: O(log n)", "cur"), bd("b4", 400, 280, "all n ≤ N: O(N) with a linear sieve", "cur")] }
+];
+/* scene 7 */
+const s7 = runStats(60);
+{ const p = 29, P = 7; const cells = [1, 29, 841].map((v, i) => ce("g" + i, 250 + i * 150, 140, v, "idle", { w: 110, h: 48, size: 19, sub: `mod 7 = ${v % P}` }));
+  s7.push({ say: "The trap in the sum: modulo P = 7, the prime 29 is ≡ 1. The formula (p<sup>e+1</sup> − 1)/(p − 1) becomes <b>0 / 0</b>.", line: LN.geo, els: [eq("1 + 29 + 29^2 (mod 7)"), ...cells, ce("f", 400, 270, "(29^3 − 1) / (29 − 1) → 0 / 0", "bad", { w: 420, h: 50, size: 18 })] });
+  s7.push({ say: "But then every term is ≡ 1, so the bracket is simply <b>e + 1 = 3</b>. Check: 1 + 29 + 841 = 871 = 124·7 + 3.", line: LN.geo1, els: [eq("1 + 29 + 29^2 ≡ 1 + 1 + 1 = 3"), ...cells.map(c => ({ ...c, s: "done" })), ce("f", 400, 270, "geo = e + 1 = 3", "done", { w: 420, h: 50, size: 18 })] }); }
+/* scene 8 */
+const s8 = three([
+  "<b>p ≡ 1 (mod P).</b> The geometric formula divides by 0. Use e + 1. And if P divides n, the product is 0.",
+  "<b>Halving the count.</b> d(n)/2 cannot be computed from d(n) mod (P − 1), because 2 has no inverse there. Use the copy recurrence.",
+  "<b>Wrong modulus.</b> Exponents live modulo P − 1, values modulo P. Keep two versions of the count."
+], [
+  "Count or sum over divisors with n given as prime powers.",
+  "Exactly k divisors, e.g. 3 means n = p²; odd count means a perfect square.",
+  "Any f(n) = Σ g(d) with multiplicative g: one bracket per prime."
+], [
+  "<b>Divisor list needed</b>: trial division to √n, or generate from the primes.",
+  "<b>Σ d(i) for i ≤ N</b>: Σ ⌊N/i⌋ with the harmonic lemma, O(√N).",
+  "<b>Tables for all n</b>: linear sieve, or adding along multiples in O(N log N)."
+], "Reach for these formulas when you see…");
+/* scene 9 */
+const tryIt = {
+  hint: "Format: <code>n</code> from 1 to 2000. The box is built prime by prime, with exact values.",
+  value: "200", tests: ["1", "2", "72", "360", "1024", "1260", "1680", "1800", "1890", "1999", "210"],
+  run(text) { const t = text.trim(); if (!/^\d+$/.test(t)) throw new Error("Write one number, for example 200."); const n = +t; if (n < 1 || n > 2000) throw new Error("Use n from 1 to 2000."); return runStats(n); }
+};
+/* scene 10 */
+const s10 = [{ say: "Practice, easy to hard.", extra: H.practice([
+  { name: "T-primes (230B)", url: "https://codeforces.com/problemset/problem/230/B", judge: "Codeforces", level: "easy", note: "exactly three divisors" },
+  { name: "Counting Divisors", url: "https://cses.fi/problemset/task/1713", judge: "CSES", level: "easy", note: "count for 10^5 numbers" },
+  { name: "Divisor Analysis", url: "https://cses.fi/problemset/task/2182", judge: "CSES", level: "medium", note: "exactly this page" },
+  { name: "Multipliers (615D)", url: "https://codeforces.com/problemset/problem/615/D", judge: "Codeforces", level: "medium", note: "product of divisors, exponents mod P − 1" },
+  { name: "Short Task (1512G)", url: "https://codeforces.com/problemset/problem/1512/G", judge: "Codeforces", level: "hard", note: "σ for all n ≤ 10^7" }]),
+  els: s4[s4.length - 1].els }];
+
+const TOPIC = {
+  title: TITLE, subtitle: SUBTITLE, code: CODE, tryIt, legend: LEGEND,
+  scenes: [s1, s2, s3, s4, s5, s6, s7, s8, [], s10].map((frames, i) => i === 8 ? { title: SCENE_NAMES[i], frames, tryIt: true } : { title: SCENE_NAMES[i], frames })
+};
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

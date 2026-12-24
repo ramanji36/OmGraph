@@ -1,0 +1,169 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Backtracking (subsets, permutations, N-Queens) · CP Atlas</title><meta name="topic" content="foundations-backtracking"><meta name="description" content="Build the answer one choice at a time, stop as soon as a partial choice is impossible, and undo the choice before trying the next one. One dead end cuts off a whole subtree."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title Backtracking (subsets, permutations, N-Queens)
+// @blurb Build the answer one choice at a time, stop as soon as a partial choice is impossible, and undo the choice before trying the next one. One dead end cuts off a whole subtree.
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int n, total = 0;
+void queens(unsigned cols, unsigned d1, unsigned d2) {      // one row per call
+    unsigned all = (1u << n) - 1;
+    if (cols == all) { total++; return; }                   // n queens are placed
+    unsigned avail = all & ~(cols | d1 | d2);               // free columns in this row
+    while (avail) {
+        unsigned bit = avail & -avail;                      // choose the lowest one
+        avail ^= bit;
+        queens(cols | bit, (d1 | bit) << 1, (d2 | bit) >> 1);
+    }                                                       // undo: our masks never changed
+}
+
+vector<string> perms;
+void permute(string& s, int i) {                            // s[0..i-1] is fixed
+    if (i == (int)s.size()) { perms.push_back(s); return; }
+    for (int j = i; j < (int)s.size(); j++) {
+        swap(s[i], s[j]);                                   // choose
+        permute(s, i + 1);                                  // explore
+        swap(s[i], s[j]);                                   // undo exactly
+    }
+}
+
+int main() {
+    string s; cin >> n >> s;                                // 1 <= n <= 14, s: distinct letters
+    queens(0, 0, 0);
+    cout << total << "\\n";
+    permute(s, 0);
+    sort(perms.begin(), perms.end());                       // swap order is not sorted
+    for (auto& p : perms) cout << p << "\\n";
+}`;
+
+/* small shorthands for the element specs */
+const L = s => H.lineOf(CODE, s);
+const tx = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label: String(label), s: s || "plain", ...o });
+const ce = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...o });
+const nd = (id, x, y, label, s, o) => ({ t: "node", id, x, y, label: String(label), s: s || "idle", ...o });
+const ed = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s: s || "idle", ...o });
+const bx = (id, x, y, w, h, s, o) => ({ t: "box", id, x, y, w, h, s: s || "idle", ...o });
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s: s || "idle" });
+const dt = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", ...o });
+const ct = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s: s || "plain", ...o });
+const ulist = l => "<ul>" + l.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (l, s, h) => l.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 120, w: 240, h: h || 250, html: p, s }));
+const cardScene = (pit, trig, h) => [
+  { say: "Three traps to avoid.", extra: ulist(pit), els: cards(pit, "bad", h) },
+  { say: "Use it when you see one of these.", extra: ulist(trig), els: cards(trig, "done", h) }];
+const makeScenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i < 8 ? i : 8] });
+const ints = text => { const a = text.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || a.some(x => !Number.isInteger(x))) throw new Error("Use whole numbers separated by spaces."); return a; };
+const bar = (id, x0, y, w, h, label, s, o) => ce(id, x0 + w / 2, y, label, s, { w, h, ...o });   // cell given by its left edge
+
+const LN = { q: L("void queens"), all: L("if (cols == all)"), av: L("unsigned avail"), wh: L("while (avail)"), bit: L("unsigned bit"), rec: L("queens(cols | bit"), un: L("// undo: our masks"), pb: L("perms.push_back(s)"), fo: L("for (int j = i;"), ex: L("// explore"), ud: L("// undo exactly"), out: L("cout << total") };
+LN.ch = L("swap(s[i], s[j]);                                   // choose");
+
+/* ---------- the real search, as a tree of visited states ---------- */
+function search(n) {                               // nodes in visiting order: {par, q: queens so far (column per row), avail}
+  const N = [{ par: -1, q: [] }], all = (1 << n) - 1;
+  (function go(id, cols, d1, d2) {
+    N[id].cols = cols; N[id].d1 = d1; N[id].d2 = d2;
+    if (cols === all) { N[id].sol = true; return; }
+    let av = all & ~(cols | d1 | d2); N[id].avail = av; if (!av) N[id].dead = true;
+    while (av) { const b = av & -av; av ^= b; const c = Math.log2(b); N.push({ par: id, q: N[id].q.concat(c) }); go(N.length - 1, cols | b, ((d1 | b) << 1) & all, (d2 | b) >> 1); }
+  })(0, 0, 0, 0);
+  return N;
+}
+const hits = (q, r, c) => q.some((k, i) => i < r && (k === c || Math.abs(k - c) === r - i));
+function board(n, q, o = {}) {                     // attacked cells below the queens are red
+  const w = (o.size || 264) / n, x0 = o.x0 ?? 30, y0 = o.y0 ?? 92, els = [], at = (r, c) => [x0 + (c + .5) * w, y0 + (r + .5) * w];
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) { const bad = r >= q.length && hits(q, r, c) && !o.plain; els.push(ce(`c${r}_${c}`, ...at(r, c), bad ? "×" : "", o.cs && o.cs(r, c) || (bad ? "bad" : r === q.length && q.length ? "active" : "idle"), { w: w - 4, h: w - 4, size: 14 })); }
+  q.forEach((c, r) => els.push(nd("q" + r, ...at(r, c), "Q", o.qs && o.qs[r] || (r === q.length - 1 ? "cur" : "done"), { r: w * .33 })));
+  return { els, at, w };
+}
+function treePic(N, upto, cur, o = {}) {
+  const T = H.tree(N.map(v => v.par), { x: o.x || 340, x1: o.x1 || 775, y: 92, dy: o.dy || Math.min(74, 300 / Math.max(1, Math.max(...N.map(v => v.q.length))))}), r = Math.min(16, (o.x1 ? 40 : 440 / N.filter(v => !N.some(u => u.par === N.indexOf(v))).length) * .42), els = [], path = new Set(); for (let v = cur; v >= 0; v = N[v].par) path.add(v);
+  N.forEach((v, i) => { if (i && i <= upto) els.push(ed("e" + i, ...T.pos[v.par], ...T.pos[i], path.has(i) ? "cur" : "idle", { r1: r, r2: r })); });
+  N.forEach((v, i) => { if (i <= upto) els.push(nd("t" + i, ...T.pos[i], i ? v.q[v.q.length - 1] + 1 : "", v.sol ? "done" : v.dead ? "bad" : i === cur ? "cur" : path.has(i) ? "active" : "idle", { r, size: Math.min(14, r) })); });
+  return { els, pos: T.pos };
+}
+function run(n) {
+  const N = search(n), fr = [], push = (say, line, els, hold) => fr.push({ say, line, els, hold }), hd = (i, s) => [tx("h1", 162, 60, `${n} × ${n} board`, "plain", { size: 15 }), tx("h2", 558, 60, "search tree (label = column)", "plain", { size: 15 }), ct("sol", 162, 395, s, "done", { size: 18, prefix: "solutions: " }), ct("st", 558, 425, i, "active", { size: 18, prefix: "positions tried: " })];
+  let sol = 0;
+  push(`Empty board. We fill it row by row, one queen per row, so rows never conflict. In row 1 every column is free.`, [LN.q, LN.av], hd(0, 0).concat(board(n, []).els, treePic(N, 0, 0).els));
+  for (let i = 1; i < N.length; i++) {
+    const v = N[i], q = v.q, r = q.length, back = N[i - 1].q.length - r + 1; if (v.sol) sol++;
+    const B = board(n, q), T = treePic(N, i, i), free = v.avail ? Array.from({ length: n }, (_, c) => c).filter(c => v.avail >> c & 1).map(c => c + 1) : [];
+    push((back > 0 ? `Go back ${back > 1 ? back + " rows" : "one step"}, take the queen${back > 1 ? "s" : ""} off, and try the next choice: row` : "Row") + ` ${r}, column ${q[r - 1] + 1}. ` + (v.sol ? "All rows are filled: <b>a solution</b>." : v.dead ? `Now row ${r + 1} has no free square: <b>dead end</b>. Everything below is skipped.` : `Row ${r + 1} still has column${free.length > 1 ? "s" : ""} ${free.join(", ")} free, so go deeper.`),
+      v.sol ? LN.all : v.dead ? [LN.av, LN.un] : [LN.bit, LN.rec], hd(i, sol).concat(B.els, T.els, [dt("d", [T.pos[v.par], T.pos[i]], v.sol ? "done" : v.dead ? "bad" : "cur")]), n > 4 ? 1100 : 1900);
+  }
+  push(`The tree is finished: <b>${sol}</b> solution${sol === 1 ? "" : "s"} after ${N.length - 1} positions. Trying every column in every row would have been ${n}${"⁰¹²³⁴⁵⁶⁷⁸⁹"[n]} = ${n ** n} full boards.`, LN.out, hd(N.length - 1, sol).concat(board(n, []).els, treePic(N, N.length - 1, -1).els));
+  return fr;
+}
+/* permutations by swapping */
+function permRun(str) {
+  const s = str.split("").map((ch, k) => ({ ch, k })), fr = [], out = [], X = i => 400 + (i - (s.length - 1) / 2) * 96;
+  const pic = (fix, hot = []) => s.map((o, i) => ce("s" + o.k, X(i), 130, o.ch, hot.includes(i) ? "cur" : i < fix ? "done" : "idle", { w: 80, h: 64, size: 24, sub: i })).concat(Array.from({ length: [1, 1, 2, 6][s.length] }, (_, i) => ce("o" + i, 130 + (i % 6) * 108, 290, out[i] || "", i < out.length ? "acc" : "ghost", { w: 96, h: 42, size: 18 })));
+  const push = (say, line, els, hold) => fr.push({ say, line, els, hold });
+  push("Second template, permutations: positions left of i are fixed (green). Position i may take any of the remaining letters.", LN.fo, pic(0));
+  (function go(i) {
+    if (i === s.length) { out.push(s.map(o => o.ch).join("")); push(`Every position is fixed: write down <b>${out[out.length - 1]}</b>.`, LN.pb, pic(i), 1100); return; }
+    for (let j = i; j < s.length; j++) {
+      [s[i], s[j]] = [s[j], s[i]]; if (j !== i || i < s.length - 1) push(j === i ? `Position ${i}: first choice, keep ${s[i].ch}.` : `Position ${i}: swap in ${s[i].ch}.`, LN.ch, pic(i, [i, j]), 1100);
+      go(i + 1);
+      [s[i], s[j]] = [s[j], s[i]]; if (j !== i) push("Undo with the same swap. The array looks exactly as before the choice.", LN.ud, pic(i, [i, j]), 1100);
+    }
+  })(0);
+  return fr;
+}
+const N4 = search(4);
+const s1 = [
+  { say: "Place n queens on an n × n board so that no two share a row, a column or a diagonal. How many ways are there?", els: board(4, [], { x0: 268 }).els },
+  { say: "One valid placement for n = 4. No formula is known, so we have to search, but not blindly.", els: board(4, N4.find(v => v.sol).q, { x0: 268, plain: true, qs: ["done", "done", "done", "done"] }).els }];
+const s2 = [];
+{
+  [[0, 0, 0, 0], [0, 0, 0, 1], [0, 0, 0, 2], [0, 0, 0, 3], [0, 0, 1, 0]].forEach((q, i) => s2.push({ hold: 1000, say: i === 0 ? "The blind way fills all rows first and checks at the end…" : i < 4 ? "…then changes the last queen and checks again…" : "…although the first two queens already attack each other. All 16 boards that start like this are wasted.", els: board(4, q, { x0: 268, plain: true, qs: ["bad", "bad", i < 4 ? "active" : "active", "cur"] }).els.concat([ct("c", 400, 400, i + 1, "active", { size: 20, prefix: "full boards checked: " })]) }));
+  s2.push({ say: "For n = 8 that is 8⁸ = 16.8 million boards, for n = 12 already 9·10¹².", els: board(4, [0, 0, 1, 0], { x0: 268, plain: true, qs: ["bad", "bad", "bad", "bad"] }).els.concat([ct("c", 400, 400, 8 ** 8, "bad", { from: 5, size: 20, prefix: "full boards checked: " }), bd("b", 660, 220, "O(nⁿ)", "bad")]) });
+}
+const s3 = [];
+{
+  const B1 = board(4, [0], { x0: 268 }), at = B1.at;
+  s3.push({ say: "Check <b>while</b> building. One queen forbids its column and two diagonals (red). In the next row only the amber squares are left.", els: B1.els.concat([dt("d1", [at(0, 0), at(3, 0)], "bad"), dt("d2", [at(0, 0), at(3, 3)], "bad")]), hold: 2400 });
+  s3.push({ say: "Choose column 3 in row 2. Now row 3 is completely red: <b>dead end</b> after two queens.", els: board(4, [0, 2], { x0: 268, cs: (r, c) => r === 2 ? "bad" : null }).els, hold: 2200 });
+  s3.push({ say: "<b>Undo</b>: take the last queen off. The board is exactly as before that choice…", els: board(4, [0], { x0: 268 }).els, hold: 1800 });
+  s3.push({ say: "…and the next choice starts from a clean state. Choose, explore, undo: that is the whole method.", els: board(4, [0, 3], { x0: 268 }).els, hold: 2000 });
+  const v = N4.find(v => v.q.length === 2 && v.q[0] === 0 && v.q[1] === 3), rows = [["columns", v.cols], ["diagonal ↘", v.d1], ["diagonal ↙", v.d2], ["free", v.avail]];
+  s3.push({ say: "The red squares of the next row fit in three bitmasks: columns, and two diagonals that shift one place per row. Free squares are one NOT and two ORs.", line: [LN.av, LN.rec], hold: 3000, els: board(4, v.q).els.concat(rows.flatMap(([n, m], i) => [tx("mn" + i, 500, 130 + i * 62, n, "plain", { size: 16, anchor: "end" }), ...[0, 1, 2, 3].map(c => ce(`m${i}_${c}`, 545 + c * 56, 130 + i * 62, m >> c & 1, m >> c & 1 ? (i === 3 ? "done" : "bad") : "idle", { w: 50, h: 46, size: 17 }))])) });
+  const par = [-1], lab = ["{ }"]; const go = (id, i, S) => { if (i === 3) return; for (const t of [0, 1]) { par.push(id); const Q = t ? S.concat("abc"[i]) : S; lab.push(i === 2 ? "{" + Q.join("") + "}" : t ? "+" + "abc"[i] : "−" + "abc"[i]); go(par.length - 1, i + 1, Q); } }; go(0, 0, []);
+  const P = H.tree(par, { x: 60, x1: 740, y: 70, dy: 95 }).pos;
+  s3.push({ say: "The same pattern gives all subsets: at element i choose \"without\" or \"with\". The 2³ = 8 leaves are the subsets of {a, b, c}.", hold: 2800, els: par.flatMap((p, i) => p < 0 ? [] : [ed("se" + i, ...P[p], ...P[i], "idle", { r1: 22, r2: 22 })]).concat(par.map((p, i) => nd("sn" + i, ...P[i], lab[i], P[i][1] > 340 ? "done" : lab[i][0] === "+" ? "acc" : "idle", { r: 24, size: 13 })), [dt("d", [0, 1, 2, 4].map(i => P[i]).slice(0, 3).concat([P[3]]), "cur", { dur: 1500 })]) });
+}
+const s4 = run(4);
+const claims = [
+  "<b>Sound.</b> A queen is only placed on a free square, so at every moment the placed queens do not attack each other. A full board is therefore a solution.",
+  "<b>Pruning loses nothing.</b> Adding queens never removes an attack. If row r + 1 has no free square now, no completion of this position can be a solution.",
+  "<b>Complete.</b> Take any solution. Its queen in each row stands on a free square given the rows above, so the loop tries it, and the search walks down exactly this path once.",
+  "<b>Undo matters.</b> Each choice of a loop must start from the same state. Here the masks are passed by value, so the caller's copy is untouched. With arrays you have to reverse each change."];
+const solI = N4.findIndex(v => v.sol), deadI = N4.findIndex(v => v.dead), both = (i, upto) => board(4, N4[i].q).els.concat(treePic(N4, upto ?? N4.length - 1, i).els);
+const s5 = [{ say: "Every position on the path is conflict-free, so the last one is a solution.", els: both(solI), line: LN.all }, { say: "Row 3 is all red. More queens can only add more red.", els: both(deadI), line: LN.av }, { say: "The two solutions of n = 4 are two leaves of the tree, each reached by exactly one path.", els: board(4, N4[solI].q).els.concat(treePic(N4, N4.length - 1, -1).els), line: LN.wh }, { say: "Back at the parent, the board and the masks look exactly as before the visit.", els: both(N4[deadI].par), line: LN.un }].map((f, i) => ({ ...f, extra: H.claims(claims, i) }));
+const s6 = [];
+{
+  const N8 = search(8), cnt = Array(9).fill(0); N8.forEach(v => cnt[v.q.length]++); const tot = N8.length - 1, W = x => 8 + Math.log10(x) * 62;
+  const pic = k => [tx("t", 400, 36, "n = 8: positions per row, blind (red) and pruned (green), log scale", "plain", { size: 15 })].concat(Array.from({ length: 8 }, (_, i) => i + 1).flatMap(r => [tx("rl" + r, 90, 50 + r * 42, "row " + r, "plain", { size: 14, anchor: "end" }), bar("rb" + r, 104, 43 + r * 42, r <= k ? W(8 ** r) : 4, 14, "", "bad"), bar("rg" + r, 104, 59 + r * 42, r <= k ? W(cnt[r]) : 4, 14, "", "done"), tx("rv" + r, 640, 50 + r * 42, r <= k ? `${(8 ** r).toLocaleString("en-US")}  /  ${cnt[r]}` : "", "plain", { size: 14, anchor: "start" })]));
+  s6.push({ say: "In the first rows there is little to cut…", els: pic(3) }, { say: "…but every cut removes a whole subtree. In row 8 only 92 of 16.8 million boards remain: the 92 solutions.", els: pic(8), hold: 2600 });
+  s6.push({ say: `Together ${tot.toLocaleString("en-US")} positions. The bound is still n!, but the constant and the real growth are much smaller.`, els: pic(8).filter(e => e.id !== "t").concat([bd("b1", 140, 36, "subsets O(n·2ⁿ)", "active"), bd("b2", 330, 36, "permutations O(n·n!)", "active"), bd("b3", 530, 36, "queens ≤ O(n!)", "active"), ct("ct", 720, 36, tot, "done", { from: 0, size: 17, suffix: " tried" })]) });
+}
+const s7 = run(4).filter((f, i) => i > 0 && i < 5).concat(permRun("abc"));
+const s8 = cardScene([
+  "<b>Forgetting to undo</b> one of several changes: used[c], the diagonal flags, cur.pop_back(). All later branches are then wrong.",
+  "<b>next_permutation without sorting first</b> starts in the middle and stops at the descending order. Sort before the loop.",
+  "<b>Checking too late.</b> Test a choice before the recursive call, not at the leaf. And try the most restricted cell or largest item first."
+], [
+  "<b>Very small n</b>: about 20 for subsets, 10 for permutations, 12 to 14 for queens.",
+  "<b>Strong local constraints</b>: grids, Sudoku, paths that must visit every cell. Dead ends appear early.",
+  "<b>If states repeat</b>, remember them: a bitmask DP turns n! into 2ⁿ·n². For n ≤ 40 split into two halves."]);
+const tryIt = { hint: "Board size n from 1 to 5, or 1 to 3 different letters to list their permutations.", value: "5", tests: ["1", "2", "3", "4", "ab", "xyz"], run(t) { t = t.trim(); if (/^[1-5]$/.test(t)) return run(+t); if (/^[a-z]{1,3}$/i.test(t)) { if (new Set(t).size !== t.length) throw new Error("Use different letters."); return permRun(t); } throw new Error("Type a number from 1 to 5, or up to 3 letters."); } };
+const s10 = [{ say: "Practice: what is one choice, when is it impossible, and what must be undone?", els: both(solI), extra: H.practice([
+  { name: "Creating Strings", url: "https://cses.fi/problemset/task/1622", judge: "CSES", level: "easy", note: "permutations with repeated letters" },
+  { name: "Apple Division", url: "https://cses.fi/problemset/task/1623", judge: "CSES", level: "easy", note: "subsets" },
+  { name: "Chessboard and Queens", url: "https://cses.fi/problemset/task/1624", judge: "CSES", level: "easy", note: "queens with blocked squares" },
+  { name: "Grid Path Description", url: "https://cses.fi/problemset/task/1625", judge: "CSES", level: "hard", note: "strong pruning needed" }]) }];
+const TOPIC = { title: "Backtracking: subsets, permutations, N-Queens", subtitle: "Choose, explore, undo. As soon as a partial solution is impossible, its whole subtree is skipped.",
+  code: CODE, tryIt, legend: [["cur", "current choice"], ["active", "on the path / free row"], ["bad", "attacked / dead end"], ["done", "solution / fixed"], ["acc", "output"], ["idle", "finished"]], scenes: makeScenes([s1, s2, s3, s4, s5, s6, s7, s8, s10]) };
+
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

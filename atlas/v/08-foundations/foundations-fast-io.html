@@ -1,0 +1,189 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fast I/O (buffers and system calls) · CP Atlas</title><meta name="topic" content="foundations-fast-io"><meta name="description" content="Crossing from your program to the system costs microseconds, no matter if it carries 1 byte or 64 KB. Fast I/O means filling a buffer and crossing rarely."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title Fast I/O (buffers and system calls)
+// @blurb Crossing from your program to the system costs microseconds, no matter if it carries 1 byte or 64 KB. Fast I/O means filling a buffer and crossing rarely.
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct FastScanner {
+    static constexpr int SZ = 1 << 16;
+    char buf[SZ];
+    int idx = 0, len = 0;
+
+    int next() {
+        if (idx == len) {                       // buffer used up
+            len = fread(buf, 1, SZ, stdin);     // one crossing brings up to 64 KB
+            idx = 0;
+            if (len == 0) return EOF;
+        }
+        return (unsigned char)buf[idx++];       // normally just an array access
+    }
+    bool read(long long& out) {
+        int c = next();
+        while (c != EOF && isspace(c)) c = next();
+        if (c == EOF) return false;
+        bool neg = (c == '-');
+        if (neg) c = next();
+        unsigned long long v = 0;               // unsigned, so even LLONG_MIN fits
+        while (c >= '0' && c <= '9') {
+            v = v * 10 + (c - '0');
+            c = next();
+        }
+        out = neg ? 0 - v : v;
+        return true;
+    }
+};
+
+int main() {                                    // read n numbers, print them reversed
+    // usual version:  ios::sync_with_stdio(false); cin.tie(nullptr);
+    static FastScanner in;
+    long long n; in.read(n);
+    vector<long long> a(n);
+    for (auto& x : a) in.read(x);
+    string out;                                 // our own output buffer
+    for (int i = n - 1; i >= 0; i--) {
+        out += to_string(a[i]);
+        out += '\\n';                            // no endl, so no flush
+    }
+    fwrite(out.data(), 1, out.size(), stdout);  // cross once, with everything
+}`;
+
+/* small shorthands for the element specs */
+const L = s => H.lineOf(CODE, s);
+const tx = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label: String(label), s: s || "plain", ...o });
+const ce = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...o });
+const nd = (id, x, y, label, s, o) => ({ t: "node", id, x, y, label: String(label), s: s || "idle", ...o });
+const ed = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s: s || "idle", ...o });
+const bx = (id, x, y, w, h, s, o) => ({ t: "box", id, x, y, w, h, s: s || "idle", ...o });
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s: s || "idle" });
+const dt = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", ...o });
+const ct = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s: s || "plain", ...o });
+const ulist = l => "<ul>" + l.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (l, s, h) => l.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 120, w: 240, h: h || 250, html: p, s }));
+const cardScene = (pit, trig, h) => [
+  { say: "Three traps to avoid.", extra: ulist(pit), els: cards(pit, "bad", h) },
+  { say: "Use it when you see one of these.", extra: ulist(trig), els: cards(trig, "done", h) }];
+const makeScenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i < 8 ? i : 8] });
+const ints = text => { const a = text.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || a.some(x => !Number.isInteger(x))) throw new Error("Use whole numbers separated by spaces."); return a; };
+const bar = (id, x0, y, w, h, label, s, o) => ce(id, x0 + w / 2, y, label, s, { w, h, ...o });   // cell given by its left edge
+
+const LN = { full: L("if (idx == len)"), fr: L("len = fread"), eof: L("if (len == 0) return EOF"), get: L("return (unsigned char)buf[idx++]"), sp: L("isspace(c)"), neg: L("bool neg"), dig: L("v = v * 10"), v0: L("unsigned long long v = 0"), out: L("out = neg ? 0 - v : v;"), add: L("out += to_string"), nl: L("out += '\\n';"), fw: L("fwrite(out.data()"), use: L("usual version"), rn: L("in.read(n)") };
+
+/* ---------- picture: program above the line, system below ---------- */
+const show = c => c === "\n" ? "↵" : c === " " ? "␣" : c;
+const LINE = 268;
+const frame = () => [ed("ln", 20, LINE, 780, LINE, "bad", { w: 2 }), tx("lnt", 780, LINE - 12, "your program", "plain", { size: 13, anchor: "end" }), tx("lnb", 780, LINE + 16, "operating system", "bad", { size: 13, anchor: "end" })];
+const calls = (n, s) => ct("calls", 780, 40, n, s || "bad", { size: 20, anchor: "end", prefix: "crossings: " });
+
+/* ---------- the scanner of the C++ with a buffer of B bytes ---------- */
+const B = 8;
+function run(text, B0 = B) {
+  const fr = [], W = Math.min(42, 720 / Math.max(text.length, B0 + 1)), fx = i => 40 + (i + .5) * W, bxp = i => 200 + (i + .5) * 44;
+  let pos = 0, idx = 0, len = 0, base = 0, nc = 0, c = null, v = 0n, neg = false; const got = []; let phase = "in", hot = -1;
+  const draw = (more = []) => {
+    const els = frame().concat([calls(nc), tx("bl", 186, 185, "buf", "plain", { size: 15, anchor: "end" }), tx("fl", 40, 312, "input file", "idle", { size: 13, anchor: "start" })]);
+    for (let i = Math.min(len, text.length - base); i < B0; i++) els.push(ce("s" + i, bxp(i), 185, "", "ghost", { w: 40, h: 42 }));
+    text.split("").forEach((ch, i) => {
+      const inB = i >= base && i < base + len;
+      if (i >= base + len) els.push(ce("f" + i, fx(i), 350, show(ch), "idle", { w: W - 4, h: 38 }));
+      else if (inB) els.push(ce("f" + i, bxp(i - base), 185, show(ch), i - base === hot ? "cur" : i - base < idx ? "done" : "active", { w: 40, h: 42 }));
+    });
+    els.push(tx("ix", bxp(Math.min(idx, B0 - 1)) + (idx >= B0 ? 40 : 0), 228, "▲ idx", "cur", { size: 13 }));
+    els.push(tx("v", 40, 105, "v = " + v + (neg ? "   neg" : ""), "cur", { size: 22, bold: true, anchor: "start", mono: true }));
+    els.push(tx("g", 40, 50, "numbers: " + (got.length ? got.join("  ") : "none yet"), "done", { size: 16, anchor: "start", mono: true }));
+    return els.concat(more);
+  };
+  const snap = (say, line, more, hold) => fr.push({ say, line, els: draw(more), hold });
+  snap(`The file waits below the red line. Our buffer holds ${B0} bytes here (65536 in the code).`, LN.rn);
+  const next = () => {
+    hot = -1;
+    if (idx === len) {
+      base += len; len = Math.min(B0, text.length - base); idx = 0; nc++;
+      if (!len) { snap("The buffer is used up and the file has no more bytes: end of file.", [LN.fr, LN.eof]); return null; }
+      snap(`The buffer is used up. One <code>fread</code> crosses the line and brings the next <b>${len}</b> bytes at once.`, [LN.full, LN.fr], [dt("d", [[bxp(1), 350], [bxp(1), 215]], "bad"), dt("d2", [[bxp(Math.max(1, len - 2)), 350], [bxp(Math.max(1, len - 2)), 215]], "bad")], 2200);
+    }
+    hot = idx; return text[base + idx++];
+  };
+  const isd = x => x !== null && x >= "0" && x <= "9";
+  const read = () => {
+    v = 0n; neg = false; c = next();
+    while (c !== null && /\s/.test(c)) { snap("White space: skip it. This is only an array access inside our own memory.", [LN.get, LN.sp], [], 900); c = next(); }
+    if (c === null) return false;
+    neg = c === "-"; if (neg) { snap("A minus sign: remember it and go on.", LN.neg, [], 1000); c = next(); }
+    while (isd(c)) { const o = v; v = v * 10n + BigInt(c); snap(`Digit ${c}: v = ${o}·10 + ${c} = <b>${v}</b>.`, LN.dig, [], 900); c = next(); }
+    got.push(String(neg ? -v : v)); snap(c === null ? `The number is complete: <b>${got[got.length - 1]}</b>.` : `${show(c)} is not a digit, so the number is complete: <b>${got[got.length - 1]}</b>.`, LN.out, [], 1200); return true;
+  };
+  read(); const n = Number(v); for (let i = 0; i < n; i++) if (!read()) break;
+  const nums = got.slice(1), o = nums.slice().reverse().map(x => x + "\n").join(""), w = Math.min(42, 700 / Math.max(1, o.length)), ox = i => 50 + (i + .5) * w;
+  const od = (k, y, s, more = []) => frame().concat([calls(nc), tx("g", 40, 50, "numbers: " + got.join("  "), "done", { size: 16, anchor: "start", mono: true }), tx("ol", 50, 140, "string out", "plain", { size: 14, anchor: "start" })], o.slice(0, k).split("").map((ch, i) => ce("o" + i, ox(i), y, show(ch), s, { w: w - 4, h: 40 })), more);
+  let k = 0; nums.slice().reverse().forEach(x => { k += x.length + 1; fr.push({ say: `Append ${x} and a line break to our own string. No crossing: the counter stays at ${nc}.`, line: [LN.add, LN.nl], els: od(k, 185, "active"), hold: 1200 }); });
+  nc++; fr.push({ say: `<code>fwrite</code> sends all ${o.length} bytes across the line <b>once</b>. ${nc} crossings for the whole program.`, line: LN.fw, els: od(k, 350, "done", [dt("d", [[ox(0) + 30, 185], [ox(0) + 30, 330]], "bad"), dt("d2", [[ox(Math.max(0, o.length - 2)), 185], [ox(Math.max(0, o.length - 2)), 330]], "bad")]), hold: 2400 });
+  return fr;
+}
+
+/* output with a flush policy: endl flushes on every line, '\n' only when the buffer is full */
+function printer(str, policy, cap = 8) {
+  const buf = [], scr = []; let nc = 0, id = 0; const F = [];
+  const X = i => 200 + (i + .5) * 44, SX = i => 40 + (i + .5) * 44;
+  const draw = (more = []) => frame().concat([calls(nc, policy === "endl" ? "bad" : "done"), tx("bl", 186, 175, "buffer", "plain", { size: 15, anchor: "end" }), tx("sl", 40, 312, "output", "idle", { size: 13, anchor: "start" }), tx("cd", 40, 60, policy === "endl" ? "cout << x << endl;" : "cout << x << '\\n';", "cur", { size: 18, mono: true, anchor: "start" })],
+    Array.from({ length: cap }, (_, i) => i < buf.length ? null : ce("s" + i, X(i), 175, "", "ghost", { w: 40, h: 42 })).filter(Boolean), buf.map((q, i) => ce("c" + q.id, X(i), 175, show(q.ch), "active", { w: 40, h: 42 })), scr.map((q, i) => ce("c" + q.id, SX(i), 350, show(q.ch), "done", { w: 40, h: 42 })), more);
+  const flush = why => { if (!buf.length) return; const n = buf.length; nc++; scr.push(...buf.splice(0)); F.push({ kind: "flush", n, why, nc, els: draw([dt("d", [[X(0), 200], [X(0), 330]], "bad")]) }); };
+  for (const ln of str) { for (const ch of ln + "\n") { if (buf.length === cap) flush("full"); buf.push({ ch, id: id++ }); } F.push({ kind: "line", ln, nc, els: draw() }); if (policy === "endl") flush("endl"); }
+  flush("end"); return F;
+}
+const LINES = ["7", "12", "5", "40", "9", "3"];
+
+const fileText = "3\n-42 17\n305\n";
+const s1f = run(fileText);
+const s1 = [
+  { say: "10⁶ numbers have to get from the system into your program, and the answers back out. That can take longer than the algorithm itself.", els: s1f[0].els.filter(e => !["ix", "v", "g", "calls"].includes(e.id)) },
+  { say: "Every trip across the red line is a <b>system call</b>. It costs about a microsecond or more, whether it carries 1 byte or 64 KB.", els: s1f[1].els.filter(e => !["ix", "v", "g"].includes(e.id)) }];
+const s2 = printer(LINES, "endl").map((f, i) => ({ hold: 1100, say: f.kind === "line" ? (i === 0 ? "<code>endl</code> writes a line break <b>and</b> flushes. Print 7…" : `Print ${f.ln}…`) : `…and cross at once with only ${f.n} bytes. Crossings: ${f.nc}.`, els: f.els }));
+s2.push({ say: "3·10⁵ lines mean 3·10⁵ system calls. At 2 to 5 microseconds each that is 0.6 to 1.5 seconds, just for flushing.", els: s2[s2.length - 1].els.map(e => e.id === "calls" ? { ...e, value: 300000, from: 6 } : e).filter(e => e.t !== "dot").concat([bd("b", 400, 420, "one system call per line", "bad")]) });
+const s3 = [];
+printer(LINES, "nl").forEach((f, i) => s3.push({ hold: f.kind === "line" ? 1100 : 2300, say: f.kind === "line" ? (i === 0 ? "Same output with <code>'\\n'</code>. The bytes just wait in the buffer." : f.nc === 0 ? "Still no crossing: the buffer has room." : "The next bytes go into the empty buffer.") : f.why === "full" ? `The buffer is full: <b>one</b> crossing carries all ${f.n} bytes.` : `The program ends and flushes the rest. ${f.nc} crossings instead of 6; with a real 8 KB buffer it would be a single one.`, els: f.els }));
+s3.push({ say: "Reading works the same way: one crossing fills the whole buffer, and after that every character is a plain array access.", hold: 2400, line: LN.fr, els: s1f[1].els });
+{
+  const T = (st, more = []) => frame().concat([tx("c1", 200, 90, st.tie ? "cin tied to cout (default)" : "cin.tie(nullptr)", st.tie ? "bad" : "done", { size: 18, mono: true }), calls(st.n, st.tie ? "bad" : "done")], [0, 1, 2, 3].flatMap(i => [ce("q" + i, 120 + i * 170, i < st.k ? 185 : 350, "q" + (i + 1), i < st.k ? "active" : "idle", { w: 54, h: 42 }), ...(i < st.k ? [ce("w" + i, 190 + i * 170, i < st.f ? 350 : 185, "ans" + (i + 1), i < st.f ? "done" : "cur", { w: 60, h: 42 })] : [])]), more);
+  s3.push({ say: "The second trap: cin is tied to cout. Before cin has to fetch new input it flushes cout, so a read, print, read, print program crosses again and again.", hold: 2600, els: T({ tie: true, k: 4, f: 3, n: 3 }, [0, 1, 2].map(i => dt("d" + i, [[190 + i * 170, 200], [190 + i * 170, 330]], "bad"))) });
+  s3.push({ say: "Untied, the answers simply pile up in the buffer and leave together at the end. Together with <code>sync_with_stdio(false)</code> these are the two standard lines.", line: LN.use, hold: 2600, els: T({ tie: false, k: 4, f: 0, n: 0 }) });
+}
+const s4 = run(fileText);
+const claims = [
+  "<b>Nothing is lost or reordered.</b> The buffer is a queue: bytes leave in the order in which they came, and <code>idx</code> and <code>len</code> say exactly which ones are still unread.",
+  "<b>Refill only when empty.</b> <code>next()</code> calls fread only if idx = len, so it never overwrites unread bytes, even in the middle of a number.",
+  "<b>Parsing invariant.</b> Before each digit, v is the value of the digits read so far. Appending digit d gives 10·v + d.",
+  "<b>Sign and range.</b> The magnitude 2⁶³ of LLONG_MIN does not fit into signed long long, but fits into unsigned. <code>0 − v</code> then wraps to the right bit pattern."];
+const mid = s1f.find((f, i) => i > 4 && /used up/.test(f.say)), dg = s1f.filter(f => /^Digit/.test(f.say));
+const mn = 2n ** 63n;
+const s5 = [
+  { say: "Green bytes are consumed, amber ones wait, the rest is still in the file. Their order never changes.", els: dg[1].els },
+  { say: "The refill happened in the middle of the line. The parser does not notice: it just asks for the next character.", els: mid.els, line: [LN.full, LN.fr] },
+  { say: "v always equals the digits already read. One multiplication and one addition per character.", els: dg[2].els, line: LN.dig },
+  { say: "9223372036854775808 = 2⁶³ is one more than the largest long long. In an unsigned variable it is fine.", line: [LN.v0, LN.out], els: [tx("a", 60, 120, "digits of LLONG_MIN", "plain", { size: 16, anchor: "start" })].concat(String(mn).split("").map((d, i) => ce("m" + i, 80 + i * 35, 170, d, i === 18 ? "cur" : "done", { w: 31, h: 40 })), [tx("b", 60, 260, "signed limit    " + (mn - 1n), "bad", { size: 17, anchor: "start", mono: true }), tx("c", 60, 300, "unsigned limit  " + (2n ** 64n - 1n), "done", { size: 17, anchor: "start", mono: true }), dt("d", [[80, 135], [80 + 18 * 35, 135]], "cur")]) }].map((f, i) => ({ ...f, extra: H.claims(claims, i) }));
+const s6 = [];
+{
+  const row = [["endl on every line", 300000, "bad"], ["'\\n' with an 8 KB buffer", Math.ceil(3e6 / 8192), "active"], ["64 KB buffer", Math.ceil(3e6 / 65536), "done"]];
+  const pic = k => [tx("t", 400, 50, "3·10⁵ lines of 10 bytes = 3 MB: how many system calls?", "plain", { size: 17 })].concat(row.slice(0, k).flatMap(([n, c, s], i) => [tx("n" + i, 60, 110 + i * 90, n, s, { size: 16, anchor: "start", mono: true }), bar("b" + i, 60, 140 + i * 90, Math.max(3, c / 300000 * 560), 30, "", s), ct("c" + i, 74 + c / 300000 * 560, 140 + i * 90, c, s, { from: 0, size: 18, anchor: "start" })]));
+  s6.push({ say: "The bytes are the same in every version: O(total bytes). What differs is the number of crossings.", els: pic(1) }, { say: `A buffer of 8192 bytes: ⌈3·10⁶ / 8192⌉ = ${row[1][1]} crossings. The bar is hardly visible.`, els: pic(2) }, { say: `With 64 KB there are ${row[2][1]}. After that the time goes into copying and parsing, about 10 to 20 cycles per digit.`, els: pic(3).concat([bd("o1", 260, 390, "time O(bytes)", "done"), bd("o2", 520, 390, "memory O(buffer)", "done")]) });
+}
+const s7 = run("2\n-7 \n 60");
+const s8 = cardScene([
+  "<b>Mixing scanf/printf with cin/cout</b> after sync_with_stdio(false): two separate buffers, so lines come out in the wrong order.",
+  "<b>Interactive problems.</b> The judge waits for your question while it sits in the buffer: idleness limit exceeded. Flush after every question.",
+  "<b>endl left in the inner loop</b>, or debug output to cerr, which is never buffered. Both turn a fast solution into TLE."
+], [
+  "<b>Always</b>: the two lines at the start of main and '\\n' instead of endl. Enough for about 10⁶ numbers.",
+  "<b>The fread scanner</b>: 10⁶ to 10⁷ numbers, or a very tight limit. About 3 to 5 times faster than cin.",
+  "<b>One output string</b>: many short lines, for example 10⁶ answers to queries."]);
+const tryIt = { hint: "First the count n, then n numbers. At most 18 characters; your spaces and line breaks are kept.", value: "2\n150 -8\n", tests: ["1 0", "3 1 2 3", "0", "2\n\n-5\n\n77\n", "1 -123456789012345"],
+  run(t) { if (t.length > 18) throw new Error("At most 18 characters, so every byte is visible."); if (!/^\s*\d+(\s+-?\d+)*\s*$/.test(t)) throw new Error("Only whole numbers, spaces and line breaks."); const a = t.trim().split(/\s+/).map(Number); if (a[0] !== a.length - 1) throw new Error(`The first number says ${a[0]}, but ${a.length - 1} number${a.length === 2 ? "" : "s"} follow.`); return run(t); } };
+const s10 = [{ say: "Practice on problems with large input or output.", els: s3[2].els, extra: H.practice([
+  { name: "Enormous Input Test (INTEST)", url: "https://www.spoj.com/problems/INTEST/", judge: "SPOJ", level: "easy", note: "only reading speed matters" },
+  { name: "Many A + B", url: "https://judge.yosupo.jp/problem/many_aplusb", judge: "Library Checker", level: "easy", note: "10⁶ lines in and out" },
+  { name: "Static Range Sum", url: "https://judge.yosupo.jp/problem/static_range_sum", judge: "Library Checker", level: "easy", note: "10⁶ numbers in total" },
+  { name: "Permutations", url: "https://cses.fi/problemset/task/1070", judge: "CSES", level: "easy", note: "up to 10⁶ numbers of output" }]) }];
+const TOPIC = { title: "Fast I/O: buffers and system calls", subtitle: "A trip to the operating system costs the same for 1 byte and for 64 KB. So collect bytes in a buffer and cross rarely.",
+  code: CODE, tryIt, legend: [["active", "waiting in the buffer"], ["done", "delivered / read"], ["cur", "current byte"], ["bad", "crossing to the system"], ["idle", "still in the file"]], scenes: makeScenes([s1, s2, s3, s4, s5, s6, s7, s8, s10]) };
+
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

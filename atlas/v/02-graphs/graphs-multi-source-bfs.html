@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Multi-source BFS · CP Atlas</title>
+<meta name="topic" content="graphs-multi-source-bfs">
+<meta name="description" content="Put every source into the queue at distance 0 and the wavefronts grow in lockstep: the first wave to touch a vertex comes from its nearest source.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Multi-source BFS
+// @blurb Put every source into the queue at distance 0 and the wavefronts grow in lockstep: the first wave to touch a vertex comes from its nearest source.
+// @tags bfs, multi-source, super-source, voronoi
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m, k; cin >> n >> m >> k;             // vertices 1..n, k sources
+    vector<vector<int>> adj(n + 1);
+    vector<int> sources(k);
+    for (auto& s : sources) cin >> s;
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b);
+        adj[b].push_back(a);
+    }
+    const int INF = 1e9;
+    vector<int> dist(n + 1, INF), src(n + 1, 0);
+    queue<int> q;
+    for (int s : sources)
+        if (dist[s] == INF) {                    // the input may repeat a source
+            dist[s] = 0;
+            src[s] = s;
+            q.push(s);
+        }
+    while (!q.empty()) {
+        int u = q.front(); q.pop();
+        for (int v : adj[u])
+            if (dist[v] == INF) {                // first wave to arrive wins
+                dist[v] = dist[u] + 1;
+                src[v] = src[u];
+                q.push(v);
+            }
+    }
+    for (int v = 1; v <= n; v++)
+        cout << (dist[v] == INF ? -1 : dist[v]) << " " << src[v] << "\\n";
+}`;
+const txt = (id, x, y, label, o = {}) => ({ t: "text", id, x, y, label, ...o });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const count = (id, x, y, prefix, value, o = {}) => ({ t: "counter", id, x, y, prefix, value, size: 16, ...o });
+const bullets = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s }));
+const scenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i > 8 ? i - 1 : i] });
+/* undirected graph drawing: P = { n, pos: {v: [x, y]}, edges: [{a, b}] }; node ids "n"+v, edge ids "e"+i */
+function graphEls(P, st = {}) {
+  const els = P.edges.map((e, i) => ({ t: "edge", id: "e" + i, x1: P.pos[e.a][0], y1: P.pos[e.a][1], x2: P.pos[e.b][0], y2: P.pos[e.b][1], r1: P.r || 20, r2: P.r || 20, s: st.es && st.es[i] || "idle", w: st.ew && st.ew[i], bend: e.bend || 0, label: st.el && st.el[i] }));
+  let my = 0; for (let v = 1; v <= P.n; v++) my += P.pos[v][1] / P.n;       // labels go outwards: above the upper half, below the lower
+  for (let v = 1; v <= P.n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: P.r || 20, label: String(st.nl && st.nl[v] != null ? st.nl[v] : v), s: st.ns && st.ns[v] || "idle", sub: st.sub ? st.sub[v] : undefined, subPos: P.pos[v][1] < my ? "top" : undefined });
+  return els;
+}
+function adjOf(P) { const adj = Array.from({ length: P.n + 1 }, () => []); P.edges.forEach((e, i) => { adj[e.a].push([e.b, i]); if (e.a !== e.b) adj[e.b].push([e.a, i]); }); return adj; }
+const dotOn = (P, a, b) => ({ t: "dot", id: "dot", path: [P.pos[a], P.pos[b]] });
+const ring = (n, cx, cy, rx, ry) => { const pos = {}; for (let v = 1; v <= n; v++) { const g = -Math.PI / 2 + 2 * Math.PI * (v - 1) / n; pos[v] = [cx + rx * Math.cos(g), cy + ry * Math.sin(g)]; } return pos; };
+function parseEdges(text, maxN, maxM) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean); if (!parts.length) throw new Error("Give edges as \"a b\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the picture stays readable.`);
+  const seen = new Set(), edges = []; let n = 1;
+  for (const p of parts) {
+    const t = p.split(/\s+/).map(Number); if (t.length > 2 || t.some(x => !Number.isInteger(x) || x < 1 || x > maxN)) throw new Error(`"${p}" is not an edge "a b" with vertices 1..${maxN}.`);
+    n = Math.max(n, ...t); if (t.length === 1) continue;                     // a lone number just adds an isolated vertex
+    const [a, b] = t, k = Math.min(a, b) + "_" + Math.max(a, b); if (a === b) throw new Error("Self-loops are left out here."); if (seen.has(k)) throw new Error(`Edge ${a} ${b} appears twice.`); seen.add(k); edges.push({ a, b });
+  }
+  return { n, edges };
+}
+/* grid drawing: g = array of strings, "#" is a wall; f(r, c) -> {label, s} for open cells */
+const DR = [-1, 1, 0, 0], DC = [0, 0, -1, 1];
+function gridEls(g, o, f) {
+  const els = [], id = o.id || "g", z = o.c;
+  g.forEach((row, r) => [...row].forEach((ch, c) => {
+    const x = o.x0 + c * z + z / 2, y = o.y0 + r * z + z / 2, h = z / 2 - 1.5, q = f(r, c) || {};
+    if (ch === "#" && !q.show) els.push({ t: "poly", id: `w${id}${r}_${c}`, pts: [[x - h, y - h], [x + h, y - h], [x + h, y + h], [x - h, y + h]], filled: true, s: "idle" });
+    else els.push({ t: "cell", id: `${id}${r}_${c}`, x, y, w: z - 3, h: z - 3, label: q.label == null ? "" : String(q.label), s: q.s || "idle", size: q.size || Math.min(15, z * .42) });
+  }));
+  return els;
+}
+const cellAt = (o, r, c) => [o.x0 + c * o.c + o.c / 2, o.y0 + r * o.c + o.c / 2];
+const L = s => H.lineOf(CODE, s);
+const LN = { init: L("for (int s : sources)"), d0: L("dist[s] = 0;"), push: L("q.push(s);"), pop: L("int u = q.front(); q.pop();"), test: L("if (dist[v] == INF) {  "), set: [L("dist[v] = dist[u] + 1;"), L("src[v] = src[u];"), L("q.push(v);")], out: L("cout << (dist[v] == INF") };
+const COL = ["done", "acc", "active", "hi", "bad"];
+
+/* ---------- grid picture (vertices = cells) ---------- */
+const MAP = ["..............", ".....#........", "..#..#....##..", "..#...........", "..####....#...", "..........#...", ".............."];
+const GO = { x0: 57, y0: 62, c: 49 }, SRC = [[1, 1], [1, 11], [5, 6]];
+function gridBFS(srcs) {
+  const R = MAP.length, C = MAP[0].length, d = {}, own = {}, q = []; let vis = 0;
+  srcs.forEach(([r, c, o]) => { d[r + "_" + c] = 0; own[r + "_" + c] = o; q.push([r, c]); });
+  for (let h = 0; h < q.length; h++) { const [r, c] = q[h], k = r + "_" + c; vis++; for (let i = 0; i < 4; i++) { const a = r + DR[i], b = c + DC[i], z = a + "_" + b; if (a < 0 || b < 0 || a >= R || b >= C || MAP[a][b] === "#" || z in d) continue; d[z] = d[k] + 1; own[z] = own[k]; q.push([a, b]); } }
+  return { d, own, vis, max: Math.max(...Object.values(d)) };
+}
+const ALL = gridBFS(SRC.map((s, i) => [...s, i]));
+const wave = (B, t, o = {}) => gridEls(MAP, GO, (r, c) => { const k = r + "_" + c, on = k in B.d && B.d[k] <= t; return on ? { label: B.d[k] === 0 ? "S" : B.d[k], s: o.front && B.d[k] === t && t ? "cur" : COL[B.own[k]] } : {}; });
+
+/* ---------- graph run ---------- */
+const EX = { n: 10, pos: { 1: [70, 70], 2: [190, 60], 3: [80, 190], 4: [210, 180], 5: [330, 90], 6: [340, 215], 7: [470, 60], 8: [480, 180], 9: [610, 90], 10: [620, 215] }, edges: [[1, 2], [1, 3], [2, 4], [3, 4], [2, 5], [4, 6], [5, 6], [5, 7], [6, 8], [7, 8], [7, 9], [8, 10], [9, 10]].map(([a, b]) => ({ a, b })) };
+function run(P, sources, qy = 385) {
+  const adj = adjOf(P), dist = {}, src = {}, q = [], par = {}, fr = [], ci = {}; let nq = 0, cur = null;
+  const seen = {}; const col = v => COL[ci[src[v]] % COL.length];
+  const pic = (o = {}) => {
+    const ns = {}, sub = {}, es = {}; for (let v = 1; v <= P.n; v++) { if (v in dist) { ns[v] = col(v); sub[v] = "d = " + dist[v]; } }
+    Object.values(par).forEach(([i, v]) => es[i] = col(v)); if (cur) ns[cur] = "cur"; Object.assign(es, o.es || {});
+    const els = graphEls(P, { ns, sub, es, nl: {} }); els.push(txt("ql", 24, qy, "queue", { size: 13, bold: true, anchor: "start" }));
+    q.forEach((e, i) => els.push({ t: "cell", id: "q" + e.v, x: 110 + i * 58, y: qy, w: 50, h: 34, label: String(e.v), s: col(e.v), sub: "d = " + dist[e.v] }));
+    if (!q.length) els.push(txt("qe", 130, qy, "empty", { size: 13, s: "idle" }));
+    return els.concat(o.more || []);
+  };
+  const snap = (say, line, o, hold) => fr.push({ say, line, hold, els: pic(o) });
+  sources.forEach(s => { if (s in dist) return; ci[s] = nq++; dist[s] = 0; src[s] = s; q.push({ v: s }); });
+  snap(`${nq > 1 ? `The ${nq} sources enter` : "The source enters"} the queue${nq > 1 ? " together" : ""} at distance 0${nq > 1 ? ", each with its own colour" : ""}.`, [LN.init, LN.d0, LN.push]);
+  while (q.length) {
+    const u = q.shift().v; cur = u; const nw = [], es = {}, more = [];
+    for (const [v, i] of adj[u]) if (!(v in dist)) { dist[v] = dist[u] + 1; src[v] = src[u]; par[v] = [i, v]; q.push({ v }); nw.push(v); es[i] = "cur"; more.push({ t: "dot", id: "dot" + more.length, path: [P.pos[u], P.pos[v]], s: col(u) }); } else if (!par[u] || par[u][0] !== i) { if (!es[i]) es[i] = src[v] === src[u] ? undefined : "bad"; }
+    const meet = adj[u].filter(([v]) => !nw.includes(v) && src[v] !== src[u]).map(([v]) => v);
+    snap(nw.length ? `Pop ${u} (distance ${dist[u]}). ${nw.join(", ").replace(/, (\d+)$/, " and $1")} ${nw.length > 1 ? "are" : "is"} still untouched, so ${nw.length > 1 ? "they take" : "it takes"} the colour of ${src[u]} and distance ${dist[u] + 1}.` : meet.length ? `Pop ${u} (distance ${dist[u]}). Its neighbour ${meet[0]} already belongs to source ${src[meet[0]]}: two waves meet here and both stop.` : `Pop ${u} (distance ${dist[u]}). Every neighbour is already reached.`, nw.length ? [LN.pop].concat(LN.set) : [LN.pop, LN.test], { es, more }, nw.length ? 2000 : 1300);
+  }
+  cur = null; const un = []; for (let v = 1; v <= P.n; v++) if (!(v in dist)) un.push(v);
+  snap(`Queue empty. Every vertex knows its distance to the <b>nearest</b> source and which one it is.${un.length ? ` ${un.join(", ")}: unreachable, −1.` : ""}`, LN.out, {});
+  return { frames: fr, pic, dist, src };
+}
+const s1 = [
+  { say: "Several sources S at once. For <b>every</b> cell: how far is the nearest one, and which one is it?", els: wave(ALL, 0) },
+  { say: "The answer cuts the map into regions, one per source, like a Voronoi diagram with walking distances.", els: wave(ALL, 99) }
+];
+const s2 = []; const singles = SRC.map((s, i) => gridBFS([[...s, i]]));
+{
+  let tot = 0;
+  singles.forEach((B, i) => { for (const t of [3, 99]) { const add = Object.values(B.d).filter(x => x <= t).length; s2.push({ say: t < 99 ? `Naive: one full BFS from source ${i + 1}…` : `…floods the <b>whole</b> map, even cells far closer to another source.`, hold: 1000, els: wave(B, t).concat(count("v", 400, 28, "cells visited: ", tot + add, { size: 17, s: "active" })) }); if (t === 99) tot += add; } });
+  s2.push({ say: "k sources cost k full searches, O(k · (n + m)). With half of the cells being sources that is quadratic.", els: wave(ALL, 0).concat(count("v", 250, 28, "cells visited: ", tot, { size: 17, s: "bad" }), badge("b1", 500, 28, "O(k (n + m))", "bad"), badge("b2", 660, 28, "goal: O(n + m)", "cur")) });
+}
+const s3 = [];
+{
+  s3.push({ say: "Start all searches <b>at the same moment</b>, in one queue.", els: wave(ALL, 0) });
+  for (let t = 1; t <= ALL.max; t++) s3.push({ say: t === 1 ? "Every wave advances one step per round." : t === 3 ? "All waves have the same radius at any time, so whoever touches a cell first is the nearest source." : t === 5 ? "Where two waves meet they stop: the cell behind the border is already owned by someone closer." : t < ALL.max ? `Round ${t}: the front (blue) is all cells at distance ${t}.` : `Round ${t}: the map is full. Each cell was entered once, not k times.`, els: wave(ALL, t, { front: true }), hold: t % 2 ? 1700 : 1200 });
+  s3.push({ say: "The colours are the regions, the numbers the distances: one pass, both answers.", els: wave(ALL, 99) });
+}
+const s4 = run(EX, [1, 8]).frames;
+const s5 = [];
+{
+  const claims = [
+    "<b>One extra vertex.</b> Add s* with an edge to every source. Any path from s* first steps to some source s, so δ(s*, v) = 1 + min over s of δ(s, v).",
+    "<b>We only skip its first step.</b> Plain BFS from s* pops s* and queues exactly the sources, all on one level. Our loop starts from that very state, with all distances shifted down by 1.",
+    "<b>The colour is right too.</b> <code>src</code> is copied along BFS tree edges, so v lies at distance <code>dist[v]</code> from <code>src[v]</code>, and that is the minimum. Ties go to the source whose wave came first in the queue."
+  ];
+  const S = { n: 11, pos: { ...EX.pos, 11: [390, 330] }, edges: EX.edges.concat([{ a: 11, b: 1, bend: -60 }, { a: 11, b: 8 }]) }, R = run(EX, [1, 8]), par = {};
+  const ns = {}, sub = {}; for (let v = 1; v <= 10; v++) { ns[v] = R.src[v] === 1 ? "done" : "acc"; sub[v] = "d = " + (R.dist[v] + 1); }
+  const star = o => graphEls(S, { ...o, nl: { 11: "s*" }, es: { ...(o.es || {}), 13: "cur", 14: "cur" } });
+  s5.push({ say: "Claim 1: the super-source s* sees every vertex through its nearest source.", extra: H.claims(claims, 0), els: star({ ns: { ...ns, 11: "cur" }, sub: { ...sub, 11: "d = 0" } }).concat({ t: "dot", id: "dot", path: [S.pos[11], S.pos[8], S.pos[6]] }) });
+  s5.push({ say: "Claim 2: after popping s* the queue holds just the sources. That is our starting line.", extra: H.claims(claims, 1), els: star({ ns: { 1: "done", 8: "acc", 11: "idle" }, sub: { 1: "level 1", 8: "level 1", 11: "popped" } }) });
+  s5.push({ say: "Claim 3: colours spread only along tree edges, so each region is connected and contains its source.", extra: H.claims(claims, 2), els: R.pic() });
+}
+const s6 = [];
+{
+  const k = SRC.length, sum = singles.reduce((a, B) => a + B.vis, 0);
+  s6.push({ say: `Separate searches: ${k} × ${singles[0].vis} = ${sum} cell visits on this map.`, els: wave(singles[0], 99).concat(count("v", 400, 28, "separate: ", sum, { from: 0, size: 17, s: "bad" })) });
+  s6.push({ say: `Together: ${ALL.vis} visits, because the test <code>dist[v] == INF</code> lets every cell in only once, whatever k is.`, els: wave(ALL, 99).concat(count("v", 400, 28, "together: ", ALL.vis, { from: 0, size: 17, s: "done" })) });
+  s6.push({ say: "Each vertex is pushed once and each edge looked at twice: O(n + m) time and O(n) extra memory, independent of the number of sources.", els: wave(ALL, 99).concat(badge("b1", 210, 28, "time O(n + m)", "done"), badge("b2", 400, 28, "memory O(n)", "done"), badge("b3", 600, 28, "no factor k", "cur")) });
+}
+const s7 = run({ n: 6, pos: { 1: [90, 90], 2: [230, 90], 3: [370, 90], 4: [510, 90], 5: [230, 240], 6: [440, 240] }, edges: [[1, 2], [2, 3], [3, 4], [2, 5], [5, 6], [4, 6]].map(([a, b]) => ({ a, b })) }, [1, 4]).frames;
+const pit = [
+  "<b>Guard duplicate sources.</b> Check <code>dist[s] == INF</code> before pushing, or a repeated source sits in the queue twice.",
+  "<b>Racing two kinds of sources</b> (you against monsters): run the monsters first, then require <code>me[v] &lt; monster[v]</code> on <b>every</b> step, not only at the exit.",
+  "<b>Sources with different start times</b> break the \"all at one level\" start. Insert each when its time comes, or use Dijkstra."
+];
+const trig = [
+  "\"Distance to the nearest …\" for all cells or vertices: exits, fires, zeros, vertices of opposite colour.",
+  "Things spreading simultaneously: rotting, infection, painting the map in rounds.",
+  "Reverse thinking: many starts and one shared question is the same as one search from all targets on reversed edges."
+];
+const s8 = [{ say: "Three traps.", extra: bullets(pit), els: cards(pit, "bad") }, { say: "Use it when you see…", extra: bullets(trig), els: cards(trig, "done") }];
+const tryIt = {
+  hint: "Format: <code>sources | edges a b, a b, …</code> with vertices 1..10, at most 14 edges and 5 sources.",
+  value: "1 6 | 1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 8, 8 1, 3 7", tests: ["1 | 1 2", "2 2 | 1 2, 3 4", "1 2 3 4 5 | 1 6, 2 7, 3 8, 4 9, 5 10, 6 7, 7 8, 8 9, 9 10"],
+  run(text) {
+    const p = text.split("|"); if (p.length !== 2) throw new Error("Write it as: sources | edges, for example 1 4 | 1 2, 2 3, 3 4");
+    const g = parseEdges(p[1], 10, 14), s = p[0].trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!s.length || s.length > 5 || s.some(x => !Number.isInteger(x) || x < 1 || x > g.n)) throw new Error(`Give 1 to 5 sources between 1 and ${g.n}.`);
+    return run({ ...g, pos: ring(g.n, 400, 175, 290, 125) }, s, 400).frames;
+  }
+};
+const practice = [
+  { name: "Rotting Oranges", url: "https://leetcode.com/problems/rotting-oranges/", judge: "LeetCode 994", level: "easy", note: "rounds until everything is reached" },
+  { name: "Darker and Darker (AGC033 A)", url: "https://atcoder.jp/contests/agc033/tasks/agc033_a", judge: "AtCoder", level: "easy", note: "all black cells are sources" },
+  { name: "Monsters", url: "https://cses.fi/problemset/task/1194", judge: "CSES", level: "medium", note: "two races, compare arrival times" },
+  { name: "Christmas Trees (1283D)", url: "https://codeforces.com/problemset/problem/1283/D", judge: "Codeforces", level: "medium", note: "implicit line graph, coordinates in a set" },
+  { name: "Nearest Opposite Parity (1272E)", url: "https://codeforces.com/problemset/problem/1272/E", judge: "Codeforces", level: "medium", note: "reverse the edges, start from the targets" }
+];
+const s10 = [{ say: "Practice, easy to hard. In each one, decide what the <b>sources</b> are; the loop never changes.", extra: H.practice(practice), els: wave(ALL, 99) }];
+const TOPIC = {
+  title: "Multi-source BFS",
+  subtitle: "Push all sources at distance 0 and run one ordinary BFS. The waves grow at the same speed, so the first to arrive is the nearest: O(n + m), no matter how many sources.",
+  code: CODE, legend: [["cur", "wavefront / popped"], ["done", "region of source 1"], ["acc", "region of source 2"], ["active", "region of source 3"], ["bad", "edge where two waves meet"], ["idle", "not reached"]],
+  tryIt, scenes: scenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

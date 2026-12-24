@@ -1,0 +1,175 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>priority_queue (binary heap and lazy deletion) · CP Atlas</title><meta name="topic" content="foundations-priority-queue"><meta name="description" content="Only one path of a complete tree is ever repaired, so push and pop cost O(log n), and a second heap of &quot;to be deleted&quot; values gives erase for free."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title priority_queue (binary heap and lazy deletion)
+// @blurb Only one path of a complete tree is ever repaired, so push and pop cost O(log n), and a second heap of "to be deleted" values gives erase for free.
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+struct LazyMaxHeap {                          // priority_queue + erase(value)
+    priority_queue<long long> add, rem;       // both are max-heaps
+    void push(long long x)  { add.push(x); }  // sift up: O(log n)
+    void erase(long long x) { rem.push(x); }  // x must be present; removed later
+    void clean() {
+        while (!rem.empty() && !add.empty() && add.top() == rem.top()) {
+            add.pop();                        // the two equal tops cancel out
+            rem.pop();
+        }
+    }
+    bool empty()    { clean(); return add.empty(); }
+    long long top() { clean(); return add.top(); }
+};
+// min-heap: priority_queue<long long, vector<long long>, greater<long long>>
+
+int main() {
+    int q; cin >> q;
+    LazyMaxHeap h;
+    while (q--) {
+        char c; cin >> c;
+        if (c == '?') {
+            if (h.empty()) cout << "empty\\n";
+            else cout << h.top() << "\\n";     // maximum of the values still alive
+        } else {
+            long long x; cin >> x;
+            if (c == '+') h.push(x); else h.erase(x);
+        }
+    }
+}`;
+
+/* small shorthands for the element specs */
+const L = s => H.lineOf(CODE, s);
+const tx = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label: String(label), s: s || "plain", ...o });
+const ce = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...o });
+const nd = (id, x, y, label, s, o) => ({ t: "node", id, x, y, label: String(label), s: s || "idle", ...o });
+const ed = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s: s || "idle", ...o });
+const bx = (id, x, y, w, h, s, o) => ({ t: "box", id, x, y, w, h, s: s || "idle", ...o });
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s: s || "idle" });
+const dt = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", ...o });
+const ct = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s: s || "plain", ...o });
+const ulist = l => "<ul>" + l.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (l, s, h) => l.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 120, w: 240, h: h || 250, html: p, s }));
+const cardScene = (pit, trig, h) => [
+  { say: "Three traps to avoid.", extra: ulist(pit), els: cards(pit, "bad", h) },
+  { say: "Use it when you see one of these.", extra: ulist(trig), els: cards(trig, "done", h) }];
+const makeScenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i < 8 ? i : 8] });
+const ints = text => { const a = text.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || a.some(x => !Number.isInteger(x))) throw new Error("Use whole numbers separated by spaces."); return a; };
+const bar = (id, x0, y, w, h, label, s, o) => ce(id, x0 + w / 2, y, label, s, { w, h, ...o });   // cell given by its left edge
+
+const LN = { decl: L("priority_queue<long long> add, rem"), push: L("{ add.push(x); }"), er: L("{ rem.push(x); }"), wh: L("while (!rem.empty()"), ap: L("add.pop();"), rp: L("rem.pop();"), top: L("cout << h.top()"), emp: L("cout << \"empty"), cmd: L("if (c == '+')"), q: L("if (c == '?')"), mn: L("// min-heap:") };
+
+/* ---------- a real binary max-heap; every swap is reported ---------- */
+let UID = 0;
+function Heap(on) {
+  const h = [];
+  const sw = (i, j, dir) => { [h[i], h[j]] = [h[j], h[i]]; if (on) on("swap", j, i, dir); };
+  const down = (i, n = h.length) => { for (;;) { let b = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < n && h[c].v > h[b].v) b = c; if (b === i) return; sw(i, b, "down"); i = b; } };
+  return { h, down, top: () => h[0].v, push(v) { h.push({ v, id: UID++ }); let i = h.length - 1; if (on) on("new", i); while (i > 0) { const p = (i - 1) >> 1; if (h[p].v >= h[i].v) break; sw(i, p, "up"); i = p; } },
+    pop() { const x = h[0], l = h.pop(); if (h.length) { h[0] = l; if (on) on("last", 0); down(0); } return x; } };
+}
+const hp = (i, o) => { const d = Math.floor(Math.log2(i + 1)), k = i + 1 - (1 << d); return [o.x0 + (o.x1 - o.x0) * (k + .5) / (1 << d), o.y + d * o.dy]; };
+function drawHeap(h, o) {                        // tree + the array it lives in
+  const els = [], p = o.p, r = o.r || 19, w = o.w || 34, ax = (o.x0 + o.x1) / 2 - h.length * w / 2;
+  h.forEach((e, i) => { if (i) els.push(ed(p + "e" + i, ...hp((i - 1) >> 1, o), ...hp(i, o), o.es && o.es[i] || "idle", { r1: r, r2: r })); });
+  h.forEach((e, i) => els.push(nd(p + e.id, ...hp(i, o), e.v, o.ns && o.ns[i] || o.s || "idle", { r })));
+  if (o.ay) h.forEach((e, i) => els.push(ce(p + "a" + i, ax + i * w + w / 2, o.ay, e.v, o.ns && o.ns[i] || o.s || "idle", { w: w - 3, h: 32, size: 14, sub: o.noIdx ? "" : i })));
+  return els;
+}
+const OA = { p: "A", x0: 30, x1: 500, y: 90, dy: 72, ay: 385 }, OR = { p: "R", x0: 540, x1: 780, y: 90, dy: 72, ay: 385, r: 18 };
+
+/* ---------- the program of the C++ ---------- */
+function run(ops) {
+  const fr = []; let out = [], cur = "", line, mode = "";
+  const snap = (say, ln, a = {}, b = {}, more = [], hold) => fr.push({ say, line: ln, hold, els: [tx("ta", 265, 40, "add", "plain", { size: 16, bold: true }), tx("tr", 660, 40, "rem (to delete)", "bad", { size: 16, bold: true })].concat(drawHeap(A.h, { ...OA, ...a }), drawHeap(R.h, { ...OR, s: "bad", ...b }), [tx("cmd", 30, 40, cur, "cur", { size: 18, bold: true, mono: true, anchor: "start" }), tx("out", 30, 435, out.length ? "output: " + out.join("  ") : "", "done", { size: 15, mono: true, anchor: "start" })], more) });
+  const rec = (which) => (k, i, j, dir) => {
+    const O = which === "A" ? OA : OR, X = which === "A" ? A : R, one = (ns, es) => which === "A" ? [{ ns, es }, {}] : [{}, { ns, es }], name = which === "A" ? "add" : "rem";
+    if (k === "new") snap(`Put ${X.h[i].v} at the end of the array <code>${name}</code>: that is the next free leaf of the tree.`, line, ...one({ [i]: "cur" }), [], 1400);
+    if (k === "last") snap(`Pop from <code>${name}</code>: the last leaf, ${X.h[0].v}, jumps into the empty root. The shape stays complete, only the order can be wrong now.`, line, ...one({ 0: "cur" }), [], 1500);
+    if (k === "swap") { const [a, b] = dir === "up" ? [j, i] : [i, j]; snap(dir === "up" ? `${X.h[i].v} is bigger than its parent ${X.h[j].v}: swap them, one level up.` : `${X.h[i].v} is smaller than its larger child ${X.h[j].v}: swap, one level down.`, line, ...one({ [i]: "cur", [j]: "active" }, { [Math.max(i, j)]: "cur" }), [dt("d", [hp(j, O), hp(i, O)], "cur")], 1400); }
+  };
+  // on("swap", j, i): element that moved now sits at index given first
+  const A = Heap((k, a, b, d) => rec("A")(k, a, b, d)), R = Heap((k, a, b, d) => rec("R")(k, a, b, d));
+  snap("Two max-heaps: <code>add</code> holds everything ever pushed, <code>rem</code> holds what should be gone. Commands: +x push, −x erase, ? maximum.", LN.decl, {}, {}, ops.map(([c, x], i) => { const w = Math.min(70, 700 / ops.length); return ce("op" + i, 400 + (i - (ops.length - 1) / 2) * w, 220, c === "?" ? "?" : c + x, c === "+" ? "active" : c === "-" ? "bad" : "done", { w: w - 6, h: 40 }); }));
+  for (const [c, x] of ops) {
+    cur = c === "?" ? "?" : c + " " + x;
+    if (c === "+") { line = [LN.cmd, LN.push]; A.push(x); }
+    else if (c === "-") { line = [LN.cmd, LN.er]; const at = A.h.findIndex(e => e.v === x); snap(`Delete ${x}. It sits somewhere inside <code>add</code>, and a heap cannot search. So we only write it down.`, line, { ns: { [at]: "bad" } }); R.push(x); }
+    else {
+      while (R.h.length && A.h.length && A.top() === R.top()) {
+        snap(`Both tops are ${A.top()}: this value was deleted. Now that it is on top, removing it is easy. Pop both.`, LN.wh, { ns: { 0: "bad" } }, { ns: { 0: "bad" } }, [dt("d", [hp(0, OR), hp(0, OA)], "bad")]);
+        line = LN.ap; A.pop(); line = LN.rp; R.pop();
+      }
+      if (!A.h.length) { out.push("empty"); snap("Nothing is alive: print empty.", [LN.q, LN.emp]); }
+      else { out.push(A.top()); snap(`${R.h.length ? `Tops differ (${A.top()} and ${R.top()}), so ${A.top()} is alive.` : "Nothing waits for deletion."} The maximum is the root: <b>${A.top()}</b>.`, [LN.q, LN.top], { ns: { 0: "done" } }); }
+    }
+  }
+  return fr;
+}
+const fill = (vals) => { const H0 = Heap(); vals.forEach(v => H0.push(v)); return H0; };
+const BIG = { p: "A", x0: 60, x1: 740, y: 80, dy: 72, ay: 385, r: 21, w: 46 };
+const H1 = fill([9, 7, 8, 3, 6, 5, 2, 1, 4]);
+
+const s1 = [
+  { say: "Values arrive and leave, and again and again we ask for the <b>largest</b> one. Only the largest: a full sorted order is more than we need.", els: drawHeap(H1.h, { ...BIG, ns: { 0: "done" } }) },
+  { say: "A heap keeps just enough order: every parent is at least as large as its children. So the maximum is always the root.", els: drawHeap(H1.h, { ...BIG, ns: { 0: "done" }, es: { 1: "done", 2: "done" } }).concat([dt("d", [hp(7, BIG), hp(3, BIG), hp(1, BIG), hp(0, BIG)], "done")]) }];
+const s2 = [];
+{
+  const a = [4, 7, 2, 9, 1, 6, 3, 8], x = i => 120 + i * 80, cells = (cur, best) => a.map((v, i) => ce("c" + i, x(i), 180, v, i === cur ? "cur" : i === best ? "done" : i < cur ? "active" : "idle", { w: 70, h: 50 }));
+  let best = 0, c = 0; a.forEach((v, i) => { if (v > a[best]) best = i; c++; if (i % 2 || i === 0) s2.push({ hold: 900, say: i === 0 ? "Keep the values unsorted and every question scans all of them." : i < 7 ? `Largest so far: ${a[best]}.` : "Found 9 after looking at all 8 values, for a single question.", els: cells(i, best).concat([ct("n", 400, 290, c, "active", { size: 22, prefix: "looked at: " }), ...(i ? [dt("d", [[x(i - 1), 140], [x(i), 140]], "cur")] : [])]) }); });
+  s2.push({ say: "2·10⁵ questions over 2·10⁵ values: 4·10¹⁰ steps. A sorted array answers fast but must shift elements on every insert, which is just as slow.", els: cells(-1, 3).concat([ct("n", 400, 290, 4e10, "bad", { from: 8, size: 22, prefix: "steps: " }), bd("b", 400, 340, "O(n) per operation", "bad")]) });
+}
+const s3 = [];
+{
+  s3.push({ say: "The tree has no pointers. It is an array read level by level: the children of index i are at <b>2i + 1</b> and <b>2i + 2</b>, the parent at (i − 1)/2.", hold: 2600, els: drawHeap(H1.h, { ...BIG, ns: { 1: "cur", 3: "active", 4: "active" }, es: { 3: "active", 4: "active" } }).concat([dt("d1", [hp(1, BIG), hp(3, BIG)], "active"), dt("d2", [hp(1, BIG), hp(4, BIG)], "active")]) });
+  const F = []; const h = Heap((k, i, j, d) => F.push([k, i, j, d, h.h.slice()])); H1.h.forEach(e => h.h.push(e));
+  h.push(10); const base = i => ({ ...BIG, ns: { [i]: "cur" } });
+  F.forEach(([k, i, j, d, snap]) => s3.push(k === "new" ? { say: "Push 10: place it in the next free leaf, at the end of the array.", els: drawHeap(snap, base(i)) } : { say: `Bigger than its parent, so they swap. Only the path from this leaf to the root is touched.`, els: drawHeap(snap, { ...base(i), es: { [j]: "cur" } }).concat([dt("d", [hp(j, BIG), hp(i, BIG)], "cur")]) }));
+  F.length = 0; h.pop();
+  F.forEach(([k, i, j, d, snap]) => s3.push(k === "last" ? { say: "Pop the maximum: the last leaf fills the hole at the root.", els: drawHeap(snap, base(0)) } : { say: "It sinks: always swap with the <b>larger</b> child, so the new parent beats both.", els: drawHeap(snap, { ...base(i), es: { [i]: "cur" } }).concat([dt("d", [hp(j, BIG), hp(i, BIG)], "cur")]) }));
+  const A = fill([9, 7, 8, 3, 6]), R = fill([9, 3]);
+  s3.push({ say: "Deleting any value: a second heap remembers what is dead. We do nothing until a dead value reaches the top, then both tops cancel.", hold: 2600, els: [tx("ta", 265, 40, "add", "plain", { size: 16, bold: true }), tx("tr", 660, 40, "rem (to delete)", "bad", { size: 16, bold: true })].concat(drawHeap(A.h, { ...OA, ns: { 0: "bad" } }), drawHeap(R.h, { ...OR, s: "bad" }), [dt("d", [hp(0, OR), hp(0, OA)], "bad")]) });
+}
+const EX = [["+", 5], ["+", 9], ["+", 7], ["+", 3], ["-", 9], ["?"], ["-", 5], ["+", 8], ["?"]];
+const s4 = run(EX);
+const claims = [
+  "<b>The root is the maximum.</b> Walk up from any element: each parent is at least as large, so the root is at least as large as everything.",
+  "<b>Sift up repairs all.</b> After a swap the new parent x is larger than the old parent, which was already ≥ the other child. Only the link above x can still be wrong.",
+  "<b>Sift down repairs all.</b> The larger child moves up, so it beats its sibling and the sinking value. Only the subtree below can still be wrong.",
+  "<b>Lazy deletion is exact.</b> Every value in rem is also in add, so top(add) ≥ top(rem). If they differ, top(add) is not in rem, so it is alive, and it is the largest."];
+const s5 = [
+  { say: "From any leaf upward the values never get smaller. So nothing beats the root.", els: drawHeap(H1.h, { ...BIG, ns: { 7: "active", 3: "active", 1: "active", 0: "done" }, es: { 7: "active", 3: "active", 1: "active" } }).concat([dt("d", [7, 3, 1, 0].map(i => hp(i, BIG)), "done")]) },
+  { say: "After 10 rose above 6, its other child 4 or 1 is below 6 already. Only the next link up is open.", els: null },
+  { say: "The larger child took the root. Its sibling is smaller, so the other side of the tree is untouched and correct.", els: null },
+  { say: "Here 9 = 9 cancel. After that 8 against 3: different, and 8 cannot be dead, or rem would have a value ≥ 8 on top.", els: s3[s3.length - 1].els }];
+s5[1].els = s3[2].els; s5[1].say = "The larger value took the place of its parent. The old parent was already at least as large as the other child, so only the next link up is open.";
+s5[2].els = s3.find(f => f.say.startsWith("It sinks")).els;
+s5.forEach((f, i) => f.extra = H.claims(claims, i));
+const s6 = [];
+{
+  const val = [3, 1, 6, 5, 2, 4, 7, 9, 8, 12, 11, 10, 13, 14, 15]; let sw = 0; const F = []; const h = Heap((k, i, j) => { sw++; }); val.forEach(v => h.h.push({ v, id: UID++ }));
+  const O = { ...BIG, ay: 0, y: 70, dy: 78 }, dr = (ns, m = []) => drawHeap(h.h, { ...O, ns }).concat([ct("sw", 400, 390, sw, "active", { size: 20, prefix: "swaps: " })], m);
+  s6.push({ say: "Building from n known values: do not push one by one. Copy them, then repair subtrees <b>from the bottom up</b>. The 8 leaves need nothing.", els: dr(Object.fromEntries([7, 8, 9, 10, 11, 12, 13, 14].map(i => [i, "done"]))) });
+  const doRange = (a, b, say) => { for (let i = b; i >= a; i--) h.down(i); const ns = {}; for (let i = a; i < 15; i++) ns[i] = i <= b ? "cur" : "done"; s6.push({ say, els: dr(ns) }); };
+  doRange(3, 6, "4 nodes at height 1: at most 1 swap each."); doRange(1, 2, "2 nodes at height 2: at most 2 swaps each."); doRange(0, 0, `The root: at most 3 swaps. In total ${sw + 0} so far plus these, never more than 4 + 4 + 3 = 11 for 15 values.`);
+  s6[3].say = `The root: at most 3 swaps. Total ${sw}, and never more than 4·1 + 2·2 + 1·3 = 11 for 15 values.`;
+  s6.push({ say: "Many nodes are low and cheap, few are high and expensive: Σ n·h/2ʰ⁺¹ ≤ n. So building from a vector is <b>O(n)</b>.", els: dr({}, []).filter(e => e.id !== "sw").concat([bd("b1", 130, 395, "push, pop: O(log n)", "done"), bd("b2", 320, 395, "top: O(1)", "done"), bd("b3", 510, 395, "build from vector: O(n)", "done"), bd("b4", 690, 395, "memory O(n)", "done")]) });
+}
+const s7 = run([["+", 4], ["+", 4], ["-", 4], ["?"], ["-", 4], ["?"]]);
+const s8 = cardScene([
+  "<b>less gives a max-heap.</b> The comparator says who comes out <b>last</b>. For the smallest first use <code>greater&lt;&gt;</code>, the opposite of sort.",
+  "<b>top() or pop() on an empty heap</b> is undefined behaviour, and the lazy version may only be empty after clean().",
+  "<b>Negating to get a min-heap</b> breaks for LLONG_MIN and hides bugs. Write the greater&lt;&gt; type once as an alias."
+], [
+  "<b>\"Repeatedly take the best\"</b>: Dijkstra, Prim, Huffman merging, scheduling by deadline.",
+  "<b>Greedy with regret</b>: take everything, and when a limit breaks, throw out the worst item taken so far.",
+  "<b>Instead of multiset</b> when you only need one end. If you need both ends or neighbours, stay with multiset."]);
+const tryIt = { hint: "Commands separated by commas: <code>+x</code> push, <code>-x</code> erase, <code>?</code> maximum. At most 14 commands.", value: "+4, +8, +6, -8, ?, +7, ?", tests: ["?", "+5, -5, ?", "+1, +2, +3, +4, +5, +6, +7, ?", "+3, +3, -3, ?, -3, ?"],
+  run(t) { const a = t.split(/[,\n]+/).map(s => s.trim()).filter(Boolean); if (!a.length || a.length > 14) throw new Error("Use 1 to 14 commands."); const cnt = {}, ops = a.map(s => { if (s === "?") return ["?"]; const m = /^([+-])\s*(\d{1,3})$/.exec(s); if (!m) throw new Error(`"${s}" is not +x, -x or ?.`); const x = +m[2]; if (m[1] === "+") cnt[x] = (cnt[x] || 0) + 1; else { if (!cnt[x]) throw new Error(`${x} is not in the heap, so it cannot be erased.`); cnt[x]--; } return [m[1], x]; }); return run(ops); } };
+const s10 = [{ say: "Practice: each of these asks only for the current best.", els: drawHeap(H1.h, { ...BIG, ns: { 0: "done" } }), extra: H.practice([
+  { name: "Stick Divisions", url: "https://cses.fi/problemset/task/1161", judge: "CSES", level: "easy", note: "Huffman with a min-heap" },
+  { name: "Room Allocation", url: "https://cses.fi/problemset/task/1164", judge: "CSES", level: "medium", note: "min-heap of departure times" },
+  { name: "Shortest Routes I", url: "https://cses.fi/problemset/task/1671", judge: "CSES", level: "medium", note: "Dijkstra, old entries skipped lazily" },
+  { name: "Potions, hard version (1526C2)", url: "https://codeforces.com/problemset/problem/1526/C2", judge: "Codeforces", level: "medium", note: "greedy with regret" },
+  { name: "Buy Low Sell High (865D)", url: "https://codeforces.com/problemset/problem/865/D", judge: "Codeforces", level: "hard", note: "greedy with regret, push twice" }]) }];
+const TOPIC = { title: "priority_queue: the binary heap and lazy deletion", subtitle: "A complete tree stored in an array. Push and pop repair one path, top is O(1), and a second heap adds erase.",
+  code: CODE, tryIt, legend: [["cur", "moving value"], ["active", "swapped with / checked"], ["bad", "to be deleted"], ["done", "maximum / repaired"], ["idle", "resting"]], scenes: makeScenes([s1, s2, s3, s4, s5, s6, s7, s8, s10]) };
+
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

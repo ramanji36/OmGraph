@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Interactive problems · CP Atlas</title><meta name="topic" content="foundations-interactive-problems"><meta name="description" content="Send a question, flush it, read the answer. Choose each question so that every possible answer halves what is left."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body>
+<script>
+// @title Interactive problems
+// @blurb Send a question, flush it, read the answer. Choose each question so that every possible answer halves what is left.
+// @tags interactive, flush, binary search, adversary
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+// The judge answers "? m" with 1 if x >= m, 0 if x < m, and -1 after an invalid query.
+int ask(int m) {
+    cout << "? " << m << endl;          // endl = newline + flush
+    int r;
+    if (!(cin >> r) || r == -1) exit(0);   // stop at once, do not keep talking
+    return r;
+}
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);                   // now reading no longer flushes cout for us
+    int n;
+    cin >> n;
+    int lo = 1, hi = n + 1;             // invariant: lo <= x < hi
+    while (hi - lo > 1) {
+        int mid = lo + (hi - lo) / 2;
+        if (ask(mid)) lo = mid;
+        else hi = mid;
+    }
+    cout << "! " << lo << endl;         // the final answer needs a flush too
+}`;
+const L = s => H.lineOf(CODE, s);
+/* small element builders */
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s, ...(o || {}) });
+const text = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 15, ...(o || {}) });
+const num = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s, size: 18, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id: "bd" + id, x, y, label, s });
+const box = (id, x, y, w, h, s, label, dash) => ({ t: "box", id, x, y, w, h, s, label, dash });
+const edge = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s, ...(o || {}) });
+const dot = (id, path, s, dur) => ({ t: "dot", id, path, s, dur: dur || 900 });
+const cards = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 270, html: p, s }));
+const ul = list => "<ul>" + list.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const pitScene = (pit, trig) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: "Reach for it when you see one of these.", extra: ul(trig), els: cards(trig, "done") }
+];
+const scenes = list => list.map((f, i) => i === 8 ? { title: SCENE_NAMES[i], frames: [], tryIt: true } : { title: SCENE_NAMES[i], frames: f });
+const ints = (s, msg) => { const v = s.trim().split(/[\s,]+/).filter(Boolean).map(Number); if (!v.length || v.some(x => !Number.isInteger(x))) throw new Error(msg); return v; };
+
+const LN = { send: L("cout << \"? \""), read: L("if (!(cin >> r)"), init: L("int lo = 1, hi"), mid: L("int mid = lo"), yes: L("if (ask(mid)) lo = mid;"), no: L("else hi = mid;"), ans: L("cout << \"! \""), tie: L("cin.tie(nullptr);"), loop: L("while (hi - lo > 1)") };
+const PX = 130, BX = 400, JX = 670, PY = 90;
+/* program - output buffer - judge on top, the candidates below */
+function pic(n, o) {
+  const w = Math.min(46, 740 / n), X = v => 400 + (v - (n + 1) / 2) * w, e = [];
+  e.push(cell("prog", PX, PY, "", o.wait ? "bad" : "acc", { w: 200, h: 112 }), text("pt", PX, 56, "your program", "plain", { size: 15 }), cell("judge", JX, PY, "", o.wait ? "bad" : "acc", { w: 200, h: 112 }), text("jt", JX, 56, "judge", "plain", { size: 15 }));
+  e.push(box("buf", BX - 62, PY - 32, 124, 46, o.wait ? "bad" : "idle", "output buffer", true), edge("w1", PX + 104, PY - 10, BX - 66, PY - 10, o.at === "buf" ? "cur" : "idle", { dir: true }), edge("w2", BX + 66, PY - 10, JX - 104, PY - 10, o.at === "judge" ? "cur" : "idle", { dir: true }), edge("w3", JX - 104, PY + 38, PX + 104, PY + 38, o.reply != null ? "cur" : "idle", { dir: true }));
+  if (o.lo != null) e.push(text("rg", PX, 112, `lo ${o.lo}, hi ${o.hi}`, "plain", { size: 15, mono: true }));
+  if (o.jt) e.push(text("jm", JX, 114, o.jt, o.jts || "idle", { size: 14 }));
+  if (o.msg) e.push(cell("msg", o.at === "buf" ? BX : o.at === "judge" ? JX : PX, o.at === "judge" ? 84 : o.at === "buf" ? PY - 9 : 84, o.msg, "active", { w: 74, h: 28, size: 15 }));
+  if (o.reply != null) e.push(cell("rep", BX, PY + 62, o.reply, o.reply ? "done" : "bad", { w: 32, h: 26, size: 15 }));
+  for (let v = 1; v <= n; v++) { const a = v >= o.a && v < o.b; e.push(cell("v" + v, X(v), 262, v, (o.st && o.st(v)) || (a ? "active" : "ghost"), { w: w - 5, h: 44, size: 14 })); }
+  if (o.mid != null) e.push(edge("cut", X(o.mid) - w / 2, 222, X(o.mid) - w / 2, 302, "cur", { w: 3 }), text("cl", X(o.mid) - w / 2 - 6, 212, "x < " + o.mid, "bad", { anchor: "end", size: 14 }), text("cr", X(o.mid) - w / 2 + 6, 212, "x ≥ " + o.mid, "done", { anchor: "start", size: 14 }));
+  if (o.q != null) e.push(num("q", 60, 405, o.q, "acc", { prefix: "queries: ", anchor: "start", size: 18 }), num("c", 740, 405, o.b - o.a, "active", { prefix: "candidates left: ", anchor: "end", size: 18 }));
+  return e.concat(o.more || []);
+}
+function guess(n, judge, o = {}) {
+  let lo = 1, hi = n + 1, q = 0; const fr = [], snap = (say, line, p) => fr.push({ say, line, els: pic(n, { a: lo, b: hi, lo, hi, q, ...o.base, ...p }) });
+  snap(`The judge hides a number from 1 to ${n}. Every number is still a candidate.`, LN.init, {});
+  while (hi - lo > 1) {
+    const mid = lo + ((hi - lo) >> 1); q++;
+    snap(`Query ${q}: ask whether x ≥ ${mid}. It splits the candidates into ${mid - lo} and ${hi - mid}. The text first sits in <b>our</b> buffer.`, [LN.mid, LN.send], { mid, msg: "? " + mid, at: "buf" });
+    if (!o.short) snap("The flush pushes it through to the judge. Without it, nobody would ever see the question.", LN.send, { mid, msg: "? " + mid, at: "judge" });
+    const r = judge(mid, lo, hi); if (r) lo = mid; else hi = mid;
+    snap(`Answer ${r}: x is ${r ? "at least" : "less than"} ${mid}. ${hi - lo} candidate${hi - lo > 1 ? "s" : ""} left.`, [LN.read, r ? LN.yes : LN.no], { reply: r, more: [dot("d", [[JX - 104, PY + 38], [PX + 108, PY + 38]], "cur", 800)] });
+  }
+  snap(`Only <b>${lo}</b> is left after ${q} queries. Print the answer, flush again, and stop.`, LN.ans, { msg: "! " + lo, at: "judge", st: v => v === lo ? "done" : null });
+  return { fr, q, x: lo };
+}
+const honest = x => m => x >= m ? 1 : 0, adv = (m, lo, hi) => hi - m >= m - lo ? 1 : 0;
+const R4 = guess(16, honest(11));
+
+const s1 = [
+  { say: "In an interactive problem the input is not given. You must <b>ask</b> for it, and the number of questions is limited.", els: pic(16, { a: 1, b: 17, jt: "hidden x" }) },
+  { say: "Here: find the hidden number between 1 and 16 with questions of the form <b>is x ≥ m?</b>", els: pic(16, { a: 1, b: 17, jt: "hidden x", msg: "? 9", at: "judge", more: [dot("d", [[PX + 104, PY - 10], [JX - 104, PY - 10]], "cur", 1100)] }) }
+];
+const s2 = [2, 3, 4].map((m, i) => ({ say: i ? `Is x ≥ ${m}? Yes. One more number is gone.` : "Asking one number after another: each answer removes only <b>one</b> candidate.", hold: 1200, els: pic(16, { a: m, b: 17, q: m - 1, reply: 1, mid: m }) })).concat([
+  { say: "In the worst case that is n − 1 queries. For n = 10<sup>6</sup> and a limit of 20, it fails on query 21.", els: pic(16, { a: 16, b: 17, more: [num("qq", 400, 370, 999999, "bad", { prefix: "queries: ", from: 3, dur: 1300, size: 20 }), badge("b", 400, 410, "O(n) queries", "bad")] }) },
+  { say: "The other classic failure: no flush. The question stays in our buffer, we wait for an answer, the judge waits for a question. <b>Idleness limit exceeded.</b>", line: LN.tie, els: pic(16, { a: 1, b: 17, msg: "? 9", at: "buf", wait: true, jt: "waiting ...", jts: "bad", more: [text("pw", PX, 114, "waiting ...", "bad", { size: 14 })] }) }
+]);
+const s3 = (() => {
+  const st = (m, r) => v => (v >= m) === r ? "done" : "bad";
+  return [
+    { say: "Ask in the <b>middle</b>. If the answer is yes, the left half dies.", line: LN.mid, els: pic(16, { a: 1, b: 17, mid: 9, reply: 1, st: st(9, true) }) },
+    { say: "If the answer is no, the right half dies. <b>Either way</b> only 8 of 16 remain.", line: LN.mid, els: pic(16, { a: 1, b: 17, mid: 9, reply: 0, st: st(9, false) }) },
+    { say: "A greedy question like x ≥ 13 looks tempting: if the answer is yes, only 4 remain.", els: pic(16, { a: 1, b: 17, mid: 13, reply: 1, st: st(13, true) }) },
+    { say: "But the judge may be <b>adaptive</b> and pick the answer that hurts: no, and 12 remain. Judge a question by its worst answer.", els: pic(16, { a: 1, b: 17, mid: 13, reply: 0, st: st(13, false) }) },
+    { say: "Halving again and again: 16, 8, 4, 2, 1. Four questions are always enough.", els: [16, 8, 4, 2, 1].flatMap((c, i) => Array.from({ length: c }, (_, k) => cell("h" + i + "_" + k, 400 + (k - (c - 1) / 2) * 40, 70 + i * 66, "", i === 4 ? "done" : "active", { w: 34, h: 36 })).concat([text("ht" + i, 30, 70 + i * 66, i ? "after " + i : "start", "idle", { anchor: "start", size: 14 })])) }
+  ];
+})();
+const s5 = (() => {
+  const claims = [
+    "<b>Invariant.</b> lo ≤ x &lt; hi always holds: we move lo only after \"x ≥ mid\" and hi only after \"x &lt; mid\".",
+    "<b>Candidates.</b> After any answers, [lo, hi) is exactly the set of numbers consistent with all of them. An adaptive judge can still choose any of these, and no other.",
+    "<b>Worst case halves.</b> A set of size s splits into ⌊s/2⌋ and ⌈s/2⌉. So after q queries at most ⌈n / 2<sup>q</sup>⌉ remain, whatever the judge says.",
+    "<b>Optimal.</b> q yes/no answers give at most 2<sup>q</sup> different transcripts, so no strategy can separate n numbers with fewer than ⌈log<sub>2</sub> n⌉ queries."
+  ];
+  const A = guess(13, adv);
+  return [
+    { say: "The hidden 11 is never thrown away, because each cut follows a true answer.", extra: H.claims(claims, 0), els: pic(16, { a: 9, b: 13, st: v => v === 11 ? "done" : null }) },
+    { say: "To an adaptive judge, x is not fixed yet. Any amber number is still a legal secret.", extra: H.claims(claims, 1), els: pic(16, { a: 9, b: 13, jt: "x = 9, 10, 11 or 12", jts: "active" }) },
+    { say: `Even against an adversary with n = 13: solved after ${A.q} queries, and ⌈log<sub>2</sub> 13⌉ = 4.`, extra: H.claims(claims, 2), els: A.fr[A.fr.length - 1].els },
+    { say: "Three questions have only 8 different answer patterns. 16 numbers need 16.", extra: H.claims(claims, 3), els: s3[4].els }
+  ];
+})();
+const s6 = (() => { const rows = [[10, 4], [1000, 10], [1e6, 20], [1e9, 30]], f = k => rows.slice(0, k).flatMap(([n, q], i) => [text("n" + i, 60, 80 + i * 66, "n = " + n.toLocaleString("en-US"), "plain", { anchor: "start", size: 16 })].concat(Array.from({ length: q }, (_, j) => cell("c" + i + "_" + j, 250 + j * 15, 80 + i * 66, "", "cur", { w: 11, h: 30 })), [text("q" + i, 250 + q * 15 + 6, 80 + i * 66, String(Math.ceil(Math.log2(n))), "cur", { anchor: "start", size: 16 })]));
+  return rows.map((r, i) => ({ say: i ? `n = ${r[0].toLocaleString("en-US")}: ${r[1]} queries.` : "One bar per query. Halving needs ⌈log<sub>2</sub> n⌉ of them.", hold: 1100, els: f(i + 1) })).concat([{ say: "Read the limit as a hint: 20 queries for 10<sup>6</sup> means halving, 2n means a constant number per element.", els: f(4).concat([badge("b1", 260, 370, "queries ⌈log₂ n⌉", "done"), badge("b2", 540, 370, "each query costs one flush", "active")]) }]); })();
+const pit = [
+  "<b>Newline is not a flush.</b> With <code>cin.tie(nullptr)</code>, use <code>endl</code> or <code>cout.flush()</code> after every query and after the final answer.",
+  "<b>Ignoring −1.</b> After an invalid query the judge says −1 and leaves. Exit at once, or the verdict hides the real reason.",
+  "<b>Randomness against an adaptive judge.</b> It does not help when the judge can still change the secret. And debug output belongs in <code>cerr</code>."
+];
+const trig = [
+  "The statement says \"interaction\" or prints lines with <code>?</code> and <code>!</code>.",
+  "Count the information: C candidates and k possible answers per query need at least log<sub>k</sub> C queries.",
+  "Testing: write the judge as a function inside your program first, with both a fixed and an adversarial version."
+];
+const tryIt = {
+  hint: "Format: <code>n x</code> with n up to 20 and the hidden x, or <code>n adaptive</code> for a judge that always keeps the larger part.",
+  value: "13 adaptive", tests: ["1 1", "20 20", "16 3", "2 adaptive"],
+  run(t) { const m = t.trim().match(/^(\d+)\s+(adaptive|\d+)$/); if (!m) throw new Error("Write n and x, or n and the word adaptive."); const n = +m[1]; if (n < 1 || n > 20) throw new Error("n must be from 1 to 20."); if (m[2] === "adaptive") return guess(n, adv, { base: { jt: "adaptive", jts: "bad" } }).fr; const x = +m[2]; if (x < 1 || x > n) throw new Error("x must be from 1 to n."); return guess(n, honest(x), { base: { jt: "x = " + x } }).fr; }
+};
+const practice = [
+  { name: "Interactive Sorting", url: "https://atcoder.jp/contests/practice/tasks/practice_2", judge: "AtCoder", level: "easy", note: "learn the protocol first" },
+  { name: "Lost Numbers (1167B)", url: "https://codeforces.com/problemset/problem/1167/B", judge: "Codeforces", level: "easy", note: "4 queries, then try all orders" },
+  { name: "Bear and Prime 100 (679A)", url: "https://codeforces.com/problemset/problem/679/A", judge: "Codeforces", level: "medium", note: "only small primes and their squares matter" },
+  { name: "Guess The Maximums (1363D)", url: "https://codeforces.com/problemset/problem/1363/D", judge: "Codeforces", level: "hard", note: "binary search over subsets" }
+];
+const TOPIC = {
+  title: "Interactive problems",
+  subtitle: "Ask, flush, read. Treat the judge as an adversary and pick questions whose worst answer still halves the candidates.",
+  code: CODE, tryIt,
+  legend: [["active", "still a candidate"], ["cur", "message in motion / cut"], ["done", "survives / found"], ["bad", "ruled out / stuck"], ["acc", "programs"], ["idle", "gone"]],
+  scenes: scenes([s1, s2, s3, R4.fr, s5, s6, guess(6, honest(2)).fr, pitScene(pit, trig), [], [{ say: "Practice. Before coding, write down how many candidates there are and what each answer can remove.", extra: H.practice(practice), els: R4.fr[R4.fr.length - 1].els }]])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body></html>

@@ -1,0 +1,231 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Memoization vs tabulation · CP Atlas</title><meta name="topic" content="dp-memoization-vs-tabulation"><meta name="description" content="Same table, same arrows: memoization starts at the target and fills only the cells it asks for; tabulation starts at the base and sweeps every cell in order."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title Memoization vs tabulation
+// @blurb Same table, same arrows: memoization starts at the target and fills only the cells it asks for; tabulation starts at the base and sweeps every cell in order.
+// @tags memoization, tabulation, top-down, bottom-up, recursion
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// Largest sum of non-adjacent elements, computed in two ways.
+// Top-down: ask for the last index, recurse, store every answer.
+ll solve_memo(const vector<ll>& a) {
+    int n = a.size();
+    vector<ll> memo(n);
+    vector<char> seen(n, 0);                      // safer than a -1 sentinel
+    auto dfs = [&](auto&& self, int i) -> ll {
+        if (i < 0) return 0;                      // base: nothing left
+        if (seen[i]) return memo[i];              // already solved: O(1)
+        ll skip = self(self, i - 1);
+        ll take = self(self, i - 2) + a[i];
+        seen[i] = 1;
+        return memo[i] = max(skip, take);         // store before returning
+    };
+    return dfs(dfs, n - 1);
+}
+
+// Bottom-up: dp[i] = answer for the first i elements, filled left to right.
+ll solve_tab(const vector<ll>& a) {
+    int n = a.size();
+    vector<ll> dp(n + 1, 0);                      // dp[0] = 0
+    for (int i = 1; i <= n; ++i)
+        dp[i] = max(dp[i - 1], (i >= 2 ? dp[i - 2] : 0) + a[i - 1]);
+    return dp[n];
+}
+
+int main() {
+    int n; cin >> n;
+    vector<ll> a(n);
+    for (auto& x : a) cin >> x;
+    cout << solve_memo(a) << " " << solve_tab(a) << "\n";
+}`;
+/* ---------- small drawing helpers ---------- */
+const L = s => H.lineOf(CODE, s);
+const txt = (id, x, y, label, o) => ({ t: "text", id, x, y, label: String(label), size: 15, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...(o || {}) });
+const arrow = (id, x1, y1, x2, y2, bend, s, o) => ({ t: "edge", id, x1, y1, x2, y2, r1: 0, r2: 0, bend: bend || 0, dir: true, s, ...(o || {}) });
+/* points along the same curve that arrow() draws, so a dot can travel on it */
+function along(x1, y1, x2, y2, bend) {
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, b = 2 * (bend || 0);
+  const qx = (x1 + x2) / 2 - uy * b, qy = (y1 + y2) / 2 + ux * b, pts = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push([(1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * qx + t * t * x2, (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * qy + t * t * y2]); }
+  return pts;
+}
+const dot = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", dur: 900, ...(o || {}) });
+const list = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 130, w: 243, h: 230, html: p, s }));
+const trapScene = (pit, trig, say1, say2) => [{ say: say1, extra: list(pit), els: cards(pit, "bad"), hold: 4000 }, { say: say2, extra: list(trig), els: cards(trig, "done"), hold: 4000 }];
+const allScenes = s => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: s[i < 8 ? i : 8] });
+const LN = { base: L("// base: nothing left"), hit: L("// already solved: O(1)"), skip: L("ll skip = self"), take: L("ll take = self"), store: L("// store before returning"), top: L("return dfs(dfs, n - 1);"), tb: L("// dp[0] = 0"), tl: L("for (int i = 1; i <= n; ++i)"), tu: L("dp[i] = max(dp[i - 1]"), tr: L("return dp[n];"), out: L("cout << solve_memo(a)") };
+
+/* ---------- real call trees: one entry per call ---------- */
+function callTree(a, memoised) {
+  const calls = [], memo = {}, log = [];
+  const f = (i, par, line) => {
+    const id = calls.length, c = { id, i, par, kind: "call" }; calls.push(c); log.push({ ev: "in", id, line });
+    if (i < 0) { c.kind = "base"; c.v = 0; log.push({ ev: "out", id, line: LN.base }); return 0; }
+    if (memoised && i in memo) { c.kind = "hit"; c.v = memo[i]; log.push({ ev: "out", id, line: LN.hit }); return memo[i]; }
+    const s = f(i - 1, id, LN.skip), t = f(i - 2, id, LN.take) + a[i];
+    c.v = Math.max(s, t); c.s = s; c.t = t; memo[i] = c.v; log.push({ ev: "out", id, line: LN.store }); return c.v;
+  };
+  f(a.length - 1, -1, LN.top); return { calls, log };
+}
+const tabF = a => { const d = [0]; for (let i = 1; i <= a.length; i++) d.push(Math.max(d[i - 1], (i >= 2 ? d[i - 2] : 0) + a[i - 1])); return d; };
+
+/* ---------- drawing ---------- */
+function treePos(calls, x0, x1, y0, y1) { const par = calls.map(c => c.par), dep = []; calls.forEach(c => dep[c.id] = c.par < 0 ? 0 : dep[c.par] + 1); const D = Math.max(...dep); return H.tree(par, { x: x0, x1, y: y0, dy: D ? Math.min(62, (y1 - y0) / D) : 0 }).pos; }
+function drawTree(calls, pos, r, st, val) {
+  const els = [];
+  calls.forEach(c => { if (c.par >= 0 && st[c.id]) els.push({ t: "edge", id: "ce" + c.id, x1: pos[c.par][0], y1: pos[c.par][1], x2: pos[c.id][0], y2: pos[c.id][1], r1: r, r2: r, s: st[c.id] === "cur" ? "active" : st[c.id], label: val && val[c.id] != null ? String(val[c.id]) : undefined }); });
+  calls.forEach(c => { if (st[c.id]) els.push({ t: "node", id: "c" + c.id, x: pos[c.id][0], y: pos[c.id][1], r, label: c.i < 0 ? "–" : String(c.i), s: st[c.id], size: r < 15 ? 12 : 14 }); });
+  return els;
+}
+const rowGeo = n => { const st = Math.min(92, 640 / n); return { st, x: i => 440 + (i - (n - 1) / 2) * st, w: Math.min(60, st - 8) }; };
+function rowEls(a, y, vals, ss, title, G) {
+  return [txt("rl", G.x(0) - G.w / 2 - 14, y, title, { anchor: "end", size: 14, bold: true })].concat(a.map((_, i) => cell("m" + i, G.x(i), y, vals[i] == null ? "" : vals[i], (ss && ss[i]) || (vals[i] == null ? "ghost" : "done"), { w: G.w, sub: "i = " + i })));
+}
+
+function record(a) {
+  const n = a.length, G = rowGeo(n), T = callTree(a, true), pos = treePos(T.calls, 60, 740, 32, 312), frames = [], st = {}, val = {}, memo = Array(n).fill(null), stack = [];
+  const MY = 392;
+  const snap = (say, line, ss, extra) => frames.push({ say, line, els: drawTree(T.calls, pos, 18, { ...st }, { ...val }).concat(rowEls(a, MY, memo, ss, "memo", G), extra || []) });
+  T.log.forEach(e => {
+    const c = T.calls[e.id], P = c.par >= 0 ? T.calls[c.par] : null;
+    if (e.ev === "in") {
+      stack.forEach(k => st[k] = "active"); st[c.id] = "cur"; stack.push(c.id);
+      if (c.kind === "call") snap(P ? `Index ${P.i} needs index ${c.i} first, and the memo has no answer yet. Go deeper.` : `Top-down starts at the end: ask for the best sum up to index ${c.i}.`, e.line, null, P ? [dot("dot", [pos[c.par], pos[c.id]], "active")] : []);
+    } else {
+      stack.pop(); val[c.id] = c.v;
+      const mv = P ? [dot("dot", [pos[c.id], pos[c.par]], c.kind === "hit" ? "acc" : "done")] : [];
+      if (c.kind === "base") { st[c.id] = "idle"; if (P) st[c.par] = "cur"; snap(`Index ${P.i} also asks for what lies before the array starts: answer 0.`, e.line, null, mv); }
+      else if (c.kind === "hit") { st[c.id] = "acc"; if (P) st[c.par] = "cur"; snap(`Index ${P.i} asks for index ${c.i} again. The memo already has <b>${c.v}</b>, so the call returns at once.`, e.line, { [c.i]: "acc" }, [arrow("rd", G.x(c.i), MY - 22, pos[c.id][0], pos[c.id][1] + 20, 0, "acc"), dot("dot", [[G.x(c.i), MY - 22], pos[c.id], pos[c.par]], "acc")]); }
+      else { memo[c.i] = c.v; st[c.id] = "done"; if (P) st[c.par] = "cur"; snap(`Index ${c.i}: skip it gives ${c.s}, take a[${c.i}] = ${a[c.i]} gives ${c.t}. Store <b>${c.v}</b> and return it.`, e.line, { [c.i]: "cur" }, [dot("dot", [pos[c.id], [G.x(c.i), MY - 22]], "done")]); }
+    }
+  });
+  /* tabulation on the same cells */
+  const d = tabF(a), Y = 260, v2 = Array(n).fill(null), aRow = () => a.map((x, i) => cell("a" + i, G.x(i), 120, x, "idle", { w: G.w }));
+  const lab = txt("al", G.x(0) - G.w / 2 - 14, 120, "a", { anchor: "end", size: 14, bold: true });
+  const tsnap = (say, line, ss, extra) => frames.push({ say, line, els: [lab, ...aRow()].concat(rowEls(a, Y, v2, ss, "table", G), extra || []) });
+  tsnap("Now bottom-up on the same cells. No recursion: go left to right, so the two cells on the left are always ready.", LN.tb, {});
+  for (let i = 0; i < n; i++) {
+    const s = d[i], t = (i >= 1 ? d[i - 1] : 0) + a[i], ss = { [i]: "cur" }, ex = [], yb = Y + 50;
+    v2[i] = d[i + 1];
+    ex.push(arrow("ta", G.x(i), 141, G.x(i), Y - 22, 0, "active"));
+    if (i >= 1) { ss[i - 1] = "acc"; ex.push(arrow("t1", G.x(i - 1), yb, G.x(i) - 4, yb, 20, "acc"), dot("d1", along(G.x(i - 1), yb, G.x(i) - 4, yb, 20), "acc")); }
+    if (i >= 2) { ss[i - 2] = "active"; ex.push(arrow("t2", G.x(i - 2), yb, G.x(i) + 6, yb, 52, "active"), dot("d2", along(G.x(i - 2), yb, G.x(i) + 6, yb, 52), "active")); }
+    ex.push(txt("eq", 440, 405, `max( skip ${s},  take ${i >= 2 ? d[i - 1] : 0} + ${a[i]} ) = ${d[i + 1]}`, { size: 17, s: "cur" }));
+    tsnap(`Cell ${i}: skip gives ${s}, take gives ${t}. Write <b>${d[i + 1]}</b>.`, LN.tu, ss, ex);
+  }
+  tsnap(`Both ways fill the same numbers. Best sum: <b>${d[n]}</b>.`, LN.tr, { [n - 1]: "cur" }, [badge("ans", 440, 400, `answer ${d[n]}`, "done")]);
+  return frames;
+}
+
+/* ---------- key idea: a sparse state graph, coins 4 and 6, target 14 ---------- */
+const SX = 14, SC = [4, 6];
+const sx = i => 60 + i * 48.5, SY = 200;
+function sparse() {
+  const memo = {}, ord = [], arcs = [];
+  (function f(x) { if (x in memo) return memo[x]; if (x === 0) { memo[0] = 0; ord.push({ x, ev: "done" }); return 0; } let b = Infinity; for (const c of SC) if (x >= c) { arcs.push([x, x - c]); ord.push({ x, ev: "ask", y: x - c, hit: (x - c) in memo }); b = Math.min(b, f(x - c) + 1); } memo[x] = b; ord.push({ x, ev: "done" }); return b; })(SX);
+  const tab = [0]; for (let x = 1; x <= SX; x++) { tab[x] = Infinity; for (const c of SC) if (x >= c) tab[x] = Math.min(tab[x], tab[x - c] + 1); }
+  return { memo, ord, arcs, tab };
+}
+const SP = sparse(), sv = v => v === Infinity ? "∞" : String(v);
+const sRow = (val, ss, extra) => [...Array(SX + 1).keys()].map(x => cell("s" + x, sx(x), SY, val[x] == null ? "" : sv(val[x]), (ss && ss[x]) || (val[x] == null ? "ghost" : "done"), { w: 41, sub: String(x) })).concat(extra || []);
+const sArc = (p, s) => arrow("sa" + p[0] + "-" + p[1], sx(p[0]), SY - 23, sx(p[1]), SY - 23, p[0] - p[1] === 4 ? 42 : 72, s);
+
+const A0 = [2, 7, 9, 3, 1];
+const s1 = [
+  { say: "Take numbers from a row, never two neighbours, for the largest sum. For index i: skip it, or take it and jump over i−1.", els: A0.map((x, i) => cell("a" + i, 180 + i * 110, 170, x, [0, 2, 4].includes(i) ? "done" : "idle", { w: 64, h: 48, size: 18, sub: "i = " + i })).concat([badge("b", 400, 270, "best(i) = max( best(i−1),  best(i−2) + a[i] )", "cur")]) },
+  { say: "The recurrence is fixed. The question here is only <b>where to begin</b>: at the end of the array, or at the start?", els: A0.map((x, i) => cell("a" + i, 180 + i * 110, 210, x, "idle", { w: 64, h: 48, size: 18, sub: "i = " + i })).concat([arrow("td", 640, 130, 170, 130, 0, "acc"), txt("tdl", 400, 105, "memoization: from the end, asking backwards", { s: "acc", size: 16 }), dot("d1", [[640, 130], [170, 130]], "acc", { dur: 1500 }), arrow("bu", 170, 300, 640, 300, 0, "done"), txt("bul", 400, 326, "tabulation: from the start, building forwards", { s: "done", size: 16 }), dot("d2", [[170, 300], [640, 300]], "done", { dur: 1500 })]) }
+];
+const s2 = [];
+{
+  const T = callTree(A0, false), pos = treePos(T.calls, 30, 770, 40, 330), n = T.calls.length, seen = {}, st = {};
+  T.calls.forEach(c => { st[c.id] = c.i < 0 ? "idle" : seen[c.i] ? "bad" : "active"; seen[c.i] = 1; });
+  const rep = T.calls.filter(c => st[c.id] === "bad").length;
+  [4, 12, n].forEach((k, q) => { const s = {}; T.calls.slice(0, k).forEach(c => s[c.id] = q < 2 && c.id === k - 1 ? "cur" : st[c.id]); s2.push({ say: q === 0 ? "Plain recursion on the recurrence. The number in a circle is the index being solved." : q === 1 ? "Red circles are indices that were already solved before. The recursion solves them again." : `Five indices, but ${n} calls. The ${rep} red ones repeat work.`, els: drawTree(T.calls, pos, 13, s).concat([{ t: "counter", id: "c", x: 400, y: 395, size: 22, prefix: "calls: ", from: q ? undefined : 0, value: k, s: "bad" }]) }); });
+  let p = 1, q = 1; for (let i = 0; i < 50; i++) [p, q] = [q, 1 + p + q];
+  const all = {}; T.calls.forEach(c => all[c.id] = st[c.id]);
+  s2.push({ say: `With 50 numbers it is about ${Math.round(q / 1e9)} billion calls, for only 50 different questions.`, els: drawTree(T.calls, pos, 13, all).concat([{ t: "counter", id: "c", x: 400, y: 385, size: 22, prefix: "calls for n = 50: ", value: q, s: "bad" }, badge("b", 400, 422, "about 1.618^n", "bad")]) });
+}
+const s3 = [];
+{
+  const val = {}, arcs = [], act = new Set(), pr = badge("q", 400, 330, "fewest coins of 4 and 6 to make 14", "idle");
+  s3.push({ say: "A second example: make 14 with coins 4 and 6. Each amount is one cell. Memoization starts at 14 and asks backwards.", els: sRow(val, { 14: "cur" }, [pr]) });
+  SP.ord.forEach(e => {
+    if (e.ev === "ask") { arcs.push([e.x, e.y]); act.add(e.x);
+      const ss = {}; act.forEach(x => { if (val[x] == null) ss[x] = "active"; }); ss[e.y] = e.hit ? "acc" : "cur";
+      s3.push({ say: e.hit ? `Amount ${e.x} asks for ${e.y}, which is already stored: no work.` : `Amount ${e.x} asks for ${e.y}.`, hold: 1200, els: sRow(val, ss, arcs.map((p, i) => sArc(p, i === arcs.length - 1 ? (e.hit ? "acc" : "active") : "idle")).concat([pr, dot("dot", along(sx(e.x), SY - 23, sx(e.y), SY - 23, e.x - e.y === 4 ? 42 : 72), e.hit ? "acc" : "active")])) }); }
+    if (e.ev === "done") val[e.x] = SP.memo[e.x];
+  });
+  const R = Object.keys(SP.memo).length;
+  s3.push({ say: `Done: only <b>${R} of ${SX + 1}</b> cells were ever needed. Memoization never touches the rest.`, els: sRow(val, { 14: "cur" }, SP.arcs.map(p => sArc(p, "done")).concat([pr, badge("cnt", 400, 370, `cells computed: ${R}`, "done")])) });
+  const stops = [0, 4, 9, 14];
+  stops.forEach((upto, q) => {
+    const v = {}, ss = {}; for (let x = 0; x <= upto; x++) { v[x] = SP.tab[x]; if (!(x in SP.memo)) ss[x] = "active"; } ss[upto] = "cur";
+    const from = q ? stops[q - 1] : 0;
+    s3.push({ say: upto === 0 ? "Tabulation starts at the other end, with the cell it knows: amount 0." : upto < 14 ? "It sweeps right and fills <b>every</b> cell, needed or not. The cells it reads are always ready." : `Same answer, ${sv(SP.tab[14])} coins. It computed all ${SX + 1} cells, but with one plain loop and no recursion.`, els: sRow(v, ss, [pr, badge("cnt", 400, 370, `cells computed: ${upto + 1}`, "active"), dot("dot", [[sx(from), SY - 45], [sx(upto), SY - 45]], "cur")]) });
+  });
+}
+const s4 = record(A0);
+
+const claims = [
+  "<b>Same recurrence.</b> Both evaluate best(i) = max(best(i−1), best(i−2) + a[i]) with the same base 0.",
+  "<b>No cycles.</b> Every request goes to a smaller index, so the recursion ends and left-to-right is a valid order.",
+  "<b>Induction.</b> If all smaller indices agree in both methods, index i takes the max of the same two numbers, so it agrees too.",
+  "<b>Work.</b> A state is computed on its first call only. Later calls return the stored value, so each arrow is used at most once."
+];
+const s5 = [];
+{
+  const G = rowGeo(5), d = tabF(A0).slice(1), Y = 250;
+  const base = (vals, ss, extra) => A0.map((x, i) => cell("a" + i, G.x(i), 110, x, "idle", { w: G.w })).concat([txt("al", G.x(0) - G.w / 2 - 14, 110, "a", { anchor: "end", size: 14, bold: true })], rowEls(A0, Y, vals, ss, "best", G), extra || []);
+  const arcs = []; for (let i = 1; i < 5; i++) { arcs.push(arrow("p" + i, G.x(i) - 6, Y + 50, G.x(i - 1), Y + 50, -18, "acc")); if (i > 1) arcs.push(arrow("q" + i, G.x(i) + 6, Y + 50, G.x(i - 2), Y + 50, -50, "active")); }
+  s5.push({ say: "Each cell depends on the same two cells to its left, whichever method fills it.", extra: H.claims(claims, 0), els: base(d, { 3: "cur", 2: "acc", 1: "active" }, arcs.filter(e => e.id === "p3" || e.id === "q3").concat([dot("dot", along(G.x(3) + 6, Y + 50, G.x(1), Y + 50, -50), "active")])) });
+  s5.push({ say: "All requests point left. So the recursion must stop, and a left-to-right sweep always finds its inputs ready.", extra: H.claims(claims, 1), els: base(d, {}, arcs.concat([dot("dot", [[G.x(4), Y + 125], [G.x(0), Y + 125]], "acc", { dur: 1500 })])) });
+  s5.push({ say: "If the cells on the left agree, cell 3 agrees too: it is the max of the same two numbers.", extra: H.claims(claims, 2), els: base(d.map((v, i) => i <= 3 ? v : null), { 3: "cur" }, [txt("eq", 440, 350, `max( ${d[2]},  ${d[1]} + ${A0[3]} ) = ${d[3]}`, { size: 18, s: "cur" })]) });
+  const T = callTree(A0, true), pos = treePos(T.calls, 60, 740, 32, 330), st = {}, val = {}; T.calls.forEach(c => { st[c.id] = c.kind === "hit" ? "acc" : c.kind === "base" ? "idle" : "done"; val[c.id] = c.v; });
+  s5.push({ say: "Each index opens once (green). Repeats (purple) are single lookups, so the tree shrinks to a chain with short side branches.", extra: H.claims(claims, 3), els: drawTree(T.calls, pos, 18, st, val) });
+}
+const s6 = [
+  { say: "Top-down pays for the states it reaches. Bottom-up pays for all states, but each step is a cheap loop iteration.", els: sRow(SP.tab, Object.fromEntries(SP.tab.map((_, x) => [x, x in SP.memo ? "done" : "active"])), [{ t: "counter", id: "c1", x: 230, y: 310, size: 19, prefix: "top-down: ", from: 0, value: Object.keys(SP.memo).length, suffix: " cells", s: "done" }, { t: "counter", id: "c2", x: 570, y: 310, size: 19, prefix: "bottom-up: ", from: 0, value: SX + 1, suffix: " cells", s: "active" }]) },
+  { say: "Memory also differs: recursion keeps a stack as deep as the longest chain, while a sweep that looks back 2 cells can keep only 2.", els: sRow(SP.tab, {}, [badge("b1", 225, 300, "top-down O(|R| + arrows into R)", "done"), badge("b2", 575, 300, "bottom-up O(|V| + |E|)", "active"), badge("b3", 225, 340, "memory O(|V|) + call stack", "done"), badge("b4", 575, 340, "memory O(|V|), often less", "active"), txt("rn", 400, 390, "R = states reachable from the target", { size: 14 })]) }
+];
+const s7 = record([4, 1, 5]);
+const s8 = trapScene([
+  "<b>−1 as \"not computed\".</b> If −1 can be a real answer, that state is recomputed again and again. Keep a separate <code>seen</code> array.",
+  "<b>Deep recursion.</b> A chain of 10<sup>5</sup> or more nested calls can overflow the stack on some judges. Switch to a loop.",
+  "<b>Returning without storing.</b> One early <code>return</code> that skips <code>memo[i] = ...</code> brings the exponential tree back."
+], [
+  "<b>Memoize</b> when the order is awkward (trees, intervals, digits) or only a few states are reachable.",
+  "<b>Tabulate</b> when the order is obvious and n is large: no stack, good cache use, faster constant.",
+  "<b>Tabulate</b> when you want to optimise further: rolling arrays, prefix sums or a segment tree need the states in order."
+], "Three ways to lose the benefit.", "Which one to pick.");
+const tryIt = {
+  hint: "1 to 6 integers (−99..99). First the memoized calls, then the sweep, on your numbers.",
+  value: "3 8 4 9", tests: ["5", "-3 -4", "1 2 3 4 5 6", "9 -9 9 -9 9"],
+  run(text) {
+    const a = text.trim().split(/[\s,]+/).filter(Boolean).map(Number);
+    if (!a.length || a.some(x => !Number.isInteger(x) || Math.abs(x) > 99)) throw new Error("Type integers between -99 and 99, separated by spaces.");
+    if (a.length > 6) throw new Error("Use at most 6 numbers so the call tree fits.");
+    return record(a);
+  }
+};
+const s10 = [{ say: "Solve one of these both ways and compare the running times.", extra: H.practice([
+  { name: "House Robber (198)", url: "https://leetcode.com/problems/house-robber/", judge: "LeetCode", level: "easy", note: "this exact recurrence" },
+  { name: "Vacation (DP contest C)", url: "https://atcoder.jp/contests/dp/tasks/dp_c", judge: "AtCoder", level: "easy", note: "three states per day, natural loop" },
+  { name: "Removing Digits", url: "https://cses.fi/problemset/task/1637", judge: "CSES", level: "easy", note: "try both directions" },
+  { name: "Longest Path (DP contest G)", url: "https://atcoder.jp/contests/dp/tasks/dp_g", judge: "AtCoder", level: "medium", note: "memoized DFS avoids a separate topological sort" },
+  { name: "Rectangle Cutting", url: "https://cses.fi/problemset/task/1744", judge: "CSES", level: "medium", note: "either way works, the loop is faster" }
+]), els: (() => { const T = callTree(A0, true), pos = treePos(T.calls, 60, 740, 40, 340), st = {}, val = {}; T.calls.forEach(c => { st[c.id] = c.kind === "hit" ? "acc" : c.kind === "base" ? "idle" : "done"; val[c.id] = c.v; }); return drawTree(T.calls, pos, 18, st, val); })() }];
+const TOPIC = {
+  title: "Memoization vs tabulation",
+  subtitle: "The same table and the same dependencies. Memoization starts at the target and fills what it asks for; tabulation starts at the base and sweeps everything.",
+  code: CODE, tryIt,
+  legend: [["done", "stored"], ["cur", "current"], ["active", "waiting / taken"], ["acc", "read from the table"], ["bad", "repeated work"], ["idle", "base / untouched"]],
+  scenes: allScenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

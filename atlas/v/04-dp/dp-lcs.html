@@ -1,0 +1,190 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Longest common subsequence · CP Atlas</title><meta name="topic" content="dp-lcs"><meta name="description" content="Compare only the last letters: equal letters are always safe to pair, so step diagonally; different letters cannot both be last, so drop one of them."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title Longest common subsequence
+// @blurb Compare only the last letters: equal letters are always safe to pair, so step diagonally; different letters cannot both be last, so drop one of them.
+// @tags lcs, two sequences, grid dp, reconstruction
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+
+// dp[i][j] = LCS length of the first i letters of a and the first j letters of b.
+string lcs_string(const string& a, const string& b) {
+    int n = a.size(), m = b.size();
+    vector<vector<int>> dp(n + 1, vector<int>(m + 1, 0));  // empty prefix: 0
+    for (int i = 1; i <= n; ++i)
+        for (int j = 1; j <= m; ++j) {
+            if (a[i - 1] == b[j - 1])
+                dp[i][j] = dp[i - 1][j - 1] + 1;           // pair the last letters
+            else
+                dp[i][j] = max(dp[i - 1][j], dp[i][j - 1]);  // drop one of them
+        }
+    string res;                                            // walk back from the corner
+    int i = n, j = m;
+    while (i > 0 && j > 0) {
+        if (a[i - 1] == b[j - 1]) {
+            res.push_back(a[i - 1]);
+            --i; --j;
+        } else if (dp[i - 1][j] >= dp[i][j - 1]) {
+            --i;
+        } else {
+            --j;
+        }
+    }
+    reverse(res.begin(), res.end());
+    return res;
+}
+
+int main() {
+    string a, b; cin >> a >> b;
+    string s = lcs_string(a, b);
+    cout << s.size() << " " << s << "\n";
+}`;
+/* ---------- small drawing helpers ---------- */
+const L = s => H.lineOf(CODE, s);
+const txt = (id, x, y, label, o) => ({ t: "text", id, x, y, label: String(label), size: 15, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...(o || {}) });
+const arrow = (id, x1, y1, x2, y2, bend, s, o) => ({ t: "edge", id, x1, y1, x2, y2, r1: 0, r2: 0, bend: bend || 0, dir: true, s, ...(o || {}) });
+/* points along the same curve that arrow() draws, so a dot can travel on it */
+function along(x1, y1, x2, y2, bend) {
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, b = 2 * (bend || 0);
+  const qx = (x1 + x2) / 2 - uy * b, qy = (y1 + y2) / 2 + ux * b, pts = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push([(1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * qx + t * t * x2, (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * qy + t * t * y2]); }
+  return pts;
+}
+const dot = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", dur: 900, ...(o || {}) });
+const list = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 130, w: 243, h: 230, html: p, s }));
+const trapScene = (pit, trig, say1, say2) => [{ say: say1, extra: list(pit), els: cards(pit, "bad"), hold: 4000 }, { say: say2, extra: list(trig), els: cards(trig, "done"), hold: 4000 }];
+const allScenes = s => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: s[i < 8 ? i : 8] });
+/* ---------- a DP table: letters of A down the side, letters of B on top ---------- */
+function tgeo(n, m, cx) { const c = Math.min(62, 425 / (n + 2), 500 / (m + 2)), X = cx - (m - 1) * c / 2; return { n, m, c, x: j => X + j * c, y: i => 225 + (i - (n - 1) / 2) * c }; }
+function table(T, A, B, o) { /* o: d (values or null), s (states by "i,j"), as, bs, extra */
+  const els = [], k = T.c - 5, fs = T.c < 38 ? 13 : 16;
+  for (let i = 1; i <= T.n; i++) els.push(txt("A" + i, T.x(-1), T.y(i), A[i - 1], { size: fs + 4, bold: true, mono: true, s: (o.as && o.as[i]) || "plain" }));
+  for (let j = 1; j <= T.m; j++) els.push(txt("B" + j, T.x(j), T.y(-1) + 4, B[j - 1], { size: fs + 4, bold: true, mono: true, s: (o.bs && o.bs[j]) || "plain" }));
+  for (let i = 0; i <= T.n; i++) for (let j = 0; j <= T.m; j++) { const v = o.d[i][j]; els.push(cell("t" + i + "_" + j, T.x(j), T.y(i), v == null ? "" : v, (o.s && o.s[i + "," + j]) || (v == null ? "ghost" : "idle"), { w: k, h: k, size: fs })); }
+  return els.concat(o.extra || []);
+}
+/* arrow between two neighbouring table cells, stopping short of the numbers */
+function link(T, id, a, b, s) { const x1 = T.x(a[1]), y1 = T.y(a[0]), x2 = T.x(b[1]), y2 = T.y(b[0]), q = 0.26; return arrow(id, x1 + (x2 - x1) * q, y1 + (y2 - y1) * q, x2 - (x2 - x1) * q, y2 - (y2 - y1) * q, 0, s, { w: 2.6 }); }
+/* a dot that stops at the edge of the target cell, so the number stays readable */
+const go = (T, id, a, b, s) => { const x1 = T.x(a[1]), y1 = T.y(a[0]), q = 0.56; return dot(id, [[x1, y1], [x1 + (T.x(b[1]) - x1) * q, y1 + (T.y(b[0]) - y1) * q]], s, { dur: 700 }); };
+const copy = d => d.map(r => r.slice());
+const LN = { init: L("// empty prefix: 0"), eq: [L("if (a[i - 1] == b[j - 1])"), L("// pair the last letters")], ne: L("// drop one of them"), back: L("// walk back from the corner"), take: [L("res.push_back"), L("--i; --j;")], up: L("} else if (dp[i - 1][j] >= dp[i][j - 1])") + 1, left: L("} else if (dp[i - 1][j] >= dp[i][j - 1])") + 3, rev: L("reverse(res.begin()") };
+function solve(A, B) { const n = A.length, m = B.length, d = Array.from({ length: n + 1 }, () => Array(m + 1).fill(0)); for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) d[i][j] = A[i - 1] === B[j - 1] ? d[i - 1][j - 1] + 1 : Math.max(d[i - 1][j], d[i][j - 1]); return d; }
+function walk(A, B, d) { const st = []; let i = A.length, j = B.length; while (i && j) { const k = A[i - 1] === B[j - 1] ? "D" : d[i - 1][j] >= d[i][j - 1] ? "U" : "L"; const to = k === "D" ? [i - 1, j - 1] : k === "U" ? [i - 1, j] : [i, j - 1]; st.push({ from: [i, j], to, k }); [i, j] = to; } return st; }
+
+function record(A, B, rowsOnly) {
+  const n = A.length, m = B.length, T = tgeo(n, m, 310), D = solve(A, B), d = D.map((r, i) => r.map((v, j) => i && j ? null : 0)), F = [];
+  const SX = 665, side = (t, s) => [txt("s0", SX, 150, t[0], { size: 17, bold: true, s }), txt("s1", SX, 182, t[1] || "", { size: 15 })];
+  F.push({ say: "The first row and column are 0: an empty string shares nothing.", line: LN.init, els: table(T, A, B, { d: copy(d) }) });
+  for (let i = 1; i <= n; i++) {
+    for (let j = 1; j <= m; j++) {
+      const eq = A[i - 1] === B[j - 1]; d[i][j] = D[i][j];
+      if (rowsOnly && j < m) continue;
+      if (rowsOnly) { const s = {}; for (let q = 1; q <= m; q++) s[i + "," + q] = A[i - 1] === B[q - 1] ? "done" : "cur"; F.push({ say: `Row ${i}, letter ${A[i - 1]}. Green cells are matches: diagonal + 1.`, line: LN.eq, els: table(T, A, B, { d: copy(d), s, as: { [i]: "cur" } }) }); continue; }
+      if (eq) F.push({ say: `Both end in <b>${A[i - 1]}</b>: pair them. Diagonal ${D[i - 1][j - 1]} + 1 = <b>${D[i][j]}</b>.`, line: LN.eq, hold: 1500, els: table(T, A, B, { d: copy(d), s: { [i + "," + j]: "done", [(i - 1) + "," + (j - 1)]: "acc" }, as: { [i]: "done" }, bs: { [j]: "done" }, extra: [link(T, "l1", [i - 1, j - 1], [i, j], "done"), go(T, "g1", [i - 1, j - 1], [i, j], "done"), ...side([`${A[i - 1]} = ${B[j - 1]}`, `${D[i - 1][j - 1]} + 1 = ${D[i][j]}`], "done")] }) });
+      else { const up = D[i - 1][j] >= D[i][j - 1]; F.push({ say: `${A[i - 1]} and ${B[j - 1]} differ: drop one. The larger of up (${D[i - 1][j]}) and left (${D[i][j - 1]}) is <b>${D[i][j]}</b>.`, line: LN.ne, hold: 1300, els: table(T, A, B, { d: copy(d), s: { [i + "," + j]: "cur", [(i - 1) + "," + j]: "active", [i + "," + (j - 1)]: "active" }, as: { [i]: "cur" }, bs: { [j]: "cur" }, extra: [link(T, "l2", [i - 1, j], [i, j], "active"), link(T, "l3", [i, j - 1], [i, j], "active"), go(T, "g1", up ? [i - 1, j] : [i, j - 1], [i, j], "active"), ...side([`${A[i - 1]} ≠ ${B[j - 1]}`, `max(${D[i - 1][j]}, ${D[i][j - 1]}) = ${D[i][j]}`], "active")] }) }); }
+    }
+  }
+  /* walk back */
+  const W = walk(A, B, D), s = { [n + "," + m]: "cur" }, as = {}, bs = {}; let res = "";
+  const out = () => [txt("s0", SX, 150, "common letters", { size: 15 }), txt("res", SX, 190, res || "…", { size: 30, bold: true, mono: true, s: "done" })];
+  F.push({ say: `The corner says the length is <b>${D[n][m]}</b>. Walk back from there to read the letters.`, line: LN.back, els: table(T, A, B, { d: D, s: { ...s }, extra: out() }) });
+  const L1 = [];
+  W.forEach((w, q) => {
+    const k = w.to.join(","), f = w.from.join(",");
+    if (w.k === "D") { s[f] = "done"; as[w.from[0]] = "done"; bs[w.from[1]] = "done"; res = A[w.from[0] - 1] + res; } else s[f] = "acc";
+    s[k] = "cur"; L1.push(link(T, "w" + q, w.from, w.to, w.k === "D" ? "done" : "acc"));
+    F.push({ say: w.k === "D" ? `Match on <b>${A[w.from[0] - 1]}</b>: keep the letter and step diagonally.` : `No match. ${w.k === "U" ? "Up" : "Left"} is ${w.k === "U" ? "at least as good" : "better"}, so step ${w.k === "U" ? "up" : "left"}.`, line: w.k === "D" ? LN.take : w.k === "U" ? LN.up : LN.left, hold: 1500, els: table(T, A, B, { d: D, s: { ...s }, as: { ...as }, bs: { ...bs }, extra: L1.slice().concat([go(T, "g1", w.from, w.to, w.k === "D" ? "done" : "acc")], out()) }) });
+  });
+  F.push({ say: res ? `One longest common subsequence is <b>${res}</b>. Each diagonal step gave one letter.` : "There is no common letter, so the answer is empty.", line: LN.rev, els: table(T, A, B, { d: D, s: { ...s }, as, bs, extra: L1.concat(out()) }) });
+  return { F, D, T, W, res };
+}
+/* ---------- the two strings with matching lines ---------- */
+const wx = (S, i) => 400 + (i - (S.length - 1) / 2) * 76;
+function pairs(A, B, P, o) {
+  o = o || {}; const y1 = 120, y2 = 280, els = [];
+  P.forEach(([i, j], k) => els.push({ t: "edge", id: "p" + k, x1: wx(A, i), y1: y1 + 25, x2: wx(B, j), y2: y2 - 25, r1: 0, r2: 0, s: o.ps || "done", w: 3 }));
+  [...A].forEach((c, i) => els.push(cell("a" + i, wx(A, i), y1, c, (o.a && o.a[i]) || (P.some(p => p[0] === i) ? "done" : "idle"), { w: 54, h: 50, size: 22 })));
+  [...B].forEach((c, j) => els.push(cell("b" + j, wx(B, j), y2, c, (o.b && o.b[j]) || (P.some(p => p[1] === j) ? "done" : "idle"), { w: 54, h: 50, size: 22 })));
+  return els.concat(o.extra || []);
+}
+const matching = W => W.filter(w => w.k === "D").map(w => [w.from[0] - 1, w.from[1] - 1]).reverse();
+const A0 = "ABCB", B0 = "BDCAB", R0 = record(A0, B0), P0 = matching(R0.W);
+
+const s1 = [
+  { say: "Two strings. Pick letters that appear in both <b>in the same order</b>, as many as possible. Gaps are allowed.", els: pairs(A0, B0, []) },
+  { say: `Best here: <b>${R0.res}</b>, length ${R0.res.length}. Lines join equal letters and never cross.`, els: pairs(A0, B0, P0, { extra: P0.map((p, i) => dot("o" + i, [[wx(A0, p[0]), 145], [wx(B0, p[1]), 255]], "done")) }) }
+];
+const s2 = [];
+{
+  const isSub = s => { let k = 0; for (const c of B0) if (c === s[k]) k++; return k === s.length; };
+  [3, 13, 14].forEach((mask, q) => { const s = [...A0].filter((_, i) => mask >> i & 1).join(""), ok = isSub(s), a = {}; [...A0].forEach((_, i) => { if (mask >> i & 1) a[i] = ok ? "done" : "bad"; }); s2.push({ say: q ? `Try ${s}: ${ok ? "it is inside the second string" : "not a subsequence of the second string"}.` : `Naive: take every subset of the first string and look for it in the second. ${s}: ${ok ? "found" : "not found"}.`, els: pairs(A0, B0, [], { a, extra: [{ t: "counter", id: "c", x: 400, y: 380, size: 20, prefix: "subsets tried: ", value: q + 1 }] }) }); });
+  s2.push({ say: "A string of 50 letters has over 10<sup>15</sup> subsets. A table for two strings of 5000 letters has 25 million cells.", els: pairs(A0, B0, [], { extra: [{ t: "counter", id: "c", x: 400, y: 375, size: 20, prefix: "subsets for 50 letters: ", from: 16, value: 2 ** 50, s: "bad" }, badge("b", 400, 412, "O(2^n · m)", "bad")] }) });
+}
+const s3 = [];
+{
+  const X = "ABCB", Y = "BDCAB", big = "ABC", bigY = "BDCA";
+  s3.push({ say: "Look only at the two <b>last</b> letters. Here both are B.", els: pairs(X, Y, [], { a: { 3: "cur" }, b: { 4: "cur" } }) });
+  s3.push({ say: "Equal: join them. Nothing stands to the right, so this line blocks no other line. It is always safe.", els: pairs(X, Y, [[3, 4]], { extra: [dot("o", [[wx(X, 3), 145], [wx(Y, 4), 255]], "done")] }) });
+  s3.push({ say: "What remains is the same problem on both strings one letter shorter: <b>1 + dp[i−1][j−1]</b>.", els: pairs(X, Y, [[3, 4]], { extra: [{ t: "box", id: "bx", x: wx(X, 0) - 34, y: 86, w: 76 * 2 + 68, h: 68, s: "acc", dash: true }, { t: "box", id: "by", x: wx(Y, 0) - 34, y: 246, w: 76 * 3 + 68, h: 68, s: "acc", dash: true }, badge("f", 400, 390, "equal:  dp[i][j] = dp[i−1][j−1] + 1", "done")] }) });
+  const cut = (S, i, k) => 400 + (i - (k - 1) / 2) * 76;
+  s3.push({ say: "Now the last letters are C and A. They differ, so they cannot be joined to each other.", els: pairs(X, Y, [], { a: { 3: "ghost", 2: "cur" }, b: { 4: "ghost", 3: "cur" }, extra: [{ t: "edge", id: "no", x1: wx(X, 2), y1: 145, x2: wx(Y, 3), y2: 255, r1: 0, r2: 0, s: "bad", w: 3 }] }) });
+  s3.push({ say: "If both were used, their two lines would cross. So at least one of them is useless.", els: pairs(X, Y, [], { a: { 3: "ghost", 2: "cur", 0: "active" }, b: { 4: "ghost", 3: "cur", 2: "active" }, extra: [{ t: "edge", id: "x1", x1: wx(X, 2), y1: 145, x2: wx(Y, 2), y2: 255, r1: 0, r2: 0, s: "bad", w: 3 }, { t: "edge", id: "x2", x1: wx(X, 0), y1: 145, x2: wx(Y, 3), y2: 255, r1: 0, r2: 0, s: "bad", w: 3 }, dot("o1", [[wx(X, 2), 145], [wx(Y, 2), 255]], "bad"), dot("o2", [[wx(X, 0), 145], [wx(Y, 3), 255]], "bad")] }) });
+  s3.push({ say: "Drop one, or drop the other, and keep the better result.", els: pairs(X, Y, [], { a: { 3: "ghost", 2: "bad" }, b: { 4: "ghost", 3: "bad" }, extra: [dot("o1", [[wx(X, 2), 90], [wx(X, 2), 50]], "bad"), dot("o2", [[wx(Y, 3), 310], [wx(Y, 3), 350]], "bad"), badge("f", 400, 395, "different:  dp[i][j] = max( dp[i−1][j], dp[i][j−1] )", "active")] }) });
+}
+const claims = [
+  "<b>Equal ends.</b> Some optimal answer joins them. If one end is unused, move the last line onto it; if both are unused, add a line. The length never drops.",
+  "<b>The rest is optimal.</b> After joining, the other lines form a common subsequence of the shorter prefixes. A longer one could be swapped in.",
+  "<b>Different ends.</b> Lines may not cross, so not both ends are used. The answer lives in (i−1, j) or in (i, j−1).",
+  "<b>Order.</b> Up, left and diagonal are all filled before (i, j), so row by row works and every cell is exact."
+];
+const s5 = [];
+{
+  const X = "ACB", Y = "ABDB", T = R0.T;
+  s5.push({ say: "Both strings end in B, but this answer joins an earlier B. Slide the end of the line to the last B: same length.", extra: H.claims(claims, 0), els: pairs(X, Y, [[0, 0], [2, 1]], { a: { 2: "cur" }, b: { 3: "cur" }, extra: [{ t: "edge", id: "nw", x1: wx(X, 2), y1: 145, x2: wx(Y, 3), y2: 255, r1: 0, r2: 0, s: "cur", w: 3 }, dot("o", [[wx(Y, 1), 240], [wx(Y, 3), 240]], "cur")] }) });
+  s5.push({ say: "With the last pair fixed, the lines on the left must be the best possible for the two shorter strings.", extra: H.claims(claims, 1), els: pairs(X, Y, [[0, 0], [2, 3]], { extra: [{ t: "box", id: "bx", x: wx(X, 0) - 34, y: 86, w: 144, h: 68, s: "acc", dash: true }, { t: "box", id: "by", x: wx(Y, 0) - 34, y: 246, w: 220, h: 68, s: "acc", dash: true }] }) });
+  s5.push({ say: "Different ends C and A: using both would cross two lines. So one of them can be dropped for free.", extra: H.claims(claims, 2), els: s3[4].els });
+  s5.push({ say: "In the table a cell looks up, left and diagonally. All three are ready when we go row by row.", extra: H.claims(claims, 3), els: table(T, A0, B0, { d: R0.D.map((r, i) => r.map((v, j) => i < 3 || (i === 3 && j <= 3) ? v : null)), s: { "3,3": "cur", "2,3": "active", "3,2": "active", "2,2": "acc" }, extra: [link(T, "l1", [2, 2], [3, 3], "done"), link(T, "l2", [2, 3], [3, 3], "active"), link(T, "l3", [3, 2], [3, 3], "active"), go(T, "g1", [2, 2], [3, 3], "done")] }) });
+}
+const all = {}; for (let i = 1; i <= 4; i++) for (let j = 1; j <= 5; j++) all[i + "," + j] = "done";
+const s6 = [
+  { say: "One constant step per cell: n × m cells. The walk back takes at most n + m steps.", els: table(R0.T, A0, B0, { d: R0.D, s: all, extra: [{ t: "counter", id: "c", x: 665, y: 170, size: 22, prefix: "cells: ", from: 0, value: 20, s: "cur" }] }) },
+  { say: "For the length alone, the previous row is enough: O(min(n, m)) memory. To read the letters back, keep the table.", els: table(R0.T, A0, B0, { d: R0.D, s: Object.fromEntries([0, 1, 2, 3, 4, 5].flatMap(j => [["3," + j, "acc"], ["4," + j, "cur"]])), extra: [badge("b1", 665, 140, "time O(n · m)", "done"), badge("b2", 665, 180, "table O(n · m)", "cur"), badge("b3", 665, 220, "length only O(min(n, m))", "acc")] }) }
+];
+const s7 = record("CAT", "ACT").F;
+const s8 = trapScene([
+  "<b>Index shift.</b> dp[i][j] talks about letters a[i−1] and b[j−1]. The table has n + 1 rows and m + 1 columns.",
+  "<b>Subsequence or substring?</b> For a common <b>substring</b> a mismatch resets the cell to 0, and the answer is the largest cell.",
+  "<b>Memory.</b> 50000 × 50000 cells do not fit. Keep two rows for the length, or use Hirschberg's method to recover the letters."
+], [
+  "Compare two sequences where order matters and gaps are free.",
+  "Only insert and delete are allowed: the distance is n + m − 2·LCS. Shortest common supersequence: n + m − LCS.",
+  "All values distinct (two permutations): replace each value by its position and run LIS in O(n log n)."
+], "Three ways to get it wrong.", "Where LCS hides.");
+const tryIt = {
+  hint: "Two words of 1 to 7 letters, separated by a space.", value: "AGCAT GAC", tests: ["A A", "ABC XYZ", "AAAA AA", "ABCBDAB BDCABA"],
+  run(text) {
+    const p = text.trim().toUpperCase().split(/\s+/);
+    if (p.length !== 2 || !p.every(s => /^[A-Z]{1,7}$/.test(s))) throw new Error("Type two words of 1 to 7 letters each, for example: AGCAT GAC");
+    return record(p[0], p[1], p[0].length * p[1].length > 25).F;
+  }
+};
+const s10 = [{ say: "After the basic one, look for problems that are LCS in disguise.", extra: H.practice([
+  { name: "LCS (DP contest F)", url: "https://atcoder.jp/contests/dp/tasks/dp_f", judge: "AtCoder", level: "easy", note: "print the subsequence" },
+  { name: "Longest Common Subsequence (1143)", url: "https://leetcode.com/problems/longest-common-subsequence/", judge: "LeetCode", level: "easy", note: "length only" },
+  { name: "Shortest Common Supersequence (1092)", url: "https://leetcode.com/problems/shortest-common-supersequence/", judge: "LeetCode", level: "medium", note: "write the other letters too on the walk back" },
+  { name: "Gargari and Permutations (463D)", url: "https://codeforces.com/problemset/problem/463/D", judge: "Codeforces", level: "medium", note: "LCS of k permutations: a DAG over values" }
+]), els: R0.F[R0.F.length - 1].els }];
+const TOPIC = {
+  title: "Longest common subsequence",
+  subtitle: "Compare only the last letters. Equal: pair them and step diagonally. Different: at least one is useless, so drop it and take the better result.",
+  code: CODE, tryIt,
+  legend: [["done", "match"], ["cur", "current cell"], ["active", "up / left"], ["acc", "path / read"], ["bad", "not allowed"], ["idle", "filled"]],
+  scenes: allScenes([s1, s2, s3, R0.F, s5, s6, s7, s8, s10])
+};
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bipartite graphs · CP Atlas</title>
+<meta name="topic" content="graphs-bipartite">
+<meta name="description" content="Colour neighbours oppositely and the graph sorts itself into two columns with every edge crossing between them; the only thing that can stop it is an odd cycle, and BFS hands you that cycle.">
+<link rel="stylesheet" href="../kit.css">
+<script src="../kit.js"></script>
+</head>
+<body>
+<script>
+// @title Bipartite graphs
+// @blurb Colour neighbours oppositely and the graph sorts itself into two columns with every edge crossing between them; the only thing that can stop it is an odd cycle, and BFS hands you that cycle.
+// @tags bipartite, 2-colouring, odd cycle, bfs
+// @level core
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n, m; cin >> n >> m;
+    vector<vector<int>> adj(n + 1);
+    for (int i = 0; i < m; i++) {
+        int a, b; cin >> a >> b;
+        adj[a].push_back(b);
+        adj[b].push_back(a);
+    }
+    vector<int> col(n + 1, -1), par(n + 1, 0);
+    for (int s = 1; s <= n; s++) {                 // every component
+        if (col[s] != -1) continue;
+        col[s] = 0;
+        queue<int> q; q.push(s);
+        while (!q.empty()) {
+            int u = q.front(); q.pop();
+            for (int v : adj[u]) {
+                if (col[v] == -1) {
+                    col[v] = col[u] ^ 1;           // forced
+                    par[v] = u;
+                    q.push(v);
+                } else if (col[v] == col[u]) {     // conflict: u, v on the same BFS level
+                    vector<int> A{u}, B{v};
+                    while (A.back() != B.back()) { // climb in lockstep to the common ancestor
+                        A.push_back(par[A.back()]);
+                        B.push_back(par[B.back()]);
+                    }
+                    A.insert(A.end(), B.rbegin() + 1, B.rend());
+                    cout << "ODD CYCLE " << A.size() << "\\n";
+                    for (int x : A) cout << x << " ";
+                    cout << "\\n";
+                    return 0;
+                }
+            }
+        }
+    }
+    cout << "BIPARTITE\\n";
+    for (int v = 1; v <= n; v++) cout << col[v] << " \\n"[v == n];
+}`;
+const txt = (id, x, y, label, o = {}) => ({ t: "text", id, x, y, label, ...o });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const count = (id, x, y, prefix, value, o = {}) => ({ t: "counter", id, x, y, prefix, value, size: 16, ...o });
+const bullets = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 110, w: 235, h: 220, html: p, s }));
+const scenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i > 8 ? i - 1 : i] });
+/* undirected graph drawing: P = { n, pos: {v: [x, y]}, edges: [{a, b}] }; node ids "n"+v, edge ids "e"+i */
+function graphEls(P, st = {}) {
+  const els = P.edges.map((e, i) => ({ t: "edge", id: "e" + i, x1: P.pos[e.a][0], y1: P.pos[e.a][1], x2: P.pos[e.b][0], y2: P.pos[e.b][1], r1: P.r || 20, r2: P.r || 20, s: st.es && st.es[i] || "idle", w: st.ew && st.ew[i], bend: e.bend || 0, label: st.el && st.el[i] }));
+  let my = 0; for (let v = 1; v <= P.n; v++) my += P.pos[v][1] / P.n;       // labels go outwards: above the upper half, below the lower
+  for (let v = 1; v <= P.n; v++) els.push({ t: "node", id: "n" + v, x: P.pos[v][0], y: P.pos[v][1], r: P.r || 20, label: String(st.nl && st.nl[v] != null ? st.nl[v] : v), s: st.ns && st.ns[v] || "idle", sub: st.sub ? st.sub[v] : undefined, subPos: P.pos[v][1] < my ? "top" : undefined });
+  return els;
+}
+function adjOf(P) { const adj = Array.from({ length: P.n + 1 }, () => []); P.edges.forEach((e, i) => { adj[e.a].push([e.b, i]); if (e.a !== e.b) adj[e.b].push([e.a, i]); }); return adj; }
+const dotOn = (P, a, b) => ({ t: "dot", id: "dot", path: [P.pos[a], P.pos[b]] });
+const ring = (n, cx, cy, rx, ry) => { const pos = {}; for (let v = 1; v <= n; v++) { const g = -Math.PI / 2 + 2 * Math.PI * (v - 1) / n; pos[v] = [cx + rx * Math.cos(g), cy + ry * Math.sin(g)]; } return pos; };
+function parseEdges(text, maxN, maxM) {
+  const parts = text.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean); if (!parts.length) throw new Error("Give edges as \"a b\" separated by commas.");
+  if (parts.length > maxM) throw new Error(`Use at most ${maxM} edges so the picture stays readable.`);
+  const seen = new Set(), edges = []; let n = 1;
+  for (const p of parts) {
+    const t = p.split(/\s+/).map(Number); if (t.length > 2 || t.some(x => !Number.isInteger(x) || x < 1 || x > maxN)) throw new Error(`"${p}" is not an edge "a b" with vertices 1..${maxN}.`);
+    n = Math.max(n, ...t); if (t.length === 1) continue;                     // a lone number just adds an isolated vertex
+    const [a, b] = t, k = Math.min(a, b) + "_" + Math.max(a, b); if (a === b) throw new Error("Self-loops are left out here."); if (seen.has(k)) throw new Error(`Edge ${a} ${b} appears twice.`); seen.add(k); edges.push({ a, b });
+  }
+  return { n, edges };
+}
+const L = s => H.lineOf(CODE, s);
+const LN = { start: L("col[s] = 0;"), pop: L("int u = q.front(); q.pop();"), set: [L("col[v] = col[u] ^ 1;"), L("par[v] = u;"), L("q.push(v);")], conf: L("else if (col[v] == col[u])"), climb: [L("A.push_back(par[A.back()]);"), L("B.push_back(par[B.back()]);")], cyc: L("A.insert(A.end()"), odd: L('cout << "ODD CYCLE'), ok: L('cout << "BIPARTITE') };
+const C2 = ["done", "acc"];
+const mkP = (pos, e) => ({ n: Object.keys(pos).length, pos, edges: e.map(([a, b]) => ({ a, b })) });
+const EX = mkP({ 1: [110, 90], 2: [260, 60], 3: [130, 240], 4: [290, 200], 5: [430, 110], 6: [430, 270], 7: [570, 60], 8: [600, 210] }, [[1, 2], [1, 3], [2, 4], [3, 4], [2, 5], [4, 6], [5, 6], [5, 7], [7, 8], [6, 8]]);
+const ODD = mkP({ 1: [110, 170], 2: [240, 70], 3: [240, 280], 4: [390, 60], 5: [390, 280], 6: [540, 60], 7: [540, 280] }, [[1, 2], [1, 3], [2, 4], [3, 5], [4, 6], [4, 5], [5, 7]]);
+/* two columns: colour 0 left, colour 1 right; ids stay, so the drawing slides into place */
+function columns(P, col) { const g = [[], []], pos = {}; for (let v = 1; v <= P.n; v++) g[col[v] === 1 ? 1 : 0].push(v); g.forEach((l, s) => l.forEach((v, i) => pos[v] = [s ? 520 : 220, l.length === 1 ? 190 : 50 + i * Math.min(80, 290 / (l.length - 1))])); return { ...P, pos }; }
+const colOf = (P, col, o = {}) => graphEls(P, { ns: Object.fromEntries(Object.keys(col).map(v => [v, C2[col[v]]])), es: Object.fromEntries(P.edges.map((e, i) => [i, col[e.a] != null && col[e.b] != null ? col[e.a] === col[e.b] ? "bad" : "done" : "idle"])), ...o });
+function run(P, last = true) {
+  const adj = adjOf(P), col = {}, par = {}, pe = {}, q = [], fr = []; let cur = null, looks = 0;
+  const pic = (o = {}, Q = P) => {
+    const ns = {}, es = {}; for (const v in col) ns[v] = C2[col[v]]; P.edges.forEach((e, i) => { if (Object.values(pe).includes(i)) es[i] = "done"; }); if (cur) ns[cur] = "cur"; Object.assign(ns, o.ns || {}); Object.assign(es, o.es || {});
+    const els = graphEls(Q, { ns, es, ew: o.ew });
+    if (!o.noQ) { els.push(txt("ql", 24, 402, "queue", { size: 13, bold: true, anchor: "start" })); q.forEach((v, i) => els.push({ t: "cell", id: "q" + v, x: 110 + i * 58, y: 402, w: 50, h: 34, label: String(v), s: C2[col[v]] })); if (!q.length) els.push(txt("qe", 130, 402, "empty", { size: 13, s: "idle" })); }
+    return els.concat(o.more || []);
+  };
+  const snap = (say, line, o, hold, Q) => fr.push({ say, line, hold, els: pic(o, Q) });
+  for (let s = 1; s <= P.n; s++) {
+    if (s in col) continue; col[s] = 0; q.push(s);
+    snap(s === 1 ? "Give vertex 1 colour 0 (green). By symmetry this choice is free; everything after it is <b>forced</b>." : `Vertex ${s} is in a new component: again one free choice, colour 0.`, LN.start);
+    while (q.length) {
+      const u = q.shift(); cur = u; const nw = [], es = {}, more = [], same = [];
+      for (const [v, i] of adj[u]) {
+        looks++;
+        if (!(v in col)) { col[v] = col[u] ^ 1; par[v] = u; pe[v] = i; q.push(v); nw.push(v); es[i] = "cur"; more.push({ t: "dot", id: "dot" + more.length, path: [P.pos[u], P.pos[v]], s: C2[col[v]] }); }
+        else if (col[v] === col[u]) {
+          snap(`Pop ${u}: its neighbour ${v} has the <b>same</b> colour. Two neighbours on one side: conflict.`, LN.conf, { es: { ...es, [i]: "bad" }, ns: { [u]: "bad", [v]: "bad" } }, 2300);
+          const A = [u], B = [v], ce = { [i]: "bad" };
+          while (A[A.length - 1] !== B[B.length - 1]) { const a = A[A.length - 1], b = B[B.length - 1]; A.push(par[a]); B.push(par[b]); ce[pe[a]] = ce[pe[b]] = "bad"; snap(`Climb one level on both sides: ${a} to ${par[a]}, ${b} to ${par[b]}.${par[a] === par[b] ? " They meet." : ""}`, LN.climb, { es: ce, ns: Object.fromEntries(A.concat(B).map(x => [x, "bad"])), more: [{ t: "dot", id: "dot0", path: [P.pos[a], P.pos[par[a]]], s: "bad" }, { t: "dot", id: "dot1", path: [P.pos[b], P.pos[par[b]]], s: "bad" }] }); }
+          const cyc = A.concat(B.slice(0, -1).reverse()); cur = null;
+          snap(`Two equal climbs plus one edge: a cycle of odd length <b>${cyc.length}</b> (${cyc.join(", ")}). No 2-colouring can exist.`, [LN.cyc, LN.odd], { noQ: true, es: ce, ns: Object.fromEntries(cyc.map(x => [x, "bad"])), more: [{ t: "dot", id: "dot0", path: cyc.concat(cyc[0]).map(x => P.pos[x]), s: "bad", dur: 2200 }] }, 3000);
+          return { frames: fr, col, cyc, looks, ce, par };
+        } else same.push(v);
+      }
+      snap(nw.length ? `Pop ${u}: ${nw.join(" and ")} must get the <b>other</b> colour.${same.length ? ` ${same.join(", ")} already ${same.length > 1 ? "have" : "has"} it.` : ""}` : `Pop ${u}: all neighbours already have the other colour. Fine.`, nw.length ? [LN.pop].concat(LN.set) : [LN.pop, LN.conf], { es, more }, nw.length ? 1700 : 1000);
+    }
+    cur = null;
+  }
+  if (last) snap("No conflict: slide green to the left and purple to the right. <b>Every edge crosses</b>. The graph is bipartite.", LN.ok, { noQ: true, es: Object.fromEntries(P.edges.map((_, i) => [i, "done"])) }, 3000, columns(P, col));
+  return { frames: fr, col, looks, par };
+}
+const R0 = run(EX), RO = run(ODD);
+const lev = P => { const adj = adjOf(P), d = { 1: 0 }, q = [1]; for (const u of q) for (const [v] of adj[u]) if (!(v in d)) { d[v] = d[u] + 1; q.push(v); } return d; };
+const s1 = [
+  { say: "Can the vertices be split into two sides so that <b>every edge</b> goes between the sides?", els: graphEls(EX) },
+  { say: "Here yes: two colours, and the same graph as two columns. Two teams without enemies, workers and jobs, black and white squares.", els: colOf(columns(EX, R0.col), R0.col), hold: 2600 }
+];
+const s2 = [];
+{
+  const bad = c => EX.edges.filter(e => c[e.a] === c[e.b]).length; let t = 0;
+  for (const mask of [0b00000001, 0b01011010, 0b10110100, 0b01100111]) { t++; const c = {}; for (let v = 1; v <= 8; v++) c[v] = mask >> (v - 1) & 1; s2.push({ say: t === 1 ? "Naive: try every way to split the vertices and look for red edges inside a side." : `Another split: ${bad(c)} red edge${bad(c) === 1 ? "" : "s"}.`, hold: 1100, els: colOf(EX, c).concat(count("t", 400, 380, "splits tried: ", t, { size: 18, s: "active" })) }); }
+  s2.push({ say: "2<sup>n</sup> splits. For n = 60 that is about 10<sup>18</sup>. But a single choice already decides its neighbours, so there is almost nothing to try.", els: colOf(EX, R0.col).concat(count("t", 230, 380, "splits for n = 60: ", 2 ** 60, { from: 4, size: 17, s: "bad" }), badge("b1", 620, 380, "goal: O(n + m)", "cur")) });
+}
+const s3 = [];
+{
+  const d = lev(EX), mx = Math.max(...Object.values(d));
+  const upto = (P, D, t) => { const c = {}; for (const v in D) if (D[v] <= t) c[v] = D[v] % 2; return c; };
+  for (let t = 0; t <= mx; t++) s3.push({ say: t === 0 ? "Fix one vertex as green. Its neighbours <b>must</b> be purple, their neighbours green, and so on." : t < mx ? "The colours spread wave by wave, and every wave flips the colour." : "Everything is coloured and no edge joins equal colours.", hold: t ? 1200 : 1800, els: colOf(EX, upto(EX, d, t)).concat(EX.edges.flatMap((e, i) => { const [a, b] = d[e.a] < d[e.b] ? [e.a, e.b] : [e.b, e.a]; return d[b] === t && d[a] === t - 1 ? [{ t: "dot", id: "dot" + i, path: [EX.pos[a], EX.pos[b]], s: C2[t % 2] }] : []; })) });
+  s3.push({ say: "Now slide green left and purple right. The tangle was two columns all along, and <b>every edge crosses</b>.", els: colOf(columns(EX, R0.col), R0.col), hold: 2800 });
+  const five = mkP({ 1: [370, 60], 2: [530, 160], 3: [470, 310], 4: [270, 310], 5: [210, 160] }, [[1, 2], [2, 3], [3, 4], [4, 5], [5, 1]]), c5 = {};
+  for (let v = 1; v <= 5; v++) { c5[v] = (v - 1) % 2; }
+  s3.push({ say: "What can go wrong? Walk around a cycle of length 5, flipping the colour at each step…", els: colOf(five, c5, { es: { 0: "done", 1: "done", 2: "done", 3: "done", 4: "idle" } }).concat({ t: "dot", id: "dotc", path: [1, 2, 3, 4, 5].map(v => five.pos[v]), dur: 1800 }), hold: 2400 });
+  s3.push({ say: "…five flips do not bring you back to the colour you started with. An <b>odd cycle</b> always leaves one edge inside a side, and it is the only possible obstacle.", els: colOf({ ...columns(five, c5), edges: five.edges.map((e, i) => i === 4 ? { ...e, bend: -80 } : e) }, c5), hold: 3000 });
+}
+const s4 = R0.frames.concat(RO.frames.map((f, i) => i ? f : { ...f, say: "A second graph, same procedure: vertex 1 gets colour 0." }));
+const s5 = [];
+{
+  const claims = [
+    "<b>Bipartite ⇒ no odd cycle.</b> Along a cycle the side changes at every edge, and you end where you began. So the number of edges is even.",
+    "<b>Colour = parity of the BFS level.</b> Each vertex takes the opposite colour of its parent, so <code>col[v] = level[v] mod 2</code>.",
+    "<b>A conflict edge joins equal levels.</b> BFS levels of neighbours differ by at most 1, and equal colours mean equal parity: the levels are the same. So both ends climb the same number k of steps to their lowest common ancestor.",
+    "<b>Conflict ⇒ odd cycle.</b> These climbs share only the ancestor, so with the edge they form a cycle of length 2k + 1. Without a conflict <code>col</code> is a valid split. One of the two always happens."
+  ];
+  s5.push({ say: "Claim 1: one trip around this cycle changes the column at every step, an even number of times.", extra: H.claims(claims, 0), els: colOf(columns(EX, R0.col), R0.col).concat({ t: "dot", id: "dot0", path: [1, 2, 4, 3, 1].map(v => columns(EX, R0.col).pos[v]), dur: 2200 }) });
+  const lv = lev(ODD);
+  const tr = mkP({ 1: [400, 60], 2: [300, 150], 3: [500, 150], 4: [300, 240], 5: [500, 240], 6: [230, 330], 7: [570, 330] }, ODD.edges.map(e => [e.a, e.b]));
+  const lines = [0, 1, 2, 3].flatMap(k => [txt("lv" + k, 110, 60 + k * 90, "level " + k, { size: 14, s: "idle" })]), par = Object.fromEntries([1, 2, 3, 4, 5, 6, 7].map(v => [v, C2[lv[v] % 2]]));
+  const tree = o => graphEls(tr, { ns: par, es: Object.fromEntries(ODD.edges.map((e, i) => [i, "done"])), ...o }).concat(lines);
+  s5.push({ say: "Claim 2: the BFS tree hung from its root. Colours alternate level by level.", extra: H.claims(claims, 1), els: tree({ es: Object.fromEntries(ODD.edges.map((e, i) => [i, i === 5 ? "idle" : "done"])) }) });
+  s5.push({ say: "Claim 3: the red edge 4–5 lies flat inside level 2.", extra: H.claims(claims, 2), els: tree({ es: { ...Object.fromEntries(ODD.edges.map((e, i) => [i, "done"])), 5: "bad" } }) });
+  s5.push({ say: "Claim 4: two climbs of 2 steps and one flat edge: 2 · 2 + 1 = 5.", extra: H.claims(claims, 3), els: tree({ es: { ...Object.fromEntries(ODD.edges.map((e, i) => [i, "idle"])), 0: "bad", 1: "bad", 2: "bad", 3: "bad", 5: "bad" } }).concat({ t: "dot", id: "dot0", path: [4, 2, 1, 3, 5, 4].map(v => tr.pos[v]), s: "bad", dur: 2200 }) });
+}
+const s6 = [
+  { say: "Each vertex is coloured once, and each edge is checked from both ends.", els: colOf(EX, R0.col).concat(count("a", 230, 380, "colourings: ", EX.n, { from: 0, size: 17, s: "active" }), count("b", 500, 380, "edge checks: ", R0.looks, { from: 0, size: 17, s: "acc", suffix: " = 2m" })) },
+  { say: "Extracting the odd cycle happens once and climbs at most n levels.", els: RO.frames[RO.frames.length - 1].els.concat(count("a", 230, 380, "climb steps: ", RO.cyc.length - 1, { from: 0, size: 17, s: "bad" })) },
+  { say: "O(n + m) time and O(n) memory, answer <b>and</b> certificate included.", els: colOf(columns(EX, R0.col), R0.col).concat(badge("b1", 250, 400, "time O(n + m)", "done"), badge("b2", 480, 400, "memory O(n)", "done")) }
+];
+const s7 = run(mkP({ 1: [120, 80], 2: [280, 80], 3: [280, 240], 4: [120, 240], 5: [440, 80], 6: [600, 80], 7: [520, 240] }, [[1, 2], [2, 3], [3, 4], [4, 1], [5, 6], [6, 7], [7, 5]])).frames;
+const pit = [
+  "<b>All components.</b> Starting only at vertex 1 misses an odd cycle elsewhere. Loop over every vertex.",
+  "<b>Counting colourings.</b> Each component can be flipped on its own, so there are 2<sup>c</sup> colourings, not 2.",
+  "<b>Lockstep climb needs BFS.</b> In a DFS tree the two ends of a conflict edge have different depths: climb from the deeper one instead. A self-loop is an odd cycle of length 1."
+];
+const trig = [
+  "\"Split into two groups so that no pair of enemies is together\", or alternate directions along every path.",
+  "Trees, grids and any graph whose moves flip a parity are bipartite for free.",
+  "Once bipartite: maximum matching, minimum vertex cover and maximum independent set become polynomial (König)."
+];
+const s8 = [{ say: "Three traps.", extra: bullets(pit), els: cards(pit, "bad") }, { say: "Think bipartite when you see…", extra: bullets(trig), els: cards(trig, "done") }];
+const tryIt = {
+  hint: "Undirected edges <code>a b</code>, separated by commas (vertices 1..9, at most 13 edges). A single number adds an isolated vertex.",
+  value: "1 2, 2 3, 3 4, 4 5, 5 6, 6 7, 7 1", tests: ["1 2, 2 3, 3 1", "1", "1 6, 1 7, 2 6, 2 8, 3 7, 3 9, 4 8, 5 9", "4 5, 5 6, 6 4, 1 2"],
+  run(text) { const g = parseEdges(text, 9, 13); return run({ ...g, pos: ring(g.n, 370, 185, 260, 135) }).frames; }
+};
+const practice = [
+  { name: "Building Teams", url: "https://cses.fi/problemset/task/1668", judge: "CSES", level: "easy", note: "the basic check" },
+  { name: "Mahmoud and Ehab and the bipartiteness (862B)", url: "https://codeforces.com/problemset/problem/862/B", judge: "Codeforces", level: "easy", note: "a tree is bipartite: count missing pairs" },
+  { name: "NP-Hard Problem (687A)", url: "https://codeforces.com/problemset/problem/687/A", judge: "Codeforces", level: "medium", note: "two disjoint vertex covers" },
+  { name: "Beautiful Graph (1093D)", url: "https://codeforces.com/problemset/problem/1093/D", judge: "Codeforces", level: "medium", note: "count per component, multiply" },
+  { name: "Arpa's overnight party and Mehrdad's silent entering (741C)", url: "https://codeforces.com/problemset/problem/741/C", judge: "Codeforces", level: "hard", note: "build a graph that is bipartite by design" }
+];
+const s10 = [{ say: "Practice, easy to hard. In the last one, two perfect matchings together can never form an odd cycle.", extra: H.practice(practice), els: colOf(columns(EX, R0.col), R0.col) }];
+const TOPIC = {
+  title: "Bipartite graphs",
+  subtitle: "Fix one colour and all others are forced. Either every edge crosses between two columns, or BFS finds two equal climbs plus one flat edge: an odd cycle.",
+  code: CODE, legend: [["done", "side 0"], ["acc", "side 1"], ["cur", "current"], ["bad", "conflict / odd cycle"], ["idle", "not coloured"]],
+  tryIt, scenes: scenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body>
+</html>

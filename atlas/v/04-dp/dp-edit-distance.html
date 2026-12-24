@@ -1,0 +1,206 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Edit distance (Levenshtein) · CP Atlas</title><meta name="topic" content="dp-edit-distance"><meta name="description" content="Line the two words up in columns; the last column can only be a delete, an insert or a pair, so each cell is the cheapest of three neighbours."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title Edit distance (Levenshtein)
+// @blurb Line the two words up in columns; the last column can only be a delete, an insert or a pair, so each cell is the cheapest of three neighbours.
+// @tags edit distance, levenshtein, alignment, rolling row
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+
+// Fewest insertions, deletions and replacements that turn a into b.
+int edit_distance(string a, string b) {
+    if (a.size() < b.size()) swap(a, b);     // symmetric: keep the short one as the row
+    int n = a.size(), m = b.size();
+    vector<int> dp(m + 1);
+    for (int j = 0; j <= m; ++j) dp[j] = j;  // from an empty word: j insertions
+    for (int i = 1; i <= n; ++i) {
+        int diag = dp[0];                    // old value up-left of the cell
+        dp[0] = i;                           // to an empty word: i deletions
+        for (int j = 1; j <= m; ++j) {
+            int up = dp[j];                  // still the previous row
+            if (a[i - 1] == b[j - 1])
+                dp[j] = diag;                // equal letters: free
+            else
+                dp[j] = 1 + min({up, dp[j - 1], diag});
+            diag = up;                       // becomes up-left for j + 1
+        }
+    }
+    return dp[m];
+}
+
+int main() {
+    string a, b; cin >> a >> b;
+    cout << edit_distance(a, b) << "\n";
+}`;
+/* ---------- small drawing helpers ---------- */
+const L = s => H.lineOf(CODE, s);
+const txt = (id, x, y, label, o) => ({ t: "text", id, x, y, label: String(label), size: 15, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...(o || {}) });
+const arrow = (id, x1, y1, x2, y2, bend, s, o) => ({ t: "edge", id, x1, y1, x2, y2, r1: 0, r2: 0, bend: bend || 0, dir: true, s, ...(o || {}) });
+/* points along the same curve that arrow() draws, so a dot can travel on it */
+function along(x1, y1, x2, y2, bend) {
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, b = 2 * (bend || 0);
+  const qx = (x1 + x2) / 2 - uy * b, qy = (y1 + y2) / 2 + ux * b, pts = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push([(1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * qx + t * t * x2, (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * qy + t * t * y2]); }
+  return pts;
+}
+const dot = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", dur: 900, ...(o || {}) });
+const list = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 130, w: 243, h: 230, html: p, s }));
+const trapScene = (pit, trig, say1, say2) => [{ say: say1, extra: list(pit), els: cards(pit, "bad"), hold: 4000 }, { say: say2, extra: list(trig), els: cards(trig, "done"), hold: 4000 }];
+const allScenes = s => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: s[i < 8 ? i : 8] });
+/* ---------- a DP table: letters of A down the side, letters of B on top ---------- */
+function tgeo(n, m, cx) { const c = Math.min(62, 425 / (n + 2), 500 / (m + 2)), X = cx - (m - 1) * c / 2; return { n, m, c, x: j => X + j * c, y: i => 225 + (i - (n - 1) / 2) * c }; }
+function table(T, A, B, o) { /* o: d (values or null), s (states by "i,j"), as, bs, extra */
+  const els = [], k = T.c - 5, fs = T.c < 38 ? 13 : 16;
+  for (let i = 1; i <= T.n; i++) els.push(txt("A" + i, T.x(-1), T.y(i), A[i - 1], { size: fs + 4, bold: true, mono: true, s: (o.as && o.as[i]) || "plain" }));
+  for (let j = 1; j <= T.m; j++) els.push(txt("B" + j, T.x(j), T.y(-1) + 4, B[j - 1], { size: fs + 4, bold: true, mono: true, s: (o.bs && o.bs[j]) || "plain" }));
+  for (let i = 0; i <= T.n; i++) for (let j = 0; j <= T.m; j++) { const v = o.d[i][j]; els.push(cell("t" + i + "_" + j, T.x(j), T.y(i), v == null ? "" : v, (o.s && o.s[i + "," + j]) || (v == null ? "ghost" : "idle"), { w: k, h: k, size: fs })); }
+  return els.concat(o.extra || []);
+}
+/* arrow between two neighbouring table cells, stopping short of the numbers */
+function link(T, id, a, b, s) { const x1 = T.x(a[1]), y1 = T.y(a[0]), x2 = T.x(b[1]), y2 = T.y(b[0]), q = 0.26; return arrow(id, x1 + (x2 - x1) * q, y1 + (y2 - y1) * q, x2 - (x2 - x1) * q, y2 - (y2 - y1) * q, 0, s, { w: 2.6 }); }
+/* a dot that stops at the edge of the target cell, so the number stays readable */
+const go = (T, id, a, b, s) => { const x1 = T.x(a[1]), y1 = T.y(a[0]), q = 0.56; return dot(id, [[x1, y1], [x1 + (T.x(b[1]) - x1) * q, y1 + (T.y(b[0]) - y1) * q]], s, { dur: 700 }); };
+const copy = d => d.map(r => r.slice());
+const LN = { base: L("dp[j] = j;"), row: [L("int diag = dp[0];"), L("dp[0] = i;")], up: L("int up = dp[j];"), eq: L("// equal letters: free"), ne: L("dp[j] = 1 + min({up, dp[j - 1], diag});"), nx: L("diag = up;"), ret: L("return dp[m];"), sw: L("swap(a, b);") };
+const min3 = (a, b, c) => Math.min(a, b, c);
+function solve(A, B) { const n = A.length, m = B.length, d = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => i ? j ? 0 : i : j)); for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) d[i][j] = A[i - 1] === B[j - 1] ? d[i - 1][j - 1] : 1 + min3(d[i - 1][j], d[i][j - 1], d[i - 1][j - 1]); return d; }
+/* one optimal alignment, read from the end; columns are [letter of A or null, letter of B or null] */
+function walk(A, B, d) { let i = A.length, j = B.length; const st = []; while (i || j) { let k; if (i && j && A[i - 1] === B[j - 1]) k = "="; else if (i && j && d[i][j] === d[i - 1][j - 1] + 1) k = "R"; else if (i && d[i][j] === d[i - 1][j] + 1) k = "D"; else k = "I"; const to = k === "D" ? [i - 1, j] : k === "I" ? [i, j - 1] : [i - 1, j - 1]; st.push({ from: [i, j], to, k, col: [k === "I" ? null : A[i - 1], k === "D" ? null : B[j - 1]] }); [i, j] = to; } return st; }
+const kindOf = { "=": ["done", "free"], R: ["active", "replace"], D: ["bad", "delete"], I: ["acc", "insert"] };
+/* draws alignment columns; key counts from the right so columns keep their identity while the walk grows left */
+function align(cols, x1, y, w, o) {
+  o = o || {}; const els = [];
+  cols.forEach((q, r) => { const x = x1 - r * w, [s, nm] = kindOf[q.k], key = (o.key || "") + r;
+    els.push(cell("ua" + key, x, y, q.col[0] || "–", q.col[0] ? s : "ghost", { w: w - 6, h: w - 6, size: w > 44 ? 20 : 15 }), cell("ub" + key, x, y + w, q.col[1] || "–", q.col[1] ? s : "ghost", { w: w - 6, h: w - 6, size: w > 44 ? 20 : 15 }));
+    if (o.names !== false) els.push(txt("un" + key, x, y + w * 1.5 + 14, q.k === "=" ? "0" : "+1", { size: 14, s: q.k === "=" ? "done" : s })); });
+  return els;
+}
+function record(A, B, rowsOnly) {
+  const n = A.length, m = B.length, T = tgeo(n, m, 300), D = solve(A, B), d = D.map((r, i) => r.map((v, j) => i && j ? null : v)), F = [], SX = 660;
+  F.push({ say: "The borders are easy: from an empty word insert every letter, to an empty word delete every letter.", line: LN.base, els: table(T, A, B, { d: copy(d), s: Object.fromEntries([...Array(n).keys()].map(i => [(i + 1) + ",0", "bad"]).concat([...Array(m).keys()].map(j => ["0," + (j + 1), "acc"]))) }) });
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++) {
+    const eq = A[i - 1] === B[j - 1], up = D[i - 1][j], le = D[i][j - 1], di = D[i - 1][j - 1], v = D[i][j]; d[i][j] = v;
+    if (rowsOnly) { if (j === m) { const s = {}; for (let q = 1; q <= m; q++) s[i + "," + q] = A[i - 1] === B[q - 1] ? "done" : "cur"; F.push({ say: `Row ${i}, letter ${A[i - 1]}. Green cells copy the diagonal for free.`, line: LN.ne, els: table(T, A, B, { d: copy(d), s, as: { [i]: "cur" } }) }); } continue; }
+    if (eq) F.push({ say: `Both letters are <b>${A[i - 1]}</b>: no edit needed. Copy the diagonal, <b>${v}</b>.`, line: LN.eq, hold: 1500, els: table(T, A, B, { d: copy(d), s: { [i + "," + j]: "done", [(i - 1) + "," + (j - 1)]: "done" }, as: { [i]: "done" }, bs: { [j]: "done" }, extra: [link(T, "l1", [i - 1, j - 1], [i, j], "done"), go(T, "g1", [i - 1, j - 1], [i, j], "done"), txt("s0", SX, 190, `${A[i - 1]} = ${B[j - 1]}: free`, { size: 17, bold: true, s: "done" }), txt("s1", SX, 225, `${di} + 0 = ${v}`, { size: 16 })] }) });
+    else { const k = di === v - 1 ? "R" : up === v - 1 ? "D" : "I", src = k === "R" ? [i - 1, j - 1] : k === "D" ? [i - 1, j] : [i, j - 1];
+      F.push({ say: `${A[i - 1]} and ${B[j - 1]} differ. Cheapest of delete ${up}, insert ${le}, replace ${di}, plus 1: <b>${v}</b>.`, line: LN.ne, hold: 1500, els: table(T, A, B, { d: copy(d), s: { [i + "," + j]: "cur", [(i - 1) + "," + j]: "bad", [i + "," + (j - 1)]: "acc", [(i - 1) + "," + (j - 1)]: "active" }, as: { [i]: "cur" }, bs: { [j]: "cur" }, extra: [link(T, "l1", [i - 1, j - 1], [i, j], "active"), link(T, "l2", [i - 1, j], [i, j], "bad"), link(T, "l3", [i, j - 1], [i, j], "acc"), go(T, "g1", src, [i, j], kindOf[k][0]),
+        txt("s2", SX, 150, `replace  ${di} + 1`, { size: 16, s: "active", bold: k === "R" }), txt("s3", SX, 182, `delete  ${up} + 1`, { size: 16, s: "bad", bold: k === "D" }), txt("s4", SX, 214, `insert  ${le} + 1`, { size: 16, s: "acc", bold: k === "I" }), txt("s1", SX, 256, `min = ${v}`, { size: 18, bold: true, s: "cur" })] }) }); }
+  }
+  const W = walk(A, B, D), s = { [n + "," + m]: "cur" }, ex = [], w = Math.min(44, 290 / Math.max(1, W.length)), right = SX - 0 + (W.length - 1) * w / 2;
+  F.push({ say: `The corner is the answer: <b>${D[n][m]}</b> edits. Walk back to see which ones.`, line: LN.ret, els: table(T, A, B, { d: D, s: { ...s } }) });
+  W.forEach((q, r) => {
+    const [st, nm] = kindOf[q.k]; s[q.from.join(",")] = st; s[q.to.join(",")] = "cur"; ex.push(link(T, "w" + r, q.from, q.to, st));
+    F.push({ say: q.k === "=" ? `<b>${q.col[0]}</b> stays as it is: free.` : q.k === "R" ? `Replace ${q.col[0]} with <b>${q.col[1]}</b>: one edit.` : q.k === "D" ? `Delete <b>${q.col[0]}</b>: one edit.` : `Insert <b>${q.col[1]}</b>: one edit.`, line: LN.ret, els: table(T, A, B, { d: D, s: { ...s }, extra: ex.slice().concat([go(T, "g1", q.from, q.to, st)], align(W.slice(0, r + 1), right, 180, w)) }) });
+  });
+  F.push({ say: `Read the columns left to right: ${W.slice().reverse().map(q => q.k === "=" ? "keep " + q.col[0] : q.k === "R" ? `${q.col[0]} becomes ${q.col[1]}` : q.k === "D" ? "delete " + q.col[0] : "insert " + q.col[1]).join(", ")}.`, line: LN.ret, els: table(T, A, B, { d: D, s: { ...s, "0,0": "cur" }, extra: ex.concat(align(W, right, 180, w)) }) });
+  return { F, D, T, W };
+}
+const A0 = "HORSE", B0 = "ROS", R0 = record(A0, B0), D0 = R0.D;
+const mid = (W, w) => 400 + (W.length - 1) * w / 2;
+const word = (id, s, y, st) => [...s].map((c, i) => cell(id + i, 400 + (i - (s.length - 1) / 2) * 68, y, c, (st && st[i]) || "idle", { w: 56, h: 52, size: 22 }));
+
+/* the real edit script applied to the word, step by step */
+const s1 = [{ say: "Turn the first word into the second. One edit inserts, deletes or replaces a single letter.", els: word("a", A0, 130).concat(word("b", B0, 310), [arrow("ar", 400, 175, 400, 268, 0, "cur"), dot("o", [[400, 175], [400, 262]], "cur")]) },
+  { say: `Three edits are enough: ${A0} needs ${D0[A0.length][B0.length]} to become ${B0}. Each column is one letter kept, replaced or deleted.`, els: align(R0.W, mid(R0.W, 74), 150, 74) }];
+const s2 = [];
+{
+  const nx = w => { const S = new Set(); for (let i = 0; i <= w.length; i++) for (const c of "HORSE") S.add(w.slice(0, i) + c + w.slice(i)); for (let i = 0; i < w.length; i++) { S.add(w.slice(0, i) + w.slice(i + 1)); for (const c of "HORSE") S.add(w.slice(0, i) + c + w.slice(i + 1)); } S.delete(w); return S; };
+  let cur = new Set([A0]), seen = new Set([A0]); const cnt = [1]; for (let k = 0; k < 3; k++) { const nn = new Set(); for (const w of cur) for (const v of nx(w)) if (!seen.has(v)) { seen.add(v); nn.add(v); } cur = nn; cnt.push(seen.size); }
+  const show = [...nx(A0)]; const pick = [0, 9, 17, 25, 33, 41].map(i => show[i % show.length]);
+  s2.push({ say: "Naive: try every possible edit, then every edit after that, until the target appears.", els: [cell("r", 400, 70, A0, "cur", { w: 120, h: 42, size: 18 })].concat(pick.flatMap((w, i) => [arrow("e" + i, 400, 93, 90 + i * 124, 175, 0, "active"), cell("w" + i, 90 + i * 124, 198, w, "active", { w: 108, h: 38, size: 15 })]), [{ t: "counter", id: "c", x: 400, y: 320, size: 22, prefix: "words within 1 edit: ", from: 1, value: cnt[1], s: "active" }]) });
+  s2.push({ say: `Using only these 5 letters, three edits already reach ${cnt[3].toLocaleString("en-US")} words. This explodes with every step.`, els: [cell("r", 400, 70, A0, "cur", { w: 120, h: 42, size: 18 })].concat(pick.flatMap((w, i) => [arrow("e" + i, 400, 93, 90 + i * 124, 175, 0, "bad"), cell("w" + i, 90 + i * 124, 198, w, "bad", { w: 108, h: 38, size: 15 })]), [{ t: "counter", id: "c", x: 400, y: 320, size: 22, prefix: "words within 3 edits: ", from: cnt[1], value: cnt[3], s: "bad" }, badge("b", 400, 365, "exponential in the number of edits", "bad")]) });
+}
+/* key idea: the last column */
+const s3 = [];
+{
+  const P = "HORS", Q = "RO"; /* D[4][2] : S and O differ */
+  const i = 4, j = 2, up = D0[3][2], le = D0[4][1], di = D0[3][1], v = D0[4][2];
+  const opt = (k, a, b, x, s, on, cost, name) => { const el = []; const X = x, W = 38;
+    const wa = a[0].slice(-3), wb = b[0];
+    el.push({ t: "box", id: "bx" + k, x: X - 112, y: 128, w: 142, h: 118, s: "idle", dash: true }, txt("ta" + k, X - 41, 160, a[0], { size: 20, mono: true }), txt("tb" + k, X - 41, 214, b[0] || "(empty)", { size: 20, mono: true }),
+      cell("ca" + k, X + 62, 160, a[1] || "–", a[1] ? s : "ghost", { w: 44, h: 44, size: 20 }), cell("cb" + k, X + 62, 214, b[1] || "–", b[1] ? s : "ghost", { w: 44, h: 44, size: 20 }),
+      txt("nm" + k, X - 15, 90, name, { size: 17, bold: true, s }), txt("co" + k, X - 15, 284, cost, { size: 17, bold: on, s: on ? s : "plain" })); return el; };
+  const O = [["D", ["HOR", "S"], ["RO", ""], "bad", `${up} + 1 = ${up + 1}`, "delete S"], ["I", ["HORS", ""], ["R", "O"], "acc", `${le} + 1 = ${le + 1}`, "insert O"], ["R", ["HOR", "S"], ["R", "O"], "active", `${di} + 1 = ${di + 1}`, "replace S by O"]];
+  const xs = [150, 415, 680], best = Math.min(up, le, di);
+  s3.push({ say: "Turn HORS into RO. Line the words up in columns and look only at the <b>last column</b>.", els: word("a", P, 150, { 3: "cur" }).concat(word("b", Q, 260, { 1: "cur" })) });
+  s3.push({ say: "It may <b>delete</b> the last letter S. The part before it turns HOR into RO.", els: opt(...O[0].slice(0, 3), xs[0], O[0][3], false, O[0][4], O[0][5]).concat([dot("o", [[xs[0] + 62, 135], [xs[0] + 62, 55]], "bad")]) });
+  s3.push({ say: "Or <b>insert</b> the letter O. The part before it turns HORS into R.", els: [0, 1].flatMap(k => opt(...O[k].slice(0, 3), xs[k], O[k][3], false, O[k][4], O[k][5])).concat([dot("o", [[xs[1] + 62, 330], [xs[1] + 62, 242]], "acc")]) });
+  s3.push({ say: "Or <b>pair</b> them: replace S by O. The part before it turns HOR into R. If the letters were equal, this would be free.", els: [0, 1, 2].flatMap(k => opt(...O[k].slice(0, 3), xs[k], O[k][3], false, O[k][4], O[k][5])).concat([dot("o", [[xs[2] + 62, 182], [xs[2] + 62, 192]], "active")]) });
+  s3.push({ say: `There is no other shape. Each boxed part is a smaller, solved problem, so take the cheapest: <b>${v}</b>.`, els: [0, 1, 2].flatMap(k => opt(...O[k].slice(0, 3), xs[k], O[k][3], [up, le, di][k] === best, O[k][4], O[k][5])).concat([badge("f", 400, 345, "dp[i][j] = 1 + min( dp[i−1][j],  dp[i][j−1],  dp[i−1][j−1] )", "cur"), badge("f2", 400, 382, "equal letters:  dp[i][j] = dp[i−1][j−1]", "done"), dot("o", [[xs[0], 312], [xs[2], 312]], "cur", { dur: 1500 })]) });
+}
+const claims = [
+  "<b>Edits = columns.</b> Any edit sequence gives an alignment that costs no more, and any alignment can be carried out left to right at its cost.",
+  "<b>Three last columns.</b> (a, –), (–, b) or (a, b). What is before the last column aligns two shorter prefixes.",
+  "<b>Prefix is optimal.</b> A cheaper alignment before the last column could be swapped in. So dp[i][j] is the minimum of the three.",
+  "<b>Equal letters.</b> Neighbouring cells differ by at most 1, so dp[i−1][j−1] ≤ dp[i−1][j] + 1 and ≤ dp[i][j−1] + 1. The free diagonal never loses."
+];
+const s5 = [
+  { say: "Every column with a gap or two different letters costs one edit. Counting columns is the same as counting edits.", extra: H.claims(claims, 0), els: align(R0.W, mid(R0.W, 74), 140, 74, {}).concat([dot("o", [[mid(R0.W, 74) - 296, 340], [mid(R0.W, 74), 340]], "cur", { dur: 1500 })]) },
+  { say: "The last column is one of three kinds, never two gaps. Before it stand two shorter words.", extra: H.claims(claims, 1), els: s3[3].els },
+  { say: "The part before the last column must itself be cheapest. That is exactly what the three neighbours store.", extra: H.claims(claims, 2), els: table(R0.T, A0, B0, { d: D0.map((r, i) => r.map((v, j) => i < 4 || (i === 4 && j <= 2) ? v : null)), s: { "4,2": "cur", "3,2": "bad", "4,1": "acc", "3,1": "active" }, extra: [link(R0.T, "l1", [3, 1], [4, 2], "active"), link(R0.T, "l2", [3, 2], [4, 2], "bad"), link(R0.T, "l3", [4, 1], [4, 2], "acc"), go(R0.T, "g1", [3, 1], [4, 2], "active")] }) },
+  { say: "When letters are equal the free diagonal is at most one above either neighbour, so paying +1 there cannot be better.", extra: H.claims(claims, 3), els: table(R0.T, A0, B0, { d: D0, s: { "2,2": "done", "1,1": "done", "1,2": "bad", "2,1": "acc" }, as: { 2: "done" }, bs: { 2: "done" }, extra: [link(R0.T, "l1", [1, 1], [2, 2], "done"), go(R0.T, "g1", [1, 1], [2, 2], "done")] }) }
+];
+const all = {}; for (let i = 1; i <= A0.length; i++) for (let j = 1; j <= B0.length; j++) all[i + "," + j] = "done";
+const s6 = [
+  { say: "One minimum of three numbers per cell: n × m steps.", els: table(R0.T, A0, B0, { d: D0, s: all, extra: [{ t: "counter", id: "c", x: 650, y: 200, size: 22, prefix: "cells: ", from: 0, value: A0.length * B0.length, s: "cur" }] }) },
+  { say: "A cell needs only the row above and its own row. One array of the shorter length plus one saved number is enough.", els: table(R0.T, A0, B0, { d: D0, s: Object.fromEntries([0, 1, 2, 3].flatMap(j => [["4," + j, "acc"], ["5," + j, "cur"]])), extra: [badge("g1", 650, 180, "time O(n · m)", "done"), badge("g2", 650, 220, "memory O(min(n, m))", "cur"), badge("g3", 650, 260, "keep the table to walk back", "acc")] }) }
+];
+/* scene 7: what the code really holds: one array and one saved diagonal */
+const s7 = [];
+{
+  let a = "CAR", b = "CT"; if (a.length < b.length) [a, b] = [b, a];
+  const n = a.length, m = b.length, cx = j => 330 + j * 104, Y = 235, d = [...Array(m + 1).keys()], isNew = {};
+  const pic = (i, j, o) => { o = o || {}; const els = [];
+    [...a].forEach((c, k) => els.push(cell("a" + k, 110, 130 + k * 62, c, k === i - 1 ? "cur" : k < i - 1 ? "done" : "idle", { w: 48, h: 48, size: 20 })));
+    [...b].forEach((c, k) => els.push(txt("b" + k, cx(k + 1), Y - 48, c, { size: 22, bold: true, mono: true, s: k === j - 1 ? "cur" : "plain" })));
+    d.forEach((v, k) => els.push(cell("d" + k, cx(k), Y, v, (o.s && o.s[k]) || (isNew[k] ? "done" : "idle"), { w: 80, h: 54, size: 20, sub: "dp[" + k + "]" })));
+    if (o.diag != null) els.push(cell("dg", o.dx == null ? cx(j) - 52 : o.dx, Y - 118, o.diag, "active", { w: 60, h: 44, size: 18, sub: "diag", subPos: "top" }));
+    els.push(txt("lg", 330 + m * 52, 355, "green: this row, grey: previous row", { size: 14 }));
+    return els.concat(o.extra || []); };
+  s7.push({ say: "CAR into CT with one array. At the start it holds the row for an empty word: 0, 1, 2.", line: LN.base, els: pic(0, 0) });
+  for (let i = 1; i <= n; i++) {
+    let diag = d[0]; for (const k in isNew) delete isNew[k]; const old0 = d[0]; d[0] = i; isNew[0] = 1;
+    s7.push({ say: `Row ${i}, letter ${a[i - 1]}. Save the old dp[0] = ${old0} in <b>diag</b>, then write ${i} there.`, line: LN.row, els: pic(i, 0, { diag, dx: cx(0), s: { 0: "cur" }, extra: [dot("o", [[cx(0), Y - 28], [cx(0), Y - 94]], "active")] }) });
+    for (let j = 1; j <= m; j++) {
+      const up = d[j], le = d[j - 1], eq = a[i - 1] === b[j - 1], v = eq ? diag : 1 + min3(up, le, diag); d[j] = v; isNew[j] = 1; const od = diag; diag = up;
+      s7.push({ say: eq ? `${a[i - 1]} = ${b[j - 1]}: copy diag, <b>${v}</b>. The old value ${up} becomes the next diag.` : `${a[i - 1]} ≠ ${b[j - 1]}: 1 + min(up ${up}, left ${le}, diag ${od}) = <b>${v}</b>. The old value ${up} becomes the next diag.`, line: eq ? [LN.up, LN.eq, LN.nx] : [LN.up, LN.ne, LN.nx], hold: 2600, els: pic(i, j, { diag: od, s: { [j]: "cur", ...(eq ? {} : { [j - 1]: "acc" }) }, extra: [dot("o", [[cx(j) - 40, Y - 94], [cx(j) - 10, Y - 28]], "active")] }) });
+    }
+  }
+  s7.push({ say: `The last cell is the answer: <b>${d[m]}</b> edits.`, line: LN.ret, els: pic(n + 1, 0, { s: { [m]: "cur" } }) });
+}
+const s8 = trapScene([
+  "<b>Zero borders.</b> dp[i][0] = i and dp[0][j] = j. With zeros you compute something else.",
+  "<b>Losing the diagonal.</b> In one array, save the old dp[j] before writing it, and set dp[0] = i at the start of every row.",
+  "<b>Weighted edits.</b> With other costs, use the real cost on each arrow, and check that a free match still beats delete + insert."
+], [
+  "Turn one sequence into another with single-letter changes, or measure how similar they are.",
+  "Pay for gaps and mismatches: DNA alignment, spell checking, diffs.",
+  "The distance is known to be at most k: fill only the 2k + 1 diagonals near the main one, O(n·k)."
+], "Three ways to get it wrong.", "Use it when you see this.");
+const tryIt = {
+  hint: "Two words of 1 to 7 letters, separated by a space.", value: "SUNNY SNOWY", tests: ["A B", "A ABC", "KITTEN SITTING", "AAAA AAAA"],
+  run(text) {
+    const p = text.trim().toUpperCase().split(/\s+/);
+    if (p.length !== 2 || !p.every(s => /^[A-Z]{1,7}$/.test(s))) throw new Error("Type two words of 1 to 7 letters each, for example: SUNNY SNOWY");
+    return record(p[0], p[1], p[0].length * p[1].length > 25).F;
+  }
+};
+const s10 = [{ say: "Solve the plain version, then change what a step costs.", extra: H.practice([
+  { name: "Edit Distance", url: "https://cses.fi/problemset/task/1639", judge: "CSES", level: "easy", note: "exactly this" },
+  { name: "Edit Distance (72)", url: "https://leetcode.com/problems/edit-distance/", judge: "LeetCode", level: "easy", note: "same problem, quick to test" },
+  { name: "Sequence Matching (ABC185 E)", url: "https://atcoder.jp/contests/abc185/tasks/abc185_e", judge: "AtCoder", level: "medium", note: "deletions plus mismatches" },
+  { name: "Clear the String (1132F)", url: "https://codeforces.com/problemset/problem/1132/F", judge: "Codeforces", level: "hard", note: "intervals: decide what the first letter is removed with" }
+]), els: R0.F[R0.F.length - 1].els }];
+const TOPIC = {
+  title: "Edit distance (Levenshtein)",
+  subtitle: "Line the words up in columns. The last column is a delete, an insert or a pair, so each cell is the cheapest of three neighbours.",
+  code: CODE, tryIt,
+  legend: [["done", "equal, free"], ["active", "replace"], ["bad", "delete"], ["acc", "insert"], ["cur", "current cell"], ["idle", "filled"]],
+  scenes: allScenes([s1, s2, s3, R0.F, s5, s6, s7, s8, s10])
+};
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

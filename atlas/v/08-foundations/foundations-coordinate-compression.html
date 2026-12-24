@@ -1,0 +1,137 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Coordinate compression · CP Atlas</title><meta name="topic" content="foundations-coordinate-compression"><meta name="description" content="Only the order of the values matters, not the empty space between them. Sort, remove duplicates, and replace each value by its position: the gaps are gone, the order is not."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title Coordinate compression
+// @blurb Only the order of the values matters, not the empty space between them. Sort, remove duplicates, and replace each value by its position: the gaps are gone, the order is not.
+const CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    int n; cin >> n;
+    vector<long long> a(n);
+    for (auto& x : a) cin >> x;                     // up to 10^18, or negative
+
+    vector<long long> vals = a;                     // 1) every coordinate we will need
+    sort(vals.begin(), vals.end());                 // 2) equal values become neighbours
+    vals.erase(unique(vals.begin(), vals.end()), vals.end());    // 3) keep one of each
+    int m = vals.size();                            // ids will be 0 .. m-1, m <= n
+
+    cout << m << "\\n";
+    for (int i = 0; i < n; i++) {                   // 4) id = position in vals
+        int id = lower_bound(vals.begin(), vals.end(), a[i]) - vals.begin();
+        cout << id << " \\n"[i == n - 1];            // vals[id] gives a[i] back
+    }
+}`;
+
+/* small shorthands for the element specs */
+const L = s => H.lineOf(CODE, s);
+const tx = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label: String(label), s: s || "plain", ...o });
+const ce = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...o });
+const nd = (id, x, y, label, s, o) => ({ t: "node", id, x, y, label: String(label), s: s || "idle", ...o });
+const ed = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s: s || "idle", ...o });
+const bx = (id, x, y, w, h, s, o) => ({ t: "box", id, x, y, w, h, s: s || "idle", ...o });
+const bd = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s: s || "idle" });
+const dt = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", ...o });
+const ct = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s: s || "plain", ...o });
+const ulist = l => "<ul>" + l.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (l, s, h) => l.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 120, w: 240, h: h || 250, html: p, s }));
+const cardScene = (pit, trig, h) => [
+  { say: "Three traps to avoid.", extra: ulist(pit), els: cards(pit, "bad", h) },
+  { say: "Use it when you see one of these.", extra: ulist(trig), els: cards(trig, "done", h) }];
+const makeScenes = list => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: list[i < 8 ? i : 8] });
+const ints = text => { const a = text.split(/[\s,]+/).filter(Boolean).map(Number); if (!a.length || a.some(x => !Number.isInteger(x))) throw new Error("Use whole numbers separated by spaces."); return a; };
+const bar = (id, x0, y, w, h, label, s, o) => ce(id, x0 + w / 2, y, label, s, { w, h, ...o });   // cell given by its left edge
+
+const LN = { rd: L("for (auto& x : a)"), cp: L("vector<long long> vals = a"), so: L("sort(vals"), un: L("vals.erase(unique"), m: L("int m = vals.size()"), lb: L("int id = lower_bound"), out: L("cout << id") };
+
+/* ---------- table picture: a, its ids, and vals ---------- */
+const PURE = [620, 40, 910, 40, 100, 620];
+function cellsPic(a, st) {                       // st.c = copies [{i(original index), x(slot), y, s}]
+  const n = a.length, w = Math.min(96, 640 / n), x0 = 440 - n * w / 2, X = i => x0 + (i + .5) * w, els = [];
+  els.push(tx("l1", x0 - 16, 90, "a", "plain", { anchor: "end", size: 16, mono: true }));
+  a.forEach((v, i) => els.push(ce("o" + i, X(i), 90, v, st.cur === i ? "cur" : "idle", { w: w - 8, h: 44, size: String(v).length > 5 ? 12 : 16 })));
+  if (st.ids) { els.push(tx("l2", x0 - 16, 150, "id", "plain", { anchor: "end", size: 16, mono: true })); a.forEach((v, i) => els.push(ce("r" + i, X(i), 150, st.ids[i] == null ? "" : st.ids[i], st.ids[i] == null ? "ghost" : st.cur === i ? "cur" : "done", { w: w - 8, h: 40, size: 18 }))); }
+  if (st.c) { els.push(tx("l3", x0 - 16, 300, "vals", "plain", { anchor: "end", size: 16, mono: true })); st.c.forEach(q => els.push(ce("c" + q.i, X(q.x), q.y || 300, a[q.i], q.s || "acc", { w: w - 8, h: 48, size: String(a[q.i]).length > 5 ? 12 : 16 }))); if (st.idx) for (let i = 0; i < st.idx; i++) els.push(tx("ix" + i, X(i), 345, i, i === st.hit ? "cur" : "idle", { size: 16, bold: i === st.hit })); }
+  if (st.w != null) els.push(tx("wp", X(st.w), 252, "▼ next free", "cur", { size: 13 }));
+  return els.concat(st.more ? st.more(X) : []);
+}
+function run(a) {
+  const n = a.length, fr = [], push = (say, line, st, hold) => fr.push({ say, line, els: cellsPic(a, st), hold });
+  push("The input values. They are far apart, may repeat, and are useless as array indices.", LN.rd, {});
+  let c = a.map((_, i) => ({ i, x: i }));
+  push("Copy all of them into <code>vals</code>.", LN.cp, { c: H.clone(c), more: X => a.map((_, i) => dt("d" + i, [[X(i), 115], [X(i), 272]], "acc")) });
+  const ord = a.map((_, i) => i).sort((p, q) => a[p] - a[q] || p - q); c = ord.map((i, x) => ({ i, x }));
+  push("Sort. Equal values are now next to each other.", LN.so, { c: H.clone(c) }, 2000);
+  let w = 0; const kept = [];
+  for (let k = 0; k < n; k++) {
+    const v = a[c[k].i], dup = w > 0 && a[kept[w - 1].i] === v, rest = c.slice(k + 1).map(q => ({ ...q, s: "idle" })), dead = c.slice(0, k).filter(q => !kept.some(z => z.i === q.i)).map(q => ({ ...q, s: "bad", y: 390 }));
+    if (dup) push(`unique: ${v} equals the last kept value, so it is dropped.`, LN.un, { c: kept.map(q => ({ ...q, s: "done" })).concat(dead, [{ ...c[k], s: "bad", y: 390 }], rest) }, 1300);
+    else { kept.push({ i: c[k].i, x: w }); w++; push(`unique: ${v} is new. Keep it at position ${w - 1}.`, LN.un, { c: kept.map((q, z) => ({ ...q, s: z === w - 1 ? "cur" : "done" })).concat(dead, rest) }, 1300); }
+  }
+  const m = w, V = kept.map(q => a[q.i]), F = kept.map(q => ({ ...q, s: "done" })), ids = Array(n).fill(null);
+  push(`Erase the leftovers: <b>${m}</b> different values, strictly increasing. Their positions 0 to ${m - 1} are the new coordinates.`, LN.m, { c: F, idx: m, ids: ids.slice() }, 1900);
+  a.forEach((v, i) => {
+    let lo = 0, hi = m; const mids = []; while (lo < hi) { const q = (lo + hi) >> 1; mids.push(q); if (V[q] < v) lo = q + 1; else hi = q; } ids[i] = lo;
+    push(`Look up ${v} by binary search: it sits at position <b>${lo}</b>.${a.indexOf(v) < i ? " Same value, same id." : ""}`, [LN.lb, LN.out], { c: F.map(q => ({ ...q, s: q.x === lo ? "cur" : "done" })), idx: m, hit: lo, ids: ids.slice(), cur: i, more: X => [dt("d", [[X(i), 175], ...mids.map(q => [X(q), 262]), [X(lo), 262]], "cur")] }, 1600);
+  });
+  push("Done. Small ids, the same order, and <code>vals[id]</code> takes us back to the real value.", LN.out, { c: F, idx: m, ids: ids.slice() });
+  return fr;
+}
+/* ---------- number line picture ---------- */
+const NX = v => 50 + v * .7;
+function line(vals, o = {}) {
+  const u = [...new Set(vals)].sort((p, q) => p - q), SX = i => 400 + (i - (u.length - 1) / 2) * 90, els = [ed("ax", 40, 140, 765, 140, "idle", { dir: true })];
+  [0, 500, 1000].forEach(t => els.push(tx("tk" + t, NX(t), 168, t === 0 ? "0" : t, "idle", { size: 13 })));
+  if (o.slots) u.forEach((v, i) => els.push(ce("sl" + i, SX(i), 320, "", "ghost", { w: 70, h: 56, sub: i })));
+  if (o.edges) u.forEach((v, i) => els.push(ed("m" + i, NX(v), 114, SX(i), 320, o.es || "acc", { r1: 16, r2: 28, dir: true })));
+  u.forEach((v, i) => { if (o.ghost) els.push(nd("g" + v, NX(v), 114, "", "ghost", { r: 14 })); els.push(nd("u" + v, o.down ? SX(i) : NX(v), o.down ? 320 : 114, v, o.down ? "done" : "cur", { r: 20 })); });
+  return els.concat(o.more ? o.more(u, SX) : []);
+}
+const s1 = [
+  { say: "Values like 620, 40 or 910 (or 10¹⁸) shall index an array, a Fenwick tree or a segment tree. There are only a few of them.", els: cellsPic(PURE, {}).concat([tx("q", 440, 250, "cnt[ a[i] ]++   →   needs an array up to the largest value", "bad", { size: 16, mono: true })]) },
+  { say: "Replace them by the small numbers 0, 1, 2, … without changing which one is larger.", els: cellsPic(PURE, { ids: PURE.map(v => [...new Set(PURE)].sort((p, q) => p - q).indexOf(v)) }) }];
+const s2 = [];
+{
+  const strip = (cells, used) => Array.from({ length: cells }, (_, i) => ce("z" + i, 40 + (i + .5) * 720 / cells, 180, "", used.includes(i) ? "done" : "bad", { w: 720 / cells - 1.5, h: 56 }));
+  s2.push({ say: "Direct indexing needs one array cell for <b>every possible</b> value. Four values up to 1000, shown as 50 blocks of 20: only four blocks are ever used.", els: strip(50, [2, 5, 31, 45]).concat([ct("c", 400, 280, 1001, "active", { size: 22, prefix: "cells: " })]) });
+  s2.push({ say: "For values up to 10⁹ that array takes 4 GB of ints, and for 10¹⁸ it cannot exist. Nearly all of it would be empty.", els: strip(50, [2, 5, 31, 45]).concat([ct("c", 400, 280, 1e9, "bad", { from: 1001, size: 22, prefix: "cells: " }), bd("b", 400, 330, "O(largest value) memory", "bad")]) });
+  s2.push({ say: "But n values can only ever touch n cells. So the empty space is what we have to remove.", els: strip(50, [2, 5, 31, 45]).map(e => e.s === "bad" ? { ...e, s: "ghost" } : e).concat([ct("c", 400, 280, 4, "done", { from: 1001, size: 22, prefix: "cells really used: " })]) });
+}
+const s3 = [
+  { say: "Put the values on the number line. Most of it is <b>empty space</b>.", els: line(PURE) },
+  { say: "Prepare one slot for each different value, in order.", els: line(PURE, { slots: true }) },
+  { say: "Now push out the empty space: every value drops into the next slot. The arrows <b>never cross</b>, because the order stays the same.", els: line(PURE, { slots: true, edges: true, down: true, ghost: true }), hold: 2800 },
+  { say: "The slot number is the compressed value. It is simply the number of different values that are smaller.", els: line(PURE, { slots: true, down: true, ghost: true, more: (u, X) => [tx("r", 400, 420, "40 → 0,   100 → 1,   620 → 2,   910 → 3", "done", { size: 18, bold: true })] }), hold: 2400 },
+  { say: "Move 910 to 990, or even to 10¹⁸: the slots do not change. Any algorithm that only compares values cannot tell the difference.", els: line([620, 40, 990, 40, 100, 620], { slots: true, edges: true, down: true, ghost: true }), hold: 2400 }];
+const s4 = run(PURE);
+const claims = [
+  "<b>vals is strictly increasing.</b> After sorting, equal values are neighbours, so comparing with the last kept value finds every duplicate.",
+  "<b>Order is preserved.</b> vals[0] &lt; vals[1] &lt; …, so x &lt; y ⇔ id(x) &lt; id(y), and equal values get equal ids.",
+  "<b>lower_bound finds the exact position.</b> x is in vals, so the first element ≥ x is x itself. For an x that was never added it silently returns a wrong neighbour."];
+const s5 = [
+  { say: "In sorted order one look at the previous kept value is enough. Before sorting, unique would miss the second 40.", els: s4.filter(f => /dropped/.test(f.say))[0].els, line: LN.un },
+  { say: "No crossing arrows: larger stays larger.", els: s3[2].els },
+  { say: "All ids come from the positions in the clean list.", els: s4[s4.length - 1].els, line: LN.lb }].map((f, i) => ({ ...f, extra: H.claims(claims, i) }));
+const s6 = [
+  { say: "Memory shrinks from the largest value to the number of different values. Here 10¹⁸ possible values become at most 2·10⁵.", els: [tx("a", 60, 110, "before: possible values", "bad", { size: 17, anchor: "start" }), bar("ba", 60, 150, 680, 40, "10¹⁸", "bad", { size: 17 }), tx("b", 60, 240, "after: ids 0 .. m − 1", "done", { size: 17, anchor: "start" }), bar("bb", 60, 280, 5, 40, "", "done"), tx("bc", 80, 280, "≤ 2·10⁵", "done", { size: 17, anchor: "start" })] },
+  { say: "Time: one sort, one linear pass, and one binary search per value.", els: [["sort", "O(n log n)", "active"], ["unique + erase", "O(n)", "done"], ["n lookups with lower_bound", "O(n log n)", "active"], ["memory", "O(n)", "done"]].flatMap(([a, b, s], i) => [tx("r" + i, 160, 100 + i * 65, a, "plain", { size: 18, anchor: "start" }), bd("b" + i, 590, 100 + i * 65, b, s)]).concat([tx("n", 400, 390, "a std::map does the same with a much larger constant", "idle", { size: 14 })]) }];
+const s7 = run([7, -5, 7, 1000000]);
+const s8 = cardScene([
+  "<b>Forgetting coordinates.</b> Add everything you will look up: query bounds too, and r + 1 if you use difference arrays or half-open ranges.",
+  "<b>unique before sort.</b> It only removes neighbours. And without erase the vector keeps its old length with garbage at the end.",
+  "<b>Lost lengths.</b> Ids 2 and 3 are neighbours, but 620 and 910 are 290 apart. If lengths count, use vals[i+1] − vals[i] for each gap."
+], [
+  "<b>Values up to 10⁹ or 10¹⁸, but n ≤ 2·10⁵</b>, and you want them as indices of a Fenwick tree, segment tree or counter.",
+  "<b>Only comparisons matter</b>: inversions, LIS with a tree, \"count smaller elements\".",
+  "<b>Sweeps over intervals or rectangles</b>: compress x and y, then work on a small grid or on the gaps."]);
+const tryIt = { hint: "Up to 9 whole numbers, −10⁹ to 10⁹.", value: "300 -7 300 1000000000 -7 0", tests: ["5", "4 4 4 4", "9 8 7 6 5 4 3 2 1", "-1000000000 1000000000"],
+  run(t) { const a = ints(t); if (a.length > 9) throw new Error("At most 9 values so they fit."); if (a.some(x => Math.abs(x) > 1e9)) throw new Error("Values must be between −10⁹ and 10⁹."); return run(a); } };
+const s10 = [{ say: "Practice: compress first, then use the small ids.", els: s3[2].els, extra: H.practice([
+  { name: "ABC 036 C: compression only", url: "https://atcoder.jp/contests/abc036/tasks/abc036_c", judge: "AtCoder", level: "easy", note: "print the ids" },
+  { name: "Restaurant Customers", url: "https://cses.fi/problemset/task/1619", judge: "CSES", level: "easy", note: "times up to 10⁹, sweep" },
+  { name: "Salary Queries", url: "https://cses.fi/problemset/task/1144", judge: "CSES", level: "medium", note: "offline: compress all values, then Fenwick tree" },
+  { name: "Nested Ranges Count", url: "https://cses.fi/problemset/task/2169", judge: "CSES", level: "medium", note: "compress right ends, count with a tree" },
+  { name: "Area of Rectangles", url: "https://cses.fi/problemset/task/1741", judge: "CSES", level: "hard", note: "sweep; gap lengths matter" }]) }];
+const TOPIC = { title: "Coordinate compression", subtitle: "Push the empty space out of the number line. Sort, remove duplicates, and use positions instead of values.",
+  code: CODE, tryIt, legend: [["cur", "current"], ["acc", "copied value"], ["done", "kept / id"], ["bad", "duplicate, removed"], ["idle", "waiting"]], scenes: makeScenes([s1, s2, s3, s4, s5, s6, s7, s8, s10]) };
+
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>

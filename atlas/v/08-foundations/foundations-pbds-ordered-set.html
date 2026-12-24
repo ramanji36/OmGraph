@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>PBDS ordered_set · CP Atlas</title><meta name="topic" content="foundations-pbds-ordered-set"><meta name="description" content="Store the subtree size in every node and one walk down answers &quot;k-th smallest&quot; and &quot;how many are smaller than x&quot;."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body>
+<script>
+// @title PBDS ordered_set
+// @blurb Store the subtree size in every node and one walk down answers "k-th smallest" and "how many are smaller than x".
+// @tags ordered set, order statistics, pbds, red-black tree
+// @level advanced
+const CODE = `#include <bits/stdc++.h>
+#include <ext/pb_ds/assoc_container.hpp>
+#include <ext/pb_ds/tree_policy.hpp>
+using namespace std;
+using namespace __gnu_pbds;
+
+template <class T>
+using ordered_set = tree<T, null_type, less<T>, rb_tree_tag, tree_order_statistics_node_update>;
+
+int main() {
+    int q;
+    cin >> q;
+    ordered_set<pair<long long, int>> s;     // (value, id): equal values stay distinct
+    int id = 0;
+    while (q--) {
+        char op;
+        long long x;
+        cin >> op >> x;
+        if (op == '+') s.insert({x, id++});
+        if (op == '-') {                     // erase one copy of x, if there is one
+            auto it = s.lower_bound({x, -1});
+            if (it != s.end() && it->first == x) s.erase(it);
+        }
+        if (op == 'k') {                     // k-th smallest, counting from 0
+            auto it = s.find_by_order(x);
+            if (it == s.end()) cout << "none\\n";
+            else cout << it->first << "\\n";
+        }
+        if (op == '<') cout << s.order_of_key({x, -1}) << "\\n";   // how many values < x
+    }
+}`;
+const L = s => H.lineOf(CODE, s);
+/* small element builders */
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s, ...(o || {}) });
+const text = (id, x, y, label, s, o) => ({ t: "text", id, x, y, label, s: s || "plain", size: 15, ...(o || {}) });
+const num = (id, x, y, value, s, o) => ({ t: "counter", id, x, y, value, s, size: 18, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id: "bd" + id, x, y, label, s });
+const box = (id, x, y, w, h, s, label, dash) => ({ t: "box", id, x, y, w, h, s, label, dash });
+const edge = (id, x1, y1, x2, y2, s, o) => ({ t: "edge", id, x1, y1, x2, y2, s, ...(o || {}) });
+const dot = (id, path, s, dur) => ({ t: "dot", id, path, s, dur: dur || 900 });
+const cards = (list, s) => list.map((p, i) => ({ t: "para", id: "p" + i, x: 30 + i * 250, y: 90, w: 235, h: 270, html: p, s }));
+const ul = list => "<ul>" + list.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const pitScene = (pit, trig) => [
+  { say: "Three traps that cost contests.", extra: ul(pit), els: cards(pit, "bad") },
+  { say: "Reach for it when you see one of these.", extra: ul(trig), els: cards(trig, "done") }
+];
+const scenes = list => list.map((f, i) => i === 8 ? { title: SCENE_NAMES[i], frames: [], tryIt: true } : { title: SCENE_NAMES[i], frames: f });
+const ints = (s, msg) => { const v = s.trim().split(/[\s,]+/).filter(Boolean).map(Number); if (!v.length || v.some(x => !Number.isInteger(x))) throw new Error(msg); return v; };
+
+const LN = { type: L("using ordered_set ="), decl: L("ordered_set<pair<long long, int>> s;"), ins: L("if (op == '+')"), kth: L("s.find_by_order(x)"), none: L("cout << \"none"), kout: L("else cout << it->first"), less: L("if (op == '<')"), ers: L("s.erase(it)") };
+
+/* a real red-black tree with subtree sizes (insertion as in CLRS) */
+function Tree() {
+  const T = { root: null, cnt: 0 }, sz = u => u ? u.sz : 0, up = u => { u.sz = 1 + sz(u.l) + sz(u.r); };
+  const rot = (x, a, b) => { const y = x[b]; x[b] = y[a]; if (y[a]) y[a].p = x; y.p = x.p; if (!x.p) T.root = y; else if (x.p.l === x) x.p.l = y; else x.p.r = y; y[a] = x; x.p = y; up(x); up(y); };
+  T.sz = sz;
+  T.attach = k => { let p = null, u = T.root; const path = []; while (u) { path.push(u); p = u; u.sz++; u = k < u.k ? u.l : u.r; } const z = { k, id: T.cnt++, l: null, r: null, p, red: true, sz: 1 }; if (!p) T.root = z; else if (k < p.k) p.l = z; else p.r = z; T.z = z; return path; };
+  T.fix = () => { let z = T.z, rots = 0; while (z.p && z.p.red) { const g = z.p.p, a = g.l === z.p ? "l" : "r", b = a === "l" ? "r" : "l", y = g[b]; if (y && y.red) { z.p.red = y.red = false; g.red = true; z = g; } else { if (z.p[b] === z) { z = z.p; rot(z, a, b); rots++; } z.p.red = false; g.red = true; rot(g, b, a); rots++; } } T.root.red = false; return rots; };
+  T.list = () => { const o = []; (function go(u, d) { if (!u) return; go(u.l, d + 1); o.push({ u, d }); go(u.r, d + 1); })(T.root, 0); return o; };
+  return T;
+}
+const W = n => Math.min(66, 720 / Math.max(1, n));
+function where(T) { const L0 = T.list(), n = L0.length, w = W(n), P = new Map(); L0.forEach(({ u, d }, i) => P.set(u, { x: 400 + (i - (n - 1) / 2) * w, y: 48 + d * 72, i })); return { L0, P, w }; }
+/* nodes stand exactly above their rank */
+function pic(T, o = {}) {
+  const { L0, P, w } = where(T), e = [], st = u => (o.st && o.st.get(u)) || "idle", r = Math.min(20, w / 2 - 3);
+  L0.forEach(({ u }) => { if (u.p) { const a = P.get(u.p), b = P.get(u); e.push(edge("e" + u.id, a.x, a.y, b.x, b.y, o.path && o.path.includes(u) && o.path.includes(u.p) ? "active" : "idle", { r1: r, r2: r })); } });
+  L0.forEach(({ u }) => { const p = P.get(u); e.push({ t: "node", id: "n" + u.id, x: p.x, y: p.y, r, label: String(u.k), s: st(u), sub: "size " + u.sz }); });
+  L0.forEach(({ u }, i) => e.push(cell("r" + u.id, P.get(u).x, 372, u.k, st(u), { w: w - 6, h: 30, size: 14 }), text("i" + i, P.get(u).x, 402, i, "idle", { size: 13 })));
+  if (L0.length) e.push(text("rl", 400, 425, "sorted order and rank (from 0)", "idle", { size: 13 }));
+  if (o.msg) e.push(text("msg", 14, 26, o.msg, "acc", { size: 16, anchor: "start" }));
+  return e.concat(o.more || []);
+}
+const subtree = u => u ? [...subtree(u.l), u, ...subtree(u.r)] : [];
+function Run() {
+  const T = Tree(), fr = [], snap = (say, line, o) => fr.push({ say, line, els: pic(T, o) });
+  const M = (...ps) => { const m = new Map(); ps.forEach(([us, s]) => us.forEach(u => m.set(u, s))); return m; };
+  return {
+    T, fr, snap, M,
+    insert(k, quiet) {
+      const path = T.attach(k), z = T.z;
+      if (!quiet) { const { P } = where(T); snap(path.length ? `Insert ${k}: walk down, and every node on the way gets <b>size + 1</b>.` : `Insert ${k}: it becomes the root, size 1.`, LN.ins, { msg: "insert " + k, path: path.concat(z), st: M([path, "active"], [[z], "cur"]), more: path.length ? [dot("d", path.concat(z).map(u => [P.get(u).x, P.get(u).y - 23]), "cur", 1100)] : [] }); }
+      const rots = T.fix(); if (!quiet && rots) snap(`Too deep on one side: ${rots === 1 ? "one rotation" : "two rotations"}. The order below does not change, and only the rotated nodes recompute their size.`, LN.ins, { msg: "rebalance", st: M([[z], "cur"]) });
+    },
+    kth(k) {
+      let u = T.root, dead = [], rest = k; const path = [], msg = `find_by_order(${k})`;
+      if (k >= T.sz(u)) { snap(`There are only ${T.sz(u)} elements, so rank ${k} does not exist: <code>end()</code>.`, LN.none, { msg }); return null; }
+      for (;;) {
+        path.push(u); const Lz = T.sz(u.l), { P } = where(T), hop = path.length > 1 ? [dot("d", [[P.get(path[path.length - 2]).x, P.get(path[path.length - 2]).y], [P.get(u).x, P.get(u).y - 23]], "cur", 600)] : [];
+        if (rest === Lz) { snap(`${Lz} element${Lz === 1 ? "" : "s"} on the left of ${u.k}, and we need exactly rank ${rest} here. Answer <b>${u.k}</b>.`, [LN.kth, LN.kout], { msg, path, st: M([dead, "bad"], [[u], "done"]), more: hop }); return u.k; }
+        if (rest < Lz) { const nd = [u, ...subtree(u.r)]; snap(`${Lz} on the left of ${u.k}, more than ${rest}: the answer is on the left. ${nd.length} element${nd.length > 1 ? "s" : ""} ruled out.`, LN.kth, { msg, path, st: M([dead, "bad"], [nd, "active"], [[u], "cur"]), more: hop }); dead = dead.concat(nd); u = u.l; }
+        else { const nd = [...subtree(u.l), u]; rest -= Lz + 1; snap(`Skip ${u.k} and its left part: <b>${nd.length}</b> smaller element${nd.length > 1 ? "s" : ""} at once. Look for rank ${rest} on the right.`, LN.kth, { msg, path, st: M([dead, "bad"], [nd, "active"], [[u], "cur"]), more: hop }); dead = dead.concat(nd); u = u.r; }
+      }
+    },
+    less(x) {
+      let u = T.root, ans = 0, inn = []; const path = [], msg = `order_of_key(${x})`;
+      while (u) {
+        path.push(u); const { P } = where(T), hop = path.length > 1 ? [dot("d", [[P.get(path[path.length - 2]).x, P.get(path[path.length - 2]).y], [P.get(u).x, P.get(u).y - 23]], "cur", 600)] : [];
+        const cnt = () => [num("ans", 780, 26, ans, "done", { prefix: "counted: ", anchor: "end", size: 17 })];
+        if (u.k < x) { const nd = [...subtree(u.l), u]; ans += nd.length; inn = inn.concat(nd); snap(`${u.k} &lt; ${x}: it and its whole left part are smaller. Add <b>${nd.length}</b>, go right.`, LN.less, { msg, path, st: M([inn, "done"], [[u], "cur"]), more: hop.concat(cnt()) }); u = u.r; }
+        else { snap(`${u.k} ≥ ${x}: nothing to add, go left.`, LN.less, { msg, path, st: M([inn, "done"], [[u], "cur"]), more: hop.concat(cnt()) }); u = u.l; }
+      }
+      snap(`<b>${ans}</b> element${ans === 1 ? " is" : "s are"} smaller than ${x}: a prefix of the sorted order.`, LN.less, { msg, st: M([inn, "done"]), more: [num("ans", 780, 26, ans, "done", { prefix: "counted: ", anchor: "end", size: 17 })] });
+      return ans;
+    }
+  };
+}
+const KEYS = [8, 3, 10, 1, 6, 14, 4, 7, 12, 17, 20];
+const full = () => { const R = Run(); KEYS.forEach(k => R.insert(k, true)); return R; };
+
+const s1 = (() => { const R = full(), T = R.T, li = T.list().map(x => x.u); return [
+  { say: "A sorted set that also answers two rank questions. First: which element is the <b>k-th smallest</b>?", els: pic(T, { msg: "k = 6 ?", st: R.M([[li[6]], "cur"]) }) },
+  { say: "Second: <b>how many</b> elements are smaller than x? Plain <code>std::set</code> can do neither in O(log n).", els: pic(T, { msg: "smaller than 11 ?", st: R.M([li.filter(u => u.k < 11), "done"]) }) } ]; })();
+const s2 = (() => { const R = full(), T = R.T, { L0, P } = where(T), out = [];
+  [2, 5, 8].forEach((k, q) => out.push({ say: q ? `Rank ${k}: another walk from the beginning.` : "With std::set you can only step from the first element: next, next, next.", hold: 1300, els: pic(T, { st: R.M([L0.slice(0, k).map(x => x.u), "active"], [[L0[k].u], "cur"]), more: [dot("d", [[P.get(L0[0].u).x, 350], [P.get(L0[k].u).x, 350]], "active", 1000), num("c", 780, 26, [2, 7, 15][q], "active", { prefix: "steps: ", anchor: "end" })] }) }));
+  out.push({ say: "<code>next(s.begin(), k)</code> and <code>distance</code> are O(k). For 2·10<sup>5</sup> queries that is about 2·10<sup>10</sup> steps.", els: pic(T, { st: R.M([L0.map(x => x.u), "bad"]), more: [num("c", 780, 26, 2e10, "bad", { prefix: "steps: ", anchor: "end", from: 15, dur: 1300 }), badge("b", 70, 26, "O(n) per query", "bad")] }) });
+  return out; })();
+const s3 = (() => { const R = full(), T = R.T, rt = T.root, a = subtree(rt.l), b = subtree(rt.r);
+  const f = [{ say: "One extra number per node: the <b>size of its subtree</b>. A subtree is always a block of consecutive ranks.", line: LN.type, els: pic(T, { st: R.M([a, "acc"], [[rt], "cur"], [b, "active"]) }) }, { say: `So the root knows its own rank without looking further: ${a.length} elements on its left, rank ${a.length}.`, els: pic(T, { msg: `rank = size of left = ${a.length}`, st: R.M([a, "acc"], [[rt], "cur"]) }) }];
+  R.kth(9); R.fr.forEach(x => f.push(x)); f.push({ say: "Every step throws away a whole block of ranks, and the path has O(log n) nodes.", els: R.fr[R.fr.length - 1].els.filter(e => e.t !== "dot") }); return f; })();
+const s4 = (() => { const R = Run(); [5, 9, 12, 3, 7, 6, 15].forEach(k => R.insert(k)); R.kth(3); R.less(10); return R.fr; })();
+const s5 = (() => {
+  const claims = [
+    "<b>Sizes stay right.</b> An insert or erase changes the size only on one root path. A rotation changes two nodes, each recomputed from its children in O(1).",
+    "<b>k-th.</b> The left subtree holds exactly the smaller elements of this subtree. So its size L says: rank L is here, smaller ranks are left, larger ones are right with k − L − 1.",
+    "<b>Count smaller.</b> When key &lt; x we add the node and its left subtree, all smaller than x. When key ≥ x the node and its right subtree are all ≥ x. Every element is decided exactly once.",
+    "<b>Height.</b> A red-black tree with n nodes has height at most 2 log<sub>2</sub>(n + 1), so every operation visits O(log n) nodes."
+  ];
+  const R1 = Run(); [5, 9, 12, 3, 7].forEach(k => R1.insert(k, true)); R1.insert(6);
+  const R2 = full(); R2.kth(4); const R3 = full(); R3.less(11);
+  return [
+    { say: "The new leaf adds 1 to its ancestors and to nobody else.", extra: H.claims(claims, 0), els: R1.fr[0].els, line: LN.ins },
+    { say: "Searching for rank 4: compare it with the size of the left part, then drop one side.", extra: H.claims(claims, 1), els: R2.fr[0].els, line: LN.kth },
+    { say: "Green elements were counted as whole blocks. They form exactly the prefix smaller than 11.", extra: H.claims(claims, 2), els: R3.fr[R3.fr.length - 1].els, line: LN.less },
+    { say: "11 elements, and no path is longer than the height of the tree.", extra: H.claims(claims, 3), els: pic(full().T) }
+  ];
+})();
+const s6 = (() => { /* real heights of the same tree code */
+  const out = [], res = [15, 255, 4095, 65535].map(n => { const T = Tree(); for (let i = 0; i < n; i++) { T.attach(i * 7919 % 65537 + i / 1e6); T.fix(); } let h = 0; (function go(u, d) { if (!u) return; h = Math.max(h, d); go(u.l, d + 1); go(u.r, d + 1); })(T.root, 1); return [n, h]; });
+  const bars = k => res.slice(0, k).flatMap(([n, h], i) => [text("n" + i, 60, 80 + i * 66, "n = " + n.toLocaleString("en-US"), "plain", { anchor: "start", size: 16 }), cell("b" + i, 200 + h * 20 / 2, 80 + i * 66, "", "done", { w: h * 20, h: 34 }), num("h" + i, 212 + h * 20, 80 + i * 66, h, "done", { anchor: "start", prefix: "longest path: ", suffix: " nodes", size: 15 })]);
+  for (let k = 1; k <= 4; k++) out.push({ say: k === 1 ? "Measured on this page's own red-black tree: the longest path from the root." : `${res[k - 1][0].toLocaleString("en-US")} elements: only ${res[k - 1][1]} nodes.`, hold: 1100, els: bars(k) });
+  out.push({ say: "All operations walk one path: insert, erase, find_by_order and order_of_key are O(log n).", els: bars(4).concat([badge("b1", 260, 375, "every operation O(log n)", "done"), badge("b2", 540, 375, "memory O(n)", "done")]) });
+  return out; })();
+const pit = [
+  "<b>less_equal as multiset.</b> It is not a valid ordering: <code>find</code> and <code>erase</code> break. Use pairs (value, unique id).",
+  "<b>order_of_key is strict.</b> It counts elements &lt; x. For ≤ x with integers, ask for x + 1. With pairs, use <code>{x, INT_MAX}</code>.",
+  "<b>GCC only, and slower.</b> Fine on Codeforces, AtCoder and CSES, missing in MSVC. Expect several times the cost of a Fenwick tree."
+];
+const trig = [
+  "k-th smallest, median or rank while elements come and go.",
+  "Remove the k-th remaining element again and again (Josephus).",
+  "Values are known in advance? A Fenwick tree over compressed values does the same and is faster."
+];
+const tryIt = {
+  hint: "Format: operations separated by <code>;</code> : <code>+ x</code> insert, <code>k i</code> i-th smallest from 0, <code>&lt; x</code> count smaller. At most 11 inserts, values 0..99.",
+  value: "+ 4 ; + 9 ; + 2 ; + 7 ; + 7 ; k 2 ; < 8", tests: ["k 0 ; < 5", "+ 1 ; + 2 ; + 3 ; + 4 ; + 5 ; + 6 ; + 7 ; + 8 ; + 9 ; + 10 ; + 11 ; k 10 ; < 1"],
+  run(t) {
+    const ops = t.split(";").map(s => s.trim()).filter(Boolean).map(s => { const m = s.match(/^([+k<])\s*(\d{1,2})$/); if (!m) throw new Error("Each operation is +, k or <, then a number from 0 to 99."); return [m[1], +m[2]]; });
+    if (!ops.length) throw new Error("Write at least one operation."); if (ops.length > 20) throw new Error("Use at most 20 operations."); if (ops.filter(o => o[0] === "+").length > 11) throw new Error("Use at most 11 inserts.");
+    const R = Run(); R.snap("An empty ordered set.", LN.decl, { more: [text("em", 400, 200, "empty", "idle", { size: 18 })] }); ops.forEach(([o, x]) => o === "+" ? R.insert(x) : o === "k" ? R.kth(x) : R.less(x)); return R.fr;
+  }
+};
+const practice = [
+  { name: "Josephus Problem II", url: "https://cses.fi/problemset/task/2163", judge: "CSES", level: "medium", note: "find_by_order, then erase" },
+  { name: "Salary Queries", url: "https://cses.fi/problemset/task/1144", judge: "CSES", level: "medium", note: "two order_of_key calls per query" },
+  { name: "Sliding Window Median", url: "https://cses.fi/problemset/task/1076", judge: "CSES", level: "medium", note: "pairs (value, index)" },
+  { name: "Petya and Array (1042D)", url: "https://codeforces.com/problemset/problem/1042/D", judge: "Codeforces", level: "medium", note: "rank queries on prefix sums" }
+];
+const TOPIC = {
+  title: "PBDS ordered_set",
+  subtitle: "A balanced search tree whose nodes know the size of their subtree. Sizes turn a search by key into a search by rank.",
+  code: CODE, tryIt,
+  legend: [["cur", "current node"], ["active", "block skipped / path"], ["bad", "ruled out"], ["done", "counted / answer"], ["acc", "left subtree"], ["idle", "not touched"]],
+  scenes: scenes([s1, s2, s3, s4, s5, s6, (() => { const R = Run(); [5, 5, 2, 8].forEach(k => R.insert(k)); R.kth(2); R.less(5); return R.fr; })(), pitScene(pit, trig), [], [{ say: "Practice. The first two are almost only the two rank functions.", extra: H.practice(practice), els: s3[1].els }]])
+};
+
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script>
+</body></html>

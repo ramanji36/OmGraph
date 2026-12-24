@@ -1,0 +1,194 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>DP basics: states and transitions · CP Atlas</title><meta name="topic" content="dp-basics-states-transitions"><meta name="description" content="Many different histories arrive at the same state, but the future only sees the state, so keep one number per state and push it along each edge once."><link rel="stylesheet" href="../kit.css"><script src="../kit.js"></script></head><body><script>
+// @title DP basics: states and transitions
+// @blurb Many different histories arrive at the same state, but the future only sees the state, so keep one number per state and push it along each edge once.
+// @tags dp, dag, states, transitions, topological order
+// @level core
+const CODE = String.raw`#include <bits/stdc++.h>
+using namespace std;
+using ll = long long;
+
+// dp[v] = cheapest way to reach state v from src.
+// States 0..n-1 are numbered in topological order: every transition u -> v has u < v.
+int main() {
+    int n, m, src; cin >> n >> m >> src;
+    const ll INF = numeric_limits<ll>::max() / 4;    // INF + w must not overflow
+    vector<vector<pair<int, ll>>> adj(n);
+    for (int i = 0; i < m; ++i) {
+        int u, v; ll w; cin >> u >> v >> w;
+        adj[u].push_back({v, w});
+    }
+    vector<ll> dp(n, INF);
+    dp[src] = 0;                                     // base state
+    for (int u = 0; u < n; ++u) {                    // topological order
+        if (dp[u] == INF) continue;                  // u is not reachable
+        for (auto [v, w] : adj[u])                   // dp[u] is final here
+            dp[v] = min(dp[v], dp[u] + w);
+    }
+    for (int v = 0; v < n; ++v)
+        cout << (dp[v] == INF ? "INF" : to_string(dp[v])) << " \n"[v == n - 1];
+}`;
+/* ---------- small drawing helpers ---------- */
+const L = s => H.lineOf(CODE, s);
+const txt = (id, x, y, label, o) => ({ t: "text", id, x, y, label: String(label), size: 15, ...(o || {}) });
+const badge = (id, x, y, label, s) => ({ t: "badge", id, x, y, label, s });
+const cell = (id, x, y, label, s, o) => ({ t: "cell", id, x, y, label: String(label), s: s || "idle", ...(o || {}) });
+const arrow = (id, x1, y1, x2, y2, bend, s, o) => ({ t: "edge", id, x1, y1, x2, y2, r1: 0, r2: 0, bend: bend || 0, dir: true, s, ...(o || {}) });
+/* points along the same curve that arrow() draws, so a dot can travel on it */
+function along(x1, y1, x2, y2, bend) {
+  const len = Math.hypot(x2 - x1, y2 - y1) || 1, ux = (x2 - x1) / len, uy = (y2 - y1) / len, b = 2 * (bend || 0);
+  const qx = (x1 + x2) / 2 - uy * b, qy = (y1 + y2) / 2 + ux * b, pts = [];
+  for (let k = 0; k <= 10; k++) { const t = k / 10; pts.push([(1 - t) * (1 - t) * x1 + 2 * (1 - t) * t * qx + t * t * x2, (1 - t) * (1 - t) * y1 + 2 * (1 - t) * t * qy + t * t * y2]); }
+  return pts;
+}
+const dot = (id, path, s, o) => ({ t: "dot", id, path, s: s || "cur", dur: 900, ...(o || {}) });
+const list = a => "<ul>" + a.map(p => "<li>" + p + "</li>").join("") + "</ul>";
+const cards = (a, s) => a.map((p, i) => ({ t: "para", id: "p" + i, x: 25 + i * 253, y: 110, w: 243, h: 230, html: p, s }));
+const trapScene = (pit, trig, say1, say2) => [{ say: say1, extra: list(pit), els: cards(pit, "bad"), hold: 4000 }, { say: say2, extra: list(trig), els: cards(trig, "done"), hold: 4000 }];
+const allScenes = s => SCENE_NAMES.map((title, i) => i === 8 ? { title, frames: [], tryIt: true } : { title, frames: s[i < 8 ? i : 8] });
+const LN = { base: L("dp[src] = 0;"), loop: L("for (int u = 0; u < n; ++u)"), skip: L("continue;"), adj: L("for (auto [v, w] : adj[u])"), upd: L("dp[v] = min(dp[v], dp[u] + w);"), out: L("cout << (dp[v] == INF") };
+
+/* ---------- drawing: states on a line, transitions as arcs, dp row below ---------- */
+const NY = 170, DY = 350, R = 21;
+const geo = n => { const step = Math.min(116, 690 / Math.max(1, n - 1)); return { n, x: v => 400 + (v - (n - 1) / 2) * step }; };
+function curve(G, [u, v]) { /* neighbours: straight; even jumps above; odd jumps below */
+  const k = v - u;
+  if (k === 1) return [G.x(u) + R, NY, G.x(v) - R, NY, 0];
+  const up = k % 2 === 0, y = up ? NY - R : NY + R, h = Math.min(100, 22 + 22 * (k - 1));
+  return [G.x(u) + 5, y, G.x(v) - 5, y, up ? -h : h];
+}
+const show = d => d == null ? "∞" : String(d);
+function draw(G, E, st) {
+  const els = [];
+  E.forEach((e, i) => { if (st.hide && st.hide(e)) return; els.push(arrow("e" + e[0] + "-" + e[1], ...curve(G, e), (st.es && st.es[i]) || "idle", { label: String(e[2]) })); });
+  for (let v = 0; v < G.n; v++) els.push({ t: "node", id: "n" + v, x: G.x(v), y: NY, r: R, label: String(v), s: (st.ns && st.ns[v]) || "idle" });
+  if (st.dp) {
+    els.push(txt("dl", G.x(0) - 27, DY - 38, "dp", { anchor: "start", bold: true, size: 14 }));
+    st.dp.forEach((d, v) => els.push(cell("d" + v, G.x(v), DY, show(d), (st.ds && st.ds[v]) || "idle", { w: 54, sub: "state " + v })));
+  }
+  return els.concat(st.extra || []);
+}
+/* the real algorithm, recorded */
+function record(n, E, src, intro) {
+  const G = geo(n), dp = Array(n).fill(null), frames = [], ns = {}, ds = {};
+  const snap = (say, line, es, extra) => frames.push({ say, line, els: draw(G, E, { dp: dp.slice(), ns: { ...ns }, ds: { ...ds }, es, extra }) });
+  dp[src] = 0; ns[src] = "active"; ds[src] = "active";
+  snap(intro || `Start in state ${src} at cost 0. Every other state is still <b>∞</b> (not reached).`, LN.base, {});
+  for (let u = 0; u < n; u++) {
+    if (dp[u] == null) { ns[u] = "bad"; ds[u] = "bad"; snap(`State ${u} is still ∞: nothing reaches it, so it pushes nothing.`, LN.skip, {}); continue; }
+    ns[u] = "cur"; ds[u] = "cur";
+    const outs = E.map((e, i) => i).filter(i => E[i][0] === u);
+    if (!outs.length) snap(`State ${u} has no transitions out. Its value <b>${dp[u]}</b> is final.`, LN.loop, {});
+    outs.forEach(i => {
+      const [, v, w] = E[i], c = dp[u] + w, old = dp[v], win = old == null || c < old;
+      if (win) dp[v] = c;
+      ds[v] = win ? "active" : "bad"; ns[v] = "active";
+      const p = curve(G, E[i]);
+      snap(`State ${u} is final at ${dp[u]}. Push to state ${v}: ${dp[u]} + ${w} = <b>${c}</b>` + (old == null ? ", its first value." : win ? `, better than ${old}.` : `, not better than ${old}: keep ${old}.`), LN.upd, { [i]: win ? "active" : "bad" }, [dot("dot", along(...p), win ? "active" : "bad")]);
+      ds[v] = "active";
+    });
+    ns[u] = "done"; ds[u] = "done";
+  }
+  frames.push({ say: `Every state was finished once and every transition used once. <code>dp[${n - 1}] = ${show(dp[n - 1])}</code>.`, line: LN.out, els: draw(G, E, { dp, ns, ds: { ...ds, [n - 1]: dp[n - 1] == null ? "bad" : "cur" } }) });
+  return { frames, dp, G };
+}
+function allPaths(E, a, b) { const out = []; (function go(u, p) { if (u === b) { out.push(p); return; } E.forEach((e, i) => { if (e[0] === u) go(e[1], p.concat(i)); }); })(a, []); return out; }
+
+/* ---------- example ---------- */
+const N = 7, EX = [[0, 1, 2], [0, 2, 6], [1, 2, 3], [1, 3, 8], [2, 3, 1], [2, 4, 7], [2, 5, 9], [3, 4, 4], [3, 5, 6], [4, 5, 1], [4, 6, 5], [5, 6, 2]];
+const RUN = record(N, EX, 0), G = RUN.G, P = allPaths(EX, 0, N - 1), cost = p => p.reduce((s, i) => s + EX[i][2], 0);
+const pathPts = p => p.flatMap(i => along(...curve(G, EX[i])));
+const mark = (p, s) => Object.fromEntries(p.map(i => [i, s]));
+
+const s1 = [
+  { say: "Go from state 0 to state 6 along the arrows as cheaply as possible. The number on an arrow is its cost.", els: draw(G, EX, { ns: { 0: "active", 6: "cur" } }) },
+  { say: "Every DP is this picture: <b>states</b> are the circles, <b>transitions</b> are the arrows, and no arrow ever goes back.", els: draw(G, EX, { ns: { 0: "active", 6: "cur" }, extra: [dot("dot", [[G.x(0), 300], [G.x(6), 300]], "acc", { dur: 1500 }), txt("ord", 400, 325, "topological order: arrows only go right", { s: "acc", size: 16 })] }) }
+];
+const s2 = P.slice(0, 5).map((p, k) => ({ say: k ? `Another route: cost ${cost(p)}. It walks again over arrows we already added up.` : "Brute force walks every route from start to end and adds up its cost.", hold: 1500,
+  els: draw(G, EX, { es: mark(p, "active"), ns: { 0: "active", 6: "cur" }, extra: [dot("dot", pathPts(p), "active", { dur: 1300 }), { t: "counter", id: "c", x: 400, y: 340, size: 22, prefix: "routes walked: ", value: k + 1, s: "active" }, { t: "counter", id: "c2", x: 400, y: 375, size: 16, prefix: "cost of this one: ", value: cost(p) }] }) }));
+/* with only jumps of 1 and 2, the number of routes over 60 states is Fibonacci */
+let fa = 1, fb = 1; for (let i = 2; i < 60; i++) [fa, fb] = [fb, fa + fb];
+s2.push({ say: `These 7 states already have ${P.length} routes. With 60 states and jumps of just 1 or 2 there are about 1.5 trillion.`, els: draw(G, EX, { extra: [{ t: "counter", id: "c", x: 400, y: 340, size: 24, prefix: "routes: ", from: P.length, value: fb, s: "bad" }, badge("b", 400, 385, "exponential in the number of states", "bad")] }) });
+
+/* key idea: three histories meet in state 3 */
+const s3 = [];
+{
+  const T = 3, HI = allPaths(EX, 0, T), fut = EX.map((e, i) => i).filter(i => EX[i][0] >= T), best = Math.min(...HI.map(cost));
+  const name = p => "0 → " + p.map(i => EX[i][1]).join(" → ");
+  const rows = (k, end) => HI.slice(0, k).map((p, i) => cell("h" + i, 170 + i * 230, 345, `${name(p)}  costs ${cost(p)}`, end ? (cost(p) === best ? "done" : "bad") : i === k - 1 ? "active" : "idle", { w: 214, h: 38, size: 14, ...(end && cost(p) !== best ? { opacity: .6 } : {}) }));
+  HI.forEach((p, k) => s3.push({ say: k === 0 ? "Stop at state 3. One way to get here costs " + cost(p) + "." : `A ${k === 1 ? "second" : "third"} way to reach the same state 3 costs ${cost(p)}.`, els: draw(G, EX, { es: mark(p, "active"), ns: { 0: "active", 3: "cur" }, extra: [dot("dot", pathPts(p), "active", { dur: 1300 }), ...rows(k + 1)] }) }));
+  const fp = allPaths(EX, T, N - 1);
+  s3.push({ say: "From state 3 on, all three see <b>exactly the same future</b>. The rest of the trip cannot tell which way you came.", els: draw(G, EX, { es: mark(fut.filter(i => EX[i][0] >= T), "acc"), ns: { 3: "cur", 4: "acc", 5: "acc", 6: "acc" }, extra: [...fp.map((p, i) => dot("dot" + i, pathPts(p), "acc", { dur: 1400 + i * 250 })), ...rows(3)] }) });
+  s3.push({ say: `So a dearer history can never win later. Keep one number, <code>dp[3] = ${best}</code>, and forget how you got here.`, els: draw(G, EX, { es: mark(HI.find(p => cost(p) === best), "done"), ns: { 3: "done" }, extra: [...rows(3, true), badge("f", 400, 405, "dp[v] = min over arrows u → v of dp[u] + w", "cur")] }) });
+}
+const s4 = RUN.frames;
+
+const claims = [
+  "<b>Order.</b> All arrows into v start at a smaller state, so when the loop reaches v every arrow into it has already been pushed.",
+  "<b>Split by last arrow.</b> The best route to v ends with some arrow u → v. Its part before that arrow is a route to u.",
+  "<b>Cut and paste.</b> That part must be optimal for u: a cheaper route to u could be swapped in and would make v cheaper too. So opt(v) = min(opt(u) + w).",
+  "<b>Induction.</b> The base is right, and each dp[v] takes that minimum over final values. So every dp[v] is exact."
+];
+const s5 = [];
+{
+  const into5 = EX.map((e, i) => i).filter(i => EX[i][1] === 5), D = RUN.dp, nsLt = {}; for (let v = 0; v < 5; v++) nsLt[v] = "done";
+  const bi = into5.find(i => D[EX[i][0]] + EX[i][2] === D[5]), pre = allPaths(EX, 0, EX[bi][0]).sort((a, b) => cost(a) - cost(b))[0];
+  const part = D.map((d, v) => v <= 5 ? d : null);
+  s5.push({ say: "Look at state 5. All its incoming arrows start at states on its left, and those are finished.", extra: H.claims(claims, 0), els: draw(G, EX, { dp: part, ns: { ...nsLt, 5: "cur" }, ds: { ...nsLt, 5: "cur" }, es: mark(into5, "acc") }) });
+  s5.push({ say: `The best route to 5 has some last arrow, here ${EX[bi][0]} → 5. Everything before it is a route to state ${EX[bi][0]}.`, extra: H.claims(claims, 1), els: draw(G, EX, { dp: part, ns: { 5: "cur", [EX[bi][0]]: "active" }, es: { ...mark(pre, "done"), [bi]: "active" }, extra: [dot("dot", pathPts(pre.concat(bi)), "active", { dur: 1500 })] }) });
+  s5.push({ say: `That first part must be the best route to ${EX[bi][0]}. If a cheaper one existed, swapping it in would make 5 cheaper too.`, extra: H.claims(claims, 2), els: draw(G, EX, { dp: part, ns: { [EX[bi][0]]: "done", 5: "cur" }, ds: { [EX[bi][0]]: "done", 5: "cur" }, es: { ...mark(pre, "done"), [bi]: "active" } }) });
+  s5.push({ say: "Walk left to right and the argument repeats at every state, so all values are exact.", extra: H.claims(claims, 4), els: draw(G, EX, { dp: D, ns: Object.fromEntries(D.map((_, v) => [v, "done"])), ds: Object.fromEntries(D.map((_, v) => [v, "done"])), extra: [dot("dot", [[G.x(0), 300], [G.x(6), 300]], "done", { dur: 1500 })] }) });
+}
+const doneAll = Object.fromEntries(RUN.dp.map((_, v) => [v, "done"]));
+const s6 = [
+  { say: `Each state is visited once and each arrow is used once: ${N} + ${EX.length} steps here instead of ${P.length} routes.`, els: draw(G, EX, { dp: RUN.dp, ns: doneAll, ds: doneAll, es: mark(EX.map((_, i) => i), "done"), extra: [{ t: "counter", id: "c", x: 400, y: 425, size: 20, prefix: "states + transitions = ", from: 0, value: N + EX.length, s: "cur" }] }) },
+  { say: "Rule of thumb: cost = <b>states × transitions per state</b>. About 10<sup>7</sup> to 10<sup>8</sup> of those fit in a second.", els: draw(G, EX, { dp: RUN.dp, ns: doneAll, ds: doneAll, extra: [badge("b1", 270, 425, "time O(|V| + |E|)", "done"), badge("b2", 530, 425, "dp memory O(|V|)", "cur")] }) }
+];
+const s7 = record(5, [[0, 2, 1], [1, 2, 4], [1, 3, 9], [2, 3, 2], [2, 4, 8], [3, 4, 3]], 1, "Here the source is state 1. State 0 comes before it, so it can never be reached.").frames;
+const s8 = trapScene([
+  "<b>Cycles.</b> If dp[i] needs dp[j] and dp[j] needs dp[i], there is no order to fill them. Add a dimension (time, steps left) or use Dijkstra.",
+  "<b>State too small.</b> If a later choice depends on something you did not store, two histories in one state have different futures. Add it to the state.",
+  "<b>INF overflow.</b> LLONG_MAX + w wraps to a huge negative number and wins every min. Use LLONG_MAX / 4, or skip unreachable states."
+], [
+  "Best, count or possible over a <b>sequence of choices</b>, and a greedy choice can be wrong.",
+  "Few different situations but many ways to get into each: write down what the future needs to know. That is the state.",
+  "States × transitions is at most about 10<sup>8</sup>. If not, shrink the state or speed up the transition."
+], "Three ways a DP goes wrong.", "Think DP when you see this.");
+
+const tryIt = {
+  hint: "Format: <code>n src | u-v:w u-v:w ...</code> with u &lt; v. Up to 8 states, 14 arrows, costs −99..99.",
+  value: "6 0 | 0-1:3 0-2:1 1-3:2 2-3:7 2-4:4 3-5:1 4-5:-3",
+  tests: ["1 0 | ", "3 1 | 0-1:5 0-2:5", "8 0 | 0-7:9 0-1:1 1-2:1 2-3:1 3-4:1 4-5:1 5-6:1 6-7:1", "5 0 | 0-4:-9 0-3:2 3-4:-20"],
+  run(text) {
+    const [a, b = ""] = text.split("|"), h = a.trim().split(/\s+/).map(Number);
+    if (h.length !== 2 || !h.every(Number.isInteger) || h[0] < 1 || h[0] > 8 || h[1] < 0 || h[1] >= h[0]) throw new Error("Start with n (1..8) and a source state 0..n-1, for example: 6 0 | 0-1:3");
+    const seen = new Set(), E = b.trim().split(/[\s,]+/).filter(Boolean).map(t => {
+      const m = t.match(/^(\d+)-(\d+):(-?\d+)$/); if (!m) throw new Error("Write each arrow as u-v:w, for example 0-1:3.");
+      const e = [+m[1], +m[2], +m[3]];
+      if (e[0] >= e[1] || e[1] >= h[0]) throw new Error("Arrows must go right: u < v < n. That is the topological order.");
+      if (Math.abs(e[2]) > 99) throw new Error("Costs must be between -99 and 99.");
+      if (seen.has(m[1] + "-" + m[2])) throw new Error("Use each arrow once."); seen.add(m[1] + "-" + m[2]); return e;
+    });
+    if (E.length > 14) throw new Error("Use at most 14 arrows so the drawing stays readable.");
+    E.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    return record(h[0], E, h[1]).frames;
+  }
+};
+const s10 = [{ say: "For each problem, first say in words what the state is. The code follows from that.", extra: H.practice([
+  { name: "Frog 1 (DP contest A)", url: "https://atcoder.jp/contests/dp/tasks/dp_a", judge: "AtCoder", level: "easy", note: "exactly this picture with jumps 1 and 2" },
+  { name: "Dice Combinations", url: "https://cses.fi/problemset/task/1633", judge: "CSES", level: "easy", note: "same graph, + instead of min" },
+  { name: "Minimizing Coins", url: "https://cses.fi/problemset/task/1634", judge: "CSES", level: "easy", note: "state = sum left" },
+  { name: "Longest Path (DP contest G)", url: "https://atcoder.jp/contests/dp/tasks/dp_g", judge: "AtCoder", level: "medium", note: "the DAG is given, you find the order" },
+  { name: "Array Description", url: "https://cses.fi/problemset/task/1746", judge: "CSES", level: "medium", note: "the last value must be in the state" }
+]), els: draw(G, EX, { dp: RUN.dp, ns: doneAll, ds: doneAll }) }];
+
+const TOPIC = {
+  title: "DP basics: states and transitions",
+  subtitle: "Many histories lead into one state, and the future sees only the state. Keep one best number per state and use every transition once.",
+  code: CODE, tryIt,
+  legend: [["done", "final"], ["cur", "current state"], ["active", "being updated"], ["idle", "untouched"], ["bad", "rejected / unreachable"], ["acc", "highlight"]],
+  scenes: allScenes([s1, s2, s3, s4, s5, s6, s7, s8, s10])
+};
+</script>
+<script>
+try{Engine.start(TOPIC);}catch(e){document.getElementById("say").textContent="Error: "+e.message;console.error(e);}
+</script></body></html>
