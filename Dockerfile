@@ -14,6 +14,8 @@ FROM alpine:3.21
 RUN adduser -D om && mkdir /data && chown om /data
 WORKDIR /srv
 COPY site site
+# The Android app is stored in parts because of the upload limit.
+RUN cat site/download/apk.* > site/download/OmGraph.apk && rm site/download/apk.*
 COPY --from=build /out/omgraph .
 COPY --from=build /out/OmGraph.exe site/download/OmGraph.exe
 USER om

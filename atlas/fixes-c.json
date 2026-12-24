@@ -1,0 +1,99 @@
+{
+ "comb-huge-n-small-k": {
+  "cx": "Time: O(k + log p) when p > k; O(p + log_p n) via Lucas with a factorial table when p is a small prime, Space: O(1) direct, O(p) for Lucas",
+  "c": "#include <vector>\n\nlong long mod_pow(long long a, long long e, long long mod) {\n    long long res = 1;\n    a %= mod;\n    while (e > 0) {\n        if (e & 1) res = (__int128)res * a % mod;\n        a = (__int128)a * a % mod;\n        e >>= 1;\n    }\n    return res;\n}\n\n// Valid when p is prime and p > k (n can be up to 10^18).\nlong long nCr_huge_n_small_k(long long n, long long k, long long p) {\n    if (k < 0 || k > n) return 0;\n    if (k > n - k && n - k <= 1000000) k = n - k;\n    long long num = 1, den = 1;\n    for (long long i = 0; i < k; ++i) {\n        num = (__int128)num * ((n - i) % p) % p;\n        den = (__int128)den * ((i + 1) % p) % p;\n    }\n    return (__int128)num * mod_pow(den, p - 2, p) % p;\n}\n\n// Lucas's theorem for small prime p and arbitrary n, k: O(p) factorial table, then O(1) per digit.\nlong long lucas_nCr(long long n, long long k, long long p) {\n    if (k < 0 || k > n) return 0;\n    std::vector<long long> fact(p, 1), inv_fact(p, 1);\n    for (long long i = 1; i < p; ++i) fact[i] = fact[i - 1] * i % p;\n    inv_fact[p - 1] = mod_pow(fact[p - 1], p - 2, p);\n    for (long long i = p - 1; i >= 1; --i) inv_fact[i - 1] = inv_fact[i] * i % p;\n    long long ans = 1;\n    while (k > 0) { // once k runs out, every remaining digit gives C(n_i, 0) = 1\n        long long ni = n % p, ki = k % p;\n        if (ki > ni) return 0;\n        ans = ans * fact[ni] % p * inv_fact[ki] % p * inv_fact[ni - ki] % p;\n        n /= p;\n        k /= p;\n    }\n    return ans;\n}",
+  "pt": [
+   "Using nCr_huge_n_small_k when k >= p: den becomes 0 mod p (must switch to Lucas's Theorem when p <= k).",
+   "Replacing k by n - k blindly when n = 10^18 and k = 5: n - k is huge! Only replace k by n - k if n - k < k.",
+   "Applying Lucas's Theorem to a composite modulus (fails! Composite moduli require Prime-Power Lucas / CRT).",
+   "Evaluating each digit binomial C(n_i, k_i) by the direct product: that costs up to O(p) per digit, O(p log_p n) in total. Build the factorial table mod p once (and keep it across queries) so each digit is O(1)."
+  ],
+  "pr": [
+   "SPOJ LUCAS",
+   "CodeChef: Binomial Coefficient mod small prime"
+  ]
+ },
+ "comb-erdos-szekeres": {
+  "c": "#include <algorithm>\n#include <vector>\n\n// Given distinct elements of length >= (r-1)*(s-1)+1, returns indices of an LIS of length r\n// or an LDS of length s in O(N log N). Returns {} if neither exists (possible only for shorter input, e.g. empty a).\nstd::vector<int> erdos_szekeres_witness(const std::vector<int>& a, int r, int s) {\n    auto find_lis = [&](bool negate) -> std::vector<int> {\n        int n = static_cast<int>(a.size());\n        std::vector<long long> tail_val; // long long: -a[i] overflows int for INT_MIN\n        std::vector<int> tail_idx, parent(n, -1);\n        for (int i = 0; i < n; ++i) {\n            long long x = negate ? -static_cast<long long>(a[i]) : a[i];\n            auto it = std::lower_bound(tail_val.begin(), tail_val.end(), x);\n            int pos = static_cast<int>(it - tail_val.begin());\n            if (it == tail_val.end()) {\n                tail_val.push_back(x);\n                tail_idx.push_back(i);\n            } else {\n                *it = x;\n                tail_idx[pos] = i;\n            }\n            if (pos > 0) parent[i] = tail_idx[pos - 1];\n        }\n        std::vector<int> seq;\n        for (int cur = tail_idx.empty() ? -1 : tail_idx.back(); cur != -1; cur = parent[cur]) seq.push_back(cur);\n        std::reverse(seq.begin(), seq.end());\n        return seq;\n    };\n    auto lis = find_lis(false);\n    if (static_cast<int>(lis.size()) >= r) { lis.resize(r); return lis; }\n    auto lds = find_lis(true);\n    if (static_cast<int>(lds.size()) >= s) { lds.resize(s); return lds; }\n    return {};\n}",
+  "pr": [
+   "USACO Gold: LIS decomposition"
+  ]
+ },
+ "geo-rotation-angles": {
+  "c": "#include <algorithm>\n#include <cmath>\n\nstruct PtD {\n    long double x = 0, y = 0;\n    PtD operator+(PtD o) const { return {x + o.x, y + o.y}; }\n    PtD operator-(PtD o) const { return {x - o.x, y - o.y}; }\n};\n\ninline long double dot(PtD a, PtD b) { return a.x * b.x + a.y * b.y; }\ninline long double cross(PtD a, PtD b) { return a.x * b.y - a.y * b.x; }\n\ninline PtD rotate_ccw(PtD v, long double theta) {\n    long double c = std::cos(theta), s = std::sin(theta);\n    return {v.x * c - v.y * s, v.x * s + v.y * c};\n}\n\ninline PtD rotate_around(PtD v, PtD pivot, long double theta) {\n    return pivot + rotate_ccw(v - pivot, theta);\n}\n\n// Signed angle from u to v in (-pi, pi], u != 0, v != 0.\ninline long double signed_angle(PtD u, PtD v) {\n    // + 0.0L turns a cross product of -0 into +0, so opposite vectors give +pi, not -pi.\n    return std::atan2(cross(u, v) + 0.0L, dot(u, v));\n}\n\n// Unsigned angle in [0, pi], accurate near 0 and pi.\ninline long double angle_between(PtD u, PtD v) {\n    return std::atan2(std::fabs(cross(u, v)), dot(u, v));\n}",
+  "pt": [
+   "std::atan2 takes y FIRST and x SECOND: writing atan2(dot, cross) swaps sine and cosine and gives π/2 - θ.",
+   "Using acos(dot / (|u||v|)) loses half its precision digits when θ ≈ 0 (because cos θ ≈ 1 - θ²/2) and throws NaN if rounding yields > 1.0.",
+   "Negative zero: for u = (-1, 0), v = (1, 0) the floating-point cross product is -0, and atan2(-0, -1) = -π, outside (-π, π]. Add 0.0 to the cross product (or compute it in integers) before calling atan2."
+  ]
+ },
+ "geo-circles-intersections": {
+  "s": "1. Line L = P + t v (v ≠ 0) and Circle (C, r):\n   Let Q be the orthogonal projection of C onto L, d = |Q - C|.\n   - d > r + ε: 0 intersections.\n   - |d - r| ≤ ε: 1 tangent point Q.\n   - d < r - ε: 2 points Q ± h · (v / |v|) where h = √(max(0, r² - d²)).\n2. Circle (C₁, r₁) and Circle (C₂, r₂) with d = |C₂ - C₁|:\n   - d = 0 and r₁ = r₂: coincident (∞ points).\n   - d > r₁ + r₂ + ε or d < |r₁ - r₂| - ε (including d = 0, r₁ ≠ r₂): 0 points.\n   - Otherwise let a = (r₁² - r₂² + d²) / (2d) and h = √(max(0, r₁² - a²)), u = (C₂ - C₁) / d.\n     Radical point P₀ = C₁ + a u; intersection points are P₀ ± h u^⊥ (1 tangent point P₀ if |d - (r₁ + r₂)| ≤ ε or |d - |r₁ - r₂|| ≤ ε).",
+  "c": "#include <algorithm>\n#include <cmath>\n#include <vector>\n\nstruct PtD {\n    long double x = 0, y = 0;\n    PtD operator+(PtD o) const { return {x + o.x, y + o.y}; }\n    PtD operator-(PtD o) const { return {x - o.x, y - o.y}; }\n    PtD operator*(long double k) const { return {x * k, y * k}; }\n};\n\ninline long double dot(PtD a, PtD b) { return a.x * b.x + a.y * b.y; }\n\ninline std::vector<PtD> intersect_line_circle(PtD p, PtD v, PtD c, long double r, long double eps = 1e-11L) {\n    long double v2 = dot(v, v);\n    long double t = dot(c - p, v) / v2;\n    PtD q = p + v * t;\n    long double d = std::hypot(q.x - c.x, q.y - c.y);\n    if (d > r + eps) return {};\n    if (d >= r - eps) return {q}; // tangent: compare d with r, not h with 0\n    long double h2 = std::max(0.0L, r * r - d * d);\n    PtD step = v * std::sqrt(h2 / v2);\n    return {q - step, q + step};\n}\n\ninline std::vector<PtD> intersect_circle_circle(PtD c1, long double r1, PtD c2, long double r2, long double eps = 1e-11L) {\n    PtD diff = c2 - c1;\n    long double d = std::hypot(diff.x, diff.y);\n    if (d <= eps) return {}; // concentric (0 or coincident)\n    long double sum = r1 + r2, gap = std::fabs(r1 - r2);\n    if (d > sum + eps || d < gap - eps) return {};\n    long double a = (r1 * r1 - r2 * r2 + d * d) / (2.0L * d);\n    PtD u = diff * (1.0L / d);\n    PtD p0 = c1 + u * a;\n    if (d >= sum - eps || d <= gap + eps) return {p0}; // outer or inner tangency\n    long double h = std::sqrt(std::max(0.0L, r1 * r1 - a * a));\n    PtD perp = {-u.y * h, u.x * h};\n    return {p0 + perp, p0 - perp};\n}",
+  "pt": [
+   "Concentric circles (d = 0) cause division by zero in a = (...)/(2d); always check d <= eps first and distinguish r₁ == r₂ (coincident) vs r₁ != r₂ (disjoint).",
+   "At tangent points, floating-point rounding often produces r₁² - a² ≈ -1e-17; always clamp with std::max(0.0L, ...).",
+   "Do not detect tangency by h ≤ ε: h = √(r² - d²) magnifies rounding, so an error of 1e-18 in r² - d² already gives h ≈ 1e-9 and a tangent circle returns 2 points. Compare distances instead: |d - r| ≤ ε, |d - (r₁ + r₂)| ≤ ε or |d - |r₁ - r₂|| ≤ ε."
+  ]
+ },
+ "geo-3d-basics": {
+  "c": "#include <cmath>\n#include <cstdint>\n\nusing i64 = long long;\nusing i128 = __int128_t;\n\nstruct Pt3 {\n    i64 x = 0, y = 0, z = 0;\n    constexpr Pt3 operator+(Pt3 o) const { return {x + o.x, y + o.y, z + o.z}; }\n    constexpr Pt3 operator-(Pt3 o) const { return {x - o.x, y - o.y, z - o.z}; }\n};\n\n// Fits in i128 for |components| <= 1e18.\nconstexpr i128 dot(Pt3 a, Pt3 b) {\n    return (i128)a.x * b.x + (i128)a.y * b.y + (i128)a.z * b.z;\n}\n\nconstexpr Pt3 cross_i64(Pt3 a, Pt3 b) {\n    // Only use when |components| <= 2e9: each product is <= 4e18, their difference <= 8e18 fits in i64.\n    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};\n}\n\n// Exact 6 * Volume of tetrahedron ABCD (safe for |coords| <= 1e9 via i128).\nconstexpr i128 six_tetra_volume(Pt3 a, Pt3 b, Pt3 c, Pt3 d) {\n    Pt3 u = b - a, v = c - a, w = d - a;\n    i128 cx = (i128)u.y * v.z - (i128)u.z * v.y;\n    i128 cy = (i128)u.z * v.x - (i128)u.x * v.z;\n    i128 cz = (i128)u.x * v.y - (i128)u.y * v.x;\n    i128 det = cx * w.x + cy * w.y + cz * w.z;\n    return det < 0 ? -det : det;\n}\n\ninline long double point_line_dist_3d(Pt3 p, Pt3 a, Pt3 b) {\n    Pt3 u = b - a, v = p - a;\n    i128 cx = (i128)u.y * v.z - (i128)u.z * v.y;\n    i128 cy = (i128)u.z * v.x - (i128)u.x * v.z;\n    i128 cz = (i128)u.x * v.y - (i128)u.y * v.x;\n    long double num = std::sqrt((long double)cx * cx + (long double)cy * cy + (long double)cz * cz);\n    long double den = std::sqrt((long double)dot(u, u));\n    return den == 0.0L ? std::sqrt((long double)dot(v, v)) : num / den;\n}",
+  "pt": [
+   "3D cross product is NOT associative: (a × b) × c ≠ a × (b × c) in general.",
+   "Scalar triple product has degree 3 in coordinate differences: |coords| ≤ 1e6 gives differences up to 2e6 and 6V up to 2 · (2e6)³ = 1.6e19, which overflows i64 (max ≈ 9.2e18). Compute the cross product components and the final dot product in __int128."
+  ],
+  "pr": [
+   "Kattis: 3D Printed Statues / Tetrahedron Geometry",
+   "ICPC 3D Convex Hull & Plane Distance"
+  ]
+ },
+ "dp-counting-mod-p": {
+  "cx": "Time: Problem-dependent (e.g., O(H + W + K^2) for K obstacles in an H x W grid, including the factorial tables), Space: O(H + W + K)",
+  "s": "To count combinatorial objects modulo p without overcounting, every valid object must map to a unique state-transition path in the DP DAG. Three core canonicalization techniques eliminate double counting: (1) Ordered choice canonicalization (e.g. choosing items in increasing index); (2) First-violation conditioning (AtCoder DP Y - Grid 2): given K blocked cells sorted by (r, c), let dp[i] = number of paths from (1,1) to blocked cell P_i = (r_i, c_i) that do NOT pass through any earlier blocked cell P_j (j < i). Then dp[i] = C(r_i + c_i - 2, r_i - 1) - ∑_{j < i, r_j <= r_i, c_j <= c_i} dp[j] * C(r_i - r_j + c_i - c_j, r_i - r_j) mod p; (3) Appending target (H, W) as P_K gives dp[K] in O(K^2) after an O(H + W) factorial precomputation, instead of the O(H * W) cell-by-cell DP."
+ },
+ "alg-zeckendorf-representation": {
+  "c": "#include <cstdint>\n#include <vector>\n\n// Returns Fibonacci numbers (from F_2=1, F_3=2, ...) in Zeckendorf decomposition of n.\nstd::vector<uint64_t> zeckendorf(uint64_t n) {\n    std::vector<uint64_t> fib = {1, 2};\n    while (fib.back() <= n && fib[fib.size() - 2] <= n - fib.back()) { // next term <= n; no wrap, even for n = 0\n        fib.push_back(fib.back() + fib[fib.size() - 2]);\n    }\n    std::vector<uint64_t> res;\n    for (int i = (int)fib.size() - 1; i >= 0 && n > 0; --i) {\n        if (fib[i] <= n) {\n            res.push_back(fib[i]);\n            n -= fib[i];\n            --i; // non-consecutive skip (optional since fib[i-1] > n now)\n        }\n    }\n    return res;\n}",
+  "pt": [
+   "Avoid generating fib.back() + fib[size-2] before checking overflow against UINT64_MAX; check `fib.back() <= n && fib[size-2] <= n - fib.back()` instead. Without the first test, the unsigned subtraction wraps around for n = 0.",
+   "Be consistent about indexing F_2 = 1 vs F_1 = 1, F_2 = 1: using both F_1 and F_2 breaks uniqueness."
+  ]
+ },
+ "alg-faulhaber-bernoulli": {
+  "c": "#include <vector>\n\nconstexpr long long MOD = 998244353;\nlong long mod_pow_ntt(long long a, long long e);\nstd::vector<long long> poly_inv(const std::vector<long long>& a, int n);\n\n// Returns Bernoulli numbers B_0^-, B_1^-, ..., B_k^- mod 998244353 in O(k log k)\n// (with B_1^- = -1/2; add 1 to B_1^- to get B_1^+ = +1/2).\nstd::vector<long long> bernoulli_numbers_ntt(int k) {\n    int n = k + 1;\n    std::vector<long long> fact(n + 1, 1), inv_fact(n + 1, 1);\n    for (int i = 1; i <= n; ++i) fact[i] = fact[i - 1] * i % MOD;\n    inv_fact[n] = mod_pow_ntt(fact[n], MOD - 2);\n    for (int i = n; i >= 1; --i) inv_fact[i - 1] = inv_fact[i] * i % MOD;\n\n    // f(x) = (e^x - 1) / x = sum_{j=0}^{n-1} x^j / (j + 1)!\n    std::vector<long long> f(n);\n    for (int j = 0; j < n; ++j) f[j] = inv_fact[j + 1];\n    auto g = poly_inv(f, n); // g(x) = x / (e^x - 1)\n    std::vector<long long> B(n);\n    for (int j = 0; j < n; ++j) B[j] = g[j] * fact[j] % MOD;\n    return B;\n}\n\n// Evaluates sum_{i=1}^n i^k mod 998244353 using B^+\nlong long faulhaber_eval(long long n, int k, const std::vector<long long>& B_minus) {\n    if (n <= 0) return 0;\n    std::vector<long long> fact(k + 2, 1), inv_fact(k + 2, 1);\n    for (int i = 1; i <= k + 1; ++i) fact[i] = fact[i - 1] * i % MOD;\n    inv_fact[k + 1] = mod_pow_ntt(fact[k + 1], MOD - 2);\n    for (int i = k + 1; i >= 1; --i) inv_fact[i - 1] = inv_fact[i] * i % MOD;\n\n    long long nm = n % MOD, npow = 1, ans = 0;\n    // Accumulate from j = k down to 0 so powers of n grow incrementally\n    for (int j = k; j >= 0; --j) {\n        npow = npow * nm % MOD; // n^{k + 1 - j}\n        long long bj = B_minus[j];\n        if (j == 1) bj = (bj + 1) % MOD; // B_1^+ = +1/2 = B_1^- + 1\n        long long binom = fact[k + 1] * inv_fact[j] % MOD * inv_fact[k + 1 - j] % MOD;\n        ans = (ans + binom * bj % MOD * npow) % MOD;\n    }\n    return ans * mod_pow_ntt(k + 1, MOD - 2) % MOD;\n}",
+  "pt": [
+   "Convention trap: B_1^- = −1/2 corresponds to summing 0..n−1, while B_1^+ = +1/2 corresponds to summing 1..n. Mixing the two flips the n^k term!",
+   "Notice `inv_fact[j + 1]` in `bernoulli_numbers_ntt` requires precomputing `fact` and `inv_fact` up to `n = k + 1`, not just `k`.",
+   "If only a single k is queried (and not all coefficients of S_0..S_k), O(k) Lagrange interpolation is simpler and avoids NTT overhead; Faulhaber/Bernoulli shines when you need ALL S_0(n), ..., S_k(n) or the explicit polynomial coefficients."
+  ]
+ },
+ "comb-binomial-identities": {
+  "pr": [
+   "Codeforces 785D - Anton and School - 2 (Vandermonde)",
+   "AtCoder ABC154 F - Many Many Paths (Hockey-Stick)"
+  ]
+ },
+ "comb-pigeonhole": {
+  "pr": [
+   "Codeforces 618F - Double Knapsack (Pigeonhole)",
+   "POJ 2356 - Find a multiple"
+  ]
+ },
+ "comb-contribution": {
+  "pr": [
+   "Codeforces 817D - Imbalanced Array",
+   "AtCoder ABC220 F - Distance Sums 2"
+  ]
+ },
+ "comb-conditional-bayes": {
+  "pr": [
+   "Codeforces 540D - Bad Luck Island"
+  ]
+ },
+ "comb-invariants-parity": {
+  "pr": [
+   "Codeforces 1591D - Yet Another Sorting Problem",
+   "Codeforces 1365F - Swaps Again",
+   "Codeforces 1396B - Stoned Game (parity of the total)"
+  ]
+ }
+}

@@ -9,13 +9,15 @@ env={k:v for k,v in os.environ.items() if k!='JAVA_TOOL_OPTIONS'}; env['CLOUD']=
 J=subprocess.Popen(['java','-cp','test/cls','com.om.omgraph.H'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,env=env)
 def nat(code,srv,rev,patch):
     J.stdin.write(f"\t{code}\t{base64.b64encode(json.dumps(dict(srv=srv,rev=rev,patch=patch)).encode()).decode()}\n");J.stdin.flush();r=J.stdout.readline().rstrip('\n').split('\t'); return r if r[0]=='err' else (r[1],json.loads(base64.b64decode(r[2])))
+def np(c):
+    p=c.new_page(); p.add_init_script("localStorage.setItem('om.noauto','1')"); return p
 ok=lambda n,c:print(('PASS ' if c else 'FAIL ')+n,flush=True)
 T="Object.keys(par).map(i=>G(i,'t',''))"
 with sync_playwright() as pw:
     b=pw.chromium.launch(); E=[]
-    d=b.new_page(); d.on('pageerror',lambda e:E.append(str(e))); d.goto(url); d.wait_for_timeout(600); d.evaluate("edit('root')"); d.keyboard.type('Laptop'); d.keyboard.press('Enter'); d.wait_for_timeout(5000)
+    d=np(b); d.on('pageerror',lambda e:E.append(str(e))); d.goto(url); d.wait_for_timeout(600); d.evaluate("edit('root')"); d.keyboard.type('Laptop'); d.keyboard.press('Enter'); d.wait_for_timeout(5000)
     code=json.load(open('/tmp/omd/pairing.json'))['code']
-    w=b.new_context(viewport={'width':390,'height':800}).new_page(); w.on('pageerror',lambda e:E.append(str(e))); w.goto('http://127.0.0.1:47900/app'); w.wait_for_timeout(400)
+    w=np(b.new_context(viewport={'width':390,'height':800})); w.on('pageerror',lambda e:E.append(str(e))); w.goto('http://127.0.0.1:47900/app'); w.wait_for_timeout(400)
     w.evaluate("localStorage.setItem('om.web',JSON.stringify({D:{root:{t:['1700000000000-00000-abcdef','Web'],o:['0',1]}}}))")
     w.fill('#c','ZZZZ9999'); w.click('button'); w.wait_for_timeout(500); ok('stranger stays out','does not open' in w.inner_text('#m')); w.screenshot(path='test/shots/w_login.png')
     w.fill('#c',code.lower()); w.click('button'); w.wait_for_timeout(2500); ok('web has both starters',set(w.evaluate(T))=={'Laptop','Web'}); d.wait_for_timeout(5500); ok('laptop has both',set(d.evaluate(T))=={'Laptop','Web'})
@@ -26,7 +28,7 @@ with sync_playwright() as pw:
     # laptop restarts after the web page changed its first node
     root=d.evaluate("Object.keys(par).find(i=>G(i,'t')==='Laptop')"); d.close(); D.terminate(); D.wait()
     w.evaluate("act(()=>put('root','t','Renamed'))".replace("'root'",json.dumps(root))); w.wait_for_timeout(6000)
-    D,url=dk(); d=b.new_page(); d.on('pageerror',lambda e:E.append(str(e))); d.goto(url); d.wait_for_timeout(8000)
+    D,url=dk(); d=np(b); d.on('pageerror',lambda e:E.append(str(e))); d.goto(url); d.wait_for_timeout(8000)
     a,c=sorted(d.evaluate(T)),sorted(w.evaluate(T)); ok('restart: both sides equal',a==c); ok('restart: no duplicates',len(a)==len(set(a)) and len(c)==len(set(c))); ok('restart: rename kept','Renamed' in a and 'Renamed' in c)
     # new code on the laptop cuts off the old one
     urllib.request.urlopen(urllib.request.Request(urllib.parse.urljoin(url,'/api/newcode'),b'',{'X-K':urllib.parse.parse_qs(urllib.parse.urlparse(url).query)['k'][0]})); C.terminate(); C.wait(); C=cl(); w.wait_for_timeout(6000)

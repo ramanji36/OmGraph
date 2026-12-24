@@ -47,6 +47,7 @@ def run(browser, phone):
     ctx.set_default_timeout(5000)
     if phone: ctx.add_init_script(NATIVE)
     ctx.add_init_script(CSP)
+    ctx.add_init_script("try{localStorage.setItem('om.noauto','1')}catch{}")
     p, errs = ctx.new_page(), []
     p.on("pageerror", lambda e: errs.append("page: " + str(e)))
     p.on("console", lambda m: errs.append("console: " + m.text) if m.type in ("error", "warning") else None)
@@ -76,7 +77,7 @@ def run(browser, phone):
         wait(550)
     def add(name):
         js("select(null)"); press(p.locator("#bSet")); btn_tab = p.get_by_role("tab", name="Atlas"); press(btn_tab)
-        p.get_by_role("button", name="Add all topics").wait_for(); btn(name); wait(500)
+        p.get_by_role("button", name="Bring back all topics").wait_for(); btn(name); wait(500)
     alive = lambda: js("Object.keys(par).length")
     snap = lambda: js("JSON.stringify(Object.keys(par).sort().map(i=>[i,G(i,'t'),G(i,'p'),G(i,'b'),G(i,'r')]))")
     text = lambda s: p.locator(s).text_content()
@@ -102,10 +103,10 @@ def run(browser, phone):
         press(p.locator("#bRedo")); wait(300); ok("redo brings it back", snap() == s); press(p.locator("#bUndo")); wait(300)
         add(dom["t"]); ok("area can be added again after undo", snap() == s, alive() - base)
         if snap() != s: js("redo()")
-        add("Add all topics"); ok("all topics", alive() == base + 1 + ND + N, alive() - base)
-        a = snap(); add("Add all topics"); ok("all topics twice adds nothing", snap() == a)
+        add("Bring back all topics"); ok("all topics", alive() == base + 1 + ND + N, alive() - base)
+        a = snap(); add("Bring back all topics"); ok("all topics twice adds nothing", snap() == a)
         press(p.locator("#bUndo")); wait(300); ok("undo removes only the last add", snap() == s)
-        add("Add all topics"); ok("all topics again after undo", snap() == a, alive() - base)
+        add("Bring back all topics"); ok("all topics again after undo", snap() == a, alive() - base)
         if snap() != a: js("redo()")
         ok("each topic is there once and sits in its own area", js("""()=>{const r=Object.keys(par).map(i=>G(i,'r')).filter(Boolean);
           const top=i=>{while(par[i]&&par[i]!==aid('root'))i=par[i];return i};
@@ -139,11 +140,11 @@ def run(browser, phone):
             if not t: continue
             visit(nid(t)); names = p.locator("#read .go button").all_text_contents()
             ok(f"reader shows atlas text ({kind})", js("t=>document.querySelector('#rt').textContent===Study.brief(t)", t) and p.locator("#read").is_visible())
-            ok(f"reader buttons ({kind})", names == (["Proof and code"] if kind == "none" else ["Watch", "Proof and code"]), names)
+            ok(f"reader buttons ({kind})", names == (["Proof and code"] if kind == "none" else ["Full animation", "Proof and code"]), names)
         t = pick["one"] or pick["many"]; way = 0
         for how in ("Escape", "close button", "omBack", "Escape inside the animation"):
             if phone and how.startswith("Escape i"): continue
-            visit(nid(t)); btn("Watch", "#read"); 
+            visit(nid(t)); btn("Full animation", "#read"); 
             if not pick["one"]: press(p.locator("#panel .st-watch button").first)
             wait(500)
             f = p.locator("#film iframe").element_handle().content_frame()
@@ -158,7 +159,7 @@ def run(browser, phone):
         visit(nid(t)); btn("Proof and code", "#read"); wait(200)
         ok("Proof and code opens the topic", js("panelKind") == "study" and len(text("#pb")) > 20)
         if pick["many"]:
-            visit(nid(pick["many"])); btn("Watch", "#read"); wait(200); press(p.locator("#panel .st-watch button").nth(1)); wait(400)
+            visit(nid(pick["many"])); btn("Full animation", "#read"); wait(200); press(p.locator("#panel .st-watch button").nth(1)); wait(400)
             ok("second animation opens from the topic", film_open()); js("omBack()"); ok("back returns to the topic", not film_open() and js("panelKind") == "study")
             js("omBack()"); ok("back again closes the topic", js("!panelKind"))
     section("reading", reading)
@@ -196,7 +197,7 @@ def run(browser, phone):
         t = pick["one"] or pick["many"]; title = js("t=>CPA.topics[t].t", t)
         visit(own); ok("plain node: no topic buttons, usual hint", p.locator("#read .go button").count() == 0 and "No text yet" in text("#rt"))
         press(p.locator("#bar").get_by_role("button", name="Write")); wait(150)
-        ok("plain node: empty Write, only Link offered", p.locator("#wb").input_value() == "" and p.locator("#pb .btns button").all_text_contents() == ["Link a CP topic"])
+        ok("plain node: empty Write, only Link and Add HTML offered", p.locator("#wb").input_value() == "" and p.locator("#pb .btns button").all_text_contents() == ["Link a CP topic", "Add HTML"])
         p.locator("#wb").fill("my words"); wait(100); ok("plain node: typing works", js("i=>G(i,'b')", own) == "my words"); p.locator("#wb").fill("")
         btn("Link a CP topic"); q = p.locator("#pb input"); q.fill("zzqqxx"); ok("search says when nothing matches", "Nothing found" in text("#pb"))
         q.fill(title); press(p.locator("#pb .res").first); wait(300)
@@ -218,7 +219,7 @@ def run(browser, phone):
         ok("a linked node shows its topic after reload", p.locator("#read .go button").count() > 0 and js("i=>document.querySelector('#rt').textContent===Study.brief(G(i,'r'))", own))
         load(); js("i=>{select(i);openPanel('write')}", own); until("atlasReady()"); wait(300)
         ok("Write opened before the atlas is ready fills in", js("i=>document.querySelector('#wb').value===Study.textOf(G(i,'r'))", own))
-        js("closePanel()"); add("Add all topics"); ok("adding after reload adds nothing", snap() == a)
+        js("closePanel()"); add("Bring back all topics"); ok("adding after reload adds nothing", snap() == a)
     section("reloading", reloading)
     ok("no page, CSP or loading errors", not errs, errs[:4])
     ctx.close()

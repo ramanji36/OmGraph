@@ -162,6 +162,19 @@ h1{font-size:20px;line-height:1.3;font-weight:600;margin:0;overflow-wrap:anywher
 .wrap.big .player .btn .arrow{display:none}
 @media (orientation:portrait){.wrap.big{width:100vh;height:100vw;transform-origin:0 0;transform:translateX(100vw) rotate(90deg)}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* small player inside a node card */
+body.mini{background:var(--panel);overflow:hidden}
+.mini .wrap{max-width:none;padding:0;height:100vh;display:flex;flex-direction:column}
+.mini header,.mini .scenes,.mini .under,.mini .codebox,.mini .scene-name,.mini #extra,.mini .spd,.mini .bar,.mini #count,.mini .arrow{display:none!important}
+.mini .grid{flex:1;min-height:0;display:flex;flex-direction:column;align-items:stretch;gap:0}
+.mini .card{border:0;border-radius:0}
+.mini .stagewrap{flex:1;min-height:0;padding:4px 8px;margin:0}
+.mini #stage{height:100%}
+.mini .saybox{min-height:0;height:62px;padding:4px 12px;overflow-y:auto}
+.mini #say{font-size:13.5px;line-height:1.4}
+.mini .player{position:static;margin:0;padding:2px 8px 6px;gap:6px;flex-wrap:nowrap}
+.mini .player .btn{flex:1;font-size:13px}
 """
 
 # ---------------------------------------------------------------- theme part of kit.js (runs in <head>, before first paint)
@@ -282,6 +295,12 @@ PATCHES = [
     ("render(f.els||[],instant);markLines(f.line);", 'fit(si);render(f.els||[],instant);markLines(f.line);fixLinks(document.getElementById("wrap"));'),
     # a try-it run replaces the frames of its scene: measure again
     ("T.scenes[T.tryIndex].frames=fr;", "T.scenes[T.tryIndex].frames=fr;fitScene=-1;"),
+    ('show(0,true);\n  }', 'show(0,true);if(MINI)mini();\n  }\n'
+     '  /* inside a node card: only the picture, one sentence and the buttons; loops over the key idea and the example */\n'
+     '  const HASH=location.hash,MINI=/[#&]mini=1/.test(HASH);let loop=null;\n'
+     '  function mini(){document.body.classList.add("mini");const v=/[#&]speed=([\\d.]+)/.exec(HASH);if(v)speed=Math.max(.25,Math.min(3,+v[1]||1));'
+     'loop=[sceneStart[2]||0,(sceneStart[4]||frames.length)-1];show(loop[0],true);if(/[#&]play=1/.test(HASH)&&!matchMedia("(prefers-reduced-motion:reduce)").matches)setPlay(true);}'),
+    ('if(idx<frames.length-1){show(idx+1);schedule();}else setPlay(false);', 'if(loop&&idx===loop[1]){show(loop[0]);schedule();}else if(idx<frames.length-1){show(idx+1);schedule();}else setPlay(false);'),
     ('$("speed").oninput=', '$("big").onclick=()=>setBig(!$("wrap").classList.contains("big"));phone.addEventListener("change",()=>fit(frames[idx]._s,true));\n    $("speed").oninput='),
     ('if(e.key==="ArrowRight")', 'if(e.key==="Escape"){if(parent!==window&&!$("wrap").classList.contains("big"))parent.postMessage({type:"om-close"},"*");setBig(false);}else if(e.key==="ArrowRight")'),
 ]

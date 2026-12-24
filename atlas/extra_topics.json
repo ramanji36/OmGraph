@@ -1,0 +1,1133 @@
+[
+ {
+  "id": "graphs-blossom",
+  "d": "graphs",
+  "t": "Blossom algorithm (maximum matching in general graphs)",
+  "l": "advanced",
+  "p": [
+   "graphs-hopcroft-karp"
+  ],
+  "cx": "One phase: the BFS pushes each vertex at most once and scans each edge from both ends: O(n + m).\nEach contraction costs O(n) (lca walk, markPath, relabel bases) and cuts the number of distinct bases, so at most n per phase: O(n²) per phase.\nn phases (one per vertex): O(n³) total (m ≤ n²). For n = 500 that is about 10⁸ simple steps.",
+  "w": "Trying all alternating paths (or all edge subsets) is exponential. We need a polynomial way to handle odd cycles.",
+  "u": "",
+  "i": "Search for augmenting paths with even/odd labels. An edge between two even vertices closes an odd cycle; shrink it to its base, keep searching, and unroll it the even way when you flip the path. O(n³).",
+  "s": "A general graph (not bipartite: it has the odd cycle 1-2-3-4-5). Find the largest set of edges with no shared vertex.\nAnswer here: 4 edges, everyone matched. The hard part is that odd cycles exist, so the bipartite tools fail.",
+  "pf": "Run the even/odd search properly. When an edge joins two even vertices (3 and 4), it closes an odd cycle: a blossom. Its base 1 is where both root paths meet.\nEvery blossom vertex can be reached at even parity by going round the right way. So shrink the blossom into one even super-vertex and keep searching.\nIn the shrunken graph the edge 2–8 now leaves an even vertex, and 8 is free: an augmenting path 7 – 6 = blossom – 8.\nExpand it again: inside the blossom go from 2 to the base the even way (2 = 3 – 4 = 5 – 1). The reversed parent pointers already encode this route.\nFlip it: a perfect matching. Contract on odd cycles, search, expand on the way back: that is Edmonds' blossom algorithm.\nClaim 1: we only need to find augmenting paths, one at a time.\nClaim 2: 3–4 joins two even vertices; with paths 3 = 2 – 1 and 4 = 5 – 1 it forms a 5-cycle with 2 matching edges.\nClaim 3: 2 and 5 were odd, but each is even the other way round, so all five join the queue.\nClaim 4: the path through the shrunken blossom expands to a real augmenting path.\nClaim 5: every free vertex is tried once; the result is maximum.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nint n;\nvector<vector<int>> g;\nvector<int> match, p, base;              // p[x] = parent of odd vertex x in the search tree\nvector<bool> used, blossom;              // used = even (outer) vertex, already queued\nqueue<int> q;\n\nint lca(int a, int b) {                  // first common base on the two paths to the root\n    vector<bool> seen(n, false);\n    while (true) {\n        a = base[a]; seen[a] = true;\n        if (match[a] == -1) break;       // reached the root\n        a = p[match[a]];\n    }\n    while (true) {\n        b = base[b];\n        if (seen[b]) return b;\n        b = p[match[b]];\n    }\n}\n\nvoid markPath(int v, int b, int child) { // walk v -> base b, marking the cycle\n    while (base[v] != b) {\n        blossom[base[v]] = blossom[base[match[v]]] = true;\n        p[v] = child;                    // odd cycle vertices get a parent the other way round\n        child = match[v];\n        v = p[match[v]];\n    }\n}\n\nint findPath(int root) {                 // BFS for an augmenting path from a free root\n    used.assign(n, false); p.assign(n, -1);\n    for (int i = 0; i < n; i++) base[i] = i;\n    used[root] = true;\n    q = queue<int>(); q.push(root);\n    while (!q.empty()) {\n        int v = q.front(); q.pop();      // v is even\n        for (int to : g[v]) {\n            if (base[v] == base[to] || match[v] == to) continue;   // inside one blossom, or own matching edge\n            if (to == root || (match[to] != -1 && p[match[to]] != -1)) {   // to is even too: odd cycle\n                int b = lca(v, to);\n                blossom.assign(n, false);\n                markPath(v, b, to);\n                markPath(to, b, v);\n                for (int i = 0; i < n; i++)\n                    if (blossom[base[i]]) {       // contract: the whole blossom gets base b\n                        base[i] = b;\n                        if (!used[i]) { used[i] = true; q.push(i); }   // its odd vertices turn even\n                    }\n            } else if (p[to] == -1) {             // to is new: it becomes odd\n                p[to] = v;\n                if (match[to] == -1) return to;   // free: augmenting path found\n                int w = match[to];                // its partner becomes even\n                used[w] = true;\n                q.push(w);\n            }\n        }\n    }\n    return -1;\n}\n\nint main() {\n    int m;\n    cin >> n >> m;\n    g.assign(n, {});\n    for (int i = 0; i < m; i++) {\n        int a, b; cin >> a >> b; a--; b--;\n        if (a == b) continue;\n        g[a].push_back(b); g[b].push_back(a);\n    }\n    match.assign(n, -1); base.assign(n, 0);\n    int res = 0;\n    for (int v = 0; v < n; v++)\n        if (match[v] == -1) {\n            int u = findPath(v);\n            if (u == -1) continue;\n            res++;\n            while (u != -1) {                     // flip the path back to the root\n                int pv = p[u], ppv = match[pv];\n                match[u] = pv; match[pv] = u;\n                u = ppv;\n            }\n        }\n    cout << res << \"\\n\";\n    for (int v = 0; v < n; v++)\n        if (match[v] > v) cout << v + 1 << \" \" << match[v] + 1 << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/23-graphs-blossom.html",
+    "Blossom algorithm (maximum matching in general graphs)"
+   ]
+  ],
+  "pt": [
+   "Compare bases, not vertices. lca, the same-blossom test and markPath all work on base[]; nested blossoms break code that uses raw vertices.",
+   "Relabel every vertex whose base is in the blossom (whole earlier blossoms too), and push the ones not yet even. Missing one loses paths.",
+   "Kuhn is wrong here. On a non-bipartite graph the bipartite DFS silently returns too small a matching. Check bipartiteness first; if it holds, use Kuhn or Hopcroft–Karp.",
+   "\"Pair up people / items, any two compatible ones may pair\": maximum matching in a general graph, n ≤ ~500",
+   "Does a perfect matching exist? Minimum edge cover in a general graph = n − matching",
+   "Tutte / Gallai–Edmonds structure questions: which vertices are always matched?",
+   "Randomised Tutte matrix. Matching size = rank / 2 of the skew-symmetric matrix with random values; Gaussian elimination mod p is O(n³) and very short, but gives the size only (pairs need more work).",
+   "Greedy start. Seed the matching greedily before the phases: same answer, far fewer searches.",
+   "Weighted version (max-weight general matching) needs blossoms with duals: a much heavier O(n³) code; use a tested library."
+  ],
+  "pr": [
+   "Work Scheduling (Timus 1099) · Timus · easy — plain general matching, print pairs",
+   "Matching on General Graph · Library Checker · medium — n ≤ 500, m ≤ 124750",
+   "General graph matching (UOJ 79) · UOJ · medium — the classic template test",
+   "Bimatching (1089B) · Codeforces · hard — model the pairs-of-pairs as a general matching"
+  ]
+ },
+ {
+  "id": "graphs-flows-with-lower-bounds",
+  "d": "graphs",
+  "t": "Flows with lower bounds",
+  "l": "advanced",
+  "p": [
+   "graphs-dinic"
+  ],
+  "cx": "The auxiliary graph adds 2 vertices and at most n + 2 edges: here 6 vertices and 6 + 4 + 2 edges (original, S/T, the two ∞ helpers).\nBuilding it is linear. Then two max flows on that graph: one S → T for feasibility, one s → t to optimise (a third, t → s, if you also want the minimum).\nSo the cost is that of the max-flow algorithm you plug in: Dinic is `O(V²E)` in general and much faster on unit-ish graphs. The reduction adds no log factor.",
+  "w": "With 20 edges of capacity 10 that is 11²⁰ ≈ 6.7·10²⁰ vectors. We want one ordinary max-flow call instead.",
+  "u": "",
+  "i": "Pay each lower bound up front, settle the resulting surpluses and debts with a super source and sink, close s-t into a circulation with an infinite t → s edge, then optimise with ordinary max flow.",
+  "s": "A directed network where every edge carries a lower bound l and a capacity c: its flow must satisfy `l ≤ f ≤ c`.\nEvery vertex except s and t conserves flow. Find a feasible s-t flow, then the maximum (and minimum) value, or report that none exists.",
+  "pf": "Zoom in on one edge: u → v must carry at least 2, at most 5. Max flow only knows upper bounds.\nPay the 2 units up front: `f = 2 + g`, `0 ≤ g ≤ 3`. Those 2 units already arrived at v and already left u.\nSo v must send 2 more than it gets through g-edges: a super source S hands it those 2. And u must receive 2 more than it sends: it drains 2 to a super sink T.\nHere the 2 units from v can only reach u by going v → t → s → u. The extra edge `t → s` with capacity ∞ lets flow that reaches t come back to s.\nRun max flow from S to T. It saturates S→v: every surplus is paid, so a flow meeting all bounds exists. Feasible ⇔ maxflow(S, T) = sum of surpluses.\nTranslate back with `f = l + g`: every edge carries 2, value 2 (the flow on t → s). Then delete the helpers and run ordinary max flow from s to t on the residual graph.\nClaim 1: each forced edge (cyan) moves l units of excess from its tail to its head.\nClaim 2: a saturated S or T edge (cyan) is exactly the imbalance the forced units created.\nClaim 3: the dashed cut around S has capacity need; reaching it is the certificate of feasibility.\nClaim 4: the units on the ∞ edge are exactly the units that left s and reached t.\nClaim 5: after the helpers go, the final flow is a max flow that never left its bounds.\nAll five hold: one max flow decides feasibility, a second one optimises.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nconst ll INF = (ll)1e18;\n\nstruct Dinic {\n    struct Edge { int to; ll cap, orig; };\n    vector<Edge> e;\n    vector<vector<int>> g;\n    vector<int> level, it;\n    Dinic(int n) : g(n), level(n), it(n) {}\n    int addEdge(int u, int v, ll c) {    // returns the id of the forward edge\n        g[u].push_back(e.size()); e.push_back({v, c, c});\n        g[v].push_back(e.size()); e.push_back({u, 0, 0});\n        return (int)e.size() - 2;\n    }\n    ll flowOn(int id) { return e[id].orig - e[id].cap; }\n    bool bfs(int s, int t) {\n        fill(level.begin(), level.end(), -1);\n        queue<int> q; q.push(s); level[s] = 0;\n        while (!q.empty()) {\n            int u = q.front(); q.pop();\n            for (int id : g[u])\n                if (e[id].cap > 0 && level[e[id].to] < 0) { level[e[id].to] = level[u] + 1; q.push(e[id].to); }\n        }\n        return level[t] >= 0;\n    }\n    ll dfs(int u, int t, ll f) {\n        if (u == t) return f;\n        for (int& i = it[u]; i < (int)g[u].size(); i++) {\n            int id = g[u][i], v = e[id].to;\n            if (e[id].cap > 0 && level[v] == level[u] + 1) {\n                ll d = dfs(v, t, min(f, e[id].cap));\n                if (d > 0) { e[id].cap -= d; e[id ^ 1].cap += d; return d; }\n            }\n        }\n        return 0;\n    }\n    ll maxflow(int s, int t) {\n        ll total = 0;\n        while (bfs(s, t)) {\n            fill(it.begin(), it.end(), 0);\n            while (ll f = dfs(s, t, INF)) total += f;\n        }\n        return total;\n    }\n};\n\nint n, m, s, t;\nvector<array<ll, 4>> E;                      // u, v, low, cap\n\n// feasible flow with l <= f <= c, then push it to the max (or pull it to the min)\nbool solve(bool maximize, ll& value, vector<ll>& flow) {\n    Dinic D(n + 2);\n    int S = n, T = n + 1;                    // super source / super sink\n    vector<ll> excess(n, 0);\n    vector<int> id(m);\n    for (int i = 0; i < m; i++) {\n        auto [u, v, l, c] = E[i];\n        id[i] = D.addEdge(u, v, c - l);      // only the part above the lower bound is free\n        excess[v] += l;                      // l units are forced into v ...\n        excess[u] -= l;                      // ... and out of u\n    }\n    int ts = D.addEdge(t, s, INF);           // t -> s turns the s-t flow into a circulation\n    int st = D.addEdge(s, t, INF);           // (and s -> t, in case the value may be negative)\n    ll need = 0;\n    for (int v = 0; v < n; v++) {\n        if (excess[v] > 0) { D.addEdge(S, v, excess[v]); need += excess[v]; }   // demand node\n        if (excess[v] < 0) D.addEdge(v, T, -excess[v]);\n    }\n    if (D.maxflow(S, T) != need) return false;   // some lower bound cannot be met\n    value = D.flowOn(ts) - D.flowOn(st);     // a feasible flow of this value exists\n    D.e[ts].cap = D.e[ts ^ 1].cap = 0;       // delete the two helper edges\n    D.e[st].cap = D.e[st ^ 1].cap = 0;\n    if (maximize) value += D.maxflow(s, t);  // push more from s to t\n    else value -= D.maxflow(t, s);           // or pull back as much as possible\n    flow.assign(m, 0);\n    for (int i = 0; i < m; i++) flow[i] = E[i][2] + D.flowOn(id[i]);\n    return true;\n}\n\nint main() {\n    cin >> n >> m >> s >> t; s--; t--;\n    E.resize(m);\n    for (auto& [u, v, l, c] : E) { cin >> u >> v >> l >> c; u--; v--; }\n    ll mx, mn; vector<ll> fmax, fmin;\n    if (!solve(true, mx, fmax)) { cout << -1 << \"\\n\"; return 0; }\n    solve(false, mn, fmin);\n    cout << mx << \" \" << mn << \"\\n\";\n    for (int i = 0; i < m; i++) cout << fmax[i] << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/24-graphs-flows-with-lower-bounds.html",
+    "Flows with lower bounds (l <= f <= c)"
+   ]
+  ],
+  "pt": [
+   "Delete t → s before phase 2. Left in, its reverse edge offers the feasible value again and maxflow(s, t) double counts it (and a kept s → t ∞ edge makes the answer infinite).",
+   "Feasible means = need, not > 0. Compare maxflow(S, T) with the sum of positive excesses. Add l back at the end: the real flow is `l + g`.",
+   "Min flow is a pull-back. From the feasible flow, value − maxflow(t, s). Do not run max flow on a reversed graph from zero. Values can be negative, hence the mirror s → t edge.",
+   "\"each edge must carry at least …\", \"every road used at least once\", ranges `[l, c]` on edges",
+   "Row and column sums that must lie in ranges (matrix rounding), circulation with demands, or a min path cover that uses every edge: min flow with l = 1",
+   "No s and t at all: skip the ∞ edge, it is a pure circulation. Costs too: same graph with min-cost flow."
+  ],
+  "pr": [
+   "LOJ 115: feasible circulation with lower bounds · LibreOJ · easy — no s and t: S, T only",
+   "LOJ 116: max s-t flow with lower bounds · LibreOJ · medium — exactly this page",
+   "LOJ 117: min s-t flow with lower bounds · LibreOJ · medium — the pull-back",
+   "Captain America (704D) · Codeforces · hard — rows and columns as vertices, ranges on degrees",
+   "Red-Blue Graph (1288F) · Codeforces · hard — lower bounds plus min-cost flow"
+  ]
+ },
+ {
+  "id": "graphs-stoerwagner-min-cut",
+  "d": "graphs",
+  "t": "Stoer–Wagner global min cut",
+  "l": "advanced",
+  "p": [
+   "graphs-max-flow-min-cut"
+  ],
+  "cx": "Phase k has n − k + 1 live vertices. Each pick scans all of them for the largest key, then updates their keys: O(n) per pick.\nn − 1 phases × at most n picks × O(n) scan = O(n³). For n = 500 that is about 1.25·10⁸ simple steps: fine.\nFor sparse graphs pick with a heap: a phase costs O(m log n), O(nm log n) in total (O(nm + n² log n) with a Fibonacci heap).",
+  "w": "With max flow: fix vertex 1, run a max flow to every other t, take the smallest. That is n − 1 flow computations, each O(n²m) with Dinic. Can we avoid flow entirely?",
+  "u": "",
+  "i": "Grow a set by always adding the most tightly connected vertex. The last vertex alone is a minimum cut between the last two: record it, merge them, repeat. No flow needed.",
+  "s": "An undirected graph with non-negative edge weights. No source, no sink.\nSplit the vertices into two non-empty sides so that the total weight of edges crossing is as small as possible. Here the answer is 4: {3,4,7,8} against the rest.",
+  "pf": "Take any two vertices s and t. The global minimum cut either separates them, or it keeps them on the same side.\nIf it separates them, it is a minimum s–t cut. If it does not, merging s and t into one vertex keeps it intact. So `mincut(G) = min(min s–t cut, mincut(G with s, t merged))`.\nThe trick: we do not choose s and t. We let a cheap greedy pass choose them, a pair whose minimum s–t cut we get for free. Grow a set A, always adding the vertex with the heaviest total edge weight into A.\nThe last two vertices added are s and t. Claim: t alone is a minimum s–t cut, and its weight is just `key[t]`, already computed. Record it, merge s and t, repeat on n − 1 vertices.\nClaim 1: we may always merge a pair, as long as we first record their minimum s–t cut.\nClaim 2: phase 1 ended with s = 7, t = 8. Take any s–t cut C, here pink {4,5,6,8} against purple. Active vertices are where the order switches sides.\nClaim 3: for each active vertex the key never exceeds the part of C seen so far. The numbers under the strip are computed on this run; the last one compares key(t) with the whole cut C.\nClaim 4: the last vertex t is always active, and then C_t = C. So key(t) is at most the weight of every s–t cut.\nClaim 5: n − 1 phases, each one exact for its pair, merges never destroy the optimum: the best phase cut is the global minimum cut.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\n// Global minimum cut of an undirected weighted graph (Stoer-Wagner), O(n^3).\n// Returns the cut weight and the original vertices on one side.\npair<long long, vector<int>> stoerWagner(vector<vector<long long>> w) {\n    int n = w.size();\n    long long best = LLONG_MAX;\n    vector<int> bestSide;\n    vector<vector<int>> group(n);              // original vertices merged into v\n    for (int v = 0; v < n; v++) group[v].push_back(v);\n    vector<bool> gone(n, false);               // v was merged into another vertex\n    for (int phase = 0; phase < n - 1; phase++) {\n        vector<long long> key(n, 0);           // key[v] = w(A, v)\n        vector<bool> inA(n, false);\n        int s = -1, t = -1;\n        for (int it = 0; it < n - phase; it++) {\n            int sel = -1;                      // most tightly connected to A\n            for (int v = 0; v < n; v++)\n                if (!gone[v] && !inA[v] && (sel == -1 || key[v] > key[sel])) sel = v;\n            inA[sel] = true;                   // add it to A\n            s = t; t = sel;                    // remember the last two added\n            for (int v = 0; v < n; v++)\n                if (!gone[v] && !inA[v]) key[v] += w[sel][v];\n        }\n        if (key[t] < best) {                   // cut of the phase: {t} vs the rest\n            best = key[t];\n            bestSide = group[t];\n        }\n        // merge t into s: s inherits every edge of t\n        group[s].insert(group[s].end(), group[t].begin(), group[t].end());\n        for (int v = 0; v < n; v++) { w[s][v] += w[t][v]; w[v][s] = w[s][v]; }\n        w[s][s] = 0;\n        gone[t] = true;\n    }\n    return {best, bestSide};\n}\n\nint main() {\n    int n, m;\n    cin >> n >> m;                             // n >= 2, vertices 1..n\n    vector<vector<long long>> w(n, vector<long long>(n, 0));\n    for (int i = 0; i < m; i++) {\n        int u, v; long long c;\n        cin >> u >> v >> c; u--; v--;\n        if (u != v) { w[u][v] += c; w[v][u] += c; }   // parallel edges add up\n    }\n    auto [cut, side] = stoerWagner(w);\n    sort(side.begin(), side.end());\n    cout << cut << \"\\n\" << side.size() << \"\\n\";\n    for (int v : side) cout << v + 1 << \" \";\n    cout << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/25-graphs-stoerwagner-min-cut.html",
+    "Stoer–Wagner global min cut"
+   ]
+  ],
+  "pt": [
+   "Take the minimum over all phases. The last phase is not special. Reset key and A every phase.",
+   "Merging must add weights. w[s][v] += w[t][v]; parallel edges in the input also add up. Use long long.",
+   "Undirected, non-negative only. Directed graphs or a fixed s and t need max flow instead.",
+   "\"Remove the cheapest set of edges so the graph falls apart\": no s and t given",
+   "Edge connectivity of a dense graph, n up to a few hundred",
+   "All pairs of min cuts are needed? Use a Gomory–Hu tree. One fixed pair? Use max flow."
+  ],
+  "pr": [
+   "Minimum Cut (POJ 2914) · POJ · easy — the bare algorithm",
+   "Stoer-Wagner template (P5632) · Luogu · easy",
+   "Bomb, Divide and Conquer (UVa 10989) · UVa · medium — multiple test cases, reset everything",
+   "Nubulsa Expo (HDU 3691) · HDU · medium — the source vertex is irrelevant: global cut"
+  ]
+ },
+ {
+  "id": "graphs-gomoryhu-tree",
+  "d": "graphs",
+  "t": "Gomory–Hu tree (all-pairs min cut)",
+  "l": "advanced",
+  "p": [
+   "graphs-max-flow-min-cut"
+  ],
+  "cx": "Building: n − 1 max flows, each on the full original graph.\nWith Dinic: O(n · n²m) worst case, far less in practice. n = 500, m = 3000 runs comfortably.\nAll pairs at once: a DFS from every vertex carrying the running minimum gives the full n × n table in O(n²).",
+  "w": "n(n − 1)/2 flows. For n = 500 that is 124,750 max flows: far too many.",
+  "u": "",
+  "i": "Gusfield's method runs n − 1 max flows on the original graph and re-hangs vertices in a tree. The min cut between any two vertices is the lightest edge on their tree path.",
+  "s": "An undirected graph with edge capacities.\nWe want the min cut (= max flow) between every pair of vertices, answered instantly. Fifteen pairs here, and each one is a separate max flow problem.",
+  "pf": "Gomory and Hu: every undirected graph has a weighted tree on the same vertices that stores all the min cuts. Only n − 1 numbers for n(n − 1)/2 answers.\nTo answer a pair: min cut between 1 and 6. Walk the tree path 1 → 3 → 5 → 2 → 4 → 6.\nThe lightest edge on the path is 6, so the min cut between 1 and 6 is 6. Cutting that tree edge splits the graph into the pink and purple sides: their crossing edges weigh exactly 6.\nWhy so few distinct values? Any cut separating a from c must separate b from a or from c. So λ(a,c) ≥ min(λ(a,b), λ(b,c)): min cuts behave like bottleneck distances in a tree.\nClaim 1: walking the tree path, each hop is a real min cut, and λ can only stay above the bottleneck.\nClaim 2: the lightest path edge is achieved by an actual cut: its two tree sides.\nClaim 3: after one min cut, the pink side and the purple side never need to be split by a cheaper crossing cut.\nClaim 4: re-hanging the members of s's side is exactly the contraction step of Gomory and Hu.\nClaim 5: one flow per vertex except the root.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nstruct Dinic {\n    struct E { int to; long long cap; };\n    int n; vector<E> e; vector<vector<int>> g; vector<int> lvl, it;\n    Dinic(int n) : n(n), g(n), lvl(n), it(n) {}\n    void addUndirected(int u, int v, long long c) {   // capacity c both ways\n        g[u].push_back(e.size()); e.push_back({v, c});\n        g[v].push_back(e.size()); e.push_back({u, c});\n    }\n    bool bfs(int s, int t) {\n        fill(lvl.begin(), lvl.end(), -1); lvl[s] = 0;\n        queue<int> q; q.push(s);\n        while (!q.empty()) {\n            int v = q.front(); q.pop();\n            for (int id : g[v]) if (e[id].cap > 0 && lvl[e[id].to] < 0) {\n                lvl[e[id].to] = lvl[v] + 1; q.push(e[id].to);\n            }\n        }\n        return lvl[t] >= 0;\n    }\n    long long dfs(int v, int t, long long f) {\n        if (v == t) return f;\n        for (int& i = it[v]; i < (int)g[v].size(); i++) {\n            int id = g[v][i], to = e[id].to;\n            if (e[id].cap > 0 && lvl[to] == lvl[v] + 1) {\n                long long d = dfs(to, t, min(f, e[id].cap));\n                if (d > 0) { e[id].cap -= d; e[id ^ 1].cap += d; return d; }\n            }\n        }\n        return 0;\n    }\n    long long maxflow(int s, int t) {\n        long long flow = 0;\n        while (bfs(s, t)) {\n            fill(it.begin(), it.end(), 0);\n            while (long long f = dfs(s, t, LLONG_MAX)) flow += f;\n        }\n        return flow;\n    }\n    bool sourceSide(int v) { return lvl[v] >= 0; }   // after maxflow: reachable from s\n};\n\n// Gusfield's cut-tree algorithm: n - 1 max flows on the ORIGINAL graph, no contraction.\n// Tree edges are (v, par[v], fl[v]) for v = 1..n-1.\nvector<array<long long, 3>> gomoryHu(int n, const vector<array<long long, 3>>& edges) {\n    vector<int> par(n, 0);                    // every vertex starts hanging off vertex 0\n    vector<long long> fl(n, 0);\n    for (int s = 1; s < n; s++) {\n        int t = par[s];\n        Dinic D(n);\n        for (auto& [u, v, c] : edges) D.addUndirected(u, v, c);\n        long long f = D.maxflow(s, t);        // min cut between s and its current parent\n        fl[s] = f;\n        for (int i = 0; i < n; i++)           // s's side of the cut moves under s\n            if (i != s && par[i] == t && D.sourceSide(i)) par[i] = s;\n        if (D.sourceSide(par[t])) {           // t's parent is on s's side: swap s and t\n            par[s] = par[t]; par[t] = s;\n            fl[s] = fl[t]; fl[t] = f;\n        }\n    }\n    vector<array<long long, 3>> tree;\n    for (int v = 1; v < n; v++) tree.push_back({v, par[v], fl[v]});\n    return tree;\n}\n\nint main() {\n    int n, m;\n    cin >> n >> m;                            // vertices 1..n, n >= 2\n    vector<array<long long, 3>> edges(m);\n    for (auto& [u, v, c] : edges) { cin >> u >> v >> c; u--; v--; }\n    auto tree = gomoryHu(n, edges);\n    vector<vector<pair<int, long long>>> adj(n);\n    for (auto& [a, b, w] : tree) {\n        cout << a + 1 << \" \" << b + 1 << \" \" << w << \"\\n\";\n        adj[a].push_back({(int)b, w}); adj[b].push_back({(int)a, w});\n    }\n    int q; cin >> q;\n    while (q--) {                             // min cut(u, v) = lightest edge on the tree path\n        int u, v; cin >> u >> v; u--; v--;\n        vector<long long> best(n, -1); best[u] = LLONG_MAX;\n        vector<int> st = {u};\n        while (!st.empty()) {\n            int x = st.back(); st.pop_back();\n            for (auto [y, w] : adj[x]) if (best[y] < 0) { best[y] = min(best[x], w); st.push_back(y); }\n        }\n        cout << best[v] << \"\\n\";\n    }\n}",
+  "v": [
+   [
+    "02-graphs/26-graphs-gomoryhu-tree.html",
+    "Gomory–Hu tree (all-pairs min cut)"
+   ]
+  ],
+  "pt": [
+   "Fresh capacities every step. Each flow runs on the original graph, never on the previous residual graph.",
+   "Take the side from the same flow, with s as source. sourceSide = reachable from s in the final residual graph.",
+   "The 4-line shortcut (only j > s, no swap) gives correct values for every pair, but its tree edges are not real cuts. Fine for value queries only.",
+   "Many min cut / max flow queries between pairs of an undirected graph",
+   "\"Sum of min cuts over all pairs\" or \"how many distinct min cut values\"",
+   "One global min cut only? Stoer–Wagner is simpler. A directed graph? No cut tree exists."
+  ],
+  "pr": [
+   "Min cut tree template (P4897) · Luogu · easy — build once, answer many pair queries",
+   "All Pairs Maximum Flow (UVa 11594) · UVa · easy — print the whole n × n table",
+   "Different min cuts (P4123, CQOI 2016) · Luogu · medium — count distinct tree edge weights",
+   "Pumping Stations (343E) · Codeforces · hard — after the tree, a greedy on its lightest edge"
+  ]
+ },
+ {
+  "id": "graphs-directed-mst",
+  "d": "graphs",
+  "t": "Directed MST (Chu–Liu/Edmonds)",
+  "l": "advanced",
+  "p": [
+   "graphs-kruskal"
+  ],
+  "cx": "Each round is a few linear passes: pick in-edges, walk parents, relabel, rebuild the edge list. O(V + E). Here 3 rounds scanned 8 + 5 + 2 = 15 edges.\nWorst case a round contracts only a 2-cycle, so up to V − 1 rounds, each still O(E). V = 2000, E = 10⁵ gives about 2 · 10⁸ cheap steps: fine.\nFor V, E up to 2 · 10⁵ use Tarjan's version: each contracted vertex keeps its incoming edges in a mergeable heap with a lazy \"subtract in[v]\" tag, and a DSU tracks which super vertex owns a vertex.",
+  "w": "Here 2 · 2 · 2 · 2 = 16 assignments. With 30 vertices of in-degree 3 it is 3²⁹, about 7 · 10¹³.",
+  "u": "",
+  "i": "Every vertex grabs its cheapest incoming edge and pays for it. A cycle among the picks is contracted into one vertex, the edges entering it are repriced to w − in[v], and the smaller graph is solved the same way.",
+  "s": "A directed graph with weights and a fixed root r. An edge u→v can only serve as v's parent.\nChoose edges so that every vertex except r has exactly one parent and following parents always ends at r: a spanning tree directed away from the root, an arborescence. Minimise its total weight.",
+  "pf": "The only rule: each non-root vertex takes exactly one incoming edge, and the picks must not close a cycle. Drop the second half for a moment.\nThen every vertex simply grabs its cheapest incoming edge: 1 + 2 + 3 + 1 = 7. That is a lower bound for every arborescence, and if the picks had no cycle it would be the answer.\nBut the picks can close a cycle: A→B→C→A never reaches r. A tree must enter this cycle from outside at exactly one vertex; the other cycle vertices can keep their cheap cycle edges.\nIf the outside edge u→v enters at v, then v swaps its cycle edge (cost in[v], already paid) for u→v: the extra cost is w − in[v]. So r→A costs 10 − 1 = 9 extra, r→C 7 − 3 = 4, D→B 4 − 2 = 2.\nNow the cycle acts like one vertex X1 whose entry price is the repriced weight. Contract it and solve the smaller graph: answer = 7 + answer(contracted graph).\nClaim 1: the repricing is a constant shift per vertex, so it never changes which tree is best.\nClaim 2: picks without a cycle are optimal immediately.\nClaim 3: take a tree T that enters the cycle {A,B,C} twice (r→A and r→C), weight 20. Walking up from B, the last cycle vertex before the root is A.\nEvery other cycle vertex switches to its cycle edge (red edge out, green in): still a tree, weight 20 → 16. In shifted terms 13 → 9: it never goes up.\nClaim 4: so we may assume the tree enters each cycle once, and then the cycle is just one vertex with repriced entries.\nClaim 5: here c and d can only reach each other. Round 1 contracts {c,d}; in round 2 that vertex has no incoming edge, so the answer is −1.\nAll five hold: the loop returns the optimum, or −1 exactly when some vertex cannot be reached.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nstruct Edge { int u, v; long long w; };\nconst long long INF = LLONG_MAX / 4;\n\n// Chu-Liu/Edmonds: cheapest set of edges in which every vertex\n// except root has exactly one parent and all vertices reach back to root.\n// Returns -1 if some vertex is unreachable from root.  O(V * E).\nlong long directedMST(int n, int root, vector<Edge> edges) {\n    long long res = 0;\n    while (true) {\n        vector<long long> in(n, INF);\n        vector<int> pre(n, -1);\n        for (auto& e : edges)                          // 1. cheapest in-edge\n            if (e.u != e.v && e.w < in[e.v]) { in[e.v] = e.w; pre[e.v] = e.u; }\n        for (int v = 0; v < n; v++)\n            if (v != root && in[v] == INF) return -1;  // unreachable vertex\n        int cnt = 0;\n        vector<int> id(n, -1), vis(n, -1);\n        in[root] = 0;\n        for (int v = 0; v < n; v++) {                  // 2. pay and find cycles\n            res += in[v];\n            int x = v;\n            while (vis[x] == -1 && x != root) { vis[x] = v; x = pre[x]; }  // follow parents\n            if (x != root && vis[x] == v) {            // back on this walk: new cycle\n                for (int y = pre[x]; y != x; y = pre[y]) id[y] = cnt;\n                id[x] = cnt++;\n            }\n        }\n        if (cnt == 0) break;                           // no cycle: chosen edges form the tree\n        for (int v = 0; v < n; v++)\n            if (id[v] == -1) id[v] = cnt++;            // vertices off cycles stay single\n        vector<Edge> next;\n        for (auto& e : edges) {                        // 3. contract and reweight\n            int a = id[e.u], b = id[e.v];\n            if (a != b) next.push_back({a, b, e.w - in[e.v]});  // cost of swapping e in\n        }\n        edges.swap(next);\n        n = cnt; root = id[root];\n    }\n    return res;\n}\n\nint main() {\n    int n, m, root;\n    cin >> n >> m >> root;\n    vector<Edge> edges(m);\n    for (auto& e : edges) cin >> e.u >> e.v >> e.w;\n    cout << directedMST(n, root, edges) << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/27-graphs-directed-mst.html",
+    "Directed MST (Chu–Liu/Edmonds)"
+   ]
+  ],
+  "pt": [
+   "Do not just delete the heaviest cycle edge. Which cycle edge goes depends on where the cheapest entry lands, and that can change after later contractions. Only w − in[v] plus contraction is exact.",
+   "Root and loops. The root never takes a parent (in[root] = 0, its walk stops at once). Edges that become loops after contraction must be dropped, or a super vertex \"enters itself\" for free.",
+   "No fixed root? Add a virtual root with an edge of weight BIG to every vertex (BIG > total weight). Answer − BIG; if the answer is ≥ 2·BIG, no single root works. The real root is the head of the used virtual edge.",
+   "Weights can be negative and differences add up: keep everything in `long long`.",
+   "Every node needs exactly one supplier / parent / source, and arrows have a direction",
+   "\"Make every vertex reachable from s as cheaply as possible\" in a directed graph",
+   "Undirected graph? Kruskal. V, E up to 2·10⁵? Tarjan's O(E log V) version. Need the edges, not just the cost? Keep original edge ids and unfold in reverse."
+  ],
+  "pr": [
+   "Minimum arborescence template (P4716) · Luogu · easy — exactly this code",
+   "Teen Girl Squad (UVa 11183) · UVa · easy — cost or \"Possums!\"",
+   "Ice_cream's world II (HDU 2121) · HDU · medium — unknown root: virtual root with a big edge",
+   "Road Repairs (240E) · Codeforces · hard — 0/1 weights, print the edges",
+   "Directed MST · Library Checker · hard — 2·10⁵: needs the O(E log V) heap version and the parent list"
+  ]
+ },
+ {
+  "id": "graphs-dominator-tree",
+  "d": "graphs",
+  "t": "Dominator tree (Lengauer-Tarjan)",
+  "l": "advanced",
+  "p": [
+   "graphs-dfs-tree-edges"
+  ],
+  "cx": "Count the work: one DFS, then one `eval` per arrow and one per bucket entry.\nOn this graph: 20 eval calls and 4 compress steps. Path compression alone makes the evals O(log n) amortised.\nSimple LT (this code): O(m log n). With union by size on the forest (the \"sophisticated\" version) it is O(m α(m, n)), rarely worth it in contests. Memory O(n + m).",
+  "w": "One full BFS per candidate d: O(n·(n + m)). With n = 2·10⁵, m = 3·10⁵ that is 10¹¹. The dataflow fix-point `Dom(v) = {v} ∪ ∩ Dom(pred)` is also O(n²) in the worst case.",
+  "u": "",
+  "i": "Number vertices by DFS. The semidominator of w is the highest tree vertex with a detour to w through larger numbers; idom(w) is sdom(w) unless a vertex in between has a detour that starts even higher. One backward sweep with a path-compressed forest gives all idoms in O(m log n).",
+  "s": "A directed graph with a root `0` (think: control flow, entry block). Every vertex is reachable from the root.\nd dominates v if every path from the root to v passes through d. Example: every path to `7` goes through `6` and `1`.\nTask: for every v find idom(v), its closest strict dominator. The idoms form a tree, the dominator tree, and it answers every \"must pass through\" question.",
+  "pf": "Run a DFS from the root (thick arrows = DFS tree; the labels here already are DFS numbers). The tree path `0→1→2→3` is one route to 3, so every dominator of 3 lies on it.\nBut `1→6→3` reaches 3 from 1 through `6`, a vertex numbered above 3. It jumps over `2`, so 2 does not dominate 3.\nsdom(w) = the smallest vertex with a path to w whose inner vertices are all numbered above w. Here sdom(3) = 1. Everything strictly between sdom(w) and w on the tree path is jumped over.\nIs idom(3) = sdom(3) = 1? Only if nothing between 1 and 3 has a detour starting above 1. But sdom(2) = 0 via `0→2`, so `0→2→3` avoids 1 too.\nRule: let u be the vertex with the smallest sdom on the tree path (sdom(w), w]. If sdom(u) = sdom(w), idom(w) = sdom(w); otherwise idom(w) = idom(u). Here u = 2, so idom(3) = idom(2) = 0.\nClaim 1: pink arrows jump between branches and always go to a smaller number. The only non-tree arrow to a larger number is `0→2` (purple), and it goes down to a descendant.\nClaim 2: while processing 3, the arrow from 7 climbs 7 → 6 inside the processed forest and picks sdom(6) = 1.\nClaim 3: the path 0 → 1 → 6 → 3 shows that 2 does not dominate 3.\nClaim 4: for 4, sdom = 1 but 2 on the path (1, 4] has sdom 0, so idom(4) = idom(2) = 0. For 7, nothing between 6 and 7 jumps higher, so idom(7) = 6.\nAll four hold, so the table is exactly the dominator tree.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\n// Lengauer-Tarjan. Work with DFS numbers: vertex ord[i] got number i, root = 0.\nint n, m, root, T = 0;\nvector<vector<int>> g, rg;                    // graph and reversed graph\nvector<int> num, ord, par, sdom, idom, anc, lab;\nvector<vector<int>> bucket;\n\nvoid dfs(int u) {\n    num[u] = T; ord[T] = u; T++;\n    for (int v : g[u])\n        if (num[v] == -1) { dfs(v); par[num[v]] = num[u]; }\n}\n// anc = DSU forest of processed vertices; lab[v] = vertex with smallest sdom on v's compressed path\nvoid compress(int v) {\n    if (anc[anc[v]] == -1) return;\n    compress(anc[v]);\n    if (sdom[lab[anc[v]]] < sdom[lab[v]]) lab[v] = lab[anc[v]];\n    anc[v] = anc[anc[v]];\n}\nint eval(int v) {                             // min-sdom vertex on the forest path above v (v itself if unlinked)\n    if (anc[v] == -1) return v;\n    compress(v);\n    return lab[v];\n}\n\nint main() {\n    cin >> n >> m >> root;\n    g.assign(n, {}); rg.assign(n, {});\n    for (int i = 0; i < m; i++) { int u, v; cin >> u >> v; g[u].push_back(v); rg[v].push_back(u); }\n    num.assign(n, -1); ord.assign(n, -1); par.assign(n, -1);\n    dfs(root);\n    sdom.resize(T); idom.assign(T, 0); anc.assign(T, -1); lab.resize(T); bucket.assign(T, {});\n    for (int i = 0; i < T; i++) sdom[i] = lab[i] = i;\n    for (int w = T - 1; w >= 1; w--) {\n        for (int p : rg[ord[w]]) {\n            if (num[p] == -1) continue;           // predecessor not reachable from root\n            int u = eval(num[p]);                 // p < w: u = p.  p > w: best vertex above p\n            sdom[w] = min(sdom[w], sdom[u]);      // semidominator = smallest such candidate\n        }\n        bucket[sdom[w]].push_back(w);\n        anc[w] = par[w];                          // link w below its DFS parent\n        for (int v : bucket[par[w]]) {            // every v whose sdom is par[w] is now decidable\n            int u = eval(v);                      // min sdom on the tree path (sdom(v), v]\n            idom[v] = sdom[u] < sdom[v] ? u : par[w];   // sdom[v] == par[w] here\n        }\n        bucket[par[w]].clear();\n    }\n    for (int w = 1; w < T; w++)\n        if (idom[w] != sdom[w]) idom[w] = idom[idom[w]];   // deferred: idom(w) = idom(u)\n    vector<int> ans(n, -1);\n    ans[root] = root;\n    for (int w = 1; w < T; w++) ans[ord[w]] = ord[idom[w]];\n    for (int v = 0; v < n; v++) cout << ans[v] << \" \\n\"[v == n - 1];\n}",
+  "v": [
+   [
+    "02-graphs/28-graphs-dominator-tree.html",
+    "Dominator tree (Lengauer-Tarjan)"
+   ]
+  ],
+  "pt": [
+   "Compare DFS numbers, not labels. sdom, lab, buckets and the min all live in DFS-number space; map back with `ord[]` only at the end.",
+   "Unreachable vertices. Skip predecessors with `num == -1` and leave their idom undefined (-1). They also break the \"dominates\" definition.",
+   "Forgetting the second pass. Deferred vertices hold idom(u) as a pointer; resolve in increasing order so idom(u) is final first. Deep graphs: the DFS and compress recursion can need an explicit stack.",
+   "\"Which vertices must every route from s to t pass through?\" (critical cities, unavoidable checkpoints)",
+   "\"How many vertices become unreachable if we delete v?\" = size of v's dominator subtree",
+   "Directed graphs where articulation points do not apply; on a DAG you can also compute idom as the LCA of predecessors in topological order"
+  ],
+  "pr": [
+   "Critical Cities · CSES · medium — dominators of n on the path from 1",
+   "Visiting Cities · CSES · medium — dominators in the shortest-path DAG",
+   "Dominator Tree · Library Checker · medium — plain template test, n = 2·10^5",
+   "Team Rocket Rises Again (757F) · Codeforces · hard — subtree sizes in the dominator tree"
+  ]
+ },
+ {
+  "id": "graphs-k-shortest-paths",
+  "d": "graphs",
+  "t": "K shortest paths",
+  "l": "advanced",
+  "p": [
+   "graphs-dijkstra"
+  ],
+  "cx": "Each vertex is accepted at most k times, so the whole run makes at most k·n accepted pops.\nAn accepted pop of u pushes at most deg(u) entries. Summing over the ≤ k pops of every vertex: at most k·m pushes, and every pop (pruned ones included) removes a pushed entry.\nThe heap never holds more than k·m entries, so each operation is O(log(km)). Total O(k·m·log(k·m)) time and O(k·m) memory. For CSES (m = 2·10⁵, k = 10): about 2·10⁶ pushes.",
+  "w": "Plain Dijkstra is fast but keeps one number per vertex. The 2nd best walk to 4 is 1→3→4 = 5, and Dijkstra never even pushes it: the walk 1→3 (length 4) pops as a \"stale\" entry and is thrown away unextended.",
+  "u": "",
+  "i": "Run Dijkstra over walks and let every vertex leave the heap up to k times. The j-th pop of v is the j-th shortest walk to v, and a (k+1)-th pop is provably useless, so it is pruned.",
+  "s": "A directed graph with non-negative weights. Find the k = 3 cheapest routes from 1 to 5. Routes may revisit vertices and edges (they are walks), and equal lengths count separately.\nRoute #1: `1→2→3→4→5`, length 6.\nRoute #2: `1→3→4→5`, length 7.\nRoute #3: `1→2→4→5`, length 8. Output 6 7 8. (CSES Flight Routes: n ≤ 10⁵, m ≤ 2·10⁵, k ≤ 10.)",
+  "pf": "Run plain Dijkstra and list every pop. The red ones are \"stale\": the vertex was already settled, so Dijkstra skips them.\nA stale entry is still a real walk: `(4, 3)` is 1→3, the 2nd shortest walk to 3. Dijkstra drops it, so its extension 1→3→4 = 5, the real 2nd shortest walk to 4, is never pushed.\nFix: treat every pop as a real walk and extend it, but let a vertex be popped at most k times. Here k = 3 and x already has walks 3, 4, 5. Now a 4th walk to x, of length 7, pops. Is it worth extending?\nNo. Any walk W = (7-walk) + R to v can swap its prefix for each of the 3 better ones: 3 + R, 4 + R, 5 + R are three different walks to v, none longer than W. So W is never among v's 3 best.\nThe whole algorithm: Dijkstra on walks, where a vertex is final after its k-th pop instead of its 1st. The j-th pop of v is the j-th shortest walk to v; pops beyond k are pruned. Stop when the target has k pops.\nClaim 1: the lengths of all accepted pops, in the order they happened, never go down.\nClaim 2: a pruned entry (red). Its vertex already has k walks that are no longer, and each of them can replace it in front of any continuation.\nClaim 3: answer walk `1→2→4→5`. Each of its prefixes was itself an accepted pop, and each acceptance pushed the next edge.\nClaim 4: the target's row holds the k smallest walk lengths, filled left to right in increasing order.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nint main() {\n    int n, m, k; cin >> n >> m >> k;               // k cheapest walks from 1 to n\n    vector<vector<pair<int, long long>>> adj(n + 1);\n    for (int i = 0; i < m; i++) {\n        int a, b; long long w; cin >> a >> b >> w;  // directed a -> b, w >= 0\n        adj[a].push_back({b, w});\n    }\n    vector<int> cnt(n + 1, 0);                      // times v was popped (accepted)\n    priority_queue<pair<long long, int>, vector<pair<long long, int>>, greater<>> pq;\n    pq.push({0, 1});\n    vector<long long> ans;\n    while (!pq.empty() && cnt[n] < k) {\n        auto [d, u] = pq.top(); pq.pop();           // shortest walk still waiting\n        if (cnt[u] == k) continue;                  // u already has its k best: prune\n        cnt[u]++;                                   // d = the cnt[u]-th shortest walk to u\n        if (u == n) ans.push_back(d);\n        for (auto [v, w] : adj[u])\n            if (cnt[v] < k)                         // v can still use a new walk\n                pq.push({d + w, v});                // extend this walk by one edge\n    }\n    for (size_t i = 0; i < ans.size(); i++) cout << ans[i] << \" \";\n    cout << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/29-graphs-k-shortest-paths.html",
+    "K shortest paths (pop each vertex k times)"
+   ]
+  ],
+  "pt": [
+   "Walks, not simple paths. This finds the k shortest walks (cycles allowed). For k shortest simple paths use Yen's algorithm, O(k·n·(m + n log n)).",
+   "No dist[] stale check. Copy-pasting Dijkstra's `if (d != dist[u]) continue` kills it: the \"stale\" entries are the answers. The only filter is `cnt[u] == k`.",
+   "Huge k needs Eppstein. Cost grows like k·m. When k is up to 10⁵–10⁶ with large m (Library Checker), use Eppstein's persistent-heap method: O(m + n log n + k log k).",
+   "\"Print the k cheapest flight routes / prices\" with small k (≤ 10–100); routes may repeat cities",
+   "\"Second shortest route\" is k = 2. If it must be strictly longer, also skip a pop whose length equals that vertex's previous accepted length",
+   "k-th shortest walk from s to t: add an A* potential (reverse Dijkstra from t) to pop fewer entries"
+  ],
+  "pr": [
+   "Flight Routes · CSES · easy — exactly this code",
+   "K-th Path (1196F) · Codeforces · medium — k-th among all pairs: only the k lightest edges matter",
+   "Remmarguts' Date · POJ · medium — k-th shortest s-t walk; A* with reverse Dijkstra",
+   "K-Shortest Walk · Library Checker · hard — k up to 3·10^5: needs Eppstein"
+  ]
+ },
+ {
+  "id": "graphs-karp-minimum-mean-cycle",
+  "d": "graphs",
+  "t": "Karp minimum mean cycle",
+  "l": "advanced",
+  "p": [
+   "graphs-bellman-ford"
+  ],
+  "cx": "Filling row k scans all m edges once, and there are n rows: n·m = 4·7 = 28 relaxations here.\nEvaluating the formula reads each of the n columns once over n rows: O(n²) ≤ O(nm) for a graph where every vertex has an edge. The table and parents take O(n²) memory.\nTotal O(n·m) time, exact rational answer. For n = 3000, m = 10⁴ that is 3·10⁷ relaxations. Binary search + Bellman–Ford pays an extra log factor; Howard's policy iteration is often faster in practice but has no such clean bound.",
+  "w": "The usual alternative is to binary search μ: a cycle with mean < λ exists iff weights w − λ have a negative cycle (Bellman–Ford). That works but costs a log factor and lands on a real number, not an exact fraction.",
+  "u": "",
+  "i": "Fill d[k][v], the cheapest walk with exactly k edges into v. Then μ = min over v of max over k of (d[n][v] − d[k][v]) / (n − k): an exact fraction in O(nm), and the parents give the cycle.",
+  "s": "A directed graph with weights of any sign. The mean of a cycle is its total weight divided by its number of edges.\nCycle 3→4→3: (1 + 2) / 2 = 3/2.\nCycle 1→2→3→1: (2 − 1 + 4) / 3 = 5/3.\nCycle 2→3→4→2: (−1 + 1 + 1) / 3 = 1/3: the smallest. Find this minimum mean μ exactly (and a cycle achieving it), for n ≤ ~3000, m ≤ ~10⁴.",
+  "pf": "Build one table: `d[k][v]` = cheapest walk with exactly k edges ending at v, starting anywhere. Example: `d[3][2] = 1` is the walk 2→3→4→2. Each row is one Bellman–Ford round from the row above.\nShift trick. Subtract μ = 1/3 from every edge. Every cycle mean drops by μ, and so does every (d[n][v] − d[k][v]) / (n − k), since both walks lose μ per edge. Now the best cycle weighs 0 and no cycle is negative.\nWhy the formula reaches 0: take a vertex u on the zero cycle C. Walk a shortest walk to u, then go round C until the walk has exactly n edges, stopping at some x. The laps add 0, so this n-edge walk is still a shortest walk to x: `d[n][x] = δ(x) ≤ d[k][x]` for every k.\nEvery other vertex: no negative cycles means the shortest walk to v uses < n edges, so some k has `d[k][v] = δ(v) ≤ d[n][v]`: that term is ≥ 0. So min over v of max over k is exactly 0 = μ (shifted). Shift back: the formula equals μ.\nClaim 1: shifting all weights by the same c moves the answer and the formula together.\nClaim 2: the table after the shift. In each column the cyan cell (smallest of rows 0..n−1) is δ(v), and the purple row-n cell is never smaller, so that term is ≥ 0.\nClaim 3: column 3. Its n-edge walk laps the zero cycle, so row n equals δ(3) = -4/3: no row is smaller, every term is ≤ 0, and the cyan tie gives exactly 0.\nClaim 4: the cycle cut out of the n-edge walk is a minimum mean cycle.\nTogether: min over v of max over k equals μ exactly, and the parents give a cycle that attains it.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nconst long long INF = LLONG_MAX / 4;\n\nint main() {\n    int n, m; cin >> n >> m;                          // vertices 1..n\n    vector<array<long long, 3>> e(m);\n    for (auto& [a, b, w] : e) cin >> a >> b >> w;     // directed a -> b, any sign\n    // d[k][v] = min weight of a walk with exactly k edges that ends at v (any start)\n    vector<vector<long long>> d(n + 1, vector<long long>(n + 1, INF));\n    vector<vector<int>> par(n + 1, vector<int>(n + 1, -1));\n    for (int v = 1; v <= n; v++) d[0][v] = 0;         // 0 edges: start anywhere\n    for (int k = 1; k <= n; k++)\n        for (int i = 0; i < m; i++) {\n            auto [a, b, w] = e[i];\n            if (d[k - 1][a] < INF && d[k - 1][a] + w < d[k][b]) {\n                d[k][b] = d[k - 1][a] + w;            // best k-edge walk into b\n                par[k][b] = i;\n            }\n        }\n    // mu = min over v of  max over k < n of  (d[n][v] - d[k][v]) / (n - k)\n    long long bp = 0, bq = 0; int bv = -1;            // best fraction bp / bq at vertex bv\n    for (int v = 1; v <= n; v++) {\n        if (d[n][v] >= INF) continue;                 // no n-edge walk ends at v\n        long long p = 0, q = 0;                       // max ratio for this v\n        for (int k = 0; k < n; k++) {\n            if (d[k][v] >= INF) continue;\n            long long np = d[n][v] - d[k][v], nq = n - k;\n            if (q == 0 || np * q > p * nq) p = np, q = nq;      // np/nq > p/q\n        }\n        if (bv == -1 || p * bq < bp * q) bp = p, bq = q, bv = v; // p/q < bp/bq\n    }\n    if (bv == -1) { cout << \"no cycle\\n\"; return 0; }\n    long long g = gcd(llabs(bp), bq);\n    cout << bp / g << \"/\" << bq / g << \"\\n\";\n    // the n-edge walk into bv repeats a vertex; its first repeat is a min mean cycle\n    vector<int> walk(n + 1);\n    walk[n] = bv;\n    for (int k = n; k > 0; k--) walk[k - 1] = e[par[k][walk[k]]][0];\n    vector<int> seen(n + 1, -1);\n    for (int k = 0; k <= n; k++) {\n        if (seen[walk[k]] != -1) {                    // walk[seen..k-1] is a simple cycle\n            for (int j = seen[walk[k]]; j < k; j++) cout << walk[j] << \" \";\n            cout << \"\\n\";\n            break;\n        }\n        seen[walk[k]] = k;\n    }\n}",
+  "v": [
+   [
+    "02-graphs/30-graphs-karp-minimum-mean-cycle.html",
+    "Karp minimum mean cycle (the d_k(v) table)"
+   ]
+  ],
+  "pt": [
+   "Row 0 is all zeros. d[0][v] = 0 for every v (start anywhere). Seeding a single source only sees cycles reachable from it.",
+   "Max over k, then min over v. Skip k with d[k][v] = ∞ and skip v with d[n][v] = ∞; never subtract infinities. Swapping min and max gives a wrong number.",
+   "Compare fractions exactly. Cross-multiply with positive denominators in long long (values ≤ 2nW·n). Doubles can tie wrongly when two cycles have close means.",
+   "\"Minimum (or maximum) average weight per edge of a cycle\" in a directed graph; for maximum, negate the weights",
+   "Long-run average cost of an infinite walk: it ends up looping the best mean cycle",
+   "Ratio cycles sum(a)/sum(b): binary search λ and test for a negative cycle in a − λb. Karp is the exact special case b = 1"
+  ],
+  "pr": [
+   "Cycle Finding · CSES · easy — negative cycle: the test inside the binary-search sibling",
+   "[HNOI2009] Minimum Cycle (P3199) · Luogu · medium — minimum mean cycle, print the real value",
+   "Word Rings · POJ · medium — maximum mean cycle on 26·26 letter pairs",
+   "Sightseeing Cows · POJ · hard — ratio cycle: binary search + negative cycle"
+  ]
+ },
+ {
+  "id": "graphs-mis-in-general-graphs",
+  "d": "graphs",
+  "t": "Maximum independent set in general graphs (branch and reduce)",
+  "l": "advanced",
+  "p": [
+   "graphs-colouring-basics"
+  ],
+  "cx": "Each branch node with degree ≥ 3 spawns a child with n − 1 vertices (skip) and one with ≤ n − 4 (take).\nLevel 1: 2 calls, sizes 39 (skip, red) and 36 (take, green). The take side already lost 4 vertices in one move.\nLevel 2: 4 calls. Sizes now spread from 38 down to 32: every take subtracts 4, every skip only 1.\nLevel 3: 8 calls, but the rightmost is already at 28. A path of k skips and t takes reaches size 0 after k + 4t = n, so take-heavy paths are short and the tree is lopsided, not a full binary tree.\nLeaves satisfy T(n) = T(n−1) + T(n−4). Try T = xⁿ: x⁴ = x³ + 1 gives x ≈ 1.3803. Pure-cycle components cost only one branch each, and free moves are polynomial.\nOn the 9-vertex example the code made 16 calls instead of 512 subsets. Each call is O(n) word operations on 64-bit masks.",
+  "w": "2ⁿ subsets. For n = 40 that is 1.1·10¹² checks: too slow. The fix is to never enumerate sets that a simple argument already rules out.",
+  "u": "",
+  "i": "Exact MIS for n up to about 60: take degree-0/1 vertices for free, split components, and otherwise branch on a maximum-degree vertex. Taking it deletes at least 4 vertices, so the search tree has O(1.381^n) leaves.",
+  "s": "A general graph (not bipartite, not a tree), n up to about 40–60.\nPick as many vertices as possible with no edge between any two. Equivalently: smallest vertex cover = n − MIS, largest clique = MIS of the complement.",
+  "pf": "Rule 1, free move: vertex 0 has degree 1. Suppose an optimal set uses its neighbour 1 instead.\nSwap 1 for 0: 0's only neighbour has just left, so the set stays independent and the same size. So some optimal set contains 0: take it, delete 1, no branching.\nRule 2, branch: when every degree is ≥ 2, pick v of maximum degree d. Either v is out (1 vertex removed) or v is in and its d neighbours go too (1 + d removed).\nTaking vertex 4 (degree 5) deletes 6 vertices in one step. With d ≥ 3 the recursion is T(n) = T(n−1) + T(n−4), about 1.38ⁿ instead of 2ⁿ.\nRule 3, components: here skipping hub 4 leaves two triangles with no edge between them. Solve each alone and take the union; never branch on one while carrying the other along.\nA component where every degree is 2 is a cycle: one branch turns it into a path, and rule 1 eats a path with no further branching. Rules 1–3 are the whole algorithm.\nClaim 1: skip 4 (red) or take 4 and lose its neighbours (dashed). Nothing else is possible.\nClaim 2: the exchange argument on a degree-1 vertex.\nClaim 3: once hub 4 is gone, the two triangles never interact, so their best sets just add up.\nClaim 4: green vertices never share an edge; the recursion shrinks every call.\nSo the recursion returns a maximum independent set.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nusing u64 = unsigned long long;\n\nint n, m;\nvector<u64> adj;                                    // adj[v] = neighbours of v as a bitmask\n\nu64 component(u64 alive) {                          // alive vertices reachable from the lowest one\n    u64 comp = alive & -alive, frontier = comp;\n    while (frontier) {\n        int v = __builtin_ctzll(frontier); frontier &= frontier - 1;\n        u64 fresh = adj[v] & alive & ~comp;\n        comp |= fresh; frontier |= fresh;\n    }\n    return comp;\n}\n\nu64 mis(u64 alive) {                                // a maximum independent set inside alive\n    if (!alive) return 0;\n    u64 comp = component(alive);\n    if (comp != alive) return mis(comp) | mis(alive & ~comp);   // solve components apart\n    int bv = -1, bdeg = -1;\n    for (u64 s = alive; s; s &= s - 1) {\n        int v = __builtin_ctzll(s), d = __builtin_popcountll(adj[v] & alive);\n        if (d <= 1) return (1ULL << v) | mis(alive & ~(1ULL << v) & ~adj[v]);   // safe: take v\n        if (d > bdeg) bdeg = d, bv = v;\n    }\n    u64 v = 1ULL << bv;                             // branch on a max-degree vertex\n    u64 skip = mis(alive & ~v);                     // case 1: v is not in the set\n    u64 take = v | mis(alive & ~v & ~adj[bv]);      // case 2: v is in, N(v) is out\n    return __builtin_popcountll(take) >= __builtin_popcountll(skip) ? take : skip;\n}\n\nint main() {\n    cin >> n >> m;                                  // simple graph, vertices 0..n-1, n <= 64\n    adj.assign(n, 0);\n    for (int i = 0; i < m; i++) {\n        int u, v; cin >> u >> v;\n        adj[u] |= 1ULL << v;\n        adj[v] |= 1ULL << u;\n    }\n    u64 all = n == 64 ? ~0ULL : (1ULL << n) - 1;\n    u64 best = mis(all);\n    cout << __builtin_popcountll(best) << \"\\n\";\n    for (int v = 0; v < n; v++)\n        if (best >> v & 1) cout << v << \" \";\n    cout << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/38-graphs-mis-in-general-graphs.html",
+    "Maximum independent set in general graphs (branch and reduce)"
+   ]
+  ],
+  "pt": [
+   "1 << v overflows. Use 1ULL << v and build the full mask as ~0ULL when n = 64. __builtin_popcount (no ll) silently counts only 32 bits.",
+   "Branch on max degree. Branching on any vertex (or a low-degree one) loses the T(n−4) side and drifts back toward 2ⁿ. Without the degree ≤ 1 rule, trees and paths explode.",
+   "Weighted MIS breaks rule 1. Taking a leaf is only safe if w(v) ≥ w(u). For weights keep the branching (and components) or use meet in the middle.",
+   "General graph, n ≤ 40–60, \"choose the most items with no conflicting pair\" or \"fewest items that touch every conflict\" (vertex cover = n − MIS)",
+   "Max clique: run this on the complement graph. Bipartite graph: use König / max flow instead (polynomial, any n)",
+   "Alternative for n ≤ 40: meet in the middle, best set of the first half plus SOS dp over the second half, O(2^(n/2) · n)"
+  ],
+  "pr": [
+   "Maximum Independent Set · Library Checker · easy — n ≤ 40, same input and output as this code",
+   "Helping Hiasat (1105E) · Codeforces · medium — build the conflict graph on ≤ 40 friends",
+   "Mother of Dragons (839E) · Codeforces · medium — max clique = MIS of the complement, then an inequality",
+   "Algebra Flash (1767E) · Codeforces · hard — weighted vertex cover on 40 colours: rule 1 needs care"
+  ]
+ },
+ {
+  "id": "graphs-maximum-clique",
+  "d": "graphs",
+  "t": "Maximum clique (Bron–Kerbosch with pivoting)",
+  "l": "advanced",
+  "p": [
+   "graphs-colouring-basics"
+  ],
+  "cx": "Worst case (Moon–Moser): 3 groups of 3, every edge between groups, none inside. A maximal clique picks one vertex per group: 3·3·3 = 27 of them.\nSo any algorithm that lists maximal cliques needs Ω(3^(n/3)) output. Pivoting Bron–Kerbosch matches it: O(3^(n/3)) calls in the worst case (Tomita, Tanaka, Takahashi 2006).\nEach call scans P ∪ X for the pivot with popcounts: O(n) word operations. On the 8-vertex example it took 14 calls.",
+  "w": "2ⁿ subsets, each checked in O(n). For n = 50 that is 10¹⁵. Plain backtracking that adds one vertex at a time also lists the same clique once per order of its vertices.",
+  "u": "",
+  "i": "Recursive search over (R, P, X): R the clique, P the vertices that may join, X those already explored. Report R when P and X are empty; branch only on candidates that are not neighbours of a well-chosen pivot. Lists every maximal clique once, in O(3^(n/3)) worst case.",
+  "s": "A general graph with n up to about 50–60.\nFind the largest set of vertices that are pairwise adjacent (a clique). Often you also want all maximal cliques: ones no vertex can extend.",
+  "pf": "Keep three sets. R is the clique being built. P and X both hold the common neighbours of R: P may still be added, X was already tried. Here R = {3}.\nWhy X? In the run, after every clique through 4 is listed (including {3, 4, 5}), 4 moves to X. Later R = {3, 5} has P empty, but X = {4} says R still extends: do not report it. Report only when P and X are both empty.\nThe pivot: pick u = 3. A maximal clique that avoids u and all non-neighbours of u lies inside N(u), so adding u keeps it a clique: it was not maximal. So start branches only from P ∖ N(u) = `{3, 6}`.\nChoosing u with the most neighbours in P skips the most branches. Here only 2 of 8 vertices start a branch at the root. With pivoting the number of calls is at most 3^(n/3), the most maximal cliques a graph can have.\nClaim 1: P ∪ X = common neighbours of R. Here R = {3}: everything adjacent to 3.\nClaim 2: {1, 2, 3, 7} has no common neighbour left, so P = X = ∅ and it is reported.\nClaim 3: R = {3, 5} meets X = {4}. {3, 4, 5} was listed inside 4's branch, so {3, 5} is correctly not reported.\nClaim 4: a maximal clique inside N(3) would accept 3 itself, so some vertex outside N(3) starts it.\nTogether: every maximal clique is listed exactly once, so the largest one is found.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nusing u64 = unsigned long long;\n\nint n, m;\nvector<u64> adj;                                    // adj[v] = neighbours of v (no self-loops)\nu64 best = 0;                                       // largest clique found so far\nlong long maximal = 0;                              // number of maximal cliques\n\n// R = current clique, P = can still join R, X = could join R but already explored\nvoid bk(u64 R, u64 P, u64 X) {\n    if (!P && !X) {                                 // nothing extends R: maximal clique\n        maximal++;\n        if (__builtin_popcountll(R) > __builtin_popcountll(best)) best = R;\n        return;\n    }\n    int u = -1, most = -1;                          // pivot: most neighbours inside P\n    for (u64 s = P | X; s; s &= s - 1) {\n        int w = __builtin_ctzll(s), c = __builtin_popcountll(P & adj[w]);\n        if (c > most) most = c, u = w;\n    }\n    for (u64 s = P & ~adj[u]; s; s &= s - 1) {      // only non-neighbours of the pivot\n        int v = __builtin_ctzll(s);\n        bk(R | 1ULL << v, P & adj[v], X & adj[v]);  // grow R by v\n        P &= ~(1ULL << v);                          // every clique through v is listed:\n        X |= 1ULL << v;                             // move v from P to X\n    }\n}\n\nint main() {\n    cin >> n >> m;                                  // simple graph, vertices 0..n-1, n <= 64\n    adj.assign(n, 0);\n    for (int i = 0; i < m; i++) {\n        int a, b; cin >> a >> b;\n        adj[a] |= 1ULL << b;\n        adj[b] |= 1ULL << a;\n    }\n    u64 all = n == 64 ? ~0ULL : (1ULL << n) - 1;\n    bk(0, all, 0);\n    cout << __builtin_popcountll(best) << \" \" << maximal << \"\\n\";\n    for (int v = 0; v < n; v++)\n        if (best >> v & 1) cout << v << \" \";\n    cout << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/39-graphs-maximum-clique.html",
+    "Maximum clique (Bron–Kerbosch with pivoting)"
+   ]
+  ],
+  "pt": [
+   "Iterate a snapshot. Loop over s = P ∖ N(u) computed once, while P and X change inside the loop. Recomputing from the live P skips or repeats branches.",
+   "Counting vs maximum. The bound |R| + |P| ≤ |best| ⇒ return makes max clique much faster, but then the maximal-clique count is wrong. Pick one goal.",
+   "No self-loops, 64-bit masks. If v ∈ N(v), P ∩ N(v) keeps v and R grows by v twice. Use 1ULL, popcountll, and bitset or vector<u64> past 64 vertices.",
+   "\"Largest group where everyone knows everyone\", or \"count / list all maximal groups\", n ≤ 50–60",
+   "Max independent set or min vertex cover: run it on the complement graph (or use branch-and-reduce MIS)",
+   "Big sparse graph: order vertices by degeneracy at the top level, then pivot inside; dense n ≈ 100–200 for max only: colouring bounds (MCQ / MCS)"
+  ],
+  "pr": [
+   "Maximum Clique (HDU 1530) · HDU · easy — n ≤ 50, adjacency matrix input",
+   "All Friends (POJ 2989) · POJ · medium — count maximal cliques, stop above 1000",
+   "Mother of Dragons (839E) · Codeforces · medium — the answer depends only on the max clique size",
+   "Maximum Independent Set · Library Checker · hard — max clique of the complement, n ≤ 40"
+  ]
+ },
+ {
+  "id": "graphs-max-weight-bipartite-mis-via-min-cut",
+  "d": "graphs",
+  "t": "Max-weight bipartite independent set via min cut",
+  "l": "advanced",
+  "p": [
+   "graphs-konig"
+  ],
+  "cx": "On the example Dinic needed 1 BFS phase and 4 augmenting paths; a final BFS proved T unreachable.\nThe network has V = n + 2 vertices and E = n + m edges (plus residual twins). Dinic is O(V² E) in the worst case, far faster in practice on this 4-layer shape.\nUnit weights turn this into König: max matching with Hopcroft–Karp, O(E √V). With general weights Dinic on this 4-layer network is fast in practice: a few thousand vertices and around 10⁵ edges run comfortably.",
+  "w": "…which kills all four left vertices. Best we can add is R2 and R0: total 9 + 8 + 6 = 23 < 26. One heavy vertex can cost more than it is worth.",
+  "u": "",
+  "i": "Dropped vertices form a vertex cover. Put w(l) on S → l, w(r) on r → T and ∞ on every conflict: finite cuts are exactly covers, so the answer is W − maxflow.",
+  "s": "A bipartite graph, every vertex has a weight w ≥ 0. Edges are conflicts: you may not take both ends.\nTaking `L0` and `R1` together is illegal: the edge `L0 – R1` joins them.\nGoal: a set with no edge inside (an independent set) of maximum total weight. Here the best is {L1, L2, L3, R0, R2} = 5 + 1 + 6 + 6 + 8 = 26.",
+  "pf": "Flip the question. The vertices we drop (red) must touch every edge, otherwise some edge keeps both ends. So drop = vertex cover, and max w(kept) = W − min w(cover) = 40 − 14.\nNow build a network. `S → l` with capacity w(l), `r → T` with capacity w(r), and each conflict becomes `l → r` with capacity ∞.\nThe conflict `L0 – R1` is now a path `S → L0 → R1 → T`. To separate S from T you must cut it, and the ∞ edge is unaffordable: so you cut `S → L0` or `R1 → T`, i.e. L0 or R1 joins the cover.\nSo a finite S–T cut is exactly a vertex cover, and its capacity is the cover's weight. Cutting `S → L0` (5) and `R1 → T` (9) breaks every path: cover {L0, R1}, weight 14.\nAnswer = W − maxflow. Max flow equals min cut, so one max-flow run gives the min-weight cover, and the S side of the residual graph tells us which vertices to keep.\nClaim 1: kept and dropped vertices are complements; every edge has a red end.\nClaim 2: the ∞ edges (cyan) all point left to right, so a cheap cut can never have them leaving the S side.\nClaim 3: the min cut found here: A = S side. L0 ∈ B and R1 ∈ A are the cover; the red edges cost exactly 5 + 9.\nClaim 4: the reverse map, so no cover is cheaper than the min cut and vice versa.\nClaim 5: one max flow, one BFS, and the answer reads off the residual graph.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nstruct Dinic {\n    struct E { int to; long long cap; };\n    vector<E> e;\n    vector<vector<int>> g;\n    vector<int> lvl, it;\n    Dinic(int n) : g(n), lvl(n), it(n) {}\n    void add(int u, int v, long long c) {\n        g[u].push_back(e.size()); e.push_back({v, c});\n        g[v].push_back(e.size()); e.push_back({u, 0});    // residual twin, id ^ 1\n    }\n    bool bfs(int s, int t) {\n        fill(lvl.begin(), lvl.end(), -1);\n        lvl[s] = 0;\n        queue<int> q; q.push(s);\n        while (!q.empty()) {\n            int u = q.front(); q.pop();\n            for (int id : g[u])\n                if (e[id].cap > 0 && lvl[e[id].to] < 0) {\n                    lvl[e[id].to] = lvl[u] + 1;          // next layer\n                    q.push(e[id].to);\n                }\n        }\n        return lvl[t] >= 0;\n    }\n    long long dfs(int u, int t, long long f) {\n        if (u == t) return f;\n        for (int& i = it[u]; i < (int)g[u].size(); i++) {\n            int id = g[u][i], v = e[id].to;\n            if (e[id].cap > 0 && lvl[v] == lvl[u] + 1) {\n                long long d = dfs(v, t, min(f, e[id].cap));\n                if (d > 0) {                             // push d along this path\n                    e[id].cap -= d; e[id ^ 1].cap += d;\n                    return d;\n                }\n            }\n        }\n        return 0;                                        // dead end\n    }\n    long long maxflow(int s, int t) {\n        long long flow = 0;\n        while (bfs(s, t)) {                              // build the level graph\n            fill(it.begin(), it.end(), 0);\n            while (long long f = dfs(s, t, LLONG_MAX)) flow += f;   // blocking flow\n        }\n        return flow;\n    }\n};\n\nint main() {\n    int n1, n2, m;\n    cin >> n1 >> n2 >> m;\n    vector<long long> wl(n1), wr(n2);\n    for (auto& x : wl) cin >> x;\n    for (auto& x : wr) cin >> x;\n    int S = n1 + n2, T = S + 1;\n    Dinic d(n1 + n2 + 2);\n    long long total = 0;\n    for (int i = 0; i < n1; i++) { d.add(S, i, wl[i]); total += wl[i]; }       // cut S->l  <=>  l in cover\n    for (int j = 0; j < n2; j++) { d.add(n1 + j, T, wr[j]); total += wr[j]; }  // cut r->T  <=>  r in cover\n    const long long INF = total + 1;                     // more than any finite cut\n    for (int k = 0; k < m; k++) {\n        int u, v; cin >> u >> v;\n        d.add(u, n1 + v, INF);                           // l -> r only, never r -> l\n    }\n    long long cover = d.maxflow(S, T);                   // max flow = min cut = min cover\n    cout << total - cover << \"\\n\";                       // max independent set weight\n\n    d.bfs(S, T);                                         // lvl >= 0  <=>  S side of the min cut\n    vector<int> keepL, keepR;\n    for (int i = 0; i < n1; i++) if (d.lvl[i] >= 0) keepL.push_back(i);        // l on S side: kept\n    for (int j = 0; j < n2; j++) if (d.lvl[n1 + j] < 0) keepR.push_back(j);    // r on T side: kept\n    cout << keepL.size();\n    for (int x : keepL) cout << \" \" << x;\n    cout << \"\\n\" << keepR.size();\n    for (int x : keepR) cout << \" \" << x;\n    cout << \"\\n\";\n}\n",
+  "v": [
+   [
+    "02-graphs/40-graphs-max-weight-bipartite-mis-via-min-cut.html",
+    "Max-weight bipartite independent set via min cut"
+   ]
+  ],
+  "pt": [
+   "INF too small. It must beat every finite cut: use W + 1 (or 1e18 with long long). A small INF lets the min cut slice a conflict edge and the answer is wrong.",
+   "Conflict edge one way only. Add l → r, never also r → l. An ∞ edge r → l would forbid putting both ends in the cover, which is not a constraint at all.",
+   "Reading the set. Keep left vertices reachable from S but right vertices not reachable. Also 2-colour the graph first if the sides are not given.",
+   "Pick items with weights; some pairs conflict, and conflicts only go between two classes: black/white grid cells, odd/even numbers, boys/girls",
+   "\"No two adjacent cells\" on a grid with values, or \"no two numbers summing to a prime\" (odd + even, treat 1 apart)",
+   "Unweighted? Use matching and König. Constraints are implications (take x ⇒ take y)? That is project selection, a sibling min cut. General graph? Exponential (MIS topic)."
+  ],
+  "pr": [
+   "Coin Grid · CSES · easy — unit-weight cover: warm up the vertex cover side",
+   "Best Subsequence (2026E) · Codeforces · medium — elements vs bits, answer is an independent set",
+   "Grid number picking (Luogu P2774) · Luogu · medium — grid, no two adjacent: the textbook weighted version",
+   "Card Game (808F) · Codeforces · hard — prime sums: odd vs even, binary search the level"
+  ]
+ },
+ {
+  "id": "graphs-independent-sets-on-interval-and",
+  "d": "graphs",
+  "t": "Independent sets on interval and permutation graphs",
+  "l": "advanced",
+  "p": [
+   "graphs-konig"
+  ],
+  "cx": "Greedy: one sort, then one comparison per interval.\nWeighted DP: the same sort, then one binary search per interval for j.\nLIS: one binary search over `tails` per element. Here 12 search steps in total, against 28 pairs for the quadratic DP.\nFor n = 2·10⁵: about 3.5·10⁶ steps against 2·10¹⁰ pairs.",
+  "w": "But these graphs are not general: every vertex is a piece of a line. That order is what makes them easy.",
+  "u": "",
+  "i": "Max independent set is NP-hard in general, but on these two classes the line order gives it away: greedy by right end for intervals, longest increasing subsequence for permutations.",
+  "s": "An interval graph: one vertex per interval, an edge when two intervals share a point. Find the largest set of pairwise disjoint intervals.\nSame thing as a graph: that is a maximum independent set. Here D, F, E, G (green) have no edge between them.\nA permutation graph joins positions i < j when p_i > p_j. Draw each value from its place in the sequence to its place in sorted order: edges are exactly crossings (6 and 1 cross).\nGoal there: the most segments with no crossing at all, i.e. the maximum independent set of the permutation graph.",
+  "pf": "Sorted by right end. Take any optimal answer, say A, B, E, G (purple). Its earliest-ending member is A.\nD ends first of all intervals (r = 3 ≤ 5). Swap A out, D in: every other member of the answer starts after A ends, so it also starts after D ends. Still disjoint, same size.\nSo some optimal answer contains D. Everything starting at or before 3 (A and C) contains the point 3 and clashes with D: delete it, and repeat on what is left. That is the whole greedy.\nPermutation graph: positions i < j are non-adjacent exactly when p_i < p_j. So a set with no edge is a set whose values increase left to right.\nIndependent set = increasing subsequence. Maximum independent set = LIS, and LIS has the O(n log n) patience algorithm.\nClaim 1: an optimal answer can always start with the interval that ends first.\nClaim 2: after taking D, the leftover instance is the original problem on fewer intervals.\nClaim 3: with weights the exchange fails (a heavy interval may end late), but the compatible intervals are still a prefix, so dp works.\nClaim 4: the tails row is a sorted summary of every increasing run, so its length is the LIS.\nAll four hold: greedy for counts, DP for weights, LIS for permutation graphs.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\n// Interval graph: vertices are closed intervals, an edge when two share a point.\n// Permutation graph: positions i < j are adjacent when p[i] > p[j] (an inversion).\nint main() {\n    int n; cin >> n;\n    vector<array<long long, 3>> iv(n);          // stored as {r, l, w}\n    for (auto& [r, l, w] : iv) cin >> l >> r >> w;\n    sort(iv.begin(), iv.end());                 // by right endpoint\n\n    // 1) unweighted MIS: keep the interval that ends first, drop what overlaps it\n    int cnt = 0; long long last = LLONG_MIN;    // right end of the last kept interval\n    for (auto& [r, l, w] : iv)\n        if (l > last) { cnt++; last = r; }      // disjoint from everything kept: take it\n\n    // 2) weighted MIS: dp[i] = best weight using only the first i intervals (by r)\n    vector<long long> R(n), dp(n + 1, 0);\n    for (int i = 0; i < n; i++) R[i] = iv[i][0];\n    for (int i = 0; i < n; i++) {\n        auto [r, l, w] = iv[i];\n        int j = lower_bound(R.begin(), R.end(), l) - R.begin();   // #intervals ending before l\n        dp[i + 1] = max(dp[i], dp[j] + w);      // skip interval i, or take it after a compatible prefix\n    }\n\n    // 3) permutation graph: independent set = increasing subsequence, so MIS = LIS\n    int m; cin >> m;\n    vector<int> p(m), tails;                    // tails[k] = smallest last value of an increasing run of length k+1\n    for (auto& x : p) cin >> x;\n    for (int x : p) {\n        auto it = lower_bound(tails.begin(), tails.end(), x);\n        if (it == tails.end()) tails.push_back(x);   // x extends the longest run\n        else *it = x;                                // x is a better (smaller) tail\n    }\n    cout << cnt << \"\\n\" << dp[n] << \"\\n\" << tails.size() << \"\\n\";\n}",
+  "v": [
+   [
+    "02-graphs/41-graphs-independent-sets-on-interval-and.html",
+    "Independent sets on interval and permutation graphs"
+   ]
+  ],
+  "pt": [
+   "Endpoint convention. Closed intervals [1,3] and [3,5] share 3 and clash, so the test is `l > last`. For half-open meetings [s, e) use `l >= last`. Off by one here is the classic WA.",
+   "Wrong sort key. Sorting by left end or by length fails: one interval [0,100] that starts first blocks everything. Only \"ends first\" survives the exchange argument, and only without weights.",
+   "LIS flavour. A permutation has distinct values. With repeats decide whether equal values are adjacent: strict increase uses `lower_bound`, non-decreasing uses `upper_bound`.",
+   "\"Most non-overlapping meetings / segments / jobs\": greedy by end. \"Remove the fewest so the rest are disjoint\" = n − MIS.",
+   "Weights or profits on intervals: sort by end, dp with a binary search for the compatible prefix.",
+   "A graph defined by inversions, or segments between two parallel lines that may not cross: MIS = LIS. Max clique there = longest decreasing subsequence.",
+   "Both classes are perfect graphs: the max clique (deepest overlap point, or LDS) equals the min colouring, which is often the other half of the problem."
+  ],
+  "pr": [
+   "Movie Festival · CSES · easy — greedy by end time",
+   "Increasing Subsequence · CSES · easy — the patience LIS",
+   "Projects · CSES · medium — weighted intervals: the dp + binary search",
+   "Bubble Sort Graph (340D) · Codeforces · medium — the inversion graph: MIS = LIS",
+   "Inversion Graph (1638C) · Codeforces · medium — components of a permutation graph"
+  ]
+ },
+ {
+  "id": "dp-connected-component-dp",
+  "d": "dp",
+  "t": "Connected-component (insertion) DP",
+  "l": "advanced",
+  "p": [
+   "dp-counting-mod-p"
+  ],
+  "cx": "States: `(i, j)` with 1 ≤ j ≤ i ≤ n, about n²/2 of them. Each is two multiplications and an addition.\nFor n = 2000 that is about 2·10⁶ O(1) updates. Row i only reads row i−1, so two rows of memory suffice.\nCompare 1998! for brute force. The reduction came from forgetting where blocks are and keeping only how many there are.",
+  "w": "Choosing p[1], p[2], ... left to right fails too: whether p[k] is a peak depends on p[k+1], which is not chosen yet, and on which values are still unused, an exponential set.",
+  "u": "",
+  "i": "Insert values from small to large. Every new value starts a block, glues to one, or merges two, and that choice fixes whether it becomes a valley, a slope or a peak. Count blocks, not positions.",
+  "s": "Count permutations of 1..n that start at `cs`, end at `cf`, and zigzag: every inner value is a peak (above both neighbours) or a valley (below both).\nThis is CEOI 2016 Kangaroo, with n up to 2000 and the answer mod 10⁹+7. The bars are the values; zigzag means the skyline alternates up, down, up, down.",
+  "pf": "Flip the order: do not fill positions, insert values 1, 2, 3, ... in increasing order. Think of a water level rising through the skyline.\nLevel 1: value 1 surfaces. Both its neighbours are still under construction (they are larger), so it starts a new block and will end up a valley. Blocks now: 1.\nLevel 2: value 2 surfaces. It is the start value: it opens a block glued to the left edge; its one neighbour comes later. Blocks now: 2.\nLevel 3: value 3 surfaces. Both its neighbours are still under construction (they are larger), so it starts a new block and will end up a valley. Blocks now: 3.\nLevel 4: value 4 surfaces. Both neighbours are already placed (smaller), so it fuses two blocks into one: it is a peak. Blocks now: 2.\nLevel 5: value 5 surfaces. It is the end value: it glues to the rightmost block, closing the right edge. Blocks now: 2.\nLevel 6: value 6 surfaces. Both neighbours are already placed (smaller), so it fuses two blocks into one: it is a peak. Blocks now: 1.\nThe whole state is just (i, j): values placed and number of blocks. The blocks' left-to-right order is final; where exactly the gaps are does not matter yet.\nClaim 1: the dashed boxes are a function of the permutation and the level, so histories and permutations correspond one to one; counting histories counts routes.\nClaim 2: at level 4 both neighbours of 4 (1 and 3) are present, hence smaller: 4 must be a peak, and it merges. A missing neighbour is larger by construction.\nClaim 3: with 3 blocks there are 4 gaps; if the start value is placed, the left gap is closed, leaving 3. That is `gaps = j − [i > cs] − [i > cf]` with j = 4.\nClaim 4: 3 blocks give 2 adjacent pairs; the merged result has j = 2 blocks, so the multiplier is j.\nClaim 5: the start value either opens the left gap as its own block or sticks to block 1. Both are fine since the ends have no peak or valley rule. At the end only one block may remain.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nconst long long MOD = 1'000'000'007;\n\n// CEOI 2016 Kangaroo: count permutations p of 1..n with p[1] = cs, p[n] = cf in which\n// every inner element is a peak or a valley (higher or lower than BOTH neighbours).\n// Insert the values 1, 2, ..., n in increasing order. The placed values form j blocks\n// (\"components\") whose left-to-right order is final; gaps between blocks are filled later.\n// dp[i][j] = number of ways to place 1..i as j components.\nint main() {\n    int n, cs, cf; cin >> n >> cs >> cf;\n    vector<vector<long long>> dp(n + 1, vector<long long>(n + 2, 0));\n    dp[0][0] = 1;\n    for (int i = 1; i <= n; i++) {\n        for (int j = 1; j <= i; j++) {\n            if (i == cs || i == cf) {                       // must sit at its fixed end\n                dp[i][j] = (dp[i - 1][j - 1]                // new component at that end\n                          + dp[i - 1][j]) % MOD;            // or glue onto the end component\n            } else {\n                long long gaps = j - (i > cs) - (i > cf);   // ends already owned by cs / cf\n                dp[i][j] = (dp[i - 1][j - 1] * gaps         // new component: a future valley\n                          + dp[i - 1][j + 1] * j) % MOD;    // merge two neighbours: a peak\n            }\n        }\n    }\n    cout << dp[n][1] << \"\\n\";\n}",
+  "v": [
+   [
+    "04-dp/20-dp-connected-component-dp.html",
+    "Connected-component (insertion) DP"
+   ]
+  ],
+  "pt": [
+   "Forgetting owned ends. Once the start (or end) value is placed, no block may open outside it: subtract `[i > cs] + [i > cf]` from the gap count.",
+   "Wrong insertion order. The neighbour test only works because every later value is larger. Insert in increasing order (or decreasing, consistently).",
+   "Index j+1. The merge reads `dp[i-1][j+1]`, so allocate n+2 columns. Answer is `dp[n][1]`, not a sum over j.",
+   "Counting permutations where each element's rule depends on whether its neighbours are bigger or smaller (zigzag, peaks, fixed ends).",
+   "A cost like Σ|p_i − p_(i+1)|: when value v is placed, each side that touches a later value contributes +v or −v, decided by the move.",
+   "If the rule is a fixed < / > pattern between positions, the simpler relative-order DP (insert by rank, prefix sums) is the better tool."
+  ],
+  "pr": [
+   "Kangaroo (CEOI 2016) · oj.uz · medium — exactly the recurrence above",
+   "Phoenix and Computers (1515E) · Codeforces · medium — blocks of manually switched computers, gaps of size 1",
+   "Skyscraper (JOI Open 2016) · oj.uz · hard — add the cost Σ|a_i − a_{i+1}| as a DP dimension",
+   "Ant Man (704B) · Codeforces · hard — costs depend on the jump direction; fixed start and end chairs"
+  ]
+ },
+ {
+  "id": "dp-permutation-dp-with-relative-order",
+  "d": "dp",
+  "t": "Permutation DP with relative-order states",
+  "l": "advanced",
+  "p": [
+   "dp-prefix-sum-optimisation"
+  ],
+  "cx": "About n²/2 cells. Summing a range naively costs O(i) per cell, so O(n³) total: 4.5·10⁹ for n = 3000.\nOne prefix-sum pass per row makes each cell O(1): about 4.5·10⁶ steps. Only the previous row is needed, so memory is O(n).",
+  "w": "Left to right with the actual values, the state must say which values are used (a later value must be unused), which is 2ⁿ sets.",
+  "u": "",
+  "i": "Store a prefix as ranks, not values. A new element of rank k lifts every rank >= k by one, so the comparison with the last element depends only on its rank j: '<' needs j < k, '>' needs j >= k.",
+  "s": "Given a pattern of `<` and `>` of length n−1, count permutations of 1..n that follow it: p_i < p_(i+1) under `<`, p_i > p_(i+1) under `>`.\nn is up to 3000 and we want the count mod 10⁹+7 (AtCoder DP Contest, task T).",
+  "pf": "Key question: what about the prefix 2 4 1 actually matters for the future? Not the values: only their order. Relabel it as ranks 2 3 1.\nSame bars, now labelled by rank. Every future comparison (is the next element bigger than the last?) has the same answer for 2 4 1 and for 2 3 1. So build the permutation as ranks, one element at a time:\nStart with one element: rank 1 of 1.\nAdd element 2 with rank 2 among 2. Every old rank ≥ 2 (none) must move up by one to make room.\nAfter the shift the old last has rank 1, the new one 2: `<` holds. Only ranks changed; the relative order of the old elements did not.\nAdd element 3 with rank 1 among 3. Every old rank ≥ 1 (2 bars) must move up by one to make room.\nAfter the shift the old last has rank 3, the new one 1: `>` holds. Only ranks changed; the relative order of the old elements did not.\nAdd element 4 with rank 4 among 4. Every old rank ≥ 4 (none) must move up by one to make room.\nAfter the shift the old last has rank 1, the new one 4: `<` holds. Only ranks changed; the relative order of the old elements did not.\nAdd element 5 with rank 3 among 5. Every old rank ≥ 3 (2 bars) must move up by one to make room.\nAfter the shift the old last has rank 5, the new one 3: `>` holds. Only ranks changed; the relative order of the old elements did not.\nThe pattern only ever compares the last two, so the state is (length i, rank j of the last element). Old rank j, new rank k: the new one is larger iff k > j (when k ≤ j the old one was pushed to j+1).\nClaim 1: under each bar, its rank code k_i. The code determines the permutation and vice versa.\nClaim 2: inserting rank 3 lifts ranks 3 and 4 together; their order among the old bars is untouched.\nClaim 3: here j = 4 (old last), k = 3 ≤ j, so the old last becomes 5 and is bigger: exactly the '>' case.\nClaim 4: each new cell is one range of the previous row, a difference of two prefix sums.\nSo dp counts exactly the rank codes that respect the pattern, which are exactly the valid permutations.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nconst long long MOD = 1'000'000'007;\n\n// AtCoder DP Contest T: count permutations p of 1..n with p[i] < p[i+1] where s[i] = '<'\n// and p[i] > p[i+1] where s[i] = '>'.\n// Only the RELATIVE order of the prefix matters. dp[j] (after placing i elements) = number of\n// valid prefixes of length i whose last element has rank j among those i elements.\nint main() {\n    int n; string s; cin >> n >> s;\n    vector<long long> dp(n + 2, 0), nd(n + 2, 0), pre(n + 2, 0);\n    dp[1] = 1;                                              // one element: rank 1 of 1\n    for (int i = 1; i < n; i++) {                           // grow the prefix from i to i + 1\n        for (int j = 1; j <= i; j++) pre[j] = (pre[j - 1] + dp[j]) % MOD;  // prefix sums\n        for (int k = 1; k <= i + 1; k++) {                  // new last element gets rank k\n            if (s[i - 1] == '<') nd[k] = pre[k - 1];        // need old rank j < k\n            else nd[k] = (pre[i] - pre[k - 1] + MOD) % MOD; // need old rank j >= k (it shifts up)\n        }\n        swap(dp, nd);\n    }\n    long long ans = 0;\n    for (int j = 1; j <= n; j++) ans = (ans + dp[j]) % MOD;\n    cout << ans << \"\\n\";\n}",
+  "v": [
+   [
+    "04-dp/21-dp-permutation-dp-with-relative-order.html",
+    "Permutation DP with relative-order states"
+   ]
+  ],
+  "pt": [
+   "Off by one on '>'. The range is j ≥ k, not j > k: when the new element takes rank k, the old rank-k element is pushed to k+1.",
+   "Thinking the old ranks are frozen. They are not: the state is the rank inside the current prefix, and it changes when smaller elements arrive. That is fine because only the last one is stored.",
+   "Negative modulo. pre[i] − pre[k−1] can go below zero after reductions: add MOD before the final %.",
+   "Counting permutations under constraints that compare adjacent positions or the new element with the prefix (up/down patterns, descents, inversions).",
+   "Inversions: element i of rank k adds i − k inversions, so dp over (i, inversions) with a sliding window sum (CSES Permutation Inversions).",
+   "If the constraint involves actual values (fixed endpoints, costs |p_i − p_(i+1)|), insert values instead: connected-component DP."
+  ],
+  "pr": [
+   "Valid Permutations for DI Sequence (903) · LeetCode · easy — the same problem, n ≤ 200",
+   "Permutation (DP Contest T) · AtCoder · medium — n ≤ 3000, needs the prefix sums",
+   "Permutation Inversions · CSES · medium — rank k adds i − k inversions",
+   "K Inverse Pairs Array (629) · LeetCode · hard — same idea, sliding window sum"
+  ]
+ },
+ {
+  "id": "dp-monotone-decision-optimisation",
+  "d": "dp",
+  "t": "Monotone decision optimisation (binary-search queue)",
+  "l": "advanced",
+  "p": [
+   "dp-divide-and-conquer"
+  ],
+  "cx": "Deque operations: every decision is pushed at most once and popped at most once. On our run: 6 pushes, 5 pops, so all the `while` loops together run O(n) times.\nEach insertion does at most one binary search inside one band: ≤ ⌈log₂ n⌉ + 1 cost evaluations. Total 44 evaluations here versus 36 naive.\nBigger: the same code on n = 4000 random words (L = 25) makes 77,302 cost evaluations, against 8,002,000 for the naive scan. That is about n·(log₂ n + 3), log₂ n ≈ 12.\nFinal bounds. Memory is the dp array plus a deque of at most n bands.",
+  "w": "That is `n(n+1)/2` evaluations. With n = 10⁵ it is 5·10⁹: far too slow, and the cubic cost kills the convex hull trick.",
+  "u": "",
+  "i": "If w satisfies the quadrangle inequality, a newer decision that wins once keeps winning. The best decisions form sorted bands in a deque; a newcomer pops whole bands or splits one by binary search: O(n log n).",
+  "s": "Words of lengths `a[1..n]` must be printed in order on lines. A line holding words `j+1..i` has length `S[i] − S[j]`.\nIdeal line length is L = 5; a line of length `len` costs `|len − L|³`. Minimise the total. Here the best split costs 3.\nAs a DP over prefixes: `dp[i] = min over j < i of dp[j] + w(j, i)` with `w(j, i) = |S[i] − S[j] − L|³`. Each decision j offers a price to every later state i.",
+  "pf": "Take two decisions j₁ = 0 < j₂ = 1 and write the price each offers to every later state `dp[j] + w(j, i)`.\nDecision 0 is cheaper up to state 3; from state 4 on, decision 1 is cheaper, and it never gives the lead back. The later decision wins a suffix of states.\nWhy: the advantage of the later decision, `[dp[0] + w(0, i)] − [dp[1] + w(1, i)]`, is non-decreasing in i. That is exactly the quadrangle inequality `w(a, c) + w(b, d) ≤ w(a, d) + w(b, c)` for a ≤ b ≤ c ≤ d. Once it crosses 0 it stays ≥ 0.\nApply this to every pair: among all decisions, the best one for each state is non-decreasing in the state. So the owners of future states form bands ordered by j, like `opt` below.\nThe algorithm: keep the bands in a deque. Read `dp[i]` from the front band. A newcomer i can only steal a suffix, so test it at the left end of the back band: if it wins there, it takes the whole band (pop, repeat).\nIf it loses there, it takes a suffix of that band only: one binary search finds the switch point and the newcomer is pushed at the back. Bands stay sorted, every decision enters and leaves once.\nClaim 1: the advantage of the later decision only grows, so its winning set is a suffix.\nClaim 2: the bands tile the future states, owners sorted by j.\nClaim 3: winning at the left end means winning on the whole band.\nClaim 4: losing at the left end means a binary search inside this band only.\nClaim 5: so the front band always answers dp[i] exactly.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef __int128 i128;\n\n// dp[i] = min over j < i of dp[j] + w(j, i),   w(j, i) = |S[i] - S[j] - L|^3\n// (split a[1..n] into consecutive lines; a line far from length L is punished cubically)\nint n; long long L;\nvector<long long> S, dp;\n\ni128 cost(int j, int i) {                     // value of decision j for state i\n    i128 x = S[i] - S[j] - L;\n    if (x < 0) x = -x;\n    return (i128)dp[j] + x * x * x;\n}\n\nint main() {\n    scanf(\"%d %lld\", &n, &L);\n    S.assign(n + 1, 0); dp.assign(n + 1, 0);\n    for (int i = 1; i <= n; i++) { long long a; scanf(\"%lld\", &a); S[i] = S[i - 1] + a; }\n\n    struct Seg { int j, l, r; };              // decision j is the best known for every i in [l, r]\n    deque<Seg> q;\n    q.push_back({0, 1, n});                   // at first only j = 0 exists: it owns everything\n    for (int i = 1; i <= n; i++) {\n        dp[i] = (long long)cost(q.front().j, i);   // the front segment always contains i\n        if (i == n) break;\n        if (q.front().r == i) q.pop_front();       // front segment is used up\n        else q.front().l = i + 1;\n        // newcomer i: if it already wins at the start of the last segment, it wins on all of it\n        while (!q.empty() && cost(i, q.back().l) <= cost(q.back().j, q.back().l)) q.pop_back();\n        if (q.empty()) { q.push_back({i, i + 1, n}); continue; }\n        // otherwise binary search the first position of the last segment where i wins\n        int lo = q.back().l + 1, hi = q.back().r + 1;\n        while (lo < hi) {\n            int mid = (lo + hi) / 2;\n            if (cost(i, mid) <= cost(q.back().j, mid)) hi = mid; else lo = mid + 1;\n        }\n        q.back().r = lo - 1;                       // the old owner keeps [l, lo - 1]\n        if (lo <= n) q.push_back({i, lo, n});      // i owns [lo, n] (maybe nothing)\n    }\n    printf(\"%lld\\n\", dp[n]);\n}",
+  "v": [
+   [
+    "04-dp/22-dp-monotone-decision-optimisation.html",
+    "Monotone decision optimisation (binary-search queue)"
+   ]
+  ],
+  "pt": [
+   "Check the inequality first. Convex functions of S[i] − S[j] (|x|ᵖ with p ≥ 1, x², max with −√) satisfy it. If it is reversed, the later decision wins a prefix: use a monotone stack with the same binary search.",
+   "Insert j only after dp[j] is final, and search in [l + 1, r + 1] where r + 1 means never. An off-by-one here still passes small tests and fails big ones.",
+   "Overflow. |x|³ of a 10⁵-sized length is 10¹⁵ per line; sums go past 64 bits. Compare in __int128 or long double (the Poet problem caps at 10¹⁸).",
+   "dp[i] = min over j < i of dp[j] + w(j, i), dp depends on itself (1D/1D), and w is not of the form a_j·b_i (else use the convex hull trick, O(n)).",
+   "Costs like |len − L|ᵖ, √|i − j|, squares of sums: test the quadrangle inequality on a brute force table if you cannot prove it.",
+   "Siblings. Layered dp (layer k from layer k−1): divide and conquer optimisation is simpler. Window constraint only: monotone queue. Interval dp: Knuth. k groups: add the Aliens trick on top."
+  ],
+  "pr": [
+   "[HNOI2008] Toy Bricks (P3195) · Luogu · easy — squared cost: solve it with this queue, then with CHT",
+   "[POI2011] Lightning Conductor (P3515) · Luogu · medium — max of a_j + √|i − j|, run both directions",
+   "[NOI2009] Poet (P1912) · Luogu · hard — |len − L|ᵖ, exactly this page; use long double",
+   "[JSOI2011] Lemon (P5504) · Luogu · hard — the reversed case: monotone stack per colour"
+  ]
+ },
+ {
+  "id": "str-mainlorentz-tandem-repeats",
+  "d": "strings",
+  "t": "Main–Lorentz tandem repeats (squares across the cut)",
+  "l": "advanced",
+  "p": [
+   "str-z-function"
+  ],
+  "cx": "Work at a piece of length len: four Z-functions and two loops over L, all O(len). Labels now show each piece's length.\nLevel 1: the pieces are disjoint, so their lengths add up to at most n = 12.\nLevel 2: the pieces are disjoint, so their lengths add up to at most n = 12.\nLevel 3: the pieces are disjoint, so their lengths add up to at most n = 12.\nDepth is ⌈log₂ n⌉ and each level costs O(n): T(n) = 2T(n/2) + O(n) = O(n log n). Memory is O(n): the strings of one call die before the next level grows.",
+  "w": "Worse, the answer itself can be Θ(n²): `aaaa…a` has n²/4 squares. So we may never touch squares one at a time; we must count them in blocks.",
+  "u": "",
+  "i": "Divide and conquer on the cut. For each half-length L, a crossing square must cover one anchor column of s against s shifted by L; two Z-function values bound the run of matches there, and the valid starts form one interval.",
+  "s": "A square (tandem repeat) is a substring of the form `xx`: some block written twice in a row.\nCount every occurrence `(i, L)` with `s[i..i+L) = s[i+L..i+2L)`, for n up to 2·10⁵. Here `aba|aba` at i = 0 is one of them.",
+  "pf": "Cut `s = u | v` at `m = n/2`. Every square lies inside u, inside v, or crosses the cut. Recursion handles u and v; this level only counts crossing squares, and must do it in O(n).\nFix the half-length L and slide a copy of s left by L. Column x now compares `s[x]` with `s[x+L]`. A square of half L at i is exactly L consecutive green columns i..i+L−1.\nA crossing square's window must cover one fixed anchor column: `p = m − L` when its centre is at or left of the cut (case A), the cut column `m` otherwise (case B). One anchor per L: that is the whole trick.\nFrom the anchor, green runs B columns left (a common suffix) and F columns right (a common prefix). Each is one Z-function value on a reversed or concatenated string.\nEvery length-L window inside that run which covers the anchor is a square, and their starts form one interval: `a = p − i ∈ [max(0, L−F), min(L−1, B)]`. O(1) per L, O(n) per level.\nClaim 1: the recursion pieces nest, and a square belongs to the smallest piece that holds it.\nClaim 2: with L = 5, the square `abaab|abaab` at i = 0 is five green columns in a row.\nClaim 3, case A: L = 5, the anchor is p = 1.\nClaim 3, case B: L = 3, the anchor is the cut column m = 6 itself.\nClaim 4: the windows that fit inside [c−B, c+F) and cover c slide by one: an interval of starts.\nAll claims hold: every square is counted once, at its own cut, by a correct interval.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nvector<int> zf(const string& s) {         // z[i] = lcp(s, s[i..]), z[0] = 0\n    int n = s.size();\n    vector<int> z(n, 0);\n    for (int i = 1, l = 0, r = 0; i < n; i++) {\n        if (i < r) z[i] = min(r - i, z[i - l]);\n        while (i + z[i] < n && s[z[i]] == s[i + z[i]]) z[i]++;\n        if (i + z[i] > r) l = i, r = i + z[i];\n    }\n    return z;\n}\nint at(const vector<int>& z, int i) { return 0 <= i && i < (int)z.size() ? z[i] : 0; }\n\n// number of x in [lo, hi]\nlong long cnt(int lo, int hi) { return hi >= lo ? hi - lo + 1 : 0; }\n\n// Counts squares xx (occurrences) inside s.\nlong long squares(const string& s) {\n    int n = s.size();\n    if (n < 2) return 0;\n    int m = n / 2;\n    string u = s.substr(0, m), v = s.substr(m);           // split at m\n    long long res = squares(u) + squares(v);              // squares on one side\n    string ru(u.rbegin(), u.rend()), rv(v.rbegin(), v.rend());\n    vector<int> zru = zf(ru);                             // case A, B: suffix of u[..p) vs u\n    vector<int> zvu = zf(v + '#' + u);                    // case A, F: lcp(s[m..], s[p..])\n    vector<int> zrr = zf(ru + '#' + rv);                  // case B, B: suffix of u vs s[m..m+L)\n    vector<int> zv = zf(v);                               // case B, F: lcp(s[m..], s[m+L..])\n    int nv = n - m;\n    // case A: centre i+L <= m (first half lies in u). p = m - L lines up with m.\n    for (int L = 1; L <= m; L++) {\n        int p = m - L;\n        int B = at(zru, L);                               // common suffix ending at p-1, m-1\n        int F = at(zvu, nv + 1 + p);                      // common prefix from p and m\n        res += cnt(max(0, L - F), min(L - 1, B));         // a = p - i\n    }\n    // case B: centre i+L > m and i < m (split inside the first half).\n    for (int L = 1; L <= nv; L++) {\n        int B = at(zrr, m + 1 + (nv - L));                // common suffix ending at m-1, m+L-1\n        int F = at(zv, L);                                // common prefix from m and m+L\n        res += cnt(max(1, L - F), min(L - 1, B));         // b = m - i\n    }\n    return res;\n}\n\nint main() {\n    string s;\n    cin >> s;\n    cout << squares(s) << \"\\n\";\n}",
+  "v": [
+   [
+    "05-strings/20-strings-mainlorentz-tandem-repeats.html",
+    "Main–Lorentz tandem repeats (squares across the cut)"
+   ]
+  ],
+  "pt": [
+   "Centre exactly on the cut. Give it to one case only: A takes i+L ≤ m (a ≥ 0), B takes b = m−i ≥ 1. Otherwise those squares are counted twice.",
+   "Clip B and F. A run longer than the window can use is harmless, but an empty interval must add 0, and Z must stop at the glue '#' and at string ends.",
+   "Counting is not listing. a^n has n²/4 squares: use long long. Each (case, L) interval is a block of cyclic shifts of one square; report blocks (runs), not single squares.",
+   "Count or detect substrings of the form xx, or squares starting / ending at each position (NOI 2016 AABB splits)",
+   "Find the maximal repetition (runs, exponent): the intervals from each cut are pieces of runs",
+   "Sibling: anchors at 0, L, 2L, … plus LCP/LCS queries (SA or hash) give the same O(n log n) and per-position counts; Main–Lorentz needs only Z-functions"
+  ],
+  "pr": [
+   "Deletion of Repeats (19C) · Codeforces · easy — find the shortest leftmost square, repeatedly",
+   "Maximum repetition substring (3693) · POJ · medium — best run: anchors or Main–Lorentz blocks",
+   "Repeats · SPOJ · medium — largest exponent of a repetition",
+   "[NOI2016] Excellent split · Luogu · hard — squares ending / starting at each position"
+  ]
+ },
+ {
+  "id": "str-subsequence-automaton",
+  "d": "strings",
+  "t": "Subsequence automaton (next-occurrence jumps)",
+  "l": "advanced",
+  "p": [
+   "str-basics"
+  ],
+  "cx": "Build fills (n + 1) · Σ entries, each O(1) (copy a row of Σ ints, set one).\n9 entries so far.\n15 entries so far.\n21 entries so far.\n27 entries so far.\nFor n = 2·10⁵ and 26 letters that is 5.2·10⁶ ints, about 21 MB: fine. Each query then costs exactly |t| lookups, independent of n.\nTotals: build and counting O(nΣ), all queries O(Σ|t|). If Σ is huge, store per-letter position lists and binary search instead: O(n) memory, O(log n) per letter.",
+  "w": "That is O(n) per query even when t is tiny. With n = q = 10⁵ queries it is 10¹⁰ steps, and counting distinct subsequences by listing subsets is 2ⁿ.",
+  "u": "",
+  "i": "Greedy leftmost matching is always safe, so the state is just the first unused position. A right-to-left table nxt[i][c] answers every jump in O(1); queries cost |t| and paths from state 0 count distinct subsequences.",
+  "s": "Given a text `s` and many queries `t`: is t a subsequence of s (its letters appear in order, gaps allowed)?\nExample: `cab` is a subsequence (positions 2, 3, 5); `bbcc` is not. We also want the number of distinct subsequences of s.",
+  "pf": "Greedy is safe. Two embeddings of `cab`: purple (4, 6, 7) and green (2, 3, 5), each letter at its leftmost possible place. Any embedding can be slid left to the greedy one, and the greedy one leaves the most of s unused.\nSo after reading a prefix of t, all that matters is one number: the state i = first unused position. From state i, letter c jumps to `nxt[i][c] + 1`.\nPrecompute every jump: an (n + 1) × Σ table. Column i differs from column i + 1 in exactly one entry, the letter `s[i]`, so it is built right to left in O(nΣ).\nNow a query is |t| lookups. Bonus: this is a DAG whose paths from state 0 are exactly the greedy embeddings, one per distinct subsequence, so a DP over states counts them.\nClaim 1: purple can always be pushed left onto green, letter by letter.\nClaim 2: column 4 versus column 5. Only row `'c'` changed.\nClaim 3: `bbcc` stops when no `'c'` is left after state 6.\nClaim 4: every distinct subsequence is one path from state 0, so path counting cannot double count.\nAll four hold: lookups decide membership, and the DP counts distinct subsequences exactly.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nconst long long MOD = 1'000'000'007;\n\nint main() {\n    string s;\n    int q;\n    cin >> s >> q;\n    int n = s.size();\n    // nxt[i][c] = smallest j >= i with s[j] == c, or n if none\n    vector<array<int, 26>> nxt(n + 1);\n    nxt[n].fill(n);                               // end state: no letter follows\n    for (int i = n - 1; i >= 0; i--) {\n        nxt[i] = nxt[i + 1];                      // same as one step to the right\n        nxt[i][s[i] - 'a'] = i;                   // except s[i] itself is here\n    }\n    // f[i] = number of distinct subsequences readable from state i (incl. empty)\n    vector<long long> f(n + 1, 1);\n    for (int i = n - 1; i >= 0; i--)\n        for (int c = 0; c < 26; c++)\n            if (nxt[i][c] < n) f[i] = (f[i] + f[nxt[i][c] + 1]) % MOD;  // edge i -c-> j+1\n    cout << (f[0] - 1 + MOD) % MOD << \"\\n\";      // distinct non-empty subsequences\n    while (q--) {\n        string t;\n        cin >> t;\n        int i = 0;                                // state: next unread position of s\n        bool ok = true;\n        for (char ch : t) {\n            int j = nxt[i][ch - 'a'];             // leftmost ch at or after i\n            if (j == n) { ok = false; break; }    // no such letter left\n            i = j + 1;                            // jump past it\n        }\n        cout << (ok ? \"YES\" : \"NO\") << \"\\n\";\n    }\n}",
+  "v": [
+   [
+    "05-strings/21-strings-subsequence-automaton.html",
+    "Subsequence automaton (next-occurrence jumps)"
+   ]
+  ],
+  "pt": [
+   "Jump to j + 1, not j. State j would let the same character be matched again: \"aa\" would wrongly fit in \"a\".",
+   "Sentinel n means none. Row n must be all n, and the table needs n + 1 rows. Test j == n before using j + 1.",
+   "Memory is nΣ. 26 letters and n = 10⁶ is 104 MB of ints: use position lists + lower_bound, or nxt only for the letters that occur.",
+   "Many \"is t a subsequence of s?\" queries, or the minimum number of copies of s whose concatenation contains t (walk and wrap)",
+   "Shortest string that is not a subsequence: g[i] = 1 + min over c of g[nxt[i][c] + 1], with g = 1 when some letter is missing",
+   "Counting or ranking distinct subsequences, or a DP that must not count the same subsequence twice"
+  ],
+  "pr": [
+   "Newspaper Headline (91A) · Codeforces · easy — fewest copies of s1 to cover s2: walk and wrap",
+   "Obtain The String (1295C) · Codeforces · easy — same walk, count restarts",
+   "Shortest Subsequence · CSES · medium — shortest DNA string that is not a subsequence",
+   "Don't Be a Subsequence (ARC081 E) · AtCoder · medium — shortest, then lexicographically smallest",
+   "Intellectual Inquiry (645E) · Codeforces · hard — distinct-subsequence DP under appends"
+  ]
+ },
+ {
+  "id": "str-de-bruijn-sequences",
+  "d": "strings",
+  "t": "De Bruijn sequences (an Euler circuit of overlapping words)",
+  "l": "advanced",
+  "p": [
+   "str-basics"
+  ],
+  "cx": "Every edge is pushed once and popped once, so the loop runs 2 · kⁿ + 1 times with O(1) work each.\nFor n = 20, k = 2 that is about 2·10⁶ steps and a 10⁶-character answer: the work is proportional to the output, which is optimal.\nMemory: ptr for kⁿ⁻¹ vertices plus a stack and path of kⁿ entries. No adjacency lists: the edge v → (v·k + d) mod M is computed.",
+  "w": "Searching strings blindly is hopeless: k^L candidates, 2¹⁰⁴⁸⁵⁹⁵ for n = 20. We need a construction that is linear in the output.",
+  "u": "",
+  "i": "Vertices are (n−1)-digit words, edges are n-digit words from prefix to suffix. Every vertex has k edges in and out, so an Euler circuit (Hierholzer) visits each word once and spells a string of the optimal length k^n + n − 1.",
+  "s": "Find a shortest string over digits 0..k−1 that contains every length-n word as a substring. For n = 3, k = 2 there are 8 words.\nThe answer for n = 3, k = 2 is `0001011100`: 10 characters, each of its 8 windows a different word. Such a string is a de Bruijn sequence.",
+  "pf": "Make every (n−1)-digit word a vertex. Every n-digit word `xyz` is an edge from its prefix `xy` to its suffix `yz`: 4 vertices, 8 edges.\nTwo words overlap in n − 1 digits exactly when one edge ends where the next starts. A string whose windows are words is a walk; using each word once is an Euler circuit.\nEach vertex has k edges out (append any digit) and k in (prepend any digit), and any word reaches any other by shifting in its digits. Balanced + connected = an Euler circuit exists.\nWalk it and write one digit per edge after the start word: kⁿ + n − 1 characters, matching the lower bound. Every window is a different edge, so every word appears exactly once.\nClaim 1: 10 characters, 8 windows, 8 words.\nClaim 2: windows 2 and 3 (`010`, `101`) are consecutive edges through vertex `10`.\nClaim 3: two in, two out at every vertex.\nClaim 4: the walk got stuck at `00` with edges still unused; the stack resumes below and later loops are spliced in.\nAll four hold: the output is a shortest possible string, and it exists for every n and k.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\n// De Bruijn sequence B(k, n): every length-n word over digits 0..k-1\n// appears exactly once as a window. Vertices = (n-1)-digit words,\n// edges = n-digit words (v --d--> last n-1 digits of v·d).\nint main() {\n    int n, k;\n    cin >> n >> k;                                // 1 <= n, 2 <= k <= 10\n    int M = 1;\n    for (int i = 0; i < n - 1; i++) M *= k;       // number of vertices k^(n-1)\n    vector<int> ptr(M, 0);                        // next unused out-edge digit\n    vector<int> path;                             // edge digits, in reverse\n    vector<pair<int, int>> st = {{0, -1}};        // (vertex, digit used to enter)\n    while (!st.empty()) {\n        auto [v, d] = st.back();\n        if (ptr[v] < k) {                         // unused edge: walk it\n            int e = ptr[v]++;\n            st.push_back({(v * k + e) % M, e});   // shift left, append digit e\n        } else {                                  // stuck: v is finished\n            if (d >= 0) path.push_back(d);        // emit the edge that entered v\n            st.pop_back();\n        }\n    }\n    reverse(path.begin(), path.end());            // Euler circuit from vertex 0\n    string out(n - 1, '0');                       // start vertex 00..0\n    for (int d : path) out += char('0' + d);      // one digit per edge\n    cout << out << \"\\n\";                          // length k^n + n - 1\n}",
+  "v": [
+   [
+    "05-strings/22-strings-de-bruijn-sequences.html",
+    "De Bruijn sequences (an Euler circuit of overlapping words)"
+   ]
+  ],
+  "pt": [
+   "Recursion depth. A recursive DFS goes kⁿ deep (10⁶ frames) and crashes. Keep an explicit stack, as in the code.",
+   "Emit on pop, then reverse. Pushing order is not a circuit: it can get stuck early. Only the reversed pop order is an Euler circuit.",
+   "Linear vs cyclic. The cyclic sequence has length kⁿ; the linear answer prepends n − 1 start digits. Store edge digits, not vertices: for n = 1 the single vertex carries no digit.",
+   "Shortest string containing every k-ary code of length n (\"crack the safe\", every n-bit pattern)",
+   "Rebuild a string from all its length-n substrings: the same prefix → suffix graph, then an Euler path",
+   "Sibling: FKM (concatenate Lyndon words whose length divides n, in order) gives the lexicographically smallest de Bruijn sequence with O(n) extra memory"
+  ],
+  "pr": [
+   "De Bruijn Sequence · CSES · easy — binary, exactly this algorithm",
+   "Cracking the Safe (753) · LeetCode · medium — k digits, length n codes",
+   "Teleporters Path · CSES · medium — directed Euler path with Hierholzer",
+   "Tanya and Password (508D) · Codeforces · hard — string from its 3-substrings: Euler path on 2-char vertices"
+  ]
+ },
+ {
+  "id": "alg-multipoint-evaluation",
+  "d": "algebra",
+  "t": "Multipoint evaluation (subproduct tree)",
+  "l": "advanced",
+  "p": [
+   "alg-ntt"
+  ],
+  "cx": "On each level the node sizes add up to m. Building multiplies pairs whose sizes sum to m; descending reduces remainders of size < 2·|v| mod size-|v| products.\nEach level costs O(m log m) (NTT), and there are log₂ m levels. Plus one O((n + m) log) reduction at the root.\nTotal O(m log² m + n log n). For n = m = 2¹⁷ the C++ above runs in about 3 s; it beats Horner from roughly a few thousand points.",
+  "w": "Each Horner run uses all n coefficients of P. Idea: shrink P first, keeping only what the points can see.",
+  "u": "",
+  "i": "Store products of (x − x_i) over halves of the points; push P down, reducing modulo each node's product. Leaves hold P mod (x − x_i) = P(x_i). O(n log² n).",
+  "s": "Given P of degree n − 1 and m points x_i, output P(x_1), …, P(x_m) mod 998244353, with n, m up to about 10⁵.\nHere `P = x⁹ + x⁸ − 2x⁶ + x⁴ + 3x³ − x + 2` at the 8 points −3…4.",
+  "pf": "Group the points into halves and store the product of `(x − x_i)` at every node: the subproduct tree (a segment tree of polynomials).\nReduce P modulo the root product. The remainder has degree < 8 but still has the same value as P at all 8 points: P − (P mod M) is a multiple of M, which is 0 there.\nGo to the right half {1,2,3,4}: reduce the root's remainder mod that product. 4 terms left, still correct at those 4 points.\nNext {1,2}: 2 terms left. The degree halves at every level.\nLeaf `x − 1`: P mod (x − 1) is the constant P(1). Every leaf works the same way.\nKey fact: if D divides M then `(P mod M) mod D = P mod D`. Children divide parents, so the remainder can flow down, shrinking as it goes.\nClaim 1: at a leaf, the remainder is the value.\nClaim 2: the root's remainder agrees with P at every point.\nClaim 3: each node holds P mod its own product.\nClaim 4: so the leaves output exactly P(x_i).\nAll four hold, and the outputs equal Horner's at every point.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nusing ll = long long;\nconst ll MOD = 998244353;                     // 119 * 2^23 + 1, primitive root 3\n\nll power(ll b, ll e) {\n    ll r = 1; b %= MOD; if (b < 0) b += MOD;\n    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;\n    return r;\n}\n\nvoid ntt(vector<ll>& a, bool invert) {\n    int n = a.size();\n    for (int i = 1, j = 0; i < n; i++) {      // bit-reversal permutation\n        int bit = n >> 1;\n        for (; j & bit; bit >>= 1) j ^= bit;\n        j ^= bit;\n        if (i < j) swap(a[i], a[j]);\n    }\n    for (int len = 2; len <= n; len <<= 1) {\n        ll w = power(3, (MOD - 1) / len);     // primitive len-th root of unity\n        if (invert) w = power(w, MOD - 2);\n        for (int i = 0; i < n; i += len) {\n            ll wn = 1;\n            for (int j = 0; j < len / 2; j++, wn = wn * w % MOD) {\n                ll u = a[i + j], v = a[i + j + len / 2] * wn % MOD;\n                a[i + j] = (u + v) % MOD;\n                a[i + j + len / 2] = (u - v + MOD) % MOD;\n            }\n        }\n    }\n    if (invert) { ll ni = power(n, MOD - 2); for (ll& x : a) x = x * ni % MOD; }\n}\n\nvector<ll> mul(vector<ll> a, vector<ll> b) {  // exact product via NTT\n    if (a.empty() || b.empty()) return {};\n    int need = a.size() + b.size() - 1, n = 1;\n    while (n < need) n <<= 1;\n    a.resize(n); b.resize(n);\n    ntt(a, false); ntt(b, false);\n    for (int i = 0; i < n; i++) a[i] = a[i] * b[i] % MOD;\n    ntt(a, true); a.resize(need);\n    return a;\n}\n\nvector<ll> trunc(vector<ll> a, int n) { a.resize(n); return a; }   // a mod x^n\n\n// first n coefficients of 1/a  (needs a[0] != 0)\nvector<ll> fps_inv(const vector<ll>& a, int n) {\n    vector<ll> b = {power(a[0], MOD - 2)};    // correct mod x^1\n    for (int k = 1; k < n; k *= 2) {          // precision k -> 2k\n        vector<ll> e = trunc(mul(trunc(a, 2 * k), b), 2 * k);   // a*b = 1 + x^k * err\n        for (ll& x : e) x = (MOD - x) % MOD;\n        e[0] = (e[0] + 2) % MOD;              // e = 2 - a*b\n        b = trunc(mul(b, e), 2 * k);          // b <- b(2 - a*b)\n    }\n    return trunc(b, n);\n}\n\n// A mod B by the reverse trick  (b.back() != 0)\nvector<ll> pmod(const vector<ll>& a, const vector<ll>& b) {\n    int n = a.size(), m = b.size();\n    if (n < m) return a;                       // already reduced\n    int k = n - m + 1;\n    vector<ll> ra(a.rbegin(), a.rend()), rb(b.rbegin(), b.rend());\n    vector<ll> q = trunc(mul(trunc(ra, k), fps_inv(rb, k)), k);\n    reverse(q.begin(), q.end());               // quotient\n    vector<ll> bq = mul(b, q), r(m - 1);\n    for (int i = 0; i < m - 1; i++) r[i] = (a[i] - bq[i] + MOD) % MOD;\n    return r;\n}\n\nvector<ll> xs;                                 // evaluation points\nvector<vector<ll>> tr;                         // tr[v] = prod (x - x_i) over node v's points\n\nvoid build(int v, int l, int r) {\n    if (l == r) { tr[v] = {(MOD - xs[l]) % MOD, 1}; return; }   // leaf: x - x_l\n    int mid = (l + r) / 2;\n    build(2 * v, l, mid);\n    build(2 * v + 1, mid + 1, r);\n    tr[v] = mul(tr[2 * v], tr[2 * v + 1]);     // subproduct = left * right\n}\n\nvoid down(int v, int l, int r, vector<ll> f, vector<ll>& ans) {\n    f = pmod(f, tr[v]);                        // now deg f < number of points in v\n    if (l == r) { ans[l] = f.empty() ? 0 : f[0]; return; }   // f mod (x - x_l) = f(x_l)\n    int mid = (l + r) / 2;\n    down(2 * v, l, mid, f, ans);               // children divide the parent's product,\n    down(2 * v + 1, mid + 1, r, f, ans);       // so reducing further loses nothing\n}\n\nint main() {\n    int n, m; cin >> n >> m;                   // n coefficients, m points (m >= 1)\n    vector<ll> c(n);\n    for (auto& x : c) cin >> x;\n    xs.resize(m);\n    for (auto& x : xs) cin >> x;\n    tr.assign(4 * m, {});\n    build(1, 0, m - 1);\n    vector<ll> ans(m);\n    down(1, 0, m - 1, c, ans);\n    for (int i = 0; i < m; i++) cout << ans[i] << \" \\n\"[i == m - 1];\n}",
+  "v": [
+   [
+    "06-algebra-nt/08-algebra-multipoint-evaluation.html",
+    "Multipoint evaluation (subproduct tree)"
+   ]
+  ],
+  "pt": [
+   "Empty remainder. If P reduces to 0 at a node, the vector can be empty: output 0 at the leaf instead of reading f[0].",
+   "Big constant. Every node runs a Newton inverse. Below ~64 points switch to Horner (or naive mod), and reduce mod the root first when n > m.",
+   "Same tree, many uses. Keep the products: interpolation needs the same tree plus M′ (M = ∏(x − x_i)) evaluated at the points. Memory is O(m log m), not O(m).",
+   "Evaluate one polynomial at 10^5 points mod 998244353",
+   "Lagrange interpolation through 10^5 points (needs M′(x_i) for the product M)",
+   "∏ over all pairs (a_i − b_j) = ∏_i B(a_i), or sums like Σ f(a_i) for a polynomial f"
+  ],
+  "pr": [
+   "Product of Polynomial Sequence · Library Checker · easy — just the build half",
+   "Multipoint Evaluation · Library Checker · medium",
+   "Polynomial Interpolation · Library Checker · hard — same tree, evaluate M′ and combine bottom-up"
+  ]
+ },
+ {
+  "id": "alg-bostanmori",
+  "d": "algebra",
+  "t": "Bostan–Mori (k-th term of a linear recurrence)",
+  "l": "advanced",
+  "p": [
+   "alg-linear-recurrence-companion",
+   "alg-ntt"
+  ],
+  "cx": "Each round does two products of polynomials of size about d (U and V), then throws half away.\nk = 10¹⁸ needs only ⌊log₂ k⌋ + 1 = 60 rounds.\nWith NTT each product is O(d log d): total O(d log d · log k), memory O(d). Same bound as Fiduccia/Kitamasa, but no polynomial division, so a smaller constant.",
+  "w": "Companion matrix power is O(d³ log k): fine for d = 2, dead for d = 10⁴. We want O(M(d) log k), where M(d) is one polynomial product.",
+  "u": "",
+  "i": "Write a_k = [x^k] P/Q. Multiplying by Q(−x)/Q(−x) makes the denominator even, so only the numerator half with k's parity matters: halve k, keep the sizes, repeat log k times.",
+  "s": "A sequence satisfies `a_n = c₁a_{n−1} + … + c_d a_{n−d}`. Given the first d terms, find a_k for k up to 10¹⁸, mod 998244353.\nEquivalently: find the coefficient `[x^k]` of a rational function `P(x)/Q(x)` with `deg P < deg Q = d`. Bostan–Mori does exactly that, with no polynomial division.",
+  "pf": "Fibonacci is `x / (1 − x − x²)`. We want `[x¹⁰]`, ideally by turning it into a problem about `[x⁵]` of something just as small.\nMultiply top and bottom by `Q(−x)`. The new denominator `V = Q(x)Q(−x) = 1 − 3x² + x⁴` is even: swapping x and −x just swaps the two factors, so every odd coefficient cancels.\nSplit the numerator by parity: `U = U_even(x²) + x·U_odd(x²)`. Divided by an even series, the even half makes only even powers and the odd half only odd powers. 10 is even, so the odd half (purple) cannot touch `x¹⁰`.\nNow rename `x² → x`: every index halves. We get `[x⁵] x / (1 − 3x + x²)`: the same kind of problem, same size, half the k. Repeat until k = 0.\nClaim 1: the denominator after one round has no odd powers.\nClaim 2: multiplying top and bottom by Q(−x) changes nothing about the series.\nClaim 3: only the half of U with k's parity can reach x^k.\nClaim 4: the new pair has the same shape, so the loop body never grows.\nClaim 5: at k = 0 the answer is just the constant term. All five together prove the loop returns a_k.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nconst ll MOD = 998244353;\n\nll power(ll b, ll e) {\n    ll r = 1; b %= MOD;\n    while (e) { if (e & 1) r = r * b % MOD; b = b * b % MOD; e >>= 1; }\n    return r;\n}\n\nvoid ntt(vector<ll>& a, bool inv) {\n    int n = a.size();\n    for (int i = 1, j = 0; i < n; i++) {           // bit-reversal permutation\n        int bit = n >> 1;\n        for (; j & bit; bit >>= 1) j ^= bit;\n        j ^= bit;\n        if (i < j) swap(a[i], a[j]);\n    }\n    for (int len = 2; len <= n; len <<= 1) {\n        ll w = power(3, (MOD - 1) / len);\n        if (inv) w = power(w, MOD - 2);\n        for (int i = 0; i < n; i += len) {\n            ll wn = 1;\n            for (int j = 0; j < len / 2; j++) {\n                ll u = a[i + j], v = a[i + j + len / 2] * wn % MOD;\n                a[i + j] = (u + v) % MOD;\n                a[i + j + len / 2] = (u - v + MOD) % MOD;\n                wn = wn * w % MOD;\n            }\n        }\n    }\n    if (inv) { ll ni = power(n, MOD - 2); for (auto& x : a) x = x * ni % MOD; }\n}\n\nvector<ll> mul(vector<ll> a, vector<ll> b) {\n    int need = a.size() + b.size() - 1;\n    if (min(a.size(), b.size()) <= 32) {           // small: schoolbook\n        vector<ll> c(need, 0);\n        for (size_t i = 0; i < a.size(); i++)\n            for (size_t j = 0; j < b.size(); j++)\n                c[i + j] = (c[i + j] + a[i] * b[j]) % MOD;\n        return c;\n    }\n    int sz = 1; while (sz < need) sz <<= 1;\n    a.resize(sz); b.resize(sz);\n    ntt(a, false); ntt(b, false);\n    for (int i = 0; i < sz; i++) a[i] = a[i] * b[i] % MOD;\n    ntt(a, true); a.resize(need);\n    return a;\n}\n\n// [x^k] P(x) / Q(x), with Q[0] = 1 and deg P < deg Q\nll bostanMori(vector<ll> P, vector<ll> Q, ll k) {\n    while (k > 0) {\n        vector<ll> Qm = Q;\n        for (size_t i = 1; i < Qm.size(); i += 2) Qm[i] = (MOD - Qm[i]) % MOD;  // Q(-x)\n        vector<ll> U = mul(P, Qm);                 // numerator P(x)Q(-x)\n        vector<ll> V = mul(Q, Qm);                 // denominator, even: V(x^2)\n        P.clear(); Q.clear();\n        for (size_t i = k & 1; i < U.size(); i += 2) P.push_back(U[i]);  // keep parity of k\n        for (size_t i = 0; i < V.size(); i += 2) Q.push_back(V[i]);      // even part of V\n        k >>= 1;                                   // halve k\n    }\n    return P[0] * power(Q[0], MOD - 2) % MOD;      // k = 0: constant term\n}\n\nint main() {\n    int d; ll k;\n    cin >> d >> k;                                 // a_n = c1 a_{n-1} + ... + cd a_{n-d}\n    vector<ll> a(d), c(d);\n    for (auto& x : a) { cin >> x; x %= MOD; }\n    for (auto& x : c) { cin >> x; x %= MOD; }\n    vector<ll> Q(d + 1, 0); Q[0] = 1;\n    for (int i = 1; i <= d; i++) Q[i] = (MOD - c[i - 1]) % MOD;  // Q = 1 - c1 x - ... - cd x^d\n    vector<ll> P = mul(a, Q); P.resize(d);         // P = A(x) Q(x) mod x^d\n    cout << bostanMori(P, Q, k) << \"\\n\";\n}",
+  "v": [
+   [
+    "06-algebra-nt/09-algebra-bostanmori.html",
+    "Bostan–Mori (k-th term of a linear recurrence)"
+   ]
+  ],
+  "pt": [
+   "P is not the first d terms. P = (a₀ + … + a_{d−1}x^{d−1})·Q mod x^d. Feeding the raw terms as P gives a different sequence.",
+   "Read the parity before halving. Odd k keeps U₁, U₃, …; V always keeps its even part. Swapping these is the classic silent bug.",
+   "Sizes and signs. U has 2d and V has 2d + 1 coefficients: size the NTT for 2d + 1, and write −x as MOD − x, never a negative residue.",
+   "a_k with k up to 10¹⁸ for a linear recurrence of order d up to 10⁴–10⁵",
+   "[x^k] of a rational generating function: tilings, dice sums, walks in a small automaton",
+   "Right after Berlekamp–Massey has found the recurrence from the first 2d terms"
+  ],
+  "pr": [
+   "Fibonacci Numbers · CSES · easy — d = 2, k up to 10^18",
+   "Throwing Dice · CSES · easy — d = 6: a_n = a_{n−1} + … + a_{n−6}",
+   "Kth term of Linearly Recurrent Sequence · Library Checker · medium — d up to 10^5: needs the NTT product",
+   "Find Linear Recurrence · Library Checker · hard — Berlekamp–Massey; pair it with Bostan–Mori"
+  ]
+ },
+ {
+  "id": "alg-simplex",
+  "d": "algebra",
+  "t": "Simplex method (pivoting, Bland's rule)",
+  "l": "advanced",
+  "p": [
+   "alg-gaussian-elimination-real"
+  ],
+  "cx": "One pivot rewrites the whole (m + 2) × (n + 2) table: O(mn) work. Here 3 pivots of a 5 × 4 table.\nIn practice the number of pivots is a small multiple of m, so a few hundred variables and constraints solve instantly.\nThe worst case is exponential (Klee–Minty cubes make simplex visit all 2ⁿ vertices), so contest problems keep the LP small.",
+  "w": "With n variables and m constraints that is C(m + n, n) candidate vertices, each needing an n × n solve. For n = 50, m = 100: about 2·10⁴⁰.",
+  "u": "",
+  "i": "An LP's optimum is at a vertex, and a vertex is a choice of tight constraints. A pivot swaps one tight constraint for another, moving along an edge while the objective rises; Bland's rule guarantees it stops.",
+  "s": "Maximise a linear objective `2x + 3y` subject to linear inequalities and `x, y ≥ 0`.\nThe constraints cut out a convex polygon (in n dimensions, a polytope). Push the level line `2x + 3y = z` in direction c as far as it still touches the region.\nHere the last point it touches is a corner. Simplex finds that corner without ever looking at the whole region, and it works for hundreds of variables.",
+  "pf": "A vertex is a choice of n tight constraints. In dictionary terms: the nonbasic variables are 0 and the basic ones are read off the rhs. At the origin x and y are nonbasic, so the two axes (purple) are the tight constraints.\nA pivot swaps one tight constraint for another: x leaves its axis (x = 0 is no longer tight) and the point slides along an edge until s3 becomes tight.\nNext pivot: y grows, the point climbs the edge x = 3 until s1 becomes tight. The level line (cyan) rises with every step.\nThird pivot: slide along s1 until s2 becomes tight. Each move goes to a neighbouring vertex and never lowers z.\nStop when no edge improves. The region is convex and z is linear, so a vertex that beats all its neighbours beats every feasible point. That is the whole method: walk uphill on the vertex graph.\nClaim 1: the dictionary after a pivot is the same system, rewritten.\nClaim 2: the ratio column; the smallest ratio (amber row) decides how far the point can slide.\nClaim 3: the final z row is all ≥ 0, which proves 21/2 is the maximum.\nClaim 4: for `x − y ≤ 2, −x + y ≤ 3`, maximise x + y: the column of y has no positive entry after one pivot.\nClaim 5: the walk can only visit finitely many bases, and Bland's rule never repeats one.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nconst double EPS = 1e-9;\n// maximize c.x  subject to  A x <= b,  x >= 0\n// dictionary rows i < m:  x[B[i]] = D[i][rhs] - sum_j D[i][j] * x[N[j]]\n// row m holds -c (phase 2), row m+1 holds the phase 1 objective \"maximize -x0\"\nstruct Simplex {\n    int m, n, rhs;\n    vector<int> B, N;                            // basic / nonbasic variable ids\n    vector<vector<double>> D;\n    Simplex(const vector<vector<double>>& A, const vector<double>& b, const vector<double>& c)\n        : m(b.size()), n(c.size()), rhs(n + 1), B(m), N(n + 1), D(m + 2, vector<double>(n + 2)) {\n        for (int i = 0; i < m; i++) {\n            for (int j = 0; j < n; j++) D[i][j] = A[i][j];\n            D[i][n] = -1;                        // artificial x0 appears in every row\n            D[i][rhs] = b[i];\n            B[i] = n + i;                        // slack variables start basic\n        }\n        for (int j = 0; j < n; j++) { N[j] = j; D[m][j] = -c[j]; }\n        N[n] = n + m;                            // x0 gets the largest id\n        D[m + 1][n] = 1;                         // phase 1: maximize -x0\n    }\n    void pivot(int r, int s) {                   // x[N[s]] enters, x[B[r]] leaves\n        double inv = 1 / D[r][s];\n        for (int j = 0; j <= rhs; j++) if (j != s) D[r][j] *= inv;   // solve row r for the entering var\n        D[r][s] = inv;\n        for (int i = 0; i < m + 2; i++) {        // substitute it into every other row\n            if (i == r || fabs(D[i][s]) < EPS) continue;\n            double f = D[i][s];\n            for (int j = 0; j <= rhs; j++) if (j != s) D[i][j] -= f * D[r][j];\n            D[i][s] = -f * inv;\n        }\n        swap(B[r], N[s]);\n    }\n    bool run(int obj) {                          // false if the objective is unbounded\n        while (true) {\n            int s = -1;                          // Bland: improving column with the smallest id\n            for (int j = 0; j <= n; j++) {\n                if (obj == m && N[j] == n + m) continue;           // x0 stays 0 in phase 2\n                if (D[obj][j] < -EPS && (s < 0 || N[j] < N[s])) s = j;\n            }\n            if (s < 0) return true;              // no improving column: optimal\n            int r = -1;                          // ratio test, ties by smallest id\n            for (int i = 0; i < m; i++) {\n                if (D[i][s] < EPS) continue;\n                if (r < 0) { r = i; continue; }\n                double a = D[i][rhs] / D[i][s], cur = D[r][rhs] / D[r][s];\n                if (a < cur - EPS || (a < cur + EPS && B[i] < B[r])) r = i;\n            }\n            if (r < 0) return false;             // nothing blocks the entering var: unbounded\n            pivot(r, s);\n        }\n    }\n    double solve(vector<double>& x) {            // -inf infeasible, +inf unbounded\n        int r = 0;\n        for (int i = 1; i < m; i++) if (D[i][rhs] < D[r][rhs]) r = i;\n        if (m > 0 && D[r][rhs] < -EPS) {         // origin infeasible: phase 1\n            pivot(r, n);                         // x0 enters, every rhs becomes >= 0\n            run(m + 1);\n            if (D[m + 1][rhs] < -EPS) return -INFINITY;            // x0 cannot reach 0\n            for (int i = 0; i < m; i++) if (B[i] == n + m) {      // x0 basic at 0: pivot it out\n                int s = -1;\n                for (int j = 0; j <= n; j++) if (fabs(D[i][j]) > EPS && (s < 0 || N[j] < N[s])) s = j;\n                if (s >= 0) pivot(i, s);\n            }\n        }\n        bool bounded = run(m);\n        x.assign(n, 0);\n        for (int i = 0; i < m; i++) if (B[i] < n) x[B[i]] = D[i][rhs];\n        return bounded ? D[m][rhs] : INFINITY;\n    }\n};\n\nint main() {\n    int n, m;\n    cin >> n >> m;                               // n variables, m constraints\n    vector<double> c(n), b(m);\n    vector<vector<double>> A(m, vector<double>(n));\n    for (auto& v : c) cin >> v;\n    for (int i = 0; i < m; i++) {\n        for (auto& v : A[i]) cin >> v;\n        cin >> b[i];\n    }\n    vector<double> x;\n    double z = Simplex(A, b, c).solve(x);\n    if (z == -INFINITY) cout << \"INFEASIBLE\\n\";\n    else if (z == INFINITY) cout << \"UNBOUNDED\\n\";\n    else cout << fixed << setprecision(6) << z << \"\\n\";\n}",
+  "v": [
+   [
+    "06-algebra-nt/20-algebra-simplex.html",
+    "Simplex method (pivoting, Bland's rule)"
+   ]
+  ],
+  "pt": [
+   "Negative right-hand sides. If some b_i < 0 the origin is not feasible; skipping phase 1 silently returns garbage.",
+   "Degeneracy and EPS. Ratio-0 pivots can cycle forever with the largest-coefficient rule. Use Bland's rule (or random tie-breaks) and compare with EPS, never with == 0.",
+   "Standard form. Minimise = maximise −c. Equality = two inequalities. A free variable x = x⁺ − x⁻. Use long double when values get large.",
+   "Constraints and objective are linear in real (not integer) variables, with at most a few hundred of each",
+   "Fractional assignment, covering or scheduling where the LP relaxation is known to be integral",
+   "Duality tricks: the dual of a hard-looking max problem is a small LP, or a flow"
+  ],
+  "pr": [
+   "UOJ 179 linear programming template · UOJ · easy — two-phase simplex with an optimal point",
+   "Freelancer's Dreams (605C) · Codeforces · medium — a tiny LP; its dual has 2 variables",
+   "Volunteer Recruitment, NOI2008 (Luogu P3980) · Luogu · medium — min-cost LP, totally unimodular",
+   "Red and Black Tree (375E) · Codeforces · hard — write the ILP; simplex finds an integral optimum"
+  ]
+ },
+ {
+  "id": "nt-dus-sieve",
+  "d": "number-theory",
+  "t": "Du's sieve (prefix sums of multiplicative functions)",
+  "l": "advanced",
+  "p": [
+   "nt-multiplicative-dirichlet-convolution",
+   "nt-harmonic-lemma-floor-blocks"
+  ],
+  "cx": "Cost of one big value v: the block loop runs about 2√v times (harmonic lemma), and memo makes every value cost once. Counts below are real, for N = 10⁸.\nNo table: Σ over all ⌊N/x⌋ of 2√(N/x) ≈ the two halves x ≤ √N and x > √N each give Θ(N^(3/4)). With a table up to L, only x < N/L remain: Σ_(x<N/L) √(N/x) ≈ 2N/√L.\nBalance sieve L against N/√L: L = N^(2/3) gives O(N^(2/3)) total. For N = 2³¹ that is about 1.7·10⁶ sieve plus a similar number of loop steps per query.",
+  "w": "We need something sublinear: the answer must come from a few prefix sums at special points, not from every φ(i).",
+  "u": "",
+  "i": "Sum the hyperbola grid of f * g two ways: by curves it is the easy H(n), by columns it is S(n) plus S at smaller floor values. Recurse with memo, sieve the small part.",
+  "s": "Compute Φ(n) = φ(1) + … + φ(n) and M(n) = μ(1) + … + μ(n) for n up to 2³¹ (or 10¹⁰), several queries. A sieve up to n is out of the question.\nFor n = 12 the answer is just the sum of this row, 46. The task is to get the same number for n = 2·10⁹ in well under a second.",
+  "pf": "Draw every pair (d, m) with d·m ≤ n (here n = 10): the lattice points under a hyperbola. Write `φ(m)` in cell (d, m).\nRead along one hyperbola `d·m = 6`: cells (1,6) (2,3) (3,2) (6,1) give φ(6)+φ(3)+φ(2)+φ(1) = 2+2+1+1 = 6. Always Σ_(m|i) φ(m) = i, i.e. φ * 1 = id.\nSo summing curve by curve, the whole grid = 1 + 2 + … + 10 = 55 = n(n+1)/2. We know the total without knowing a single φ.\nNow sum column by column. Column d holds m = 1..⌊n/d⌋, so it sums to S(⌊n/d⌋). Column 1 is S(10) itself: the unknown we want.\nEquate the two ways of summing: S(10) = 55 − S(5) − S(3) − 2·S(2) − 5·S(1) = 55 − 10 − 4 − 4 − 5 = 32. Every right-hand term has a smaller argument of the form ⌊10/d⌋.\nIn general: pick a helper g so that h = f * g and g both have O(1) prefix sums. Then g(1)·S(n) = H(n) − Σ_(d≥2) g(d)·S(⌊n/d⌋). For φ take g = 1, h = id; for μ take g = 1, h = ε, so H(n) = 1.\nClaim 1: two orders of summing one grid.\nClaim 2: column 1 is the only one carrying S(n) itself.\nClaim 3: columns 4-5 and 6-10 have equal heights, so they collapse into blocks.\nClaim 4: halving 30 twice lands on ⌊30/4⌋ = 7, a value already in the top row. The recursion never leaves this set.\nClaim 5: each big value gets its own slot k = ⌊N/v⌋ (shown above each cell): 1, 2, 3, 4, 5, 6. No hash map needed.\nAll five hold, so the recursion computes S exactly and each value once.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nusing ll = long long;\n\n// Du's sieve: prefix sums of phi and mu up to n < 2^31 in O(n^(2/3)).\n// Identities used (g = 1):  phi * 1 = id,   mu * 1 = e  (e(1) = 1, else 0).\n//   S(n) = H(n) - sum_{d=2..n} g(d) * S(n / d),  H = prefix sum of f * g.\n\nll LIM;                                   // table bound, about N^(2/3)\nvector<ll> sphi, smu;                     // prefix sums for v <= LIM\nll N;                                     // the current query\nvector<ll> mphi, mmu;                     // memo for v > LIM, slot N / v\nvector<char> seen;\n\nvoid sieve(ll n) {                        // linear sieve of phi and mu\n    vector<int> phi(n + 1), mu(n + 1), pr;\n    vector<char> comp(n + 1, 0);\n    if (n >= 1) phi[1] = mu[1] = 1;\n    for (ll i = 2; i <= n; i++) {\n        if (!comp[i]) { pr.push_back(i); phi[i] = i - 1; mu[i] = -1; }\n        for (int p : pr) {\n            if (i * p > n) break;\n            comp[i * p] = 1;\n            if (i % p == 0) { phi[i * p] = phi[i] * p; mu[i * p] = 0; break; }\n            phi[i * p] = phi[i] * (p - 1); mu[i * p] = -mu[i];\n        }\n    }\n    sphi.assign(n + 1, 0); smu.assign(n + 1, 0);\n    for (ll i = 1; i <= n; i++) { sphi[i] = sphi[i - 1] + phi[i]; smu[i] = smu[i - 1] + mu[i]; }\n}\n\npair<ll, ll> S(ll n) {                    // {sum phi(1..n), sum mu(1..n)}\n    if (n <= LIM) return {sphi[n], smu[n]};       // small: read the table\n    ll k = N / n;                                 // big: n = N / k, slot k\n    if (seen[k]) return {mphi[k], mmu[k]};        // memo hit\n    ll rp = n * (n + 1) / 2;                      // H(n) for phi * 1 = id\n    ll rm = 1;                                    // H(n) for mu * 1 = e\n    for (ll l = 2, r; l <= n; l = r + 1) {\n        r = n / (n / l);                          // n / d is constant on [l, r]\n        auto [p, m] = S(n / l);                   // recurse on the smaller value\n        rp -= (r - l + 1) * p;                    // sum of g = 1 over the block\n        rm -= (r - l + 1) * m;\n    }\n    seen[k] = 1; mphi[k] = rp; mmu[k] = rm;\n    return {rp, rm};\n}\n\nint main() {\n    int T; cin >> T;\n    vector<ll> q(T);\n    for (auto& x : q) cin >> x;\n    ll mx = 1;\n    for (ll x : q) mx = max(mx, x);\n    LIM = max<ll>(1, (ll)pow((double)mx, 2.0 / 3.0));   // n^(2/3) balances the two parts\n    sieve(LIM);\n    for (ll x : q) {\n        N = x;\n        ll slots = N / LIM + 2;\n        seen.assign(slots, 0); mphi.assign(slots, 0); mmu.assign(slots, 0);   // memo is per query\n        auto [p, m] = S(N);\n        cout << p << \" \" << m << \"\\n\";\n    }\n}\n",
+  "v": [
+   [
+    "06-algebra-nt/29-algebra-dus-sieve.html",
+    "Du's sieve (prefix sums of multiplicative functions)"
+   ]
+  ],
+  "pt": [
+   "64-bit everywhere. n(n+1)/2 and Φ(2³¹) ≈ 1.4·10¹⁸ need long long; with int, `l = r + 1` overflows when r = 2³¹ − 1 and the loop never ends. For n ≈ 10¹⁰ work mod p (n(n+1)/2 via the inverse of 2).",
+   "Memo keyed by N / v is per query. Reset it for each N (or key an unordered_map by v). Size the table once from the largest query.",
+   "Skipping the table costs N^(3/4). And the helper must satisfy g(1) ≠ 0 with O(1) prefix sums of g and f*g, otherwise the formula is no faster.",
+   "Prefix sum of a multiplicative f up to 10⁹–10¹¹, and you can name a g with simple G and H = Σ(f*g): φ, μ, i·φ(i), i²·φ(i), σ…",
+   "Möbius-inversion counts (gcd pairs, coprime tuples) where n is too large to sieve: you need M(⌊n/x⌋) at all floor values, and one Du call fills them all.",
+   "If no such g exists but f(p) is a polynomial in p, use Min_25; if n ≤ 10⁷ just run a linear sieve."
+  ],
+  "pr": [
+   "P4213 Template: Du's sieve (Σφ and Σμ, n < 2³¹) · Luogu · easy — exactly the code above",
+   "Sum of Totient Function (N ≤ 10¹⁰, mod 998244353) · Library Checker · medium — same recursion, modular H",
+   "P3172 [CQOI2015] Choosing numbers · Luogu · medium — Möbius inversion, Σμ at floor values",
+   "P3768 A simple math problem · Luogu · hard — f = i²φ(i), helper g = i², H = (Σi)²"
+  ]
+ },
+ {
+  "id": "nt-discrete-root",
+  "d": "number-theory",
+  "t": "Discrete root (x^k = a mod p)",
+  "l": "advanced",
+  "p": [
+   "nt-order-primitive-roots",
+   "nt-discrete-log-bsgs"
+  ],
+  "cx": "Primitive root: factor p − 1 in O(√p), then a few candidates with ω(p − 1) fast powers each.\nOne BSGS: O(√p) time and memory. For p = 10⁹ that is about 31 623 baby and 31 623 giant steps.\nListing the d roots is O(d) multiplications plus O(d log d) to sort. d is the output size, so the total is O(√p + d log d).",
+  "w": "Multiplication of residues is messy, but multiplication of exponents is plain arithmetic mod p − 1. A primitive root gives exactly that change of coordinates.",
+  "u": "",
+  "i": "Write x = g^y with a primitive root g. Then x^k ≡ a becomes (g^k)^y ≡ a: one discrete log gives y₀, and all roots are g^(y₀ + i·(p−1)/d) with d = gcd(k, p − 1).",
+  "s": "Given a prime p, k and a, find all x with `x^k ≡ a (mod p)`: the discrete k-th roots. Example: `x⁴ ≡ 3 (mod 13)`.\nHere there are exactly four: 2, 3, 10, 11. For other a there may be none. Square roots (k = 2) are the special case Tonelli–Shanks handles.",
+  "pf": "Take the primitive root g = 2. Every unit is g^y; place it on a ring at position y. The labels are the residues, the positions are their logarithms.\nRaising to the 4th power sends g^y to g^(4y): on the ring it multiplies the position by 4 mod 12. Only positions 0, 4, 8 are hit (purple): the 4th powers are 1, 3, 9.\na = 3 sits at y = 4. Its preimages solve the linear congruence 4y ≡ 4 (mod 12): y = 1, 4, 7, 10. Four arrows land on 3.\nd = gcd(4, 12) = 4 divides 4, so there are exactly 4 solutions, spaced 12/4 = 3 apart: the roots form a regular d-gon on the ring. One solution plus the spacing gives them all.\nFor a = 2 (y = 1) the congruence 4y ≡ 1 (mod 12) has no solution because 4 ∤ 1: no roots. In code we never compute log a separately; BSGS solves (g^k)^y = a directly.\nClaim 1: the ring is the y ↔ g^y dictionary; every unit appears once.\nClaim 2: c = 2⁴ has order 12/4 = 3, so the exponent y₀ = 1 repeats every 3 steps.\nClaim 3: four distinct exponents, four distinct roots; the regular spacing is why the count is always d or 0.\nClaim 4: the BSGS match is a genuine c^(y₀) ≡ a, by the BSGS correctness argument with c invertible.\nAll four hold: the program outputs exactly the set of k-th roots, sorted.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\n\nll power(ll a, ll e, ll m) {\n    ll r = 1 % m; a %= m;\n    for (; e; e >>= 1, a = a * a % m)\n        if (e & 1) r = r * a % m;\n    return r;\n}\n\n// smallest primitive root of a prime p\nll primitiveRoot(ll p) {\n    vector<ll> qs;                          // distinct primes of p - 1\n    ll t = p - 1;\n    for (ll q = 2; q * q <= t; q++)\n        if (t % q == 0) { qs.push_back(q); while (t % q == 0) t /= q; }\n    if (t > 1) qs.push_back(t);\n    for (ll g = 1; ; g++) {\n        bool ok = true;\n        for (ll q : qs) if (power(g, (p - 1) / q, p) == 1) { ok = false; break; }\n        if (ok) return g;\n    }\n}\n\n// smallest y >= 0 with a^y = b (mod p), gcd(a, p) = 1, or -1 (BSGS)\nll discreteLog(ll a, ll b, ll p) {\n    ll n = sqrtl(p) + 1;\n    unordered_map<ll, ll> baby;\n    for (ll j = 0, cur = b % p; j <= n; j++, cur = cur * a % p) baby[cur] = j;\n    ll an = power(a, n, p);\n    for (ll i = 1, cur = 1; i <= n; i++) {\n        cur = cur * an % p;\n        auto it = baby.find(cur);\n        if (it != baby.end()) return n * i - it->second;\n    }\n    return -1;\n}\n\n// all x in [0, p) with x^k = a (mod p), p prime, k >= 1, sorted\nvector<ll> discreteRoots(ll p, ll k, ll a) {\n    if (a % p == 0) return {0};             // only x = 0 (k >= 1)\n    ll g = primitiveRoot(p);\n    // write x = g^y:  x^k = a  <=>  (g^k)^y = a\n    ll y = discreteLog(power(g, k, p), a, p);\n    if (y == -1) return {};                 // a is not a k-th power\n    ll d = gcd(k, p - 1), step = (p - 1) / d;   // y is fixed only mod (p-1)/d\n    vector<ll> res;\n    ll x = power(g, y, p), mul = power(g, step, p);\n    for (ll i = 0; i < d; i++, x = x * mul % p)\n        res.push_back(x);                   // g^(y + i*step), all distinct\n    sort(res.begin(), res.end());\n    return res;\n}\n\nint main() {\n    ll p, k, a; cin >> p >> k >> a;\n    vector<ll> r = discreteRoots(p, k, a);\n    cout << r.size() << \"\\n\";\n    for (size_t i = 0; i < r.size(); i++) cout << r[i] << \" \\n\"[i + 1 == r.size()];\n}",
+  "v": [
+   [
+    "06-algebra-nt/37-algebra-discrete-root.html",
+    "Discrete root (x^k = a mod p)"
+   ]
+  ],
+  "pt": [
+   "Forgetting the other d − 1 roots. BSGS returns one y₀; the rest are y₀ + i·(p − 1)/d. Problems like SGU 261 ask for all of them, sorted.",
+   "a = 0. g^y is never 0, so the log finds nothing; handle x = 0 separately (k ≥ 1).",
+   "Composite modulus. Units mod m need not be cyclic and roots can number more than gcd(k, φ). Split m by CRT into prime powers and lift (Hensel) instead.",
+   "x^k ≡ a (mod p) for general k: count the roots or list them",
+   "A recurrence that multiplies exponents (f_n = Π f_(n−i)^(bi)): solve in exponents mod p − 1, then take a root",
+   "\"Is a a k-th power mod p?\": the test a^((p−1)/gcd(k, p−1)) ≡ 1 alone answers it",
+   "k = 2: Tonelli–Shanks or Cipolla, no discrete log needed.",
+   "gcd(k, p − 1) = 1: the single root is a^(k⁻¹ mod (p−1)): one fast power.",
+   "p − 1 smooth or many queries: Pohlig–Hellman for the log, or Adleman–Manders–Miller for the root directly."
+  ],
+  "pr": [
+   "Sqrt Mod · Library Checker · easy — k = 2 warm-up; compare with Tonelli–Shanks",
+   "Discrete Roots (acm.sgu.ru 261) · Codeforces (SGU) · medium — exactly this program: all roots, sorted",
+   "Lunar New Year and a Recursive Sequence (1106F) · Codeforces · hard — exponents via matrix power, then a k-th root mod 998244353",
+   "Kth Root (Mod) · Library Checker · hard — p up to 10^9, many queries: needs a faster root"
+  ]
+ },
+ {
+  "id": "nt-floor-sum",
+  "d": "number-theory",
+  "t": "Floor sum (sum of floor((a·i + b) / m))",
+  "l": "advanced",
+  "p": [
+   "nt-floor-ceil-identities",
+   "nt-euclid-gcd"
+  ],
+  "cx": "Worst case is the same as for gcd: consecutive Fibonacci numbers. `(n, m, a) = (10⁹, F₄₄, F₄₃)` still finishes in 42 flips.\nEach flip costs O(1) arithmetic, and the pair `(m, a)` follows Euclid, which needs at most about log_φ(m) + 2 ≈ 45 rounds for m ≤ 10⁹.\nMemory is O(1). Values stay below `a·n + b < m·(n + 1)`, so 64 bits suffice when `n, m < 2³²`.",
+  "w": "With `n = 10⁹` and `10⁵` queries that is 10¹⁴ divisions. There is no periodicity to exploit when `m` is huge too.",
+  "u": "",
+  "i": "Count lattice points under a line by columns, then by rows: the slope flips from a/m to m/a, the integer part peels off in closed form, and (m, a) runs Euclid's algorithm.",
+  "s": "Compute `f(n, m, a, b) = Σ_(i=0)ⁿ⁻¹ ⌊(a·i + b)/m⌋` with `n, m, a, b` up to 10⁹, often for 10⁵ queries.\nPicture it: term `i` is the number of lattice points in column `i` strictly above the axis and on or below the line `y = (a·x + b)/m`. Here `(n, m, a, b) = (6, 5, 3, 2)` gives 9 points.",
+  "pf": "The sum counts lattice points under a line. Counting by columns is the slow sum we were given: 0 + 1 + 1 + 2 + 2 + 3.\nWhere does the line end? At `x = n = 6` it reaches `(3·6 + 2)/5 = 4`, so every point sits in rows 1..4.\nCount the same points by rows instead (colours mark rows). From the top the rows hold 0, 1, 3, 5 points, and that is `⌊(5·j + 0)/3⌋` for `j = 0..3`: another floor sum, with `a` and `m` swapped.\nFlip the picture: rows become columns. Same 9 points, new problem `(n, m, a, b) = (4, 3, 5, 0)`. The slope went from 3/5 to 5/3.\nA slope above 1 is easy to tame: column `j` surely holds `⌊5/3⌋·j = j` points (green). Their sum is a closed form, `1·(0+1+2+3) = 6`.\nRemove them and shear down: slope `5 mod 3 = 2`, over 3. Flip + peel turned `(m, a) = (5, 3)` into `(3, 2)`: one step of Euclid's algorithm. Repeat until no point is left.\nClaim 1: the green triangle is exactly `Σ q·i`; what is left has slope below 1.\nClaim 2: a big offset only adds the same number of points to every column.\nClaim 3: count row by row; each row is a suffix of columns because the line goes up.\nClaim 4: reading rows from the top gives a floor sum of the same form, so one loop handles every level.\nClaim 5: read `(m, a mod m)` down the ladder: (5, 3), (3, 2), (2, 1), (1, 0). That is exactly Euclid on `gcd(5, 3)`.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nusing ull = unsigned long long;\n\n// sum_{i=0}^{n-1} floor((a*i + b) / m)   for a, b >= 0, m >= 1\n// Unsigned arithmetic: intermediate values wrap mod 2^64, the true answer fits.\null floor_sum_unsigned(ull n, ull m, ull a, ull b) {\n    ull ans = 0;\n    while (true) {\n        if (a >= m) {                          // peel the slope: floor(a/m) * i\n            ans += n * (n - 1) / 2 * (a / m);  // sum of i over 0..n-1 = n(n-1)/2\n            a %= m;\n        }\n        if (b >= m) {                          // peel the offset: floor(b/m) per column\n            ans += n * (b / m);\n            b %= m;\n        }\n        ull y_max = a * n + b;                 // the line's height at x = n, times m\n        if (y_max < m) break;                  // no lattice point left under the line\n        n = y_max / m;                         // rows become columns\n        b = y_max % m;\n        swap(m, a);                            // count by rows: slope m/a\n    }\n    return ans;\n}\n\n// any sign of a, b: shift them into [0, m) first (C++ % truncates toward zero)\nlong long floor_sum(long long n, long long m, long long a, long long b) {\n    ull ans = 0;\n    if (a < 0) {\n        ull a2 = (a % m + m) % m;              // a = a2 + m * k with k = (a - a2) / m < 0\n        ans -= 1ULL * n * (n - 1) / 2 * ((a2 - a) / m);\n        a = a2;\n    }\n    if (b < 0) {\n        ull b2 = (b % m + m) % m;\n        ans -= 1ULL * n * ((b2 - b) / m);\n        b = b2;\n    }\n    return ans + floor_sum_unsigned(n, m, a, b);\n}\n\nint main() {\n    int t; cin >> t;\n    while (t--) {\n        long long n, m, a, b; cin >> n >> m >> a >> b;\n        cout << floor_sum(n, m, a, b) << \"\\n\";\n    }\n}",
+  "v": [
+   [
+    "06-algebra-nt/39-algebra-floor-sum.html",
+    "Floor sum (sum of floor((a·i + b) / m))"
+   ]
+  ],
+  "pt": [
+   "Negative a or b. C++ / and % round toward zero. Shift into [0, m) with ((x % m) + m) % m and correct the sum, or the peel is wrong.",
+   "Overflow. a·n + b and n(n−1)/2·q exceed 64 bits easily. ACL keeps n, m < 2³² and lets unsigned wrap; use __int128 or a modulus otherwise.",
+   "Off by one. The sum runs over i = 0..n−1. For i = 1..n use f(n, m, a, a + b); for i in [L, R) shift b by a·L.",
+   "Σ ⌊(a·i + b)/m⌋, or Σ (a·i + b) mod m = Σ (a·i + b) − m·Σ ⌊…⌋",
+   "Count lattice points in a triangle or under a segment, or pairs with a·x + b·y ≤ c",
+   "Count i with (a·i + b) mod m < c: it is ⌊(a·i + b)/m⌋ − ⌊(a·i + b − c)/m⌋ summed. For huge n with small m, plain periodicity is simpler."
+  ],
+  "pr": [
+   "Floor Sum (practice2 C) · AtCoder · easy — the bare function",
+   "Sum of Floor of Linear · Library Checker · easy",
+   "Ax + By < C (ABC 372 G) · AtCoder · medium — lower envelope of lines, one floor sum per piece",
+   "Simple Math 3 (ARC 111 E) · AtCoder · hard — count i whose interval misses a multiple of D",
+   "Popcount Sum (ABC 283 Ex) · AtCoder · hard — bit k of x is ⌊x/2^k⌋ − 2⌊x/2^(k+1)⌋"
+  ]
+ },
+ {
+  "id": "comb-hook-length-formula",
+  "d": "combinatorics",
+  "t": "Hook length formula (counting standard Young tableaux)",
+  "l": "advanced",
+  "p": [
+   "comb-catalan-numbers"
+  ],
+  "cx": "One pass computes the column lengths, a second pass touches each cell once: O(n) multiplications.\nThen n! (n more multiplications) and one modular inverse: about 30 squarings plus up to 30 multiplications for a 30-bit prime.\nVersus 40 320 fillings for n = 8 by brute force. For n = 10⁶ cells the formula still answers in milliseconds.",
+  "w": "The smarter brute force: the number n must sit in a corner (cyan), so f(λ) = Σ f(λ − corner). That is a DP over every sub-diagram of λ, and a k × m box has C(k+m, k) of them.",
+  "u": "",
+  "i": "Standard Young tableaux of shape λ number n! / ∏ h(c): each cell must be the minimum of its hook, and multiplying the 1/h chances as if independent turns out to be exact.",
+  "s": "A Young diagram of shape λ = (4, 3, 1): left-justified rows, lengths never increase going down. It has n = 8 cells.\nA standard Young tableau writes 1..n into the cells so every row increases left to right and every column increases top to bottom. Count them.\nAnswer for (4, 3, 1): 70. The 2 × m rectangle gives the Catalan numbers, and the counts f^λ drive RSK: Σ (f^λ)² = n!.",
+  "pf": "Rewrite the rule: a filling is standard exactly when every cell holds the smallest number in its hook (itself, everything to its right, everything below). Here 2 < 4, 7, 5.\nThe hook of (0,0) has h = 6 cells. In a uniformly random filling, the cell is the smallest of those 6 with probability exactly 1/6.\nWrite every hook length into its cell. Each cell needs the event \"I am the minimum of my hook\", with probability 1/h.\nPretend the n events were independent: count = n! · ∏ 1/h. The miracle: that guess is exact. f^λ = 8! / 576 = 70.\nClaim 1: the largest entry is forced into a corner (amber cells). Here 8 is at the corner (1,2).\nClaim 2: remove corner (1,2). Only the hooks of its row and column drop by one: 4→3, 2→1, 3→2. Ratio = (1/8)·(4/3)(2/1)(3/2) = 1/2, and indeed f(4,2,1) = 35 = 70/2.\nClaim 3: a hook walk from (0,0) jumps to (0,2) in its hook, then to the corner (1,2). The chance of ending at each corner is exactly that corner's ratio.\nClaim 4: 3/10 + 1/2 + 1/5 = 1, so F(λ) = Σ F(λ − c) just like f; by induction on n, f = F. Check: f(3,3,1) + f(4,2,1) + f(4,3) = 21 + 35 + 14 = 70.\nAll four claims hold: the hook length formula is exact for every shape.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\nconst long long MOD = 998244353;\n\nlong long power(long long b, long long e) {\n    long long r = 1; b %= MOD;\n    for (; e > 0; e >>= 1, b = b * b % MOD) if (e & 1) r = r * b % MOD;\n    return r;\n}\n\nint main() {\n    int k; cin >> k;                           // number of rows\n    vector<int> lam(k);                        // row lengths, non-increasing\n    for (auto& x : lam) cin >> x;\n    int n = accumulate(lam.begin(), lam.end(), 0);\n    int w = k ? lam[0] : 0;\n    vector<int> col(w, 0);                     // col[j] = length of column j\n    for (int i = 0; i < k; i++)\n        for (int j = 0; j < lam[i]; j++) col[j]++;\n    long long hooks = 1;                       // product of all hook lengths\n    for (int i = 0; i < k; i++)\n        for (int j = 0; j < lam[i]; j++) {\n            int arm = lam[i] - j - 1;          // cells to the right\n            int leg = col[j] - i - 1;          // cells below\n            hooks = hooks * (arm + leg + 1) % MOD;\n        }\n    long long fact = 1;                        // n!\n    for (int i = 2; i <= n; i++) fact = fact * i % MOD;\n    cout << fact * power(hooks, MOD - 2) % MOD << \"\\n\";   // n! / prod(hooks)\n}",
+  "v": [
+   [
+    "07-combinatorics-geometry/17-combgeo-hook-length-formula.html",
+    "Hook length formula (counting standard Young tableaux)"
+   ]
+  ],
+  "pt": [
+   "Leg uses the column length. leg = col[j] − i − 1. Using the number of rows overcounts every cell under a short column.",
+   "Only straight shapes. Rows must be non-increasing. Skew shapes λ/μ and shifted shapes need other formulas (Aitken determinant, shifted hooks).",
+   "Modulus larger than n. If p ≤ n then n! ≡ 0 and some hook ≡ 0: the inverse breaks. Use exact big integers or a prime above n.",
+   "Fill a grid shape with 1..n, rows and columns increasing (or a 2 × n / k × n box: ballot numbers)",
+   "Count ballot sequences: votes for k candidates arrive so candidate 1 ≥ 2 ≥ … at every prefix",
+   "Permutations by LIS / RSK shape: #perms with shape λ = (f^λ)²"
+  ],
+  "pr": [
+   "Bracket Sequences I · CSES · easy — Catalan = f of the 2 × n box",
+   "Mr. Young's Picture Permutations (POJ 2279) · POJ · medium — standard tableaux of a shape with at most 5 rows; answers need exact big numbers",
+   "Count Ways to Build Rooms in an Ant Colony (LeetCode 1916) · LeetCode · hard — tree hook formula: orders = n! / product of subtree sizes"
+  ]
+ },
+ {
+  "id": "geo-circle-tangents",
+  "d": "geometry",
+  "t": "Circle tangents",
+  "l": "advanced",
+  "p": [
+   "geo-circles-intersections"
+  ],
+  "cx": "Per query: a handful of multiplications, at most 2 square roots, at most 4 lines. No loops over anything.\nThe case test d² vs D² uses 64-bit integers: with coordinates up to 10⁹, d² ≤ 8·10¹⁸ still fits in long long.",
+  "w": "Sampling needs O(1/ε) tries and still misses the touching cases, where the error only grazes zero (a double root). Formulas through atan2/acos lose digits there, and the homothety centre divides by r2 − r1.",
+  "u": "",
+  "i": "Tangent means signed distance ±r. For two circles the offset cancels and the normal must satisfy n·(C2 − C1) = ±r2 − r1, which gives all common tangents and the 4/3/2/1/0 cases from one formula.",
+  "s": "Two questions. First: from a point P outside a circle, find the two tangent lines (their touch points).\nSecond: all common tangents of two circles. Up to 4: two outer (green, both circles on one side) and two inner (amber, the line separates them). How many exist depends on the distance.",
+  "pf": "A line with unit normal n is tangent to a circle iff the signed distance from the centre is ±r. Here both centres are on the same side: n·C1 + c = r1 and n·C2 + c = r2.\nSubtract the two equations: the unknown offset c cancels and n·(C2 − C1) = r2 − r1 = 2. The normal's projection on v is fixed, so its angle to v is fixed: cos θ = D/d.\nSame fact as a picture: slide the line toward C1 by r1. Circle 1 shrinks to its centre and circle 2 to radius r2 − r1 = 2: an outer tangent is a tangent from the point C1 to the circle (C2, r2 − r1).\nAn inner tangent has the centres on opposite sides: n·C2 + c = −r2, so D = −r2 − r1.\nSlide it to C1 the same way: now circle 2 grows to r1 + r2 = 6. Inner tangents exist only while C1 stays outside that circle: d ≥ r1 + r2.\nAll four in one formula: for D ∈ {r2 − r1, −r2 − r1}, n = (D·v ± h·v⊥)/d² with h = √(d² − D²), touch points C1 − r1·n and C2 ∓ r2·n. The existence test d² ≥ D² is exact in integers.\nClaim 1: the touch point is the foot of the perpendicular from the centre.\nClaim 2: the unit normals with n·v = D = 2 are the two mirror images across v (cyan arrows), at angle arccos(D/d) from v.\nClaim 3: each of those normals fixes c, hence one line: two normals, two outer tangents.\nClaim 4: at d = r1 + r2 the inner pair has h = 0 and merges into the single line through the touching point: 2 + 1 = 3.\nSo the code returns exactly the common tangents, with the case decided by integer comparisons, never by a rounded square root.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nstruct P { double x, y; };\n\n// Tangents from point p to circle (c, r): returns the touch points.\n// Integer input keeps the case test exact (compare d^2 with r^2).\nvector<P> fromPoint(ll px, ll py, ll cx, ll cy, ll r) {\n    ll vx = px - cx, vy = py - cy, d2 = vx * vx + vy * vy;\n    if (d2 < r * r) return {};                               // p inside: no tangent\n    if (d2 == r * r) return {{(double)px, (double)py}};      // p on the circle: one, at p\n    double h = sqrt((double)(d2 - r * r));                   // tangent length |pT|\n    double k = (double)r * r / d2, m = r * h / d2;           // T = c + k*v +- m*perp(v)\n    return {{cx + k * vx - m * vy, cy + k * vy + m * vx},\n            {cx + k * vx + m * vy, cy + k * vy - m * vx}};\n}\n\n// Common tangents of circles (c1, r1) and (c2, r2), as pairs of touch points.\n// A tangent line has a unit normal n with n.(c2 - c1) = D, where\n// D = r2 - r1 (outer: both circles on one side) or D = -r2 - r1 (inner: line between).\n// Returns the number of lines, -1 if there are infinitely many.\nint common(ll x1, ll y1, ll r1, ll x2, ll y2, ll r2, vector<array<P, 2>>& res) {\n    res.clear();\n    ll vx = x2 - x1, vy = y2 - y1, d2 = vx * vx + vy * vy;\n    if (d2 == 0) return r1 == r2 ? -1 : 0;                   // concentric circles\n    for (int s : {+1, -1}) {                                 // +1 outer, -1 inner\n        ll D = s * r2 - r1;\n        ll h2 = d2 - D * D;                                  // d^2 - D^2, exact\n        if (h2 < 0) continue;                                // |D| > d: this pair does not exist\n        double h = sqrt((double)h2);\n        for (int t : {+1, -1}) {                             // the two mirror normals\n            double nx = (D * vx - t * h * vy) / d2;          // n = (D*v + t*h*perp(v)) / d^2\n            double ny = (D * vy + t * h * vx) / d2;\n            res.push_back({P{x1 - r1 * nx, y1 - r1 * ny},      // touch point on circle 1\n                           P{x2 - s * r2 * nx, y2 - s * r2 * ny}});   // and on circle 2\n            if (h2 == 0) break;                              // t = +-1 give the same line\n        }\n    }\n    return res.size();\n}\n\nint main() {\n    int q; cin >> q;\n    while (q--) {\n        char type; cin >> type;\n        if (type == 'P') {                                   // P px py cx cy r\n            ll px, py, cx, cy, r; cin >> px >> py >> cx >> cy >> r;\n            vector<P> t = fromPoint(px, py, cx, cy, r);\n            printf(\"%d\\n\", (int)t.size());\n            for (auto& p : t) printf(\"%.6f %.6f\\n\", p.x, p.y);\n        } else {                                             // C x1 y1 r1 x2 y2 r2\n            ll x1, y1, r1, x2, y2, r2; cin >> x1 >> y1 >> r1 >> x2 >> y2 >> r2;\n            vector<array<P, 2>> res;\n            int k = common(x1, y1, r1, x2, y2, r2, res);\n            printf(\"%d\\n\", k);\n            for (auto& l : res) printf(\"%.6f %.6f %.6f %.6f\\n\", l[0].x, l[0].y, l[1].x, l[1].y);\n        }\n    }\n}\n",
+  "v": [
+   [
+    "07-combinatorics-geometry/31-combgeo-circle-tangents.html",
+    "Circle tangents"
+   ]
+  ],
+  "pt": [
+   "Decide the case exactly. Compare d² with (r1 ± r2)² in integers. With doubles, use an ε and clamp h² ≥ 0, or tangent circles give NaN or a missing line.",
+   "h = 0 means one line, not two. Touching circles give 3 or 1 tangents; pushing both signs creates duplicates. Concentric: −1 if equal, else 0.",
+   "Avoid fragile formulas. The homothety centre (r2·C1 − r1·C2)/(r2 − r1) breaks for equal radii; atan2 + acos lose precision near tangency. The normal form has no division except by d².",
+   "Shortest path around circular obstacles: the tangent graph (touch points, tangent segments and arcs)",
+   "Belt or rope around pulleys, line of sight around disks, a line touching two circles",
+   "For tangents from a point you can also intersect the circle with the Thales circle on CP (circle-circle intersection)"
+  ],
+  "pr": [
+   "CGL_7_A Intersection · AOJ · easy — print the number of common tangents: the cases by distance",
+   "CGL_7_F Tangent to a Circle · AOJ · easy — touch points from a point",
+   "CGL_7_G Common Tangent · AOJ · medium — all touch points on circle 1",
+   "CGL_7_E Cross Points of Circles · AOJ · medium — the Thales-circle route to point tangents",
+   "Delivering Carcinogen (198C) · Codeforces · hard — shortest path around a disk: tangent + arc + tangent"
+  ]
+ },
+ {
+  "id": "geo-convex-polygon-cut",
+  "d": "geometry",
+  "t": "Convex polygon cut by a line",
+  "l": "advanced",
+  "p": [
+   "geo-lines-intersection"
+  ],
+  "cx": "One lap: each of the n = 7 edges costs two cross products and maybe one division.\nThe output has at most n + 1 vertices: a − run of k ≥ 1 vertices is replaced by 2 new ones. So repeated cuts grow the polygon by at most 1 each time.\nCutting a start polygon of size n by m lines in a row is O(m·(n + m)): the classic O(n²) half-plane intersection that is perfect up to a few thousand lines.",
+  "w": "It hurts when cuts repeat: the kernel of a polygon or a Voronoi cell is m cuts in a row. We want O(n) per cut with the output already in order.",
+  "u": "",
+  "i": "Walk the boundary once: keep the vertices on the good side, and wherever the cross-product sign flips, insert the crossing point at t = c1 / (c1 − c2).",
+  "s": "A convex polygon, vertices in counterclockwise order.\nAnd a directed line. Task: the part of the polygon left of the line, as a polygon (to get its area, cut again, and so on).\nAnswer: the green polygon. Its area is 35.09 of 85.5. It is one step of many classics: polygon kernels, Voronoi cells, cake cutting.",
+  "pf": "Label every vertex with the sign of `c(p) = cross(b − a, p − a)`: + means left of the line (keep), − means right (drop).\nA line meets the boundary of a convex polygon at most twice, so around the cycle the signs form one + run and one − run: exactly two flips (cyan).\nWhere exactly is the crossing? c is an affine function of p, so along the edge it changes linearly from c1 = -32 to c2 = 36; |c| is the distance to the line times |b − a|.\nSimilar triangles: the crossing splits the edge in the ratio |c1| : |c2|, so `t = c1 / (c1 − c2) = 0.47` and the new vertex is `cur + t·(nxt − cur)`. No line-line intersection formula, no slopes.\nSo one lap does it: output each + vertex, and at each of the two flips output the crossing point. The result comes out in boundary order, convex and CCW. O(n), nothing to sort.\nClaim 1: on one edge, c moves linearly, so the cut point is exact.\nClaim 2: convexity allows only two crossings, so there are exactly two runs.\nClaim 3: the output order is the CCW boundary of the answer; the chord between the two new points closes it.\nClaim 4: here the line runs through p1 and p4 (c = 0, amber). Both are kept once, no new vertices appear, no duplicates.\nAll four hold, so the output is exactly P ∩ H, as a clean convex polygon ready for the next cut.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long double ld;\n\nstruct P { ld x, y; };\nP operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }\nP operator+(P a, P b) { return {a.x + b.x, a.y + b.y}; }\nP operator*(P a, ld k) { return {a.x * k, a.y * k}; }\nld cross(P a, P b) { return a.x * b.y - a.y * b.x; }\n\n// Keep the part of convex polygon `poly` (CCW) that lies LEFT of the\n// directed line a -> b, i.e. where cross(b - a, p - a) >= 0.\nvector<P> cut(const vector<P>& poly, P a, P b) {\n    vector<P> res;\n    int n = poly.size();\n    for (int i = 0; i < n; i++) {\n        P cur = poly[i], nxt = poly[(i + 1) % n];\n        ld c1 = cross(b - a, cur - a), c2 = cross(b - a, nxt - a);\n        if (c1 >= 0) res.push_back(cur);                 // cur is kept\n        if ((c1 > 0 && c2 < 0) || (c1 < 0 && c2 > 0)) { // edge crosses the line\n            ld t = c1 / (c1 - c2);                       // where the sign flips\n            res.push_back(cur + (nxt - cur) * t);        // new vertex on the line\n        }\n    }\n    return res;                                          // still convex and CCW\n}\n\nld area(const vector<P>& p) {\n    ld s = 0;\n    for (int i = 0, n = p.size(); i < n; i++) s += cross(p[i], p[(i + 1) % n]);\n    return s / 2;\n}\n\nint main() {\n    int n, q; cin >> n >> q;\n    vector<P> poly(n);\n    for (auto& p : poly) { long long x, y; cin >> x >> y; p = {(ld)x, (ld)y}; }\n    while (q--) {\n        long long ax, ay, bx, by; cin >> ax >> ay >> bx >> by;\n        vector<P> part = cut(poly, {(ld)ax, (ld)ay}, {(ld)bx, (ld)by});\n        printf(\"%.6Lf\\n\", part.size() < 3 ? 0.0L : area(part));\n    }\n}",
+  "v": [
+   [
+    "07-combinatorics-geometry/32-combgeo-convex-polygon-cut.html",
+    "Convex polygon cut by a line"
+   ]
+  ],
+  "pt": [
+   "Which side? Fix one convention (left of a→b is cross ≥ 0) and stick to it. For the other side swap a and b. Feed CCW polygons, or the area comes out negative.",
+   "Strict sign change for crossings. Use `c1 > 0 && c2 < 0` (or the reverse). Using ≥ also fires when a vertex is on the line and inserts the same point twice.",
+   "Floating drift. After a few cuts the vertices are not integers. Compare c with an epsilon (keep if c > −eps), and compute t from c1, c2, never from slopes (vertical lines).",
+   "Kernel of a polygon: cut by the half-plane of every edge, O(n²) for n up to a few thousand",
+   "Voronoi cell of one site: start with a big box, cut by the perpendicular bisector to every other site",
+   "Cake / pizza cutting, \"area on one side of a line\", visibility regions, clipping to a window"
+  ],
+  "pr": [
+   "Rotating Scoreboard (POJ 3335) · POJ · easy — does the kernel exist: n cuts, O(n²)",
+   "How I Mathematician Wonder What You Are! (POJ 3130) · POJ · easy — star-shaped test, same kernel",
+   "Art Gallery (POJ 1279) · POJ · medium — area of the kernel",
+   "Cut the pie (799G) · Codeforces · hard — area left of a line through a point, then binary search the angle"
+  ]
+ },
+ {
+  "id": "geo-circlepolygon-area",
+  "d": "geometry",
+  "t": "Circle and polygon intersection area",
+  "l": "advanced",
+  "p": [
+   "geo-circles-intersections"
+  ],
+  "cx": "Each edge costs one quadratic, at most two atan2 and one cross product: constant work.\nSo O(n) time and O(1) extra memory per query, exact up to floating point. With q circles against one polygon it is O(n·q).",
+  "w": "The error shrinks like 1/√N: 10⁻⁶ precision needs about 10¹² samples per query. A fine grid or numeric integration is just as hopeless at that precision. We want an exact formula.",
+  "u": "",
+  "i": "Fan the polygon from the circle's centre. Each edge adds the signed area of circle ∩ triangle(centre, a, b): a sector, a triangle, a sector. Pieces outside the polygon cancel by sign, so the sum is the exact area in O(n).",
+  "s": "A simple polygon (any shape, convex or not) and a circle with centre c and radius r.\nFind the area of their intersection, exactly, in O(n). Here it is 21.411.",
+  "pf": "Recall the shoelace formula: the polygon's area is the sum of signed triangles (c, v_i, v_(i+1)) from any point c. Draw the fan from the circle's centre.\nCounterclockwise triangles (green) add, clockwise ones (red) subtract. Where they overlap outside the polygon, + and − cancel: every point is covered (winding number) once inside, zero times outside.\nThe same cancellation works after cutting everything with the disk. So: area(circle ∩ polygon) = | Σ signed area(circle ∩ triangle(c, v_i, v_(i+1))) |. One edge at a time, no clipping of polygons.\nOne piece: shoot a ray from c to every point of the edge, and stop it at the circle. The inner part of the edge stays a triangle, the parts beyond the circle become sectors. Here: sector +1.20 + triangle +4.47 + sector +1.20.\nClaim 1: overlapping + and − pieces cancel outside; the net cover is exactly the polygon.\nClaim 2: the piece is the edge pulled onto the disk along rays from c.\nClaim 3: one end inside: one clamp, triangle + one sector.\nBoth ends inside: t1 = 0, t2 = 1, sectors of angle 0.\nEdge far away: pure sector.\nClaim 4: edge e5 turns clockwise around c, so its piece is negative (−1.83).\nAll four hold: |Σ pieces| = 21.411 is the exact area.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\n\nstruct P { double x, y; };\nP operator+(P a, P b) { return {a.x + b.x, a.y + b.y}; }\nP operator-(P a, P b) { return {a.x - b.x, a.y - b.y}; }\nP operator*(P a, double t) { return {a.x * t, a.y * t}; }\ndouble dot(P a, P b) { return a.x * b.x + a.y * b.y; }\ndouble cross(P a, P b) { return a.x * b.y - a.y * b.x; }\n\n// signed area of the sector of radius r between rays to u and v (centre at origin)\ndouble sector(P u, P v, double r) { return 0.5 * r * r * atan2(cross(u, v), dot(u, v)); }\n\n// signed area of (circle of radius r at origin) intersected with triangle (origin, a, b)\ndouble triCircle(P a, P b, double r) {\n    P d = b - a;\n    double A = dot(d, d), B = dot(a, d), C = dot(a, a) - r * r;\n    if (A < 1e-18) return 0;                         // degenerate edge\n    double disc = B * B - A * C;                     // line a + t d meets the circle?\n    if (disc <= 0) return sector(a, b, r);           // no: both outside, line misses\n    double s = sqrt(disc);\n    double t1 = max(0.0, (-B - s) / A);              // chord inside the circle: t in [t1, t2]\n    double t2 = min(1.0, (-B + s) / A);\n    if (t1 >= t2) return sector(a, b, r);            // chord misses the segment: pure sector\n    P p1 = a + d * t1, p2 = a + d * t2;              // clipped part of the edge\n    return sector(a, p1, r) + 0.5 * cross(p1, p2) + sector(p2, b, r);  // arc + triangle + arc\n}\n\n// area of circle (c, r) intersected with a simple polygon (any orientation)\ndouble circlePolygon(P c, double r, const vector<P>& poly) {\n    double res = 0;\n    int n = poly.size();\n    for (int i = 0; i < n; i++)                      // fan from the centre, edge by edge\n        res += triCircle(poly[i] - c, poly[(i + 1) % n] - c, r);\n    return fabs(res);                                // signs cancel outside the polygon\n}\n\nint main() {\n    int n; P c; double r;\n    cin >> n >> c.x >> c.y >> r;\n    vector<P> poly(n);\n    for (auto& p : poly) cin >> p.x >> p.y;\n    printf(\"%.6f\\n\", circlePolygon(c, r, poly));\n}",
+  "v": [
+   [
+    "07-combinatorics-geometry/34-combgeo-circlepolygon-area.html",
+    "Circle and polygon intersection area"
+   ]
+  ],
+  "pt": [
+   "Dropping the sign. Taking |piece| per edge, or skipping clockwise edges, breaks the cancellation for non-convex polygons and for a centre outside. Keep signs; abs once at the end.",
+   "Angles via acos. acos(dot / |u||v|) has no sign and is inaccurate near 0 and π. Use atan2(cross, dot) for the signed sector angle.",
+   "Degenerate input. Translate so the centre is the origin first. Zero-length edges (A = 0) divide by zero; tangent lines give disc = 0: treat them as a miss. A vertex at the centre is fine (atan2(0, 0) = 0).",
+   "\"Area of a disk inside a polygon\" or \"fraction of the region a sprinkler / lamp / radar covers\". Often inside a binary search on r.",
+   "Circle against a convex region you build first: convex hull, half-plane intersection, a clipped polygon.",
+   "Siblings: two circles → lens formula; many circles → union of circles (Green's theorem on arcs); polygon ∩ polygon → clipping."
+  ],
+  "pr": [
+   "Intersection of a Circle and a Polygon (CGL_7_H) · AOJ · easy — exactly this routine",
+   "A Triangle and a Circle (POJ 2986) · POJ · easy — one triangle",
+   "Telescope (POJ 3675) · POJ · medium — circle centred at the origin, polygon around it",
+   "Harry Potter and J.K.Rowling (HDU 3982) · HDU · hard — half-plane intersection first, then circle ∩ polygon"
+  ]
+ },
+ {
+  "id": "geo-union-of-circles",
+  "d": "geometry",
+  "t": "Union of circles (Green's theorem on arcs)",
+  "l": "advanced",
+  "p": [
+   "geo-circles-intersections"
+  ],
+  "cx": "Removing nested circles: all pairs, O(n²). For each live circle, up to 2(n − 1) intervals, sorted: O(n log n).\nFree arcs: each circle has at most n of them (a gap follows each interval), so at most n² arc terms. Total O(n² log n) time, O(n) memory per circle. n = 2000 runs in well under a second.",
+  "w": "2ⁿ − 1 terms: for n = 1000 that is about 10³⁰¹. Sampling or a grid converges like 1/√N or worse at curved edges. Neither is usable.",
+  "u": "",
+  "i": "The union's boundary is made of rim arcs that no other circle covers. Find them per circle with an interval union of angles, then Green's theorem turns each arc into a closed-form term; their sum is the area.",
+  "s": "Given n circles (integer centres and radii). They overlap, nest, and may stand alone.\nFind the area of their union, counting overlaps once. Here 53.265. Exact up to floating point, O(n² log n).",
+  "pf": "Look only at the boundary of the union: it is made of arcs of the circles, exactly the rim pieces not inside any other circle (green).\nGreen's theorem: area = ½∮(x dy − y dx) along the boundary. For each piece that integral is the signed area swept by the segment from the origin to a point walking the piece. Sweeps on the far side add (green), on the near side subtract (red): what is left is the union.\nSo per circle: mark the angle intervals covered by each other circle (red), take their union, and the complement (green) is that circle's share of the boundary.\nEach free arc from θ₁ to θ₂ has a closed form: ½[r²(θ₂ − θ₁) + x_c·r(sin θ₂ − sin θ₁) − y_c·r(cos θ₂ − cos θ₁)]. Add them all.\nClaim 1: the signed sweeps from the origin add up to the area.\nClaim 2: green arcs are boundary; red parts of rims are inside the union.\nClaim 3: each crossing circle covers one interval of angles on c1.\nClaim 4: c0 sits inside c1, so it is dropped (dashed red).\nClaim 5: the closed form for one arc.\nAll hold: the sum of arc terms is the union's area, 53.265.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\nconst double PI = acos(-1.0);\n\n// Area of the union of n circles (integer centres and radii), by Green's theorem:\n// area = 1/2 * closed integral of (x dy - y dx) along the boundary of the union,\n// and that boundary is made of the arcs of each circle not covered by any other circle.\nint main() {\n    int n; cin >> n;\n    vector<array<ll, 3>> c(n);\n    for (auto& [x, y, r] : c) cin >> x >> y >> r;\n    sort(c.begin(), c.end());\n    c.erase(unique(c.begin(), c.end()), c.end());       // identical circles count once\n    n = c.size();\n    vector<char> dead(n, 0);\n    for (int i = 0; i < n; i++)\n        for (int j = 0; j < n; j++) {\n            if (i == j) continue;\n            ll dx = c[j][0] - c[i][0], dy = c[j][1] - c[i][1], d2 = dx * dx + dy * dy;\n            ll dr = c[j][2] - c[i][2];\n            if (dr > 0 && d2 <= dr * dr) dead[i] = 1;   // circle i lies inside circle j\n        }\n    double area = 0;\n    for (int i = 0; i < n; i++) {\n        if (dead[i]) continue;\n        auto [xi, yi, ri] = c[i];\n        vector<pair<double, double>> cov;                // angle intervals of circle i covered by others\n        for (int j = 0; j < n; j++) {\n            if (j == i || dead[j]) continue;\n            ll dx = c[j][0] - xi, dy = c[j][1] - yi, d2 = dx * dx + dy * dy, rj = c[j][2];\n            if (d2 >= (ri + rj) * (ri + rj)) continue;   // apart or touching outside: covers nothing\n            if (d2 <= (ri - rj) * (ri - rj)) continue;   // j inside i: covers nothing of i's rim\n            double d = sqrt((double)d2);\n            double a = atan2((double)dy, (double)dx);    // direction to j's centre\n            double b = acos(max(-1.0, min(1.0, (ri * ri + d2 - rj * rj) / (2.0 * ri * d))));  // half-width\n            double s = a - b, e = a + b;                 // covered: [s, e]\n            if (s < 0) s += 2 * PI, e += 2 * PI;         // normalise s into [0, 2pi)\n            if (e > 2 * PI) { cov.push_back({s, 2 * PI}); cov.push_back({0, e - 2 * PI}); }  // split at 2pi\n            else cov.push_back({s, e});\n        }\n        sort(cov.begin(), cov.end());\n        auto arc = [&](double t1, double t2) {           // 1/2 * integral of (x dy - y dx) over the arc\n            area += 0.5 * (ri * ri * (t2 - t1) + xi * ri * (sin(t2) - sin(t1)) - yi * ri * (cos(t2) - cos(t1)));\n        };\n        double cur = 0;                                  // everything before cur is handled\n        for (auto [s, e] : cov) {\n            if (s > cur) arc(cur, s);                    // gap [cur, s] is uncovered: on the boundary\n            cur = max(cur, e);\n        }\n        if (cur < 2 * PI) arc(cur, 2 * PI);              // last gap up to 2pi\n    }\n    printf(\"%.6f\\n\", area);\n}",
+  "v": [
+   [
+    "07-combinatorics-geometry/35-combgeo-union-of-circles.html",
+    "Union of circles (Green's theorem on arcs)"
+   ]
+  ],
+  "pt": [
+   "Equal and nested circles. Deduplicate identical circles and drop every circle inside another (compare d² with (r_j − r_i)² in integers) before computing arcs, or rims are counted twice or wrongly.",
+   "The 2π wrap. An interval [s, e] with e > 2π must be split into [s, 2π] and [0, e − 2π]; and merge with cur = max(cur, e), since intervals can nest.",
+   "Precision. Classify pairs with exact integers, clamp acos's argument, and if coordinates are large, translate so a centre is near the origin: the x_c·r and y_c·r terms cancel between arcs and lose digits.",
+   "Area of a union of disks: coverage of antennas, sprinklers, explosions; also as the check inside a binary search on a radius or time.",
+   "Variants with the same arcs: perimeter of the union (sum of free arc lengths), area covered by exactly k circles (count covers per arc piece), unions mixing circles and polygons (Green's theorem works for segments too).",
+   "Siblings: two circles only → lens formula; circle ∩ polygon → signed fan; union of rectangles → sweep line + segment tree."
+  ],
+  "pr": [
+   "Area of Two Circles' Intersection (600D) · Codeforces · easy — warm-up: the lens, needs long double care",
+   "Area of circles (VCIRCLES) · SPOJ · medium — union of up to 50 circles",
+   "The area of the union of circles (CIRU) · SPOJ · medium — up to 1000 circles: exactly this method",
+   "Circle Union (CIRUT) · SPOJ · hard — area covered by exactly k circles: count covers per arc"
+  ]
+ },
+ {
+  "id": "geo-delaunay-and-voronoi",
+  "d": "geometry",
+  "t": "Delaunay triangulation and Voronoi diagram",
+  "l": "advanced",
+  "p": [
+   "geo-half-plane-intersection"
+  ],
+  "cx": "Sorting is O(n log n). The hull walks are O(n) in total: every visible edge stops being a hull edge forever.\nFlips: here 5 flips and 37 edge checks for n = 8. On random inputs a point gets a handful of flips (100 000 random points run in about a second).\nWorst case the flips are Θ(n²) (points on a parabola, inserted in x order). For a guaranteed O(n log n) use divide and conquer (Guibas–Stolfi) or Fortune's sweep. Output: 2n − 2 − h triangles, at most 3n edges.",
+  "w": "That is C(n, 3) triples × n points = O(n⁴). Even n = 2000 is about 10¹² tests. Incremental insertion with flips does it in roughly O(n log n) on typical inputs.",
+  "u": "",
+  "i": "Insert points left to right, join each to the hull edges it sees, and flip every edge whose opposite corner falls inside a circumcircle. No illegal edge left means every circle is empty; the circumcentres are the Voronoi vertices.",
+  "s": "n points in the plane (sites).\nDelaunay triangulation: triangulate them so that no point lies inside any triangle's circumcircle. It avoids skinny triangles and contains the Euclidean MST.\nIts dual is the Voronoi diagram: the region of each site is the set of points closer to it than to any other site. Today: build the first, read off the second.",
+  "pf": "Four points, triangulated with diagonal ab: triangles abc and bad. Every triangulation of these 4 points has one of two diagonals. Which one is better?\nDraw the circumcircle of abc: it contains d. Then ab is illegal: the triangles are skinny (tiny angles at c and d).\nFlip the diagonal: ab becomes cd. Same 4 points, same outer edges, other pair of triangles.\nNow both circumcircles are empty: cd is legal. (In-circle is symmetric: d inside circle(abc) ⇔ the flipped pair is the legal one.)\nThe whole algorithm: insert points left to right, join each to the hull edges it sees, then flip illegal edges until none is left. Theorem: no illegal edge anywhere ⇒ every circumcircle is empty.\nEach Delaunay circle is empty, so its centre is equally close to 3 sites and closer to none else: a Voronoi vertex. Join the centres of triangles that share an edge: the Voronoi diagram.\nClaim 1: in 1D the same idea reads: a point is inside the interval [a, b] iff its lifted copy is below the chord a'b'. In 2D: inside the circle iff below the plane.\nClaim 2: flipping swaps the upper chord for the lower ones; the new diagonal cd is legal.\nClaim 3: every flip pushes the lifted surface down, like the chord dropping onto the parabola; it can never come back up, so flipping ends.\nClaim 4: no illegal edge left in the example, so all its circumcircles are empty at once.\nClaim 5: the EMST (green) uses only Delaunay edges: Kruskal on 16 edges instead of n² = 64 pairs.\nAll five hold: the flips stop at the Delaunay triangulation, and the Voronoi diagram and the EMST come for free.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\ntypedef __int128 i128;\n\nint n;\nvector<ll> X, Y;\nll orient(int a, int b, int c) {                 // > 0: a, b, c turn counterclockwise\n    return (X[b] - X[a]) * (Y[c] - Y[a]) - (Y[b] - Y[a]) * (X[c] - X[a]);\n}\n// true iff d is strictly inside the circumcircle of the CCW triangle a, b, c\nbool inCircle(int a, int b, int c, int d) {\n    i128 ax = X[a] - X[d], ay = Y[a] - Y[d], bx = X[b] - X[d], by = Y[b] - Y[d];\n    i128 cx = X[c] - X[d], cy = Y[c] - Y[d];\n    i128 det = (ax * ax + ay * ay) * (bx * cy - cx * by)\n             - (bx * bx + by * by) * (ax * cy - cx * ay)\n             + (cx * cx + cy * cy) * (ax * by - bx * ay);\n    return det > 0;                              // the lifted point d is below plane abc\n}\n\nvector<array<int, 3>> tri;                       // CCW triangles\nvector<char> alive;\nunordered_map<ll, int> owner;                    // directed edge a->b -> triangle on its left\nll key(int a, int b) { return (ll)a * n + b; }\nvector<pair<int, int>> stk;                      // edges to check\n\nvoid addTri(int a, int b, int c) {\n    int t = tri.size();\n    tri.push_back({a, b, c}); alive.push_back(1);\n    owner[key(a, b)] = owner[key(b, c)] = owner[key(c, a)] = t;\n    stk.push_back({a, b}); stk.push_back({b, c}); stk.push_back({c, a});\n}\nvoid delTri(int t) {\n    alive[t] = 0;\n    for (int i = 0; i < 3; i++) owner.erase(key(tri[t][i], tri[t][(i + 1) % 3]));\n}\nint third(int t, int a, int b) { return tri[t][0] + tri[t][1] + tri[t][2] - a - b; }\n\nvoid legalize() {                                // Lawson flips until every edge is locally Delaunay\n    while (!stk.empty()) {\n        auto [a, b] = stk.back(); stk.pop_back();\n        auto i1 = owner.find(key(a, b)), i2 = owner.find(key(b, a));\n        if (i1 == owner.end() || i2 == owner.end()) continue;   // hull edge\n        int t1 = i1->second, t2 = i2->second;\n        int c = third(t1, a, b), d = third(t2, b, a);           // t1 = (a,b,c), t2 = (b,a,d)\n        if (!inCircle(a, b, c, d)) continue;                    // locally Delaunay: keep\n        delTri(t1); delTri(t2);                                 // flip ab -> cd\n        addTri(a, d, c); addTri(d, b, c);\n    }\n}\n\nint main() {\n    if (scanf(\"%d\", &n) != 1) return 0;\n    X.resize(n); Y.resize(n);\n    for (int i = 0; i < n; i++) if (scanf(\"%lld %lld\", &X[i], &Y[i]) != 2) return 0;\n    vector<int> ord(n);\n    iota(ord.begin(), ord.end(), 0);\n    sort(ord.begin(), ord.end(), [](int a, int b) { return X[a] != X[b] ? X[a] < X[b] : Y[a] < Y[b]; });\n\n    vector<pair<int, int>> edges;                // Delaunay edges (for the EMST)\n    int j = min(n, 2);\n    while (j < n && orient(ord[0], ord[1], ord[j]) == 0) j++;   // leading collinear chain\n    if (j == n) {                                // all points collinear: no triangles\n        for (int i = 0; i + 1 < n; i++) edges.push_back({ord[i], ord[i + 1]});\n    } else {\n        vector<int> nxt(n), prv(n);              // boundary, counterclockwise\n        int p = ord[j], s = orient(ord[0], ord[1], p) > 0 ? 1 : -1;\n        for (int i = 0; i + 1 < j; i++) {        // fan from p over the chain\n            if (s > 0) addTri(ord[i], ord[i + 1], p); else addTri(ord[i + 1], ord[i], p);\n            if (s > 0) { nxt[ord[i]] = ord[i + 1]; prv[ord[i + 1]] = ord[i]; }\n            else       { nxt[ord[i + 1]] = ord[i]; prv[ord[i]] = ord[i + 1]; }\n        }\n        int first = s > 0 ? ord[0] : ord[j - 1], last = s > 0 ? ord[j - 1] : ord[0];\n        nxt[last] = p; prv[p] = last; nxt[p] = first; prv[first] = p;\n        legalize();\n        int prevPt = p;\n        for (int k = j + 1; k < n; k++) {        // each new point is outside the hull (x-sorted)\n            int v = ord[k], u = prevPt, w = prevPt;\n            while (orient(u, nxt[u], v) < 0) { addTri(nxt[u], u, v); u = nxt[u]; }  // visible edges\n            while (orient(prv[w], w, v) < 0) { addTri(w, prv[w], v); w = prv[w]; }\n            nxt[w] = v; prv[v] = w; nxt[v] = u; prv[u] = v;\n            legalize();\n            prevPt = v;\n        }\n        for (int t = 0; t < (int)tri.size(); t++) if (alive[t])\n            for (int i = 0; i < 3; i++) {\n                int a = tri[t][i], b = tri[t][(i + 1) % 3];\n                if (a < b || !owner.count(key(b, a))) edges.push_back({a, b});  // each edge once\n            }\n    }\n    // output the triangulation\n    int T = 0;\n    for (int t = 0; t < (int)tri.size(); t++) T += alive[t];\n    printf(\"%d\\n\", T);\n    for (int t = 0; t < (int)tri.size(); t++)\n        if (alive[t]) printf(\"%d %d %d\\n\", tri[t][0], tri[t][1], tri[t][2]);\n    // the Euclidean MST lives inside the Delaunay graph: Kruskal on O(n) edges\n    auto d2 = [&](pair<int, int> e) { ll dx = X[e.first] - X[e.second], dy = Y[e.first] - Y[e.second]; return dx * dx + dy * dy; };\n    sort(edges.begin(), edges.end(), [&](auto& a, auto& b) { return d2(a) < d2(b); });\n    vector<int> dsu(n);\n    iota(dsu.begin(), dsu.end(), 0);\n    function<int(int)> find = [&](int x) { return dsu[x] == x ? x : dsu[x] = find(dsu[x]); };\n    double mst = 0;\n    for (auto e : edges) {\n        int a = find(e.first), b = find(e.second);\n        if (a != b) { dsu[a] = b; mst += sqrt((double)d2(e)); }\n    }\n    printf(\"%.6f\\n\", mst);\n}",
+  "v": [
+   [
+    "07-combinatorics-geometry/37-combgeo-delaunay-and-voronoi.html",
+    "Delaunay triangulation and Voronoi diagram"
+   ]
+  ],
+  "pt": [
+   "Exactness. inCircle is a degree-4 polynomial: coordinates up to 10⁶ give about 10²⁶, so use __int128 (or long double with care). A wrong sign means flipping forever or a broken mesh.",
+   "Degeneracies. Four cocircular points: both diagonals are Delaunay, so flip only when strictly inside (det > 0). All points collinear: no triangles, handle it before anything else.",
+   "Voronoi output. Hull edges give infinite rays, and skinny triangles put circumcentres far away. Use doubles only to print geometry, never to make decisions.",
+   "Euclidean MST or minimax (bottleneck) paths between many points: Kruskal on ≤ 3n Delaunay edges",
+   "Nearest site regions, all nearest neighbours, the largest empty circle (centred at a Voronoi vertex)",
+   "A \"nice\" mesh: Delaunay maximises the minimum angle among all triangulations"
+  ],
+  "pr": [
+   "Holes (AGC 021 B) · AtCoder · easy — unbounded Voronoi cells of hull points",
+   "Caravans (acm.sgu.ru 383) · SGU · medium — minimax path = EMST on Delaunay edges",
+   "Panda Preserve (ICPC WF 2018) · Kattis · hard — Voronoi cells clipped to a polygon"
+  ]
+ },
+ {
+  "id": "geo-point-location",
+  "d": "geometry",
+  "t": "Point location: the slab method",
+  "l": "advanced",
+  "p": [
+   "geo-sweep-line-segments"
+  ],
+  "cx": "Memory: each slab stores its rungs. Here 9 slabs hold 22 entries in total.\nWorst case: n/2 long segments stacked across n/2 short ones' walls. Each of ~n slabs holds ~n/2 rungs: Θ(n²) memory and O(n² log n) build.\nQuery: two binary searches. Neighbouring slabs differ by only O(1) segments, so a persistent balanced tree (one version per slab) cuts memory to O(n log n): Sarnak and Tarjan.",
+  "w": "n tests per query, so O(n·q) overall. A map with n = 10⁵ edges and q = 10⁵ clicks: 10¹⁰ tests.",
+  "u": "",
+  "i": "Walls through every endpoint make slabs; inside a slab the segments are a sorted ladder. Binary search the slab, then the rung: the first segment below any point in O(log n).",
+  "s": "Given n non-crossing segments (the edges of a map / planar subdivision).\nThen q online queries: for a point, which segment is directly below it? That segment's upper face is the region containing the point.",
+  "pf": "Draw a vertical wall through every endpoint. The walls cut the plane into slabs.\nNo endpoint lies strictly inside a slab. So every segment that enters slab [7, 9] crosses it wall to wall, and since segments do not cross, they are stacked like rungs of a ladder.\nStore each slab's rungs sorted bottom to top. The order is the same at every x in the slab, so it is computed once.\nA query is then two binary searches: which slab (on the wall x's), then which rung is the highest one below q (on that slab's list). O(log n).\nClaim 1: inside a slab every segment is a full rung (no endpoint in the open slab).\nClaim 2: the rungs never swap order within the slab, so one sorted list serves every x in it.\nClaim 3: along the list, \"below q\" is yes, yes, yes, no: binary search finds the switch.\nClaim 4: q3 sits on the wall x = 9. The segment under it, s1, ends on that wall, so it is only in the slab to the left.\nAll four hold, so the two binary searches return exactly the first segment under the point.",
+  "c": "#include <bits/stdc++.h>\nusing namespace std;\ntypedef long long ll;\ntypedef __int128 i128;\n\nstruct Seg { ll x1, y1, x2, y2; };   // x1 < x2, segments pairwise disjoint\nvector<Seg> s;\n\n// y of segment g at x = X2 / 2, as the fraction num / den (den > 0)\ni128 num(const Seg& g, ll X2) { return (i128)g.y1 * (2 * g.x2 - X2) + (i128)g.y2 * (X2 - 2 * g.x1); }\ni128 den(const Seg& g) { return 2 * (i128)(g.x2 - g.x1); }\nbool lowerAt(int a, int b, ll X2) {                  // is s[a] below s[b] at x = X2 / 2 ?\n    return num(s[a], X2) * den(s[b]) < num(s[b], X2) * den(s[a]);\n}\nbool onOrBelow(int a, ll qx, ll qy) {                // y of s[a] at qx <= qy ?\n    return num(s[a], 2 * qx) <= (i128)qy * den(s[a]);\n}\n\nint main() {\n    int n, q; cin >> n >> q;\n    s.resize(n);\n    vector<ll> xs;\n    for (auto& g : s) {\n        cin >> g.x1 >> g.y1 >> g.x2 >> g.y2;\n        if (g.x1 > g.x2) { swap(g.x1, g.x2); swap(g.y1, g.y2); }\n        xs.push_back(g.x1); xs.push_back(g.x2);\n    }\n    sort(xs.begin(), xs.end());\n    xs.erase(unique(xs.begin(), xs.end()), xs.end());\n    int m = xs.size();\n    // slab k = [xs[k], xs[k+1]]: no endpoint strictly inside, so every\n    // segment that meets it spans it, and they never cross inside it\n    vector<vector<int>> slab(m - 1);\n    for (int k = 0; k + 1 < m; k++) {\n        for (int i = 0; i < n; i++)\n            if (s[i].x1 <= xs[k] && s[i].x2 >= xs[k + 1]) slab[k].push_back(i);\n        ll X2 = xs[k] + xs[k + 1];                   // compare at the slab's middle\n        sort(slab[k].begin(), slab[k].end(), [&](int a, int b) { return lowerAt(a, b, X2); });\n    }\n    // highest segment of slab k whose y at qx is <= qy, or -1\n    auto inSlab = [&](int k, ll qx, ll qy) {\n        const vector<int>& v = slab[k];\n        int lo = -1, hi = v.size();                  // v[lo] on/below, v[hi] above\n        while (hi - lo > 1) {\n            int mid = (lo + hi) / 2;\n            if (onOrBelow(v[mid], qx, qy)) lo = mid; else hi = mid;\n        }\n        return lo < 0 ? -1 : v[lo];\n    };\n    while (q--) {\n        ll qx, qy; cin >> qx >> qy;\n        int best = -1;\n        if (xs[0] <= qx && qx <= xs[m - 1]) {\n            int k = upper_bound(xs.begin(), xs.end(), qx) - xs.begin() - 1;  // xs[k] <= qx\n            vector<int> cand;\n            if (k + 1 < m) cand.push_back(inSlab(k, qx, qy));\n            if (xs[k] == qx && k > 0) cand.push_back(inSlab(k - 1, qx, qy));  // on a slab wall\n            for (int c : cand)\n                if (c >= 0 && (best < 0 || lowerAt(best, c, 2 * qx))) best = c;\n        }\n        cout << (best < 0 ? -1 : best + 1) << \"\\n\";  // 1-based id of the segment below\n    }\n}",
+  "v": [
+   [
+    "07-combinatorics-geometry/60-combgeo-point-location.html",
+    "Point location: the slab method"
+   ]
+  ],
+  "pt": [
+   "Points on a wall. With q_x = x_k, slab k alone misses segments that end at x_k. Search slab k − 1 too and keep the higher hit.",
+   "Exact comparisons. Compare y's as fractions: compare at x = (x_k + x_(k+1))/2 by doubling x, and multiply out with __int128. Vertical segments need their own check.",
+   "Θ(n²) memory. Fine to n ≈ 3000. Beyond that go offline (sweep x, std::set of segments ordered at the sweep line) or persistent.",
+   "Many online \"which region / room / country is this point in\" queries on a fixed map",
+   "Vertical ray shooting: first segment below or above a point",
+   "Locating points in a Voronoi diagram, a triangulation, or bins split by non-crossing walls (TOYS)"
+  ],
+  "pr": [
+   "TOYS (POJ 2318) · POJ · easy — one slab: binary search over ordered walls",
+   "Toy Storage (POJ 2398) · POJ · easy — same, walls given unsorted",
+   "Point in Polygon · CSES · medium — one face: count rungs above the point (ray parity)",
+   "Polygons (166B) · Codeforces · hard — up to 2·10⁴ points against a convex polygon: sort the fan of triangles from one vertex by angle, then one binary search per point"
+  ]
+ }
+]
